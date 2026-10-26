@@ -1068,6 +1068,10 @@ through ref aliases. Modified guard inputs
 retain their nullable input and storage contracts.
 Resolved field/array/ref-property paths retain
 nullable storage while fill inputs and independent siblings remain separate.
+Generic wrappers preserve nullable leaves through tuple and nested owner shapes.
+Earlier copies keep their assignment-time shape; branch/ref writes and captured
+callbacks retain invocation-time nullability. Safe bare overwrites avoid unnecessary
+struct bounds, while effective contracts such as `[AllowNull]` remain nullable.
 Checks cover chained aliases, earlier copies, metadata contracts, runtime effects,
 physical nullable values and async suspension, faults and cancellation. C# 8/9/13
 CLI and packaged consumers verify representable signatures. Unknown receiver

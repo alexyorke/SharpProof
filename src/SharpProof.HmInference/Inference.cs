@@ -1443,7 +1443,8 @@ public static partial class Inference
                 { HmType.Unify(target, merged); environment[storage] = merged; return merged; }
                 if (storage is ILocalSymbol { RefKind: not RefKind.None } or IParameterSymbol { RefKind: not RefKind.None })
                 {
-                    if (merged.Root.Name == CSharpTypes.NullableParameter)
+                    if (merged.Root.Name == CSharpTypes.NullableParameter
+                        && model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: < LanguageVersion.CSharp9 })
                     { RequireKeyword(ConversionCore(merged), "struct"); HmType.Unify(target, ConversionCore(merged)); }
                     else
                     { HmType.Unify(target, merged); }
@@ -2028,6 +2029,21 @@ public static partial class Inference
             // continue through ordinary conversion binding, including temporaries.
             var actual = BoundExpression(argument.Value, forStorage: true);
             RecordDisallowNullArgument(argument, actual);
+            if (parameter.RefKind == RefKind.Ref
+                && parameter.GetAttributes().Any(attribute => attribute is not null
+                    && attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.MaybeNullAttribute")
+                && argument.Value.Syntax is IdentifierNameSyntax reference
+                && model.GetSymbolInfo(reference, cancellationToken).Symbol is ILocalSymbol { RefKind: RefKind.None } local
+                && environment.TryGetValue(local, out var previous))
+            {
+                // A ref output may change this local's flow shape without
+                // changing the input's type argument. Keep the original
+                // invariant storage equality on the underlying type.
+                HmType.Unify(ConversionCore(expected), ConversionCore(actual));
+                environment[local] = ApplyMaybeNullContract(local.Type, previous);
+                defaultAssignedStorages.Add(local);
+                return true;
+            }
             var storage = parameter.RefKind is not (RefKind.Ref or RefKind.Out)
                 ? ApplyInputNullability(parameter, expected) : OutputStorageType(parameter, expected);
             var input = storage.Root;

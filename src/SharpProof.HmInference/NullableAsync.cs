@@ -668,6 +668,9 @@ public static partial class Inference
             { throw new ArgumentNullException(nameof(value)); }
             if (forStorage || !nullableReadFlow.TryGetValue(syntax.Span, out var state))
             { return value; }
+            if (state == NullableFlowState.MaybeNull && syntax is IdentifierNameSyntax capturedRead
+                && symbol is ILocalSymbol captured && SingleInvocationCaptureAfterBareWrite(capturedRead, captured))
+            { return ConversionCore(value); }
             var type = symbol switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, IFieldSymbol field => field.Type, IPropertySymbol property => property.Type, IMethodSymbol method => method.ReturnType, _ => null };
             return state == NullableFlowState.NotNull ? ConversionCore(value)
                 : state == NullableFlowState.MaybeNull && type is not null ? ApplyMaybeNullContract(type, value) : value;
@@ -964,6 +967,43 @@ public static partial class Inference
                     if (MemberWriteContract(component.Target).AllowNull
                         && model.GetSymbolInfo(component.Target, cancellationToken).Symbol is { } member)
                     { targets.Add(NullableReadTarget(member)); }
+                }
+            }
+            // A MaybeNull generic result can initialize or update a local
+            // before a later read. Ask the candidate compiler for that read's
+            // actual flow state so an overwritten nullable initializer does
+            // not impose a value-type bound on an otherwise bare result.
+            bool HasNullableGenericCall(ExpressionSyntax expression)
+            {
+                if (expression is null)
+                { throw new ArgumentNullException(nameof(expression)); }
+                return expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(call =>
+                {
+                    if (call is null)
+                    { throw new ArgumentNullException(nameof(call)); }
+                    return model.GetOperation(call, cancellationToken) is IInvocationOperation invocation
+                        && invocation.TargetMethod.OriginalDefinition.ReturnType is ITypeParameterSymbol
+                        && invocation.TargetMethod.GetReturnTypeAttributes().Any(attribute =>
+                        {
+                            if (attribute is null)
+                            { throw new ArgumentNullException(nameof(attribute)); }
+                            return attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.MaybeNullAttribute";
+                        });
+                });
+            }
+            foreach (var variable in body.DescendantNodesAndSelf().OfType<VariableDeclaratorSyntax>())
+            {
+                if (variable.Initializer?.Value is { } initializer && HasNullableGenericCall(initializer)
+                    && model.GetDeclaredSymbol(variable, cancellationToken) is ILocalSymbol local)
+                { targets.Add(local); }
+            }
+            foreach (var assignment in body.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>())
+            {
+                if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && HasNullableGenericCall(assignment.Right)
+                    && model.GetSymbolInfo(StorageExpression(assignment.Left), cancellationToken).Symbol is ILocalSymbol local)
+                {
+                    targets.Add(local);
+                    targets.UnionWith(ReferenceStorageOwners(local));
                 }
             }
             static ExpressionSyntax[] ReadSites(SyntaxNode root)
@@ -1483,7 +1523,8 @@ public static partial class Inference
             { return; }
             var template = HmType.Function(parameters, new("void"));
             var fresh = new HmScheme(template, template.FreeVariables()).Instantiate();
-            var probe = new Session(model, cancellationToken, nullableCollectionInputs: nullableCollectionInputs,
+            var probe = new Session(model, cancellationToken, nullableReadFlow: nullableReadFlow,
+                nullableCollectionInputs: nullableCollectionInputs,
                 nullableInvocationResults: nullableInvocationResults, nullableReceiverInputs: nullableReceiverInputs,
                 valueReceiverInputs: valueReceiverInputs)
             { currentMethod = currentMethod, storageLambdaInputs = new(SymbolEqualityComparer.Default) };
@@ -1839,12 +1880,140 @@ public static partial class Inference
             { throw new ArgumentNullException(nameof(symbol)); }
             if (type is null)
             { throw new ArgumentNullException(nameof(type)); }
+            if (symbol is ILocalSymbol local && SingleInvocationCaptureAfterBareWrite(identifier, local))
+            { return ConversionCore(type); }
             if (symbol is not (ILocalSymbol or IParameterSymbol)
                 || defaultStores is not null && !defaultStores.ContainsKey(symbol))
             { return type; }
             // Captured writes may run after their body was analyzed. Join their
             // lifetime even when compiler flow still assumes the earlier value.
             return DefaultStoredValue(symbol, type, SymbolEqualityComparer.Default.Equals(symbol.ContainingSymbol, model.GetEnclosingSymbol(identifier.SpanStart, cancellationToken)));
+        }
+
+        private bool SingleInvocationCaptureAfterBareWrite(IdentifierNameSyntax identifier, ILocalSymbol captured)
+        {
+            if (identifier is null)
+            { throw new ArgumentNullException(nameof(identifier)); }
+            if (captured is null)
+            { throw new ArgumentNullException(nameof(captured)); }
+            if (identifier.Ancestors().OfType<AnonymousFunctionExpressionSyntax>().FirstOrDefault() is not { } lambda
+                || lambda.Body is not IdentifierNameSyntax body || !ReferenceEquals(body, identifier)
+                || lambda.Parent is not EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax callbackVariable }
+                || callbackVariable.Ancestors().OfType<LocalDeclarationStatementSyntax>().FirstOrDefault() is not { Parent: BlockSyntax block } callbackStatement
+                || block.Parent is not MethodDeclarationSyntax
+                || model.GetDeclaredSymbol(callbackVariable, cancellationToken) is not ILocalSymbol callback)
+            { return false; }
+            var references = block.DescendantNodes().OfType<IdentifierNameSyntax>().Where(name =>
+            {
+                if (name is null)
+                { throw new ArgumentNullException(nameof(name)); }
+                return SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, callback);
+            }).ToArray();
+            if (references.Length != 1 || references[0].Parent is not InvocationExpressionSyntax invocation
+                || !ReferenceEquals(invocation.Expression, references[0]))
+            { return false; }
+            var invokeStatement = block.Statements.FirstOrDefault(statement =>
+            {
+                if (statement is null)
+                { throw new ArgumentNullException(nameof(statement)); }
+                return statement.Span.Contains(invocation.Span);
+            });
+            if (invokeStatement is not ExpressionStatementSyntax
+                { Expression: AssignmentExpressionSyntax { Left: IdentifierNameSyntax destination, Right: InvocationExpressionSyntax wrapper } }
+                || invokeStatement.SpanStart <= callbackStatement.SpanStart
+                || model.GetSymbolInfo(destination, cancellationToken).Symbol is not ILocalSymbol { RefKind: not RefKind.None }
+                || wrapper.ArgumentList.Arguments.Count != 1
+                || !ReferenceEquals(wrapper.ArgumentList.Arguments[0].Expression, invocation)
+                || model.GetOperation(wrapper, cancellationToken) is not IInvocationOperation { Instance: null })
+            { return false; }
+            var between = block.Statements.Where(statement =>
+            {
+                if (statement is null)
+                { throw new ArgumentNullException(nameof(statement)); }
+                return statement.SpanStart > callbackStatement.SpanStart && statement.SpanStart < invokeStatement.SpanStart;
+            }).ToArray();
+            var writes = between.OfType<ExpressionStatementSyntax>().Select(statement =>
+            {
+                if (statement is null)
+                { throw new ArgumentNullException(nameof(statement)); }
+                return statement.Expression;
+            }).OfType<AssignmentExpressionSyntax>().Where(assignment =>
+            {
+                if (assignment is null)
+                { throw new ArgumentNullException(nameof(assignment)); }
+                return assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                    && SymbolEqualityComparer.Default.Equals(
+                        model.GetSymbolInfo(StorageExpression(assignment.Left), cancellationToken).Symbol, captured);
+            }).ToArray();
+            if (writes.Length != 1 || writes[0].Right is not IdentifierNameSyntax replacement
+                || model.GetSymbolInfo(replacement, cancellationToken).Symbol is not IParameterSymbol parameter
+                || parameter.Type.NullableAnnotation == NullableAnnotation.Annotated
+                || parameter.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }
+                || between.Length == 0 || !ReferenceEquals(between[0], writes[0].Parent))
+            { return false; }
+            if (!environment.TryGetValue(parameter, out var parameterShape))
+            { return false; }
+            var effectiveInput = ApplyInputNullability(parameter, parameterShape).Root;
+            if (effectiveInput.Name is CSharpTypes.NullableParameter or CSharpTypes.NullableReference or CSharpTypes.NullableValue
+                || HasDefaultValueAnnotation(effectiveInput)
+                || model.GetTypeInfo(replacement, cancellationToken).Nullability.FlowState != NullableFlowState.NotNull
+                || nullableReadFlow.TryGetValue(replacement.Span, out var replacementFlow)
+                    && replacementFlow == NullableFlowState.MaybeNull)
+            { return false; }
+            if (block.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Any())
+            { return false; }
+            if (block.DescendantNodes().OfType<ArgumentSyntax>().Any(argument =>
+            {
+                if (argument is null)
+                { throw new ArgumentNullException(nameof(argument)); }
+                return argument.SpanStart < writes[0].SpanStart && argument.RefKindKeyword != default
+                    && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(StorageExpression(argument.Expression), cancellationToken).Symbol, parameter);
+            }) || block.DescendantNodes().OfType<RefExpressionSyntax>().Any(reference =>
+            {
+                if (reference is null)
+                { throw new ArgumentNullException(nameof(reference)); }
+                return reference.SpanStart < writes[0].SpanStart
+                    && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(StorageExpression(reference.Expression), cancellationToken).Symbol, parameter);
+            }) || block.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(assignment =>
+            {
+                if (assignment is null)
+                { throw new ArgumentNullException(nameof(assignment)); }
+                return assignment.SpanStart < writes[0].SpanStart
+                    && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(StorageExpression(assignment.Left), cancellationToken).Symbol, parameter);
+            }))
+            { return false; }
+            foreach (var statement in between)
+            {
+                if (statement.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any())
+                { return false; }
+                if (ReferenceEquals(statement, writes[0].Parent))
+                { continue; }
+                if (statement is not LocalDeclarationStatementSyntax referenceStatement
+                    || referenceStatement.Declaration.Type is not RefTypeSyntax
+                    || referenceStatement.Declaration.Variables.Count != 1
+                    || referenceStatement.Declaration.Variables[0].Initializer?.Value is not RefExpressionSyntax)
+                { return false; }
+                var usesCapture = statement.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name =>
+                {
+                    if (name is null)
+                    { throw new ArgumentNullException(nameof(name)); }
+                    return SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, captured);
+                });
+                if (usesCapture && !ReferenceEquals(statement, writes[0].Parent))
+                { return false; }
+            }
+            return !block.DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Where(other =>
+            {
+                if (other is null)
+                { throw new ArgumentNullException(nameof(other)); }
+                return !ReferenceEquals(other, lambda);
+            }).Any(other =>
+            {
+                if (other is null)
+                { throw new ArgumentNullException(nameof(other)); }
+                return other.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name is not null
+                    && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, captured));
+            });
         }
 
         private HmType DefaultStoredValue(ISymbol symbol, HmType type, bool onlyCapturedWrites = false)
@@ -2627,7 +2796,12 @@ public static partial class Inference
                     var element = type.Arguments[0].Root;
                     while (element.Name == CSharpTypes.NullableParameter)
                     { element = element.Arguments[0].Root; }
-                    if (element.IsVariable)
+                    // A default-producing reference path can be represented by
+                    // unconstrained T? in C# 9 and later. Explicit reference
+                    // annotations still require a reference-domain constraint.
+                    if (element.IsVariable && (type.Name == CSharpTypes.NullableValue
+                        || !defaultValueAnnotations.Contains(type)
+                        || model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: < LanguageVersion.CSharp9 }))
                     { RequireKeyword(element, type.Name == CSharpTypes.NullableReference ? "class" : "struct"); }
                 }
                 foreach (var argument in type.Arguments)

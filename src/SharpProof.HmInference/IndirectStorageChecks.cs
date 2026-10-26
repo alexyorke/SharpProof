@@ -25,6 +25,17 @@ internal static class IndirectStorageChecks
                 public T Value;public U Other;
                 public IndirectPair(T value,U other){Value=value;Other=other;}
             }
+            public sealed class IndirectOuter<T>{
+                public sealed class Inner<U>{
+                    public T Value;public U Other;
+                    public Inner(T value,U other){Value=value;Other=other;}
+                }
+            }
+            public static class IndirectEffects{
+                public static int Inputs,Maybes,Passes;
+                public static void Reset(){Inputs=0;Maybes=0;Passes=0;}
+                public static T Next<T>(T value){Inputs++;return value;}
+            }
             public sealed class HintMarker{}
             public readonly struct HintInput{public static implicit operator HintMarker?(HintInput value)=>null;}
             public sealed class IndirectSource<T>{
@@ -37,10 +48,40 @@ internal static class IndirectStorageChecks
             public static class IndirectProbe{
                 [return:MaybeNull]public static T Maybe<T>(T value)=>default;
                 public static T? Optional<T>(T value)=>default;
+                [return:MaybeNull]public static T CountedMaybe<T>(T value){IndirectEffects.Maybes++;return default;}
+                public static T CountedPass<T>(T value){IndirectEffects.Passes++;return value;}
+                public static T Keep<T,U>(U ignored,T value)=>value;
+                public static T Second<T>(bool ignored,T value)=>value;
+                public static IndirectOuter<T>.Inner<U> Pair<T,U>(T value,U other)=>new(value,other);
+                public static bool MaybeRef<T>([MaybeNull]ref T value,T fill){IndirectEffects.Maybes++;value=default!;return false;}
                 public static int Field(IndirectBox<int> box,int fill){ref var alias=ref box.Value;alias=Maybe(fill);return box.Value;}
                 public static int Chain(IndirectBox<int> box,int fill){ref var first=ref box.Value;ref var second=ref first;second=Maybe(fill);return box.Value;}
                 public static int Element(int[] values,int fill){ref var alias=ref values[0];alias=Maybe(fill);return values[0];}
                 public static int Property(IndirectBox<int> box,int fill){ref var alias=ref box.Slot;alias=Maybe(fill);return box.Value;}
+                public static int Wrapped(IndirectBox<int> box,int fill){ref var alias=ref box.Slot;alias=CountedPass(CountedMaybe(IndirectEffects.Next(fill)));return box.Value;}
+                public static int DoubleWrapped(IndirectBox<int> box,int fill){ref var alias=ref box.Slot;alias=CountedPass(CountedPass(CountedMaybe(IndirectEffects.Next(fill))));return box.Value;}
+                public static int CopyWrapped(IndirectBox<int> box,int fill){var copy=fill;ref var alias=ref box.Slot;alias=CountedPass(CountedMaybe(IndirectEffects.Next(copy)));return box.Value;}
+                public static int WrappedCopy(IndirectBox<int> box,int fill){var earlier=box.Value;ref var alias=ref box.Slot;alias=CountedPass(CountedMaybe(IndirectEffects.Next(fill)));return earlier;}
+                public static (int,int) TupleWrapped(IndirectBox<(int,int)> box,int fill,int sibling){ref var alias=ref box.Slot;alias=CountedPass((CountedMaybe(IndirectEffects.Next(fill)),sibling));return box.Value;}
+                public static (int,int) FirstThenCopy(IndirectBox<(int,int)> box,int fill){var copy=fill;var first=copy;copy=CountedMaybe(IndirectEffects.Next(fill));ref var alias=ref box.Slot;alias=CountedPass((first,copy));return box.Value;}
+                public static (int,int) CopyThenFirst(IndirectBox<(int,int)> box,int fill){var copy=CountedMaybe(IndirectEffects.Next(fill));var first=copy;copy=fill;ref var alias=ref box.Slot;alias=CountedPass((copy,first));return box.Value;}
+                public static (int,int) RefFirstThenCopy(IndirectBox<(int,int)> box,int fill){var copy=fill;var first=copy;ref var linked=ref copy;linked=CountedMaybe(IndirectEffects.Next(fill));ref var alias=ref box.Slot;alias=CountedPass((first,copy));return box.Value;}
+                public static IndirectOuter<int>.Inner<string> NestedOwner(IndirectBox<IndirectOuter<int>.Inner<string>> box,int fill,string other){ref var alias=ref box.Slot;alias=CountedPass(Pair(CountedMaybe(IndirectEffects.Next(fill)),other));return box.Value;}
+                public static int BranchWrapped(IndirectBox<int> box,int fill,bool choose){var copy=fill;if(choose)copy=CountedMaybe(IndirectEffects.Next(fill));ref var alias=ref box.Slot;alias=CountedPass(copy);return box.Value;}
+                public static int BranchIsolated(IndirectBox<int> box,int fill,bool choose){var other=fill;var copy=fill;if(choose)copy=Keep(other=CountedMaybe(IndirectEffects.Next(fill)),fill);else copy=CountedPass(other);ref var alias=ref box.Slot;alias=CountedPass(copy);return box.Value;}
+                public static int ConditionWrite(IndirectBox<int> box,int fill){var copy=fill;if((copy=CountedMaybe(IndirectEffects.Next(fill)))is{})copy=fill;ref var alias=ref box.Slot;alias=CountedPass(copy);return box.Value;}
+                public static int ConditionRef(IndirectBox<int> box,int fill){var copy=fill;if(MaybeRef(ref copy,fill))copy=fill;ref var alias=ref box.Slot;alias=CountedPass(copy);return box.Value;}
+                public static int RefWrapped(IndirectBox<int> box,int fill){var copy=fill;ref var copyRef=ref copy;copyRef=CountedMaybe(IndirectEffects.Next(fill));ref var alias=ref box.Slot;alias=CountedPass(copy);return box.Value;}
+                public static int BareAfterOverwrite(IndirectBox<int> box,int fill){var copy=CountedMaybe(fill);copy=fill;ref var alias=ref box.Slot;alias=CountedPass(copy);return box.Value;}
+                public static int EarlierBare(IndirectBox<int> box,int fill){var copy=fill;var earlier=copy;copy=CountedMaybe(IndirectEffects.Next(fill));ref var alias=ref box.Slot;alias=CountedPass(earlier);return box.Value;}
+                public static int EarlierNullable(IndirectBox<int> box,int fill){var copy=CountedMaybe(IndirectEffects.Next(fill));var earlier=copy;copy=fill;ref var alias=ref box.Slot;alias=CountedPass(earlier);return box.Value;}
+                public static int CapturedWrapped(IndirectBox<int> box,int fill){var copy=fill;var later=()=>copy;copy=CountedMaybe(IndirectEffects.Next(fill));ref var alias=ref box.Slot;alias=CountedPass(later());return box.Value;}
+                public static int CapturedBare(IndirectBox<int> box,int fill){var copy=CountedMaybe(fill);var later=()=>copy;copy=fill;ref var alias=ref box.Slot;alias=CountedPass(later());return box.Value;}
+                public static string CapturedAllowNull(IndirectBox<string> box,[AllowNull]string fill){var copy=CountedMaybe(fill);var later=()=>copy;copy=fill;ref var alias=ref box.Slot;alias=CountedPass(later());return box.Value;}
+                public static int CapturedAfterCall(IndirectBox<int> box,int fill){var copy=CountedMaybe(fill);var later=()=>copy;copy=fill;void Change(){copy=CountedMaybe(IndirectEffects.Next(fill));}Change();ref var alias=ref box.Slot;alias=CountedPass(later());return box.Value;}
+                public static int CapturedSameExpression(IndirectBox<int> box,int fill){var copy=CountedMaybe(fill);var later=()=>copy;copy=fill;ref var alias=ref box.Slot;alias=Second(MaybeRef(ref copy,fill),CountedPass(later()));return box.Value;}
+                public static int CapturedFillCleared(IndirectBox<int> box,int fill){var copy=CountedMaybe(fill);var later=()=>copy;_ = MaybeRef(ref fill,fill);copy=fill;ref var alias=ref box.Slot;alias=CountedPass(later());return box.Value;}
+                public static async Task<int> CapturedAsyncWrapped(Task<int> fill,IndirectBox<int> box){var copy=await fill;var later=()=>copy;copy=CountedMaybe(IndirectEffects.Next(copy));ref var alias=ref box.Slot;alias=CountedPass(later());return box.Value;}
                 public static int Owner(IndirectBox<int> box,IndirectSource<int> source,int fill){ref var alias=ref box.Value;alias=source.Read(fill);return box.Value;}
                 public static int Delegate(IndirectBox<int> box,IndirectReader<int> read,int fill){ref var alias=ref box.Value;alias=read(fill);return box.Value;}
                 public static int SourceProperty(IndirectBox<int> box,IndirectSource<int> source){ref var alias=ref box.Value;alias=source.Property;return box.Value;}
@@ -88,6 +129,55 @@ internal static class IndirectStorageChecks
                     var chain=new IndirectBox<int>(7,11);if(IndirectProbe.Chain(chain,9)!=0||chain.Value!=0)return false;
                     var values=new[]{7};if(IndirectProbe.Element(values,9)!=0||values[0]!=0)return false;
                     var property=new IndirectBox<int>(7,11);if(IndirectProbe.Property(property,9)!=0||property.Value!=0||property.Gets!=1)return false;
+                    IndirectEffects.Reset();var wrapped=new IndirectBox<int>(7,11);var beforeWrapped=wrapped.Value;
+                    if(IndirectProbe.Wrapped(wrapped,9)!=0||wrapped.Value!=0||wrapped.Other!=11||beforeWrapped!=7||wrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var doubleWrapped=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.DoubleWrapped(doubleWrapped,9)!=0||doubleWrapped.Value!=0||doubleWrapped.Other!=11||doubleWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=2)return false;
+                    IndirectEffects.Reset();var copyWrapped=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.CopyWrapped(copyWrapped,9)!=0||copyWrapped.Value!=0||copyWrapped.Other!=11||copyWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var wrappedCopy=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.WrappedCopy(wrappedCopy,9)!=7||wrappedCopy.Value!=0||wrappedCopy.Other!=11||wrappedCopy.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var tupleWrapped=new IndirectBox<(int,int)>((7,11),(13,17));var tupleResult=IndirectProbe.TupleWrapped(tupleWrapped,9,19);
+                    if(tupleResult!=(0,19)||tupleWrapped.Value!=(0,19)||tupleWrapped.Other!=(13,17)||tupleWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var firstThenCopy=new IndirectBox<(int,int)>((7,11),(13,17));
+                    if(IndirectProbe.FirstThenCopy(firstThenCopy,9)!=(9,0)||firstThenCopy.Value!=(9,0)||firstThenCopy.Other!=(13,17)||firstThenCopy.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var copyThenFirst=new IndirectBox<(int,int)>((7,11),(13,17));
+                    if(IndirectProbe.CopyThenFirst(copyThenFirst,9)!=(9,0)||copyThenFirst.Value!=(9,0)||copyThenFirst.Other!=(13,17)||copyThenFirst.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var refFirstThenCopy=new IndirectBox<(int,int)>((7,11),(13,17));
+                    if(IndirectProbe.RefFirstThenCopy(refFirstThenCopy,9)!=(9,0)||refFirstThenCopy.Value!=(9,0)||refFirstThenCopy.Other!=(13,17)||refFirstThenCopy.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var nestedOld=new IndirectOuter<int>.Inner<string>(7,"old");var nestedOther=new IndirectOuter<int>.Inner<string>(11,"other");var nestedBox=new IndirectBox<IndirectOuter<int>.Inner<string>>(nestedOld,nestedOther);
+                    var nestedResult=IndirectProbe.NestedOwner(nestedBox,9,"new");
+                    if(nestedResult is null||nestedResult.Value!=0||nestedResult.Other!="new"||!ReferenceEquals(nestedBox.Value,nestedResult)||!ReferenceEquals(nestedBox.Other,nestedOther)||nestedBox.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var branchWrapped=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.BranchWrapped(branchWrapped,9,true)!=0||branchWrapped.Value!=0||branchWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var branchBare=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.BranchWrapped(branchBare,9,false)!=9||branchBare.Value!=9||branchBare.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=0||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var branchIsolatedYes=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.BranchIsolated(branchIsolatedYes,9,true)!=9||branchIsolatedYes.Value!=9||branchIsolatedYes.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var branchIsolatedNo=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.BranchIsolated(branchIsolatedNo,9,false)!=9||branchIsolatedNo.Value!=9||branchIsolatedNo.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=0||IndirectEffects.Passes!=2)return false;
+                    IndirectEffects.Reset();var conditionWrite=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.ConditionWrite(conditionWrite,9)!=9||conditionWrite.Value!=9||conditionWrite.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var conditionRef=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.ConditionRef(conditionRef,9)!=0||conditionRef.Value!=0||conditionRef.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var refWrapped=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.RefWrapped(refWrapped,9)!=0||refWrapped.Value!=0||refWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var bareAfterOverwrite=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.BareAfterOverwrite(bareAfterOverwrite,9)!=9||bareAfterOverwrite.Value!=9||bareAfterOverwrite.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var earlierBare=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.EarlierBare(earlierBare,9)!=9||earlierBare.Value!=9||earlierBare.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var earlierNullable=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.EarlierNullable(earlierNullable,9)!=0||earlierNullable.Value!=0||earlierNullable.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var capturedWrapped=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.CapturedWrapped(capturedWrapped,9)!=0||capturedWrapped.Value!=0||capturedWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var capturedBare=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.CapturedBare(capturedBare,9)!=9||capturedBare.Value!=9||capturedBare.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var capturedAfterCall=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.CapturedAfterCall(capturedAfterCall,9)!=0||capturedAfterCall.Value!=0||capturedAfterCall.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=2||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var capturedSameExpression=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.CapturedSameExpression(capturedSameExpression,9)!=0||capturedSameExpression.Value!=0||capturedSameExpression.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=2||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var capturedFillCleared=new IndirectBox<int>(7,11);
+                    if(IndirectProbe.CapturedFillCleared(capturedFillCleared,9)!=0||capturedFillCleared.Value!=0||capturedFillCleared.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=2||IndirectEffects.Passes!=1)return false;
                     var source=new IndirectSource<int>();var owner=new IndirectBox<int>(7,11);
                     if(IndirectProbe.Owner(owner,source,9)!=0||owner.Value!=0)return false;
                     var delegated=new IndirectBox<int>(7,11);IndirectReader<int> reader=IndirectProbe.Maybe;
@@ -125,6 +215,15 @@ internal static class IndirectStorageChecks
                     var asyncBox=new IndirectBox<int>(7,11);var gate=new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
                     var pending=IndirectProbe.Async(gate.Task,asyncBox);if(pending.IsCompleted||asyncBox.Value!=7)return false;
                     gate.SetResult(9);if(await pending.WaitAsync(token)!=0||asyncBox.Value!=0)return false;
+                    IndirectEffects.Reset();var captureAsyncBox=new IndirectBox<int>(7,11);var captureGate=new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var capturePending=IndirectProbe.CapturedAsyncWrapped(captureGate.Task,captureAsyncBox);if(capturePending.IsCompleted||captureAsyncBox.Value!=7)return false;
+                    captureGate.SetResult(9);if(await capturePending.WaitAsync(token)!=0||captureAsyncBox.Value!=0||captureAsyncBox.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    var captureFault=new InvalidOperationException("capture indirect fault");
+                    try{await IndirectProbe.CapturedAsyncWrapped(Task.FromException<int>(captureFault),new IndirectBox<int>(7,11));return false;}
+                    catch(InvalidOperationException caught){if(!ReferenceEquals(caught,captureFault))return false;}
+                    using var captureCanceled=new CancellationTokenSource();captureCanceled.Cancel();
+                    try{await IndirectProbe.CapturedAsyncWrapped(Task.FromCanceled<int>(captureCanceled.Token),new IndirectBox<int>(7,11));return false;}
+                    catch(OperationCanceledException caught){if(caught.CancellationToken!=captureCanceled.Token)return false;}
                     var fault=new InvalidOperationException("indirect fault");
                     try{await IndirectProbe.Async(Task.FromException<int>(fault),new IndirectBox<int>(7,11));return false;}
                     catch(InvalidOperationException caught){if(!ReferenceEquals(caught,fault))return false;}
@@ -146,6 +245,63 @@ internal static class IndirectStorageChecks
                     var chain=new IndirectBox<object?>(value,other);if(IndirectProbe.Chain(chain,value)!=null||chain.Value!=null)return false;
                     object?[] values={value};if(IndirectProbe.Element(values,value)!=null||values[0]!=null)return false;
                     var property=new IndirectBox<object?>(value,other);if(IndirectProbe.Property(property,value)!=null||property.Value!=null||property.Gets!=1)return false;
+                    IndirectEffects.Reset();var wrapped=new IndirectBox<object?>(value,other);var beforeWrapped=wrapped.Value;
+                    if(IndirectProbe.Wrapped(wrapped,value)!=null||wrapped.Value!=null||!ReferenceEquals(wrapped.Other,other)||!ReferenceEquals(beforeWrapped,value)||wrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var doubleWrapped=new IndirectBox<object?>(value,other);
+                    if(IndirectProbe.DoubleWrapped(doubleWrapped,value)!=null||doubleWrapped.Value!=null||!ReferenceEquals(doubleWrapped.Other,other)||doubleWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=2)return false;
+                    IndirectEffects.Reset();var copyWrapped=new IndirectBox<object?>(value,other);
+                    if(IndirectProbe.CopyWrapped(copyWrapped,value)!=null||copyWrapped.Value!=null||!ReferenceEquals(copyWrapped.Other,other)||copyWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var wrappedCopy=new IndirectBox<object?>(value,other);
+                    if(!ReferenceEquals(IndirectProbe.WrappedCopy(wrappedCopy,value),value)||wrappedCopy.Value!=null||!ReferenceEquals(wrappedCopy.Other,other)||wrappedCopy.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    var tupleTag=new Uri("https://example.invalid/tuple-sibling");var oldSibling=new Uri("https://example.invalid/tuple-old");
+                    IndirectEffects.Reset();var tupleWrapped=new IndirectBox<(object?,Uri)>((value,oldSibling),(other,oldSibling));var tupleResult=IndirectProbe.TupleWrapped(tupleWrapped,value,tupleTag);
+                    if(tupleResult.Item1!=null||!ReferenceEquals(tupleResult.Item2,tupleTag)||tupleWrapped.Value.Item1!=null||!ReferenceEquals(tupleWrapped.Value.Item2,tupleTag)||!ReferenceEquals(tupleWrapped.Other.Item1,other)||!ReferenceEquals(tupleWrapped.Other.Item2,oldSibling)||tupleWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var firstThenCopy=new IndirectBox<(object,object?)>((value,other),(other,value));var firstResult=IndirectProbe.FirstThenCopy(firstThenCopy,value);
+                    if(!ReferenceEquals(firstResult.Item1,value)||firstResult.Item2!=null||!ReferenceEquals(firstThenCopy.Value.Item1,value)||firstThenCopy.Value.Item2!=null||!ReferenceEquals(firstThenCopy.Other.Item1,other)||!ReferenceEquals(firstThenCopy.Other.Item2,value)||firstThenCopy.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var copyThenFirst=new IndirectBox<(object,object?)>((value,other),(other,value));var copyResult=IndirectProbe.CopyThenFirst(copyThenFirst,value);
+                    if(!ReferenceEquals(copyResult.Item1,value)||copyResult.Item2!=null||!ReferenceEquals(copyThenFirst.Value.Item1,value)||copyThenFirst.Value.Item2!=null||!ReferenceEquals(copyThenFirst.Other.Item1,other)||!ReferenceEquals(copyThenFirst.Other.Item2,value)||copyThenFirst.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var refFirstThenCopy=new IndirectBox<(object,object?)>((value,other),(other,value));var refFirstResult=IndirectProbe.RefFirstThenCopy(refFirstThenCopy,value);
+                    if(!ReferenceEquals(refFirstResult.Item1,value)||refFirstResult.Item2!=null||!ReferenceEquals(refFirstThenCopy.Value.Item1,value)||refFirstThenCopy.Value.Item2!=null||!ReferenceEquals(refFirstThenCopy.Other.Item1,other)||!ReferenceEquals(refFirstThenCopy.Other.Item2,value)||refFirstThenCopy.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var nestedOld=new IndirectOuter<object?>.Inner<Uri>(value,oldSibling);var nestedOther=new IndirectOuter<object?>.Inner<Uri>(other,tupleTag);var nestedBox=new IndirectBox<IndirectOuter<object?>.Inner<Uri>>(nestedOld,nestedOther);
+                    var nestedResult=IndirectProbe.NestedOwner(nestedBox,value,tupleTag);
+                    if(nestedResult is null||nestedResult.Value!=null||!ReferenceEquals(nestedResult.Other,tupleTag)||!ReferenceEquals(nestedBox.Value,nestedResult)||!ReferenceEquals(nestedBox.Other,nestedOther)||nestedBox.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var nestedPhysicalOld=new IndirectOuter<int?>.Inner<string>(7,"old");var nestedPhysicalOther=new IndirectOuter<int?>.Inner<string>(11,"other");var nestedPhysicalBox=new IndirectBox<IndirectOuter<int?>.Inner<string>>(nestedPhysicalOld,nestedPhysicalOther);
+                    var nestedPhysical=IndirectProbe.NestedOwner(nestedPhysicalBox,(int?)9,"new");
+                    if(nestedPhysical is null||nestedPhysical.Value!=null||nestedPhysical.Other!="new"||!ReferenceEquals(nestedPhysicalBox.Value,nestedPhysical)||!ReferenceEquals(nestedPhysicalBox.Other,nestedPhysicalOther)||nestedPhysicalBox.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var branchWrapped=new IndirectBox<object?>(value,other);
+                    if(IndirectProbe.BranchWrapped(branchWrapped,value,true)!=null||branchWrapped.Value!=null||branchWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var branchBare=new IndirectBox<object?>(value,other);
+                    if(!ReferenceEquals(IndirectProbe.BranchWrapped(branchBare,value,false),value)||!ReferenceEquals(branchBare.Value,value)||branchBare.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=0||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var branchIsolatedYes=new IndirectBox<object>(value,other);
+                    if(!ReferenceEquals(IndirectProbe.BranchIsolated(branchIsolatedYes,value,true),value)||!ReferenceEquals(branchIsolatedYes.Value,value)||branchIsolatedYes.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var branchIsolatedNo=new IndirectBox<object>(value,other);
+                    if(!ReferenceEquals(IndirectProbe.BranchIsolated(branchIsolatedNo,value,false),value)||!ReferenceEquals(branchIsolatedNo.Value,value)||branchIsolatedNo.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=0||IndirectEffects.Passes!=2)return false;
+                    IndirectEffects.Reset();var conditionWrite=new IndirectBox<object?>(value,other);
+                    if(IndirectProbe.ConditionWrite(conditionWrite,value)!=null||conditionWrite.Value!=null||conditionWrite.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var conditionRef=new IndirectBox<object?>(value,other);
+                    if(IndirectProbe.ConditionRef(conditionRef,value)!=null||conditionRef.Value!=null||conditionRef.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var refWrapped=new IndirectBox<object?>(value,other);
+                    if(IndirectProbe.RefWrapped(refWrapped,value)!=null||refWrapped.Value!=null||refWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var bareAfterOverwrite=new IndirectBox<object>(value,other);
+                    if(!ReferenceEquals(IndirectProbe.BareAfterOverwrite(bareAfterOverwrite,value),value)||!ReferenceEquals(bareAfterOverwrite.Value,value)||bareAfterOverwrite.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var earlierBare=new IndirectBox<object>(value,other);
+                    if(!ReferenceEquals(IndirectProbe.EarlierBare(earlierBare,value),value)||!ReferenceEquals(earlierBare.Value,value)||earlierBare.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var earlierNullable=new IndirectBox<object?>(value,other);
+                    if(IndirectProbe.EarlierNullable(earlierNullable,value)!=null||earlierNullable.Value!=null||earlierNullable.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var capturedWrapped=new IndirectBox<object?>(value,other);
+                    if(IndirectProbe.CapturedWrapped(capturedWrapped,value)!=null||capturedWrapped.Value!=null||!ReferenceEquals(capturedWrapped.Other,other)||capturedWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var capturedBare=new IndirectBox<object>(value,other);
+                    if(!ReferenceEquals(IndirectProbe.CapturedBare(capturedBare,value),value)||!ReferenceEquals(capturedBare.Value,value)||capturedBare.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var capturedAllowNull=new IndirectBox<string?>("before","other");
+                    if(IndirectProbe.CapturedAllowNull(capturedAllowNull,null)!=null||capturedAllowNull.Value!=null||capturedAllowNull.Other!="other"||capturedAllowNull.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var capturedAfterCall=new IndirectBox<object?>(value,other);
+                    if(IndirectProbe.CapturedAfterCall(capturedAfterCall,value)!=null||capturedAfterCall.Value!=null||capturedAfterCall.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=2||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var capturedSameExpression=new IndirectBox<object?>(value,other);
+                    if(IndirectProbe.CapturedSameExpression(capturedSameExpression,value)!=null||capturedSameExpression.Value!=null||capturedSameExpression.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=2||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var capturedFillCleared=new IndirectBox<object?>(value,other);
+                    if(IndirectProbe.CapturedFillCleared(capturedFillCleared,value)!=null||capturedFillCleared.Value!=null||capturedFillCleared.Gets!=1||IndirectEffects.Inputs!=0||IndirectEffects.Maybes!=2||IndirectEffects.Passes!=1)return false;
+                    IndirectEffects.Reset();var physicalWrapped=new IndirectBox<int?>(7,11);
+                    if(IndirectProbe.Wrapped(physicalWrapped,(int?)9)!=null||physicalWrapped.Value!=null||physicalWrapped.Other!=11||physicalWrapped.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
                     var source=new IndirectSource<object>();var owner=new IndirectBox<object?>(value,other);
                     if(IndirectProbe.Owner(owner,source,value)!=null||owner.Value!=null)return false;
                     var delegated=new IndirectBox<object?>(value,other);IndirectReader<object> reader=IndirectProbe.Maybe;
@@ -187,6 +343,15 @@ internal static class IndirectStorageChecks
                     var asyncBox=new IndirectBox<object?>(value,other);var gate=new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
                     var pending=IndirectProbe.Async(gate.Task,asyncBox);if(pending.IsCompleted||!ReferenceEquals(asyncBox.Value,value))return false;
                     gate.SetResult(value);if(await pending.WaitAsync(token)!=null||asyncBox.Value!=null)return false;
+                    IndirectEffects.Reset();var captureAsyncBox=new IndirectBox<object?>(value,other);var captureGate=new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var capturePending=IndirectProbe.CapturedAsyncWrapped(captureGate.Task,captureAsyncBox);if(capturePending.IsCompleted||!ReferenceEquals(captureAsyncBox.Value,value))return false;
+                    captureGate.SetResult(value);if(await capturePending.WaitAsync(token)!=null||captureAsyncBox.Value!=null||captureAsyncBox.Gets!=1||IndirectEffects.Inputs!=1||IndirectEffects.Maybes!=1||IndirectEffects.Passes!=1)return false;
+                    var captureFault=new InvalidOperationException("capture indirect fault");
+                    try{await IndirectProbe.CapturedAsyncWrapped(Task.FromException<object>(captureFault),new IndirectBox<object?>(value,other));return false;}
+                    catch(InvalidOperationException caught){if(!ReferenceEquals(caught,captureFault))return false;}
+                    using var captureCanceled=new CancellationTokenSource();captureCanceled.Cancel();
+                    try{await IndirectProbe.CapturedAsyncWrapped(Task.FromCanceled<object>(captureCanceled.Token),new IndirectBox<object?>(value,other));return false;}
+                    catch(OperationCanceledException caught){if(caught.CancellationToken!=captureCanceled.Token)return false;}
                     var fault=new InvalidOperationException("indirect fault");
                     try{await IndirectProbe.Async(Task.FromException<object>(fault),new IndirectBox<object?>(value,other));return false;}
                     catch(InvalidOperationException caught){if(!ReferenceEquals(caught,fault))return false;}
@@ -217,6 +382,30 @@ internal static class IndirectStorageChecks
             ["Chain"] = "T1? Chain<T1>(global::IndirectBox<T1?> box, T1 fill)",
             ["Element"] = "T1? Element<T1>(T1?[] values, T1 fill)",
             ["Property"] = "T1? Property<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["Wrapped"] = "T1? Wrapped<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["DoubleWrapped"] = "T1? DoubleWrapped<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["CopyWrapped"] = "T1? CopyWrapped<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["WrappedCopy"] = "T1? WrappedCopy<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["TupleWrapped"] = "(T1?, T2) TupleWrapped<T1, T2>(global::IndirectBox<(T1?, T2)> box, T1 fill, T2 sibling)",
+            ["FirstThenCopy"] = "(T1, T1?) FirstThenCopy<T1>(global::IndirectBox<(T1, T1?)> box, T1 fill)",
+            ["CopyThenFirst"] = "(T1, T1?) CopyThenFirst<T1>(global::IndirectBox<(T1, T1?)> box, T1 fill)",
+            ["RefFirstThenCopy"] = "(T1, T1?) RefFirstThenCopy<T1>(global::IndirectBox<(T1, T1?)> box, T1 fill)",
+            ["NestedOwner"] = "global::IndirectOuter<T1?>.Inner<T2> NestedOwner<T1, T2>(global::IndirectBox<global::IndirectOuter<T1?>.Inner<T2>> box, T1 fill, T2 other)",
+            ["BranchWrapped"] = "T1? BranchWrapped<T1>(global::IndirectBox<T1?> box, T1 fill, bool choose)",
+            ["BranchIsolated"] = "T1 BranchIsolated<T1>(global::IndirectBox<T1> box, T1 fill, bool choose)",
+            ["ConditionWrite"] = "T1? ConditionWrite<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["ConditionRef"] = "T1? ConditionRef<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["RefWrapped"] = "T1? RefWrapped<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["BareAfterOverwrite"] = "T1 BareAfterOverwrite<T1>(global::IndirectBox<T1> box, T1 fill)",
+            ["EarlierBare"] = "T1 EarlierBare<T1>(global::IndirectBox<T1> box, T1 fill)",
+            ["EarlierNullable"] = "T1? EarlierNullable<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["CapturedWrapped"] = "T1? CapturedWrapped<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["CapturedBare"] = "T1 CapturedBare<T1>(global::IndirectBox<T1> box, T1 fill)",
+            ["CapturedAllowNull"] = "T1? CapturedAllowNull<T1>(global::IndirectBox<T1?> box, [AllowNull] T1 fill)",
+            ["CapturedAfterCall"] = "T1? CapturedAfterCall<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["CapturedSameExpression"] = "T1? CapturedSameExpression<T1>(global::IndirectBox<T1?> box, T1 fill)",
+            ["CapturedFillCleared"] = "T1? CapturedFillCleared<T1>(global::IndirectBox<T1?> box, T1? fill)",
+            ["CapturedAsyncWrapped"] = "global::System.Threading.Tasks.Task<T1?> CapturedAsyncWrapped<T1>(global::System.Threading.Tasks.Task<T1> fill, global::IndirectBox<T1?> box)",
             ["Owner"] = "T1? Owner<T1>(global::IndirectBox<T1?> box, global::IndirectSource<T1> source, T1 fill)",
             ["Delegate"] = "T1? Delegate<T1>(global::IndirectBox<T1?> box, global::IndirectReader<T1> read, T1 fill)",
             ["SourceProperty"] = "T1? SourceProperty<T1>(global::IndirectBox<T1?> box, global::IndirectSource<T1> source)",
