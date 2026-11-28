@@ -1,0 +1,230 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using NUnit.Framework;
+
+namespace SharpProof.Analyzer.Test;
+
+// Which handlers the analyzer recognizes as HTTP entries. Each test pairs the handler with
+// an OpenAPI bound the handler contradicts, so a recognized route is reported with its verb
+// and path, and an unrecognized one stays silent.
+[TestFixture]
+public sealed class DocumentedValidationRouteTests
+{
+    private const string OpenApiRule = "SP0062";
+
+    private const string Stubs = """
+        using System;
+        using Microsoft.AspNetCore.Builder;
+        namespace Microsoft.AspNetCore.Builder
+        {
+            public static class EndpointRouteBuilderExtensions
+            {
+                public static void MapGet(this object app, string pattern, Delegate handler) { }
+                public static void MapPost(this object app, string pattern, Delegate handler) { }
+                public static void MapPut(this object app, string pattern, Delegate handler) { }
+                public static void MapDelete(this object app, string pattern, Delegate handler) { }
+                public static void MapPatch(this object app, string pattern, Delegate handler) { }
+                public static object MapGroup(this object app, string prefix) => app;
+            }
+        }
+        public static class Handlers
+        {
+            /// <param name="id">Item number.</param>
+            public static object Act(int id)
+            {
+                if (id < 1 || id > 90) throw new ArgumentOutOfRangeException(nameof(id));
+                return id;
+            }
+        }
+        """;
+
+    private const string ControllerStubs = """
+        namespace Microsoft.AspNetCore.Mvc
+        {
+            public abstract class ControllerBase { }
+            [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Method)]
+            public sealed class RouteAttribute : System.Attribute { public RouteAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpGetAttribute : System.Attribute { public HttpGetAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpPostAttribute : System.Attribute { public HttpPostAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpPutAttribute : System.Attribute { public HttpPutAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpDeleteAttribute : System.Attribute { public HttpDeleteAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpPatchAttribute : System.Attribute { public HttpPatchAttribute(string template) { } }
+        }
+        """;
+
+    [Test]
+    public async Task MapPostWithAMethodGroupIsAnEntry()
+    {
+        await AssertRoute("app.MapPost(\"/items/{id}\", Handlers.Act);", "post", "/items/{id}", "POST /items/{id}");
+    }
+
+    [Test]
+    public async Task MapPutWithAMethodGroupIsAnEntry()
+    {
+        await AssertRoute("app.MapPut(\"/items/{id}\", Handlers.Act);", "put", "/items/{id}", "PUT /items/{id}");
+    }
+
+    [Test]
+    public async Task MapDeleteWithAMethodGroupIsAnEntry()
+    {
+        await AssertRoute("app.MapDelete(\"/items/{id}\", Handlers.Act);", "delete", "/items/{id}", "DELETE /items/{id}");
+    }
+
+    [Test]
+    public async Task MapPatchWithAMethodGroupIsAnEntry()
+    {
+        await AssertRoute("app.MapPatch(\"/items/{id}\", Handlers.Act);", "patch", "/items/{id}", "PATCH /items/{id}");
+    }
+
+    [Test]
+    public async Task RouteConstraintsAreNotPartOfTheOpenApiPath()
+    {
+        await AssertRoute("app.MapGet(\"/items/{id:int}\", Handlers.Act);", "get", "/items/{id}", "GET /items/{id}");
+    }
+
+    [Test]
+    public async Task MapPostBehindAMapGroupPrefixIsAnEntry()
+    {
+        await AssertRoute(
+            "object group = app.MapGroup(\"api\");\n            group.MapPost(\"/items/{id}\", Handlers.Act);",
+            "post",
+            "/api/items/{id}",
+            "POST /api/items/{id}");
+    }
+
+    [Test]
+    public async Task ALambdaHandlerIsNotRecognized()
+    {
+        await AssertSilent("app.MapGet(\"/items/{id}\", (int id) => id);", "get", "/items/{id}");
+    }
+
+    [Test]
+    public async Task ARouteBuiltAtRunTimeIsNotRecognized()
+    {
+        await AssertSilent(
+            "string route = \"/items/{id}\";\n            app.MapGet(route, Handlers.Act);",
+            "get",
+            "/items/{id}");
+    }
+
+    [Test]
+    public async Task AGroupPrefixBuiltAtRunTimeIsNotRecognized()
+    {
+        await AssertSilent(
+            "string prefix = \"api\";\n            object group = app.MapGroup(prefix);\n            group.MapGet(\"/items/{id}\", Handlers.Act);",
+            "get",
+            "/api/items/{id}");
+    }
+
+    [Test]
+    public async Task ControllerPostWithAClassRouteIsAnEntry()
+    {
+        await AssertController(
+            "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
+            "[Microsoft.AspNetCore.Mvc.HttpPost(\"{id}\")]",
+            "post",
+            "/api/items/{id}",
+            "POST /api/Items/{id}");
+    }
+
+    [Test]
+    public async Task ControllerPutIsAnEntry()
+    {
+        await AssertController(
+            "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
+            "[Microsoft.AspNetCore.Mvc.HttpPut(\"{id}\")]",
+            "put",
+            "/api/items/{id}",
+            "PUT /api/Items/{id}");
+    }
+
+    [Test]
+    public async Task ControllerDeleteWithAnAbsoluteTemplateIsAnEntry()
+    {
+        await AssertController(
+            "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
+            "[Microsoft.AspNetCore.Mvc.HttpDelete(\"~/legacy/items/{id}\")]",
+            "delete",
+            "/legacy/items/{id}",
+            "DELETE /legacy/items/{id}");
+    }
+
+    [Test]
+    public async Task ControllerPatchIsAnEntry()
+    {
+        await AssertController(
+            "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
+            "[Microsoft.AspNetCore.Mvc.HttpPatch(\"{id}\")]",
+            "patch",
+            "/api/items/{id}",
+            "PATCH /api/Items/{id}");
+    }
+
+    private static async Task AssertRoute(string registration, string verb, string route, string expected)
+    {
+        var diagnostics = await Analyze(Stubs + Program(registration), verb, route);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of " + expected + ",");
+    }
+
+    private static async Task AssertSilent(string registration, string verb, string route)
+    {
+        var diagnostics = await Analyze(Stubs + Program(registration), verb, route);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    private static async Task AssertController(
+        string classAttribute,
+        string methodAttribute,
+        string verb,
+        string route,
+        string expected)
+    {
+        var source = ControllerStubs + $$"""
+
+            {{classAttribute}}
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                /// <param name="id">Item number.</param>
+                {{methodAttribute}}
+                public object Act(int id) {
+                    if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                    return id;
+                }
+            }
+            """;
+        var diagnostics = await Analyze(source, verb, route);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of " + expected + ",");
+    }
+
+    private static string Program(string registration)
+    {
+        return """
+
+            public static class Program {
+                public static void Main() {
+                    object app = new object();
+                    REGISTRATION
+                }
+            }
+            """.Replace("REGISTRATION", registration, StringComparison.Ordinal);
+    }
+
+    // The OpenAPI document declares the route's id parameter as 1 through 1000, while the
+    // handler admits 1 through 90, so the route, when recognized, is reported.
+    private static Task<ImmutableArray<Diagnostic>> Analyze(string source, string verb, string route)
+    {
+        var openApi = "{\"openapi\":\"3.0.1\",\"paths\":{\"" + route + "\":{\"" + verb + "\":{\"parameters\":[" +
+            "{\"name\":\"id\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":1000}}]}}}}";
+        return DocumentedValidationSidecar.AnalyzeAsync(
+            source,
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", openApi));
+    }
+}

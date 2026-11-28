@@ -33,7 +33,10 @@ internal sealed class OpenApiDocument
     {
         verb = RepositoryParameterGuard.NotNull(verb, nameof(verb));
         route = RepositoryParameterGuard.NotNull(route, nameof(route));
-        return verb.ToUpperInvariant() + " " + route;
+        // ASP.NET Core matches routes case-insensitively, and [controller] keeps the case
+        // the controller is declared with, so a path that differs only by case is the same
+        // endpoint.
+        return verb.ToUpperInvariant() + " " + route.ToUpperInvariant();
     }
 }
 

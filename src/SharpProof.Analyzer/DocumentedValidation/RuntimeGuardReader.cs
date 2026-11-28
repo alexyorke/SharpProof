@@ -303,7 +303,9 @@ internal static class RuntimeGuardReader
                 return RejectionAtom.TryCanonical(BinaryOperatorKind.Equals, 0, out atom);
         }
 
-        if (invocation.Arguments.Length != 2 || !TryConstant(invocation.Arguments[1].Value, out var constant))
+        // Arguments follow parameter order, and an optional trailing paramName is an
+        // argument too, so only the first two are the subject and the bound.
+        if (invocation.Arguments.Length < 2 || !TryConstant(invocation.Arguments[1].Value, out var constant))
         {
             return false;
         }
