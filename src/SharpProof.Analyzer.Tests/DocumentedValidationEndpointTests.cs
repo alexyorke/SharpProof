@@ -1,0 +1,207 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using NUnit.Framework;
+
+namespace SharpProof.Analyzer.Test;
+
+// FastEndpoints endpoints. The routes come from the endpoint's Configure method, and the
+// request object's properties carry the values the route and body bind. Each property is
+// compared with the OpenAPI parameter of its name.
+[TestFixture]
+public sealed class DocumentedValidationEndpointTests
+{
+    private const string OpenApiRule = "SP0062";
+
+    private const string Stubs = """
+        using System;
+        using System.Threading;
+        using System.Threading.Tasks;
+        using FastEndpoints;
+        namespace FastEndpoints
+        {
+            public enum Http { GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD }
+            public abstract class BaseEndpoint
+            {
+                public virtual void Configure() { }
+                protected void Get(params string[] routePatterns) { }
+                protected void Post(params string[] routePatterns) { }
+                protected void Put(params string[] routePatterns) { }
+                protected void Delete(params string[] routePatterns) { }
+                protected void Patch(params string[] routePatterns) { }
+                protected void Options(params string[] routePatterns) { }
+                protected void Head(params string[] routePatterns) { }
+                public virtual void Verbs(params Http[] methods) { }
+                public virtual void Routes(params string[] patterns) { }
+                public void AddError(string message) { }
+                public void ThrowError(string message, int? statusCode = null) { }
+                public void ThrowIfAnyErrors() { }
+            }
+            public abstract class Endpoint<TRequest, TResponse> : BaseEndpoint
+            {
+                public virtual Task HandleAsync(TRequest req, CancellationToken ct) => Task.CompletedTask;
+            }
+            public abstract class Endpoint<TRequest> : Endpoint<TRequest, object>
+            {
+            }
+            public abstract class EndpointWithoutRequest<TResponse> : BaseEndpoint
+            {
+                public virtual Task HandleAsync(CancellationToken ct) => Task.CompletedTask;
+            }
+        }
+        namespace System.ComponentModel.DataAnnotations
+        {
+            [System.AttributeUsage(System.AttributeTargets.Property)]
+            public sealed class RangeAttribute : System.Attribute
+            {
+                public RangeAttribute(int minimum, int maximum) { }
+            }
+        }
+        """;
+
+    // The request is bounded 1 through 1000 by its annotation, and the handler rejects every
+    // id above 90, so the entry admits 1 through 90.
+    private const string GetItem = """
+        public sealed class GetItemRequest
+        {
+            [System.ComponentModel.DataAnnotations.Range(1, 1000)]
+            public int Id { get; set; }
+        }
+        public sealed class GetItemEndpoint : Endpoint<GetItemRequest>
+        {
+            public override void Configure() { Get("/items/{Id}"); }
+            public override Task HandleAsync(GetItemRequest req, CancellationToken ct)
+            {
+                if (req.Id < 1 || req.Id > 90)
+                {
+                    ThrowError("Id is out of range.", 400);
+                }
+                return Task.CompletedTask;
+            }
+        }
+        """;
+
+    [Test]
+    public async Task RouteParameterIsComparedWithTheGuardedRangeOfItsRequestProperty()
+    {
+        var diagnostics = await Analyze(GetItem, "Id", "get", "/items/{Id}", 1000);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 1000 for 'Id' of GET /items/{Id}, but the HTTP entry admits 1 through 90");
+    }
+
+    [Test]
+    public async Task VerbsAndRoutesTogetherServeEveryCombination()
+    {
+        const string put = """
+            public sealed class PutItemRequest
+            {
+                [System.ComponentModel.DataAnnotations.Range(1, 1000)]
+                public int Id { get; set; }
+            }
+            public sealed class PutItemEndpoint : Endpoint<PutItemRequest>
+            {
+                public override void Configure() { Verbs(Http.PUT); Routes("/items/{Id}"); }
+                public override Task HandleAsync(PutItemRequest req, CancellationToken ct) => Task.CompletedTask;
+            }
+            """;
+        var diagnostics = await Analyze(put, "Id", "put", "/items/{Id}", 500);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 500 for 'Id' of PUT /items/{Id}, but the HTTP entry admits 1 through 1000");
+    }
+
+    [Test]
+    public async Task AValidationErrorRecordedWithoutAnExitLeavesTheRangeUnknown()
+    {
+        const string source = """
+            public sealed class AddErrorRequest
+            {
+                [System.ComponentModel.DataAnnotations.Range(1, 1000)]
+                public int Id { get; set; }
+            }
+            public sealed class AddErrorEndpoint : Endpoint<AddErrorRequest>
+            {
+                public override void Configure() { Get("/items/{Id}"); }
+                public override Task HandleAsync(AddErrorRequest req, CancellationToken ct)
+                {
+                    if (req.Id < 1)
+                    {
+                        AddError("Id is out of range.");
+                    }
+                    ThrowIfAnyErrors();
+                    return Task.CompletedTask;
+                }
+            }
+            """;
+        var diagnostics = await Analyze(source, "Id", "get", "/items/{Id}", 500);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task ANestedExitThatIsNotAnErrorLeavesTheRangeUnknown()
+    {
+        const string source = """
+            public sealed class EarlyExitRequest
+            {
+                [System.ComponentModel.DataAnnotations.Range(1, 1000)]
+                public int Id { get; set; }
+            }
+            public sealed class EarlyExitEndpoint : Endpoint<EarlyExitRequest>
+            {
+                public override void Configure() { Get("/items/{Id}"); }
+                public override Task HandleAsync(EarlyExitRequest req, CancellationToken ct)
+                {
+                    if (req.Id > 90)
+                    {
+                        return Task.CompletedTask;
+                    }
+                    return Task.CompletedTask;
+                }
+            }
+            """;
+        var diagnostics = await Analyze(source, "Id", "get", "/items/{Id}", 500);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task AnEndpointWithoutARequestHasNoPropertiesToCompare()
+    {
+        const string source = """
+            public sealed class PingEndpoint : EndpointWithoutRequest<object>
+            {
+                public override void Configure() { Get("/items/{Id}"); }
+                public override Task HandleAsync(CancellationToken ct) => Task.CompletedTask;
+            }
+            """;
+        var diagnostics = await Analyze(source, "Id", "get", "/items/{Id}", 500);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task APropertyTheDocumentDoesNotDeclareIsNotCompared()
+    {
+        var diagnostics = await Analyze(GetItem, "Other", "get", "/items/{Id}", 1000);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    private static Task<ImmutableArray<Diagnostic>> Analyze(
+        string endpoint,
+        string parameter,
+        string verb,
+        string route,
+        int maximum)
+    {
+        return DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + endpoint,
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", OpenApi(verb, route, parameter, maximum)));
+    }
+
+    private static string OpenApi(string verb, string route, string parameter, int maximum)
+    {
+        return "{\"openapi\":\"3.0.1\",\"paths\":{\"" + route + "\":{\"" + verb + "\":{\"parameters\":[" +
+            "{\"name\":\"" + parameter + "\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":" +
+            maximum.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}]}}}}";
+    }
+}

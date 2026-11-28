@@ -75,6 +75,21 @@ internal static class HttpEntryCatalog
                     Add(routes, method, route);
                 }
             }
+
+            foreach (var declaration in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+            {
+                if (model.GetDeclaredSymbol(declaration, cancellationToken) is not { } endpoint ||
+                    !IsEndpointClass(endpoint) ||
+                    endpoint.GetMembers("HandleAsync").OfType<IMethodSymbol>().FirstOrDefault(IsEndpointHandler) is not { } handler)
+                {
+                    continue;
+                }
+
+                foreach (var route in FastEndpointRoutes(model, declaration, cancellationToken))
+                {
+                    Add(routes, handler, route);
+                }
+            }
         }
 
         return routes.ToImmutable();
@@ -463,6 +478,126 @@ internal static class HttpEntryCatalog
         }
 
         return null;
+    }
+
+    // A FastEndpoints endpoint derives from one of its endpoint base classes. Its HandleAsync
+    // override is the handler its routes serve.
+    internal static bool IsEndpointClass(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        for (var current = type.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.Name is "Endpoint" or "EndpointWithoutRequest" &&
+                NamespaceNames.Of(current.ContainingNamespace).StartsWith("FastEndpoints", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool IsEndpointHandler(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return method.Name == "HandleAsync" &&
+            !method.IsStatic &&
+            method.ContainingType is { } type &&
+            IsEndpointClass(type);
+    }
+
+    // The routes an endpoint's Configure method declares with the FastEndpoints helpers: a
+    // verb helper with its patterns, or Verbs and Routes together, which serve every
+    // combination. A route the configuration builds at run time is not read.
+    private static ImmutableArray<HttpEntryRoute> FastEndpointRoutes(
+        SemanticModel model,
+        ClassDeclarationSyntax declaration,
+        CancellationToken cancellationToken)
+    {
+        var configure = declaration.Members.OfType<MethodDeclarationSyntax>()
+            .FirstOrDefault(static method => method.Identifier.ValueText == "Configure" && method.ParameterList.Parameters.Count == 0);
+        if (configure is null)
+        {
+            return ImmutableArray<HttpEntryRoute>.Empty;
+        }
+
+        var routes = ImmutableArray.CreateBuilder<HttpEntryRoute>();
+        var verbs = ImmutableArray.CreateBuilder<string>();
+        var patterns = ImmutableArray.CreateBuilder<string>();
+        foreach (var invocation in configure.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol method ||
+                !IsFastEndpointsMethod(method))
+            {
+                continue;
+            }
+
+            var arguments = invocation.ArgumentList.Arguments;
+            switch (method.Name)
+            {
+                case "Get" or "Post" or "Put" or "Delete" or "Patch" or "Options" or "Head":
+                    foreach (var argument in arguments)
+                    {
+                        if (model.GetConstantValue(argument.Expression, cancellationToken).Value is string routePattern)
+                        {
+                            routes.Add(new HttpEntryRoute(method.Name.ToUpperInvariant(), NormalizeRoute(routePattern)));
+                        }
+                    }
+
+                    break;
+
+                case "Verbs":
+                    foreach (var argument in arguments)
+                    {
+                        if (VerbName(model, argument.Expression, cancellationToken) is { } verb)
+                        {
+                            verbs.Add(verb);
+                        }
+                    }
+
+                    break;
+
+                case "Routes":
+                    foreach (var argument in arguments)
+                    {
+                        if (model.GetConstantValue(argument.Expression, cancellationToken).Value is string pattern)
+                        {
+                            patterns.Add(pattern);
+                        }
+                    }
+
+                    break;
+            }
+        }
+
+        foreach (var verb in verbs)
+        {
+            foreach (var pattern in patterns)
+            {
+                routes.Add(new HttpEntryRoute(verb, NormalizeRoute(pattern)));
+            }
+        }
+
+        return routes.ToImmutable();
+    }
+
+    // A verb given as a string, or as a member of the Http enum.
+    private static string? VerbName(SemanticModel model, ExpressionSyntax expression, CancellationToken cancellationToken)
+    {
+        if (model.GetConstantValue(expression, cancellationToken).Value is string text)
+        {
+            return text.ToUpperInvariant();
+        }
+
+        return model.GetSymbolInfo(expression, cancellationToken).Symbol is IFieldSymbol field
+            ? field.Name.ToUpperInvariant()
+            : null;
+    }
+
+    private static bool IsFastEndpointsMethod(IMethodSymbol method)
+    {
+        return method.ContainingType is { } type &&
+            NamespaceNames.Of(type.ContainingNamespace).StartsWith("FastEndpoints", StringComparison.Ordinal);
     }
 
     private static string? ControllerVerb(INamedTypeSymbol? attributeClass)

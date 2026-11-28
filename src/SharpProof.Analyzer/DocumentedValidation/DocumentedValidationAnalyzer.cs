@@ -52,8 +52,23 @@ internal static class DocumentedValidationAnalyzer
             var root = tree.GetRoot(cancellationToken);
             foreach (var declaration in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
             {
-                if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method ||
-                    !IsCandidate(method))
+                if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method)
+                {
+                    continue;
+                }
+
+                // An endpoint's handler overrides a framework method, so it is not an ordinary candidate.
+                if (HttpEntryCatalog.IsEndpointHandler(method))
+                {
+                    if (entries.TryGetValue(method, out var endpointRoutes))
+                    {
+                        AnalyzeEndpointHandler(compilation, method, endpointRoutes, openApi, context.ReportDiagnostic, cancellationToken);
+                    }
+
+                    continue;
+                }
+
+                if (!IsCandidate(method))
                 {
                     continue;
                 }
@@ -110,6 +125,69 @@ internal static class DocumentedValidationAnalyzer
         }
     }
 
+    // An endpoint's request object carries the values its route and body bind, so each of its
+    // properties is compared with the OpenAPI parameter of the same name. The property's
+    // DataAnnotations and the runtime checks the handler makes on it are its evidence.
+    private static void AnalyzeEndpointHandler(
+        Compilation compilation,
+        IMethodSymbol handler,
+        ImmutableArray<HttpEntryRoute> routes,
+        OpenApiDocument? openApi,
+        Action<Diagnostic> report,
+        CancellationToken cancellationToken)
+    {
+        if (openApi is null)
+        {
+            return;
+        }
+
+        var request = handler.Parameters.FirstOrDefault(static parameter => !IsCancellationToken(parameter.Type));
+        if (request is null)
+        {
+            return;
+        }
+
+        var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken, request);
+        foreach (var property in RequestProperties(request.Type))
+        {
+            var runtime = guards.TryGetValue(property, out var guard) ? guard : DeclaredValidation.None;
+            var evidence = runtime.And(HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: true));
+            CompareOpenApi(
+                property.Name,
+                property.Type,
+                routes,
+                ImmutableArray<DocumentedClaim>.Empty,
+                evidence,
+                openApi,
+                FirstLocation(property.Locations),
+                report);
+        }
+    }
+
+    // The public instance properties a request type declares, its base types included.
+    private static ImmutableArray<IPropertySymbol> RequestProperties(ITypeSymbol type)
+    {
+        var properties = ImmutableArray.CreateBuilder<IPropertySymbol>();
+        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (!member.IsStatic && !member.IsIndexer && member.DeclaredAccessibility == Accessibility.Public)
+                {
+                    properties.Add(member);
+                }
+            }
+        }
+
+        return properties.ToImmutable();
+    }
+
+    private static bool IsCancellationToken(ITypeSymbol type)
+    {
+        return type is INamedTypeSymbol { Name: "CancellationToken" } &&
+            NamespaceNames.Of(type.ContainingNamespace) == "System.Threading";
+    }
+
     // A lambda handler has no XML documentation or contract, so only what it enforces at
     // runtime and what its parameters declare are compared with the OpenAPI document.
     private static void AnalyzeHandlerLambda(
@@ -138,7 +216,8 @@ internal static class DocumentedValidationAnalyzer
                 .And(HttpEntryCatalog.DeclaredFrameworkValidation(parameter))
                 .And(HttpEntryCatalog.IsRequestBound(parameter) ? RequiredFact : DeclaredValidation.None);
             CompareOpenApi(
-                parameter,
+                parameter.Name,
+                parameter.Type,
                 routes,
                 ImmutableArray<DocumentedClaim>.Empty,
                 evidence,
@@ -298,7 +377,7 @@ internal static class DocumentedValidationAnalyzer
                 ReportUndocumented(parameter, parameterClaims, bounds, location, report);
                 if (openApi is not null)
                 {
-                    CompareOpenApi(parameter, routes, parameterClaims, evidence, openApi, location, report);
+                    CompareOpenApi(parameter.Name, parameter.Type, routes, parameterClaims, evidence, openApi, location, report);
                 }
             }
             else
@@ -502,7 +581,8 @@ internal static class DocumentedValidationAnalyzer
     // Compares the OpenAPI constraints for each route the handler serves with the
     // runtime evidence and with the documented claims.
     private static void CompareOpenApi(
-        IParameterSymbol parameter,
+        string parameterName,
+        ITypeSymbol parameterType,
         ImmutableArray<HttpEntryRoute> routes,
         ImmutableArray<DocumentedClaim> claims,
         DeclaredValidation evidence,
@@ -510,7 +590,7 @@ internal static class DocumentedValidationAnalyzer
         Location location,
         Action<Diagnostic> report)
     {
-        foreach (var (route, declaration) in DeclaredSchemas(routes, openApi, parameter.Name))
+        foreach (var (route, declaration) in DeclaredSchemas(routes, openApi, parameterName))
         {
             var schema = declaration.Schema;
             if (schema.Unknown)
@@ -521,8 +601,8 @@ internal static class DocumentedValidationAnalyzer
             // A versioned API has one document per version, and a finding names the one it is about.
             var source = openApi.DocumentCount > 1 ? " in " + declaration.Document : string.Empty;
             var operation = route.Verb + " " + route.Route;
-            var name = parameter.Name;
-            if (IntegralDomain.TryGet(parameter.Type, out var minimum, out var maximum))
+            var name = parameterName;
+            if (IntegralDomain.TryGet(parameterType, out var minimum, out var maximum))
             {
                 var declaredLower = Math.Max(schema.Minimum ?? minimum, minimum);
                 var declaredUpper = Math.Min(schema.Maximum ?? maximum, maximum);
@@ -549,7 +629,7 @@ internal static class DocumentedValidationAnalyzer
                 }
             }
 
-            if (schema.Nullable && parameter.Type.IsReferenceType)
+            if (schema.Nullable && parameterType.IsReferenceType)
             {
                 if (!evidence.Unknown && evidence.NonNull)
                 {

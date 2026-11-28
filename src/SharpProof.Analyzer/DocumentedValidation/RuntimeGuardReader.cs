@@ -28,7 +28,7 @@ internal readonly record struct RejectionAtom(RejectionKind Kind, long Constant)
         };
     }
 
-    // The values this rejection lets through, as a fact on the parameter.
+    // The values this rejection lets through, as a fact on the subject.
     // Rejecting "!= c" accepts exactly c. Rejecting "== c" leaves every other
     // value, which is not an interval, so it is Unknown.
     internal DeclaredValidation Accepted()
@@ -77,10 +77,10 @@ internal readonly record struct RejectionAtom(RejectionKind Kind, long Constant)
 
 // Reads the validation a method body performs at entry: the leading statements
 // that reject some inputs before any other work. Each rejection is a condition
-// that throws, returns a validation result, or calls an ArgumentException
-// ThrowIf method. A rejection whose meaning is not one canonical comparison on
-// a single parameter leaves each parameter it mentions Unknown, and so does any
-// later rejection that mentions a parameter, since this reader stops at the
+// that throws, returns a validation result, calls an ArgumentException ThrowIf
+// method, or calls a FastEndpoints ThrowError. A rejection whose meaning is not one
+// canonical comparison on a single subject leaves each subject it mentions Unknown,
+// and so does any later statement that exits the body, since this reader stops at the
 // first statement it does not understand.
 internal static class RuntimeGuardReader
 {
@@ -102,38 +102,60 @@ internal static class RuntimeGuardReader
             "ThrowIfEqual",
             "ThrowIfNotEqual");
 
-    // The validation each parameter is known to be subject to at runtime.
-    // Parameters the body never rejects are absent and have no runtime facts.
-    internal static ImmutableDictionary<IParameterSymbol, DeclaredValidation> Read(
+    // The validation each subject is known to be subject to at runtime. A subject is a
+    // parameter, or a property of the request parameter when one is given, since an
+    // endpoint's request object carries its validated values. Subjects the body never
+    // rejects are absent and have no runtime facts.
+    internal static ImmutableDictionary<ISymbol, DeclaredValidation> Read(
         Compilation compilation,
         IMethodSymbol method,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IParameterSymbol? request = null)
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        var facts = ImmutableDictionary.CreateBuilder<IParameterSymbol, DeclaredValidation>(SymbolEqualityComparer.Default);
+        var context = new Context(
+            method.Parameters
+                .Where(static parameter => parameter.RefKind == RefKind.None)
+                .ToImmutableHashSet<IParameterSymbol>(SymbolEqualityComparer.Default),
+            request);
         var block = BodyOperation(compilation, method, cancellationToken);
         if (block is null)
         {
-            return facts.ToImmutable();
+            return context.Facts.ToImmutable();
         }
 
-        var parameters = method.Parameters
-            .Where(static parameter => parameter.RefKind == RefKind.None)
-            .ToImmutableHashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
         var statements = block.Operations;
         var index = 0;
-        while (index < statements.Length && TryReadRejection(statements[index], parameters, facts))
+        while (index < statements.Length && TryReadRejection(statements[index], context))
         {
             index++;
         }
 
         for (var late = index; late < statements.Length; late++)
         {
-            MarkLateRejections(statements[late], parameters, facts);
+            MarkLateRejections(statements[late], context);
         }
 
-        return facts.ToImmutable();
+        return context.Facts.ToImmutable();
+    }
+
+    // What one read of a body knows: the parameters it tracks, the request parameter whose
+    // properties it tracks, and the facts established so far.
+    private sealed class Context
+    {
+        public Context(ImmutableHashSet<IParameterSymbol> parameters, IParameterSymbol? request)
+        {
+            Parameters = RepositoryParameterGuard.NotNull(parameters, nameof(parameters));
+            Request = request;
+            Facts = ImmutableDictionary.CreateBuilder<ISymbol, DeclaredValidation>(SymbolEqualityComparer.Default);
+        }
+
+        public ImmutableHashSet<IParameterSymbol> Parameters { get; }
+
+        public IParameterSymbol? Request { get; }
+
+        public ImmutableDictionary<ISymbol, DeclaredValidation>.Builder Facts { get; }
     }
 
     private static IBlockOperation? BodyOperation(
@@ -167,41 +189,39 @@ internal static class RuntimeGuardReader
 
     // Returns false when the statement is not a rejection, which ends the
     // leading run. A rejection that is not understood still counts as one, so
-    // the reader continues past it with its parameters marked Unknown.
-    private static bool TryReadRejection(
-        IOperation statement,
-        ImmutableHashSet<IParameterSymbol> parameters,
-        ImmutableDictionary<IParameterSymbol, DeclaredValidation>.Builder facts)
+    // the reader continues past it with its subjects marked Unknown.
+    private static bool TryReadRejection(IOperation statement, Context context)
     {
         switch (Strip(statement))
         {
             case IConditionalOperation { WhenFalse: null } conditional when RejectsOnEntry(conditional.WhenTrue):
                 foreach (var disjunct in Disjuncts(conditional.Condition))
                 {
-                    ReadDisjunct(disjunct, parameters, facts);
+                    ReadDisjunct(disjunct, context);
                 }
 
                 return true;
 
             case IExpressionStatementOperation { Operation: IInvocationOperation invocation }
                 when IsThrowIf(invocation):
-                if (TryReadThrowIf(invocation, out var subject, out var atom) && subject is not null && TypeFits(subject, atom))
+                if (TryReadThrowIf(invocation, context, out var subject, out var atom) && subject is not null && TypeFits(subject, atom))
                 {
-                    Accept(facts, subject, atom.Accepted());
+                    Accept(context, subject, atom.Accepted());
                 }
                 else
                 {
-                    MarkMentioned(invocation, parameters, facts);
+                    MarkMentioned(invocation, context);
                 }
 
                 return true;
 
             case IThrowOperation:
+            case IExpressionStatementOperation { Operation: IInvocationOperation } when IsFastEndpointsThrow(Strip(statement)):
                 // An unconditional throw ends the body, so nothing about any
                 // parameter is established by a guard here.
-                foreach (var parameter in parameters)
+                foreach (var parameter in context.Parameters)
                 {
-                    Accept(facts, parameter, DeclaredValidation.Opaque);
+                    Accept(context, parameter, DeclaredValidation.Opaque);
                 }
 
                 return true;
@@ -211,71 +231,95 @@ internal static class RuntimeGuardReader
         }
     }
 
-    private static void ReadDisjunct(
-        IOperation disjunct,
-        ImmutableHashSet<IParameterSymbol> parameters,
-        ImmutableDictionary<IParameterSymbol, DeclaredValidation>.Builder facts)
+    private static void ReadDisjunct(IOperation disjunct, Context context)
     {
-        var mentioned = ParametersMentioned(disjunct, parameters);
+        var mentioned = SubjectsMentioned(disjunct, context);
         if (mentioned.IsEmpty)
         {
-            // A rejection on a value that is no parameter, such as a field, does
-            // not restrict any parameter's entry value.
+            // A rejection on a value that is no tracked subject, such as a field, does
+            // not restrict any subject's entry value.
             return;
         }
 
         if (mentioned.Length == 1 &&
-            TryRead(disjunct, out var subject, out var atom) &&
+            TryRead(disjunct, context, out var subject, out var atom) &&
             subject is not null &&
             SymbolEqualityComparer.Default.Equals(subject, mentioned[0]) &&
             TypeFits(subject, atom))
         {
-            Accept(facts, subject, atom.Accepted());
+            Accept(context, subject, atom.Accepted());
             return;
         }
 
-        foreach (var parameter in mentioned)
+        foreach (var mentionedSubject in mentioned)
         {
-            Accept(facts, parameter, DeclaredValidation.Opaque);
+            Accept(context, mentionedSubject, DeclaredValidation.Opaque);
         }
     }
 
-    private static void MarkLateRejections(
-        IOperation statement,
-        ImmutableHashSet<IParameterSymbol> parameters,
-        ImmutableDictionary<IParameterSymbol, DeclaredValidation>.Builder facts)
+    private static void MarkLateRejections(IOperation statement, Context context)
     {
-        if (ContainsRejection(statement))
+        if (ContainsRejection(statement, top: true))
         {
-            MarkMentioned(statement, parameters, facts);
+            MarkMentioned(statement, context);
         }
     }
 
-    private static void MarkMentioned(
-        IOperation operation,
-        ImmutableHashSet<IParameterSymbol> parameters,
-        ImmutableDictionary<IParameterSymbol, DeclaredValidation>.Builder facts)
+    private static void MarkMentioned(IOperation operation, Context context)
     {
-        foreach (var parameter in ParametersMentioned(operation, parameters))
+        foreach (var subject in SubjectsMentioned(operation, context))
         {
-            Accept(facts, parameter, DeclaredValidation.Opaque);
+            Accept(context, subject, DeclaredValidation.Opaque);
         }
     }
 
-    private static void Accept(
-        ImmutableDictionary<IParameterSymbol, DeclaredValidation>.Builder facts,
-        IParameterSymbol parameter,
-        DeclaredValidation fact)
+    private static void Accept(Context context, ISymbol subject, DeclaredValidation fact)
     {
-        var current = facts.TryGetValue(parameter, out var existing) ? existing : DeclaredValidation.None;
-        facts[parameter] = current.And(fact);
+        var current = context.Facts.TryGetValue(subject, out var existing) ? existing : DeclaredValidation.None;
+        context.Facts[subject] = current.And(fact);
     }
 
-    private static bool TypeFits(IParameterSymbol parameter, RejectionAtom atom)
+    private static bool TypeFits(ISymbol subject, RejectionAtom atom)
     {
+        var type = SubjectType(subject);
+        if (type is null)
+        {
+            return false;
+        }
+
         return atom.Kind is RejectionKind.Null or RejectionKind.NotNull
-            ? parameter.Type.IsReferenceType
-            : IntegralDomain.TryGet(parameter.Type, out _, out _);
+            ? type.IsReferenceType
+            : IntegralDomain.TryGet(type, out _, out _);
+    }
+
+    private static ITypeSymbol? SubjectType(ISymbol subject)
+    {
+        return subject switch
+        {
+            IParameterSymbol parameter => parameter.Type,
+            IPropertySymbol property => property.Type,
+            _ => null
+        };
+    }
+
+    // The subject an operation reads: a tracked parameter, or a property of the request
+    // parameter. A property read stops the walk, so the request itself is not a subject.
+    private static ISymbol? SubjectOf(IOperation operation, Context context)
+    {
+        switch (Strip(operation))
+        {
+            case IParameterReferenceOperation reference when context.Parameters.Contains(reference.Parameter):
+                return reference.Parameter;
+
+            case IPropertyReferenceOperation { Instance: { } instance, Property: var property }
+                when context.Request is not null &&
+                    Strip(instance) is IParameterReferenceOperation owner &&
+                    SymbolEqualityComparer.Default.Equals(owner.Parameter, context.Request):
+                return property;
+
+            default:
+                return null;
+        }
     }
 
     private static bool IsThrowIf(IInvocationOperation invocation)
@@ -285,20 +329,44 @@ internal static class RuntimeGuardReader
             ThrowIfMethods.Contains(invocation.TargetMethod.Name);
     }
 
+    // The FastEndpoints calls that record or raise a validation error on the endpoint.
+    private static bool IsFastEndpointsThrow(IOperation operation)
+    {
+        return operation is IExpressionStatementOperation { Operation: IInvocationOperation invocation } &&
+            IsFastEndpoints(invocation) &&
+            invocation.TargetMethod.Name == "ThrowError";
+    }
+
+    private static bool IsFastEndpointsError(IInvocationOperation invocation)
+    {
+        return IsFastEndpoints(invocation) &&
+            invocation.TargetMethod.Name is "ThrowError" or "AddError" or "ThrowIfAnyErrors";
+    }
+
+    private static bool IsFastEndpoints(IInvocationOperation invocation)
+    {
+        return NamespaceNames.Of(invocation.TargetMethod.ContainingNamespace).StartsWith("FastEndpoints", StringComparison.Ordinal);
+    }
+
     private static bool TryReadThrowIf(
         IInvocationOperation invocation,
-        out IParameterSymbol? subject,
+        Context context,
+        out ISymbol? subject,
         out RejectionAtom atom)
     {
         subject = null;
         atom = default;
-        if (invocation.Arguments.IsDefaultOrEmpty ||
-            Strip(invocation.Arguments[0].Value) is not IParameterReferenceOperation value)
+        if (invocation.Arguments.IsDefaultOrEmpty)
         {
             return false;
         }
 
-        subject = value.Parameter;
+        subject = SubjectOf(invocation.Arguments[0].Value, context);
+        if (subject is null)
+        {
+            return false;
+        }
+
         var name = invocation.TargetMethod.Name;
         switch (name)
         {
@@ -332,17 +400,17 @@ internal static class RuntimeGuardReader
         return RejectionAtom.TryCanonical(kind, constant, out atom);
     }
 
-    // Reads one rejecting disjunct as a single canonical comparison on a
-    // parameter. Anything else, such as a conjunction, a call, or a member access
-    // on the parameter, is not a canonical rejection.
-    private static bool TryRead(IOperation operation, out IParameterSymbol? subject, out RejectionAtom atom)
+    // Reads one rejecting disjunct as a single canonical comparison on a subject.
+    // Anything else, such as a conjunction, a call, or a member access on the subject,
+    // is not a canonical rejection.
+    private static bool TryRead(IOperation operation, Context context, out ISymbol? subject, out RejectionAtom atom)
     {
         subject = null;
         atom = default;
         switch (Strip(operation))
         {
             case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:
-                if (!TryRead(negation.Operand, out subject, out var inner))
+                if (!TryRead(negation.Operand, context, out subject, out var inner))
                 {
                     return false;
                 }
@@ -351,26 +419,26 @@ internal static class RuntimeGuardReader
                 return true;
 
             case IIsPatternOperation { Pattern: IConstantPatternOperation constant } isNull
-                when Parameter(isNull.Value) is { } nullSubject && IsNullLiteral(constant.Value):
+                when SubjectOf(isNull.Value, context) is { } nullSubject && IsNullLiteral(constant.Value):
                 subject = nullSubject;
                 atom = new(RejectionKind.Null, 0);
                 return true;
 
             case IIsPatternOperation { Pattern: INegatedPatternOperation { Pattern: IConstantPatternOperation constant } } isNotNull
-                when Parameter(isNotNull.Value) is { } notNullSubject && IsNullLiteral(constant.Value):
+                when SubjectOf(isNotNull.Value, context) is { } notNullSubject && IsNullLiteral(constant.Value):
                 subject = notNullSubject;
                 atom = new(RejectionKind.NotNull, 0);
                 return true;
 
             case IBinaryOperation comparison:
-                return TryReadComparison(comparison, out subject, out atom);
+                return TryReadComparison(comparison, context, out subject, out atom);
 
             default:
                 return false;
         }
     }
 
-    private static bool TryReadComparison(IBinaryOperation comparison, out IParameterSymbol? subject, out RejectionAtom atom)
+    private static bool TryReadComparison(IBinaryOperation comparison, Context context, out ISymbol? subject, out RejectionAtom atom)
     {
         subject = null;
         atom = default;
@@ -378,15 +446,15 @@ internal static class RuntimeGuardReader
         var right = Strip(comparison.RightOperand);
         IOperation other;
         bool subjectOnLeft;
-        if (left is IParameterReferenceOperation leftParameter)
+        if (SubjectOf(left, context) is { } leftSubject)
         {
-            subject = leftParameter.Parameter;
+            subject = leftSubject;
             other = right;
             subjectOnLeft = true;
         }
-        else if (right is IParameterReferenceOperation rightParameter)
+        else if (SubjectOf(right, context) is { } rightSubject)
         {
-            subject = rightParameter.Parameter;
+            subject = rightSubject;
             other = left;
             subjectOnLeft = false;
         }
@@ -450,8 +518,9 @@ internal static class RuntimeGuardReader
         builder.Add(stripped);
     }
 
-    // A branch that rejects: a block of one such statement, a throw, or a return
-    // of a validation result.
+    // A branch that rejects on entry: a block of one such statement, a throw, a return
+    // of a validation result, or a FastEndpoints ThrowError. A return of any other value
+    // changes the result rather than rejecting the input, so it is not a rejection.
     private static bool RejectsOnEntry(IOperation branch)
     {
         switch (Strip(branch))
@@ -462,6 +531,8 @@ internal static class RuntimeGuardReader
                 return true;
             case IReturnOperation { ReturnedValue: { } value }:
                 return IsValidationResult(value);
+            case IExpressionStatementOperation { Operation: IInvocationOperation }:
+                return IsFastEndpointsThrow(Strip(branch));
             default:
                 return false;
         }
@@ -474,21 +545,27 @@ internal static class RuntimeGuardReader
             NamespaceNames.Of(invocation.TargetMethod.ContainingNamespace).StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal);
     }
 
-    private static bool ContainsRejection(IOperation operation)
+    // Whether a statement exits the body or raises an error anywhere inside it. The
+    // statement that is the body's own result is not a rejection; an exit nested inside a
+    // statement is, because it changes what the caller receives for some inputs.
+    private static bool ContainsRejection(IOperation operation, bool top)
     {
         switch (Strip(operation))
         {
+            case IAnonymousFunctionOperation:
+                return false;
             case IThrowOperation:
                 return true;
-            case IReturnOperation { ReturnedValue: { } value } when IsValidationResult(value):
+            case IReturnOperation returned when !top || (returned.ReturnedValue is { } value && IsValidationResult(value)):
                 return true;
-            case IExpressionStatementOperation { Operation: IInvocationOperation invocation } when IsThrowIf(invocation):
+            case IExpressionStatementOperation { Operation: IInvocationOperation invocation }
+                when IsThrowIf(invocation) || IsFastEndpointsError(invocation):
                 return true;
         }
 
         foreach (var child in operation.ChildOperations)
         {
-            if (ContainsRejection(child))
+            if (ContainsRejection(child, top: false))
             {
                 return true;
             }
@@ -497,34 +574,25 @@ internal static class RuntimeGuardReader
         return false;
     }
 
-    private static ImmutableArray<IParameterSymbol> ParametersMentioned(
-        IOperation operation,
-        ImmutableHashSet<IParameterSymbol> parameters)
+    private static ImmutableArray<ISymbol> SubjectsMentioned(IOperation operation, Context context)
     {
-        var builder = ImmutableArray.CreateBuilder<IParameterSymbol>();
-        CollectParameters(operation, parameters, builder);
-        return builder.ToImmutable().Distinct<IParameterSymbol>(SymbolEqualityComparer.Default).ToImmutableArray();
+        var builder = ImmutableArray.CreateBuilder<ISymbol>();
+        CollectSubjects(operation, context, builder);
+        return builder.ToImmutable().Distinct<ISymbol>(SymbolEqualityComparer.Default).ToImmutableArray();
     }
 
-    private static void CollectParameters(
-        IOperation operation,
-        ImmutableHashSet<IParameterSymbol> parameters,
-        ImmutableArray<IParameterSymbol>.Builder builder)
+    private static void CollectSubjects(IOperation operation, Context context, ImmutableArray<ISymbol>.Builder builder)
     {
-        if (operation is IParameterReferenceOperation reference && parameters.Contains(reference.Parameter))
+        if (SubjectOf(operation, context) is { } subject)
         {
-            builder.Add(reference.Parameter);
+            builder.Add(subject);
+            return;
         }
 
         foreach (var child in operation.ChildOperations)
         {
-            CollectParameters(child, parameters, builder);
+            CollectSubjects(child, context, builder);
         }
-    }
-
-    private static IParameterSymbol? Parameter(IOperation operation)
-    {
-        return Strip(operation) is IParameterReferenceOperation reference ? reference.Parameter : null;
     }
 
     private static bool IsNullLiteral(IOperation operation)
