@@ -480,6 +480,29 @@ internal static class HttpEntryCatalog
         return null;
     }
 
+    // A parameter a handler binds from the request body: a class that is not a framework type and
+    // is not bound from a route, query, header, form, or service.
+    internal static bool IsBodyParameter(IParameterSymbol parameter)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        if (parameter.RefKind != RefKind.None ||
+            parameter.Type is not INamedTypeSymbol { TypeKind: TypeKind.Class } type ||
+            IsFrameworkNamespace(NamespaceNames.Of(type.ContainingNamespace)))
+        {
+            return false;
+        }
+
+        return !parameter.GetAttributes().Any(static attribute =>
+            attribute.AttributeClass?.Name is "FromServicesAttribute" or "FromKeyedServicesAttribute" or "FromRouteAttribute" or
+                "FromQueryAttribute" or "FromHeaderAttribute" or "FromFormAttribute" or "AsParametersAttribute");
+    }
+
+    private static bool IsFrameworkNamespace(string name)
+    {
+        return name == "System" || name.StartsWith("System.", StringComparison.Ordinal) ||
+            name == "Microsoft" || name.StartsWith("Microsoft.", StringComparison.Ordinal);
+    }
+
     // A FastEndpoints endpoint derives from one of its endpoint base classes. Its HandleAsync
     // override is the handler its routes serve.
     internal static bool IsEndpointClass(INamedTypeSymbol type)

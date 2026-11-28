@@ -164,6 +164,41 @@ public sealed class DocumentedValidationEndpointTests
     }
 
     [Test]
+    public async Task APostEndpointsBodyPropertyIsComparedWithItsRequestBody()
+    {
+        const string post = """
+            public sealed class CreateItemRequest
+            {
+                [System.ComponentModel.DataAnnotations.Range(1, 50)]
+                public int Quantity { get; set; }
+            }
+            public sealed class CreateItemEndpoint : Endpoint<CreateItemRequest>
+            {
+                public override void Configure() { Post("/items"); }
+                public override Task HandleAsync(CreateItemRequest req, CancellationToken ct)
+                {
+                    if (req.Quantity < 1 || req.Quantity > 40)
+                    {
+                        ThrowError("Quantity is out of range.", 400);
+                    }
+                    return Task.CompletedTask;
+                }
+            }
+            """;
+        const string openApi = """
+            {"openapi":"3.0.1","paths":{"/items":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CreateItem"}}}}}}},"components":{"schemas":{"CreateItem":{"type":"object","properties":{"quantity":{"type":"integer","minimum":1,"maximum":100}}}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + post,
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", openApi));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 40");
+    }
+
+    [Test]
     public async Task AnEndpointWithoutARequestHasNoPropertiesToCompare()
     {
         const string source = """

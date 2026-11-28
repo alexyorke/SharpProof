@@ -111,6 +111,31 @@ public sealed class DocumentedValidationParserTests
         Assert.That(missing.Unknown, Is.True);
     }
 
+    [Test]
+    public void RequestBodyPropertiesAreReadThroughLocalReferencesOnly()
+    {
+        const string json = """
+            {"openapi":"3.0.1","paths":{
+              "/items":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Item"}}}}}},
+              "/other":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"https://example.com/Other.json"}}}}}},
+              "/inline":{"put":{"requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"size":{"type":"integer","maximum":9}}}}}}}}},
+              "components":{"schemas":{"Item":{"type":"object","properties":{"count":{"type":"integer","minimum":1,"maximum":5},"nested":{"$ref":"#/components/schemas/Other"}}}}}}
+            """;
+        var document = OpenApiDocumentReader.Find(
+            ImmutableArray.Create<AdditionalText>(DocumentedValidationSidecar.Named("openapi.json", json)),
+            TestContext.CurrentContext.CancellationToken);
+        Assert.That(document, Is.Not.Null);
+
+        var count = document!.RequestBodySchemas("POST", "/items", "count");
+        Assert.That(count, Has.Length.EqualTo(1));
+        Assert.That(count[0].Schema.Maximum, Is.EqualTo(5));
+        Assert.That(count[0].RequestBody, Is.True);
+        Assert.That(document.RequestBodySchemas("POST", "/items", "nested")[0].Schema.Unknown, Is.True);
+        Assert.That(document.RequestBodySchemas("POST", "/other", "anything"), Is.Empty);
+        Assert.That(document.RequestBodySchemas("PUT", "/inline", "size")[0].Schema.Maximum, Is.EqualTo(9));
+        Assert.That(document.ParameterSchemas("POST", "/items", "count"), Is.Empty);
+    }
+
     private static void Known(OpenApiDocument document, string name, long? minimum, long? maximum)
     {
         Assert.That(document.TryGetParameter("GET", "/p", name, out var schema), Is.True, name);

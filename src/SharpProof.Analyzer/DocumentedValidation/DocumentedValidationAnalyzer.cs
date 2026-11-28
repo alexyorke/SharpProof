@@ -147,8 +147,24 @@ internal static class DocumentedValidationAnalyzer
             return;
         }
 
-        var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken, request);
-        foreach (var property in RequestProperties(request.Type))
+        CompareObjectProperties(compilation, handler, request, routes, openApi, report, cancellationToken);
+    }
+
+    // The properties of an object a handler binds from the request, such as an endpoint's
+    // request or a body parameter. Each is compared with the OpenAPI parameter or request body
+    // property of its name, with the DataAnnotations it declares and the runtime checks the
+    // handler makes on it.
+    private static void CompareObjectProperties(
+        Compilation compilation,
+        IMethodSymbol handler,
+        IParameterSymbol bound,
+        ImmutableArray<HttpEntryRoute> routes,
+        OpenApiDocument openApi,
+        Action<Diagnostic> report,
+        CancellationToken cancellationToken)
+    {
+        var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken, bound);
+        foreach (var property in RequestProperties(bound.Type))
         {
             var runtime = guards.TryGetValue(property, out var guard) ? guard : DeclaredValidation.None;
             var evidence = runtime.And(HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: true));
@@ -206,6 +222,11 @@ internal static class DocumentedValidationAnalyzer
         var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken);
         foreach (var parameter in handler.Parameters)
         {
+            if (HttpEntryCatalog.IsBodyParameter(parameter))
+            {
+                CompareObjectProperties(compilation, handler, parameter, routes, openApi, report, cancellationToken);
+            }
+
             if (parameter.RefKind != RefKind.None)
             {
                 continue;
@@ -378,6 +399,10 @@ internal static class DocumentedValidationAnalyzer
                 if (openApi is not null)
                 {
                     CompareOpenApi(parameter.Name, parameter.Type, routes, parameterClaims, evidence, openApi, location, report);
+                    if (HttpEntryCatalog.IsBodyParameter(parameter))
+                    {
+                        CompareObjectProperties(compilation, method, parameter, routes, openApi, report, cancellationToken);
+                    }
                 }
             }
             else
@@ -600,6 +625,7 @@ internal static class DocumentedValidationAnalyzer
 
             // A versioned API has one document per version, and a finding names the one it is about.
             var source = openApi.DocumentCount > 1 ? " in " + declaration.Document : string.Empty;
+            var target = declaration.RequestBody ? "in the request body of " : "of ";
             var operation = route.Verb + " " + route.Route;
             var name = parameterName;
             if (IntegralDomain.TryGet(parameterType, out var minimum, out var maximum))
@@ -614,7 +640,7 @@ internal static class DocumentedValidationAnalyzer
                         report(Diagnostic.Create(
                             DocumentedValidationDiagnosticDescriptors.OpenApiRule,
                             location,
-                            $"OpenAPI declares {RangePhrase(declaredLower, declaredUpper, minimum, maximum)} for '{name}' of {operation}, but the HTTP entry admits {RangePhrase(admittedLower, admittedUpper, minimum, maximum)}{source}"));
+                            $"OpenAPI declares {RangePhrase(declaredLower, declaredUpper, minimum, maximum)} for '{name}' {target}{operation}, but the HTTP entry admits {RangePhrase(admittedLower, admittedUpper, minimum, maximum)}{source}"));
                     }
                 }
 
@@ -625,7 +651,7 @@ internal static class DocumentedValidationAnalyzer
                     report(Diagnostic.Create(
                         DocumentedValidationDiagnosticDescriptors.OpenApiRule,
                         location,
-                        $"OpenAPI declares {RangePhrase(declaredLower, declaredUpper, minimum, maximum)} for '{name}' of {operation}, but its XML documentation says {RangePhrase(documentedLower, documentedUpper, minimum, maximum)}{source}"));
+                        $"OpenAPI declares {RangePhrase(declaredLower, declaredUpper, minimum, maximum)} for '{name}' {target}{operation}, but its XML documentation says {RangePhrase(documentedLower, documentedUpper, minimum, maximum)}{source}"));
                 }
             }
 
@@ -636,7 +662,7 @@ internal static class DocumentedValidationAnalyzer
                     report(Diagnostic.Create(
                         DocumentedValidationDiagnosticDescriptors.OpenApiRule,
                         location,
-                        $"OpenAPI declares '{name}' of {operation} nullable, but the HTTP entry rejects null{source}"));
+                        $"OpenAPI declares '{name}' {target}{operation} nullable, but the HTTP entry rejects null{source}"));
                 }
 
                 if (claims.Any(static claim => claim.Kind == DocumentedClaimKind.NonNull))
@@ -644,7 +670,7 @@ internal static class DocumentedValidationAnalyzer
                     report(Diagnostic.Create(
                         DocumentedValidationDiagnosticDescriptors.OpenApiRule,
                         location,
-                        $"OpenAPI declares '{name}' of {operation} nullable, but its XML documentation says it is non-null{source}"));
+                        $"OpenAPI declares '{name}' {target}{operation} nullable, but its XML documentation says it is non-null{source}"));
                 }
             }
         }
@@ -660,7 +686,7 @@ internal static class DocumentedValidationAnalyzer
         var declared = ImmutableArray.CreateBuilder<(HttpEntryRoute Route, NamedSchema Declaration)>();
         foreach (var route in routes)
         {
-            foreach (var declaration in openApi.ParameterSchemas(route.Verb, route.Route, name))
+            foreach (var declaration in openApi.Declarations(route.Verb, route.Route, name))
             {
                 declared.Add((route, declaration));
             }

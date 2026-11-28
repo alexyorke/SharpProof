@@ -177,6 +177,68 @@ public sealed class DocumentedValidationRouteTests
             "PATCH /api/Items/{id}");
     }
 
+    // A request body DTO whose property the handler checks, and the OpenAPI document whose
+    // request body declares the property with the given maximum.
+    private const string BodyTypes = """
+        namespace System.ComponentModel.DataAnnotations
+        {
+            [System.AttributeUsage(System.AttributeTargets.Property)]
+            public sealed class RangeAttribute : System.Attribute
+            {
+                public RangeAttribute(int minimum, int maximum) { }
+            }
+        }
+        public sealed class CreateItemRequest
+        {
+            [System.ComponentModel.DataAnnotations.Range(1, 50)]
+            public int Quantity { get; set; }
+        }
+        public static class BodyHandlers
+        {
+            /// <summary>Creates an item.</summary>
+            public static object Create(CreateItemRequest request)
+            {
+                if (request.Quantity < 1 || request.Quantity > 40) throw new System.ArgumentOutOfRangeException(nameof(request));
+                return request;
+            }
+        }
+        """;
+
+    [Test]
+    public async Task AMethodGroupsBodyPropertyIsComparedWithTheOpenApiRequestBody()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + BodyTypes + Program("app.MapPost(\"/items\", BodyHandlers.Create);"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 40");
+    }
+
+    [Test]
+    public async Task ALambdasBodyPropertyIsComparedWithTheOpenApiRequestBody()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + BodyTypes + Program(
+                "app.MapPost(\"/items\", (CreateItemRequest request) => { if (request.Quantity < 1 || request.Quantity > 40) throw new System.ArgumentOutOfRangeException(nameof(request)); return request; });"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 40");
+    }
+
+    private static string BodyDocument(int maximum)
+    {
+        return "{\"openapi\":\"3.0.1\",\"paths\":{\"/items\":{\"post\":{\"requestBody\":{\"content\":{\"application/json\":{" +
+            "\"schema\":{\"$ref\":\"#/components/schemas/CreateItem\"}}}}}}}," +
+            "\"components\":{\"schemas\":{\"CreateItem\":{\"type\":\"object\",\"properties\":{\"quantity\":{\"type\":\"integer\"," +
+            "\"minimum\":1,\"maximum\":" + maximum.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}}}}}";
+    }
+
     // Two documents, as a versioned API has one per version, each declaring the route.
     [Test]
     public async Task EveryVersionDocumentIsComparedAndNamed()

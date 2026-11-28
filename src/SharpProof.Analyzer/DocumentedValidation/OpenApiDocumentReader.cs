@@ -5,37 +5,48 @@ namespace SharpProof.Analyzer;
 // read exactly, such as a $ref, a non-integer bound, or a boolean exclusive flag.
 internal sealed record OpenApiSchema(long? Minimum, long? Maximum, bool Nullable, bool Unknown);
 
-// One operation of one named document: the schemas of its parameters.
+// One operation of one named document: the schemas of its parameters, and the schemas of
+// the properties its JSON request body declares.
 internal sealed class OpenApiOperationSource
 {
-    public OpenApiOperationSource(string document, ImmutableDictionary<string, OpenApiSchema> parameters)
+    public OpenApiOperationSource(
+        string document,
+        ImmutableDictionary<string, OpenApiSchema> parameters,
+        ImmutableDictionary<string, OpenApiSchema> body)
     {
         Document = RepositoryParameterGuard.NotNull(document, nameof(document));
         Parameters = RepositoryParameterGuard.NotNull(parameters, nameof(parameters));
+        Body = RepositoryParameterGuard.NotNull(body, nameof(body));
     }
 
     public string Document { get; }
 
     public ImmutableDictionary<string, OpenApiSchema> Parameters { get; }
+
+    public ImmutableDictionary<string, OpenApiSchema> Body { get; }
 }
 
-// A parameter schema together with the name of the document that declares it.
+// A schema together with the name of the document that declares it, and whether it is a
+// request body property rather than a parameter.
 internal sealed class NamedSchema
 {
-    public NamedSchema(string document, OpenApiSchema schema)
+    public NamedSchema(string document, OpenApiSchema schema, bool requestBody)
     {
         Document = RepositoryParameterGuard.NotNull(document, nameof(document));
         Schema = RepositoryParameterGuard.NotNull(schema, nameof(schema));
+        RequestBody = requestBody;
     }
 
     public string Document { get; }
 
     public OpenApiSchema Schema { get; }
+
+    public bool RequestBody { get; }
 }
 
-// The parameter schemas of every OpenAPI 3 document in the build, keyed by HTTP verb and
-// route. A route two documents both declare keeps both, since a versioned API serves the
-// same handler under each version's document, and each declaration is compared.
+// The schemas of every OpenAPI 3 document in the build, keyed by HTTP verb and route. A
+// route two documents both declare keeps both, since a versioned API serves the same
+// handler under each version's document, and each declaration is compared.
 internal sealed class OpenApiDocument
 {
     private readonly ImmutableDictionary<string, ImmutableArray<OpenApiOperationSource>> _operations;
@@ -48,24 +59,29 @@ internal sealed class OpenApiDocument
 
     internal int DocumentCount { get; }
 
+    // The parameter schemas of the operation, and its request body property schemas.
+    internal ImmutableArray<NamedSchema> Declarations(string verb, string route, string name)
+    {
+        verb = RepositoryParameterGuard.NotNull(verb, nameof(verb));
+        route = RepositoryParameterGuard.NotNull(route, nameof(route));
+        name = RepositoryParameterGuard.NotNull(name, nameof(name));
+        return ParameterSchemas(verb, route, name).AddRange(RequestBodySchemas(verb, route, name));
+    }
+
     internal ImmutableArray<NamedSchema> ParameterSchemas(string verb, string route, string name)
     {
         verb = RepositoryParameterGuard.NotNull(verb, nameof(verb));
         route = RepositoryParameterGuard.NotNull(route, nameof(route));
         name = RepositoryParameterGuard.NotNull(name, nameof(name));
-        var found = ImmutableArray.CreateBuilder<NamedSchema>();
-        if (_operations.TryGetValue(Key(verb, route), out var sources))
-        {
-            foreach (var source in sources)
-            {
-                if (source.Parameters.TryGetValue(name, out var schema))
-                {
-                    found.Add(new NamedSchema(source.Document, schema));
-                }
-            }
-        }
+        return SchemasIn(verb, route, name, requestBody: false);
+    }
 
-        return found.ToImmutable();
+    internal ImmutableArray<NamedSchema> RequestBodySchemas(string verb, string route, string name)
+    {
+        verb = RepositoryParameterGuard.NotNull(verb, nameof(verb));
+        route = RepositoryParameterGuard.NotNull(route, nameof(route));
+        name = RepositoryParameterGuard.NotNull(name, nameof(name));
+        return SchemasIn(verb, route, name, requestBody: true);
     }
 
     internal bool TryGetParameter(string verb, string route, string name, out OpenApiSchema schema)
@@ -90,6 +106,27 @@ internal sealed class OpenApiDocument
         // endpoint.
         return verb.ToUpperInvariant() + " " + route.ToUpperInvariant();
     }
+
+    private ImmutableArray<NamedSchema> SchemasIn(string verb, string route, string name, bool requestBody)
+    {
+        verb = RepositoryParameterGuard.NotNull(verb, nameof(verb));
+        route = RepositoryParameterGuard.NotNull(route, nameof(route));
+        name = RepositoryParameterGuard.NotNull(name, nameof(name));
+        var found = ImmutableArray.CreateBuilder<NamedSchema>();
+        if (_operations.TryGetValue(Key(verb, route), out var sources))
+        {
+            foreach (var source in sources)
+            {
+                var table = requestBody ? source.Body : source.Parameters;
+                if (table.TryGetValue(name, out var schema))
+                {
+                    found.Add(new NamedSchema(source.Document, schema, requestBody));
+                }
+            }
+        }
+
+        return found.ToImmutable();
+    }
 }
 
 // Reads every OpenAPI 3 document among the build's additional files, in path order. A
@@ -99,6 +136,8 @@ internal static class OpenApiDocumentReader
 {
     private static readonly ImmutableArray<string> Verbs =
         ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
+
+    private const string SchemaReferencePrefix = "#/components/schemas/";
 
     internal static OpenApiDocument? Find(ImmutableArray<AdditionalText> files, CancellationToken cancellationToken)
     {
@@ -136,6 +175,7 @@ internal static class OpenApiDocumentReader
         string name,
         ImmutableDictionary<string, ImmutableArray<OpenApiOperationSource>>.Builder operations)
     {
+        var schemas = ComponentSchemas(document);
         if (document.TryGetValue("paths", out var paths) && paths is Dictionary<string, object?> pathItems)
         {
             foreach (var entry in pathItems)
@@ -151,7 +191,7 @@ internal static class OpenApiDocumentReader
                     if (item.TryGetValue(verb, out var operation) && operation is Dictionary<string, object?> body)
                     {
                         var key = OpenApiDocument.Key(verb, HttpEntryCatalog.NormalizeRoute(path));
-                        var source = new OpenApiOperationSource(name, Parameters(body));
+                        var source = new OpenApiOperationSource(name, Parameters(body), RequestBody(body, schemas));
                         operations[key] = operations.TryGetValue(key, out var existing)
                             ? existing.Add(source)
                             : ImmutableArray.Create(source);
@@ -159,6 +199,16 @@ internal static class OpenApiDocumentReader
                 }
             }
         }
+    }
+
+    private static Dictionary<string, object?>? ComponentSchemas(Dictionary<string, object?> document)
+    {
+        return document.TryGetValue("components", out var components) &&
+            components is Dictionary<string, object?> componentMap &&
+            componentMap.TryGetValue("schemas", out var schemas) &&
+            schemas is Dictionary<string, object?> schemaMap
+                ? schemaMap
+                : null;
     }
 
     private static ImmutableDictionary<string, OpenApiSchema> Parameters(Dictionary<string, object?> operation)
@@ -184,6 +234,75 @@ internal static class OpenApiDocumentReader
         }
 
         return parameters.ToImmutable();
+    }
+
+    // The properties of an operation's JSON request body. A body schema that is not an
+    // object with properties, or whose reference cannot be resolved here, declares none.
+    private static ImmutableDictionary<string, OpenApiSchema> RequestBody(
+        Dictionary<string, object?> operation,
+        Dictionary<string, object?>? schemas)
+    {
+        var properties = ImmutableDictionary.CreateBuilder<string, OpenApiSchema>(StringComparer.OrdinalIgnoreCase);
+        if (JsonBodySchema(operation, schemas) is { } body &&
+            body.TryGetValue("properties", out var declared) &&
+            declared is Dictionary<string, object?> propertySchemas)
+        {
+            foreach (var property in propertySchemas)
+            {
+                properties[property.Key] = ReadSchema(property.Value);
+            }
+        }
+
+        return properties.ToImmutable();
+    }
+
+    private static Dictionary<string, object?>? JsonBodySchema(
+        Dictionary<string, object?> operation,
+        Dictionary<string, object?>? schemas)
+    {
+        if (!operation.TryGetValue("requestBody", out var requestBody) ||
+            requestBody is not Dictionary<string, object?> body ||
+            !body.TryGetValue("content", out var content) ||
+            content is not Dictionary<string, object?> media)
+        {
+            return null;
+        }
+
+        foreach (var entry in media)
+        {
+            if (entry.Key.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) &&
+                entry.Value is Dictionary<string, object?> mediaType &&
+                mediaType.TryGetValue("schema", out var schema))
+            {
+                return Resolve(schema, schemas);
+            }
+        }
+
+        return null;
+    }
+
+    // A local component reference is followed once. Anything else, including a reference
+    // to a reference, is left unread.
+    private static Dictionary<string, object?>? Resolve(object? schema, Dictionary<string, object?>? schemas)
+    {
+        if (schema is not Dictionary<string, object?> direct)
+        {
+            return null;
+        }
+
+        if (!direct.TryGetValue("$ref", out var reference))
+        {
+            return direct;
+        }
+
+        return reference is string referenceText &&
+            referenceText.StartsWith(SchemaReferencePrefix, StringComparison.Ordinal) &&
+            schemas is not null &&
+            schemas.TryGetValue(referenceText.Substring(SchemaReferencePrefix.Length), out var target) &&
+            target is Dictionary<string, object?> resolved &&
+            !resolved.ContainsKey("$ref")
+                ? resolved
+                : null;
     }
 
     private static OpenApiSchema ReadSchema(object? value)
