@@ -457,6 +457,38 @@ public sealed class DocumentedValidationRuntimeTests
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{id}");
     }
 
+    // The real MapGet takes a System.Delegate handler, not a Func. A method group passed
+    // to it is still an HTTP entry, so its documented range is compared with its guards.
+    [Test]
+    public async Task MethodGroupPassedAsADelegateIsAnHttpEntry()
+    {
+        var diagnostics = await Analyze("""
+            using System;
+            using Microsoft.AspNetCore.Builder;
+            namespace Microsoft.AspNetCore.Builder
+            {
+                public static class DelegateRouteBuilderExtensions
+                {
+                    public static void MapGet(this object app, string pattern, Delegate handler) { }
+                }
+            }
+            public static class Handlers {
+                /// <param name="id">Must be between 1 and 100.</param>
+                public static object GetItem(int id) => id;
+            }
+            public static class Program {
+                public static void Main() {
+                    object app = new object();
+                    app.MapGet("/items/{id}", Handlers.GetItem);
+                }
+            }
+            """, [MismatchRule],
+            DocumentedValidationSidecar.Interval("id", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
+        AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "no runtime guard or DataAnnotation bounds it on this HTTP entry");
+    }
+
     private static Task<ImmutableArray<Diagnostic>> Analyze(string source, string[] enabledIds, params string[] entries)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(source, enabledIds, "strict", DocumentedValidationSidecar.File(entries));
