@@ -98,8 +98,57 @@ internal static class DocumentedValidationAnalyzer
                     AnalyzeProperty(property, sidecar, context.ReportDiagnostic, cancellationToken);
                 }
             }
+
+            foreach (var lambda in root.DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>())
+            {
+                if (model.GetSymbolInfo(lambda, cancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } handler &&
+                    entries.TryGetValue(handler, out var lambdaRoutes))
+                {
+                    AnalyzeHandlerLambda(compilation, handler, lambdaRoutes, openApi, context.ReportDiagnostic, cancellationToken);
+                }
+            }
         }
     }
+
+    // A lambda handler has no XML documentation or contract, so only what it enforces at
+    // runtime and what its parameters declare are compared with the OpenAPI document.
+    private static void AnalyzeHandlerLambda(
+        Compilation compilation,
+        IMethodSymbol handler,
+        ImmutableArray<HttpEntryRoute> routes,
+        OpenApiDocument? openApi,
+        Action<Diagnostic> report,
+        CancellationToken cancellationToken)
+    {
+        if (openApi is null)
+        {
+            return;
+        }
+
+        var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken);
+        foreach (var parameter in handler.Parameters)
+        {
+            if (parameter.RefKind != RefKind.None)
+            {
+                continue;
+            }
+
+            var runtime = guards.TryGetValue(parameter, out var guard) ? guard : DeclaredValidation.None;
+            var evidence = runtime
+                .And(HttpEntryCatalog.DeclaredFrameworkValidation(parameter))
+                .And(HttpEntryCatalog.IsRequestBound(parameter) ? RequiredFact : DeclaredValidation.None);
+            CompareOpenApi(
+                parameter,
+                routes,
+                ImmutableArray<DocumentedClaim>.Empty,
+                evidence,
+                openApi,
+                FirstLocation(parameter.Locations),
+                report);
+        }
+    }
+
+    // The accepted claims of each parameter and of the return value, keyed by parameter
 
     // The accepted claims of each parameter and of the return value, keyed by parameter
     // name, with the return value under DocumentationText.ReturnKey. Only text that

@@ -200,24 +200,29 @@ internal static class HttpEntryCatalog
     // The method a handler argument names. A method group converted to System.Delegate,
     // the handler type of the real MapGet overloads, has no symbol of its own: the
     // semantic model reports the one method it names as the only overload candidate.
-    // A lambda is not a method group, so its symbol is not Ordinary and is not read.
+    // A lambda handler is its own anonymous function, which the model names the same way
+    // whether or not it is converted to a delegate type.
     private static IMethodSymbol? HandlerSymbol(
         SemanticModel model,
         ExpressionSyntax expression,
         CancellationToken cancellationToken)
     {
         var info = model.GetSymbolInfo(expression, cancellationToken);
-        if (info.Symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } symbol)
+        var symbol = info.Symbol ??
+            (info.CandidateReason == CandidateReason.OverloadResolutionFailure && info.CandidateSymbols.Length == 1
+                ? info.CandidateSymbols[0]
+                : null);
+        if (symbol is not IMethodSymbol method)
         {
-            return symbol;
+            return null;
         }
 
-        return info.Symbol is null &&
-            info.CandidateReason == CandidateReason.OverloadResolutionFailure &&
-            info.CandidateSymbols.Length == 1 &&
-            info.CandidateSymbols[0] is IMethodSymbol { MethodKind: MethodKind.Ordinary } candidate
-                ? candidate
-                : null;
+        return method.MethodKind switch
+        {
+            MethodKind.Ordinary => method,
+            MethodKind.AnonymousFunction when expression is AnonymousFunctionExpressionSyntax => method,
+            _ => null
+        };
     }
 
     // The route prefix a route builder carries from the MapGroup calls that made it.

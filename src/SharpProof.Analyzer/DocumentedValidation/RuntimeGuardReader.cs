@@ -141,13 +141,23 @@ internal static class RuntimeGuardReader
         IMethodSymbol method,
         CancellationToken cancellationToken)
     {
-        if (method.DeclaringSyntaxReferences.IsDefaultOrEmpty ||
-            method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not MethodDeclarationSyntax { Body: { } body } declaration)
+        if (method.DeclaringSyntaxReferences.IsDefaultOrEmpty)
         {
             return null;
         }
 
-        if (!AnalyzedTrees.TryGetSemanticModel(compilation, declaration.SyntaxTree, out var model) || model is null)
+        // A method body, or the block of a lambda handler. An expression-bodied
+        // lambda has no leading statements to read.
+        var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+        var body = syntax switch
+        {
+            MethodDeclarationSyntax { Body: { } methodBody } => methodBody,
+            AnonymousFunctionExpressionSyntax { Block: { } lambdaBody } => lambdaBody,
+            _ => null
+        };
+        if (body is null ||
+            !AnalyzedTrees.TryGetSemanticModel(compilation, syntax.SyntaxTree, out var model) ||
+            model is null)
         {
             return null;
         }

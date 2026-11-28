@@ -98,9 +98,21 @@ public sealed class DocumentedValidationRouteTests
     }
 
     [Test]
-    public async Task ALambdaHandlerIsNotRecognized()
+    public async Task ALambdaHandlerWithoutAGuardIsCheckedAgainstOpenApi()
     {
-        await AssertSilent("app.MapGet(\"/items/{id}\", (int id) => id);", "get", "/items/{id}");
+        await AssertRoute("app.MapGet(\"/items/{id}\", (int id) => id);", "get", "/items/{id}", "GET /items/{id}");
+    }
+
+    [Test]
+    public async Task ALambdaHandlersGuardIsComparedWithOpenApi()
+    {
+        var diagnostics = await Analyze(
+            Stubs + Program("app.MapGet(\"/items/{id}\", (int id) => { if (id < 1 || id > 90) throw new ArgumentOutOfRangeException(nameof(id)); return id; });"),
+            "get",
+            "/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 1000 for 'id' of GET /items/{id}, but the HTTP entry admits 1 through 90");
     }
 
     [Test]
