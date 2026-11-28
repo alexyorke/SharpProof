@@ -37,6 +37,7 @@ internal static class HttpEntryCatalog
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         var routes = ImmutableDictionary.CreateBuilder<IMethodSymbol, ImmutableArray<HttpEntryRoute>>(SymbolEqualityComparer.Default);
         var globalPrefix = GlobalFastEndpointsPrefix(compilation, cancellationToken);
+        var versioning = GlobalFastEndpointsVersioning(compilation, cancellationToken);
         foreach (var tree in compilation.SyntaxTrees)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -86,7 +87,7 @@ internal static class HttpEntryCatalog
                     continue;
                 }
 
-                foreach (var route in FastEndpointRoutes(model, declaration, globalPrefix, cancellationToken))
+                foreach (var route in FastEndpointRoutes(model, declaration, globalPrefix, versioning, cancellationToken))
                 {
                     Add(routes, handler, route);
                 }
@@ -537,6 +538,7 @@ internal static class HttpEntryCatalog
         SemanticModel model,
         ClassDeclarationSyntax declaration,
         EndpointRoutePrefix globalPrefix,
+        EndpointVersioning versioning,
         CancellationToken cancellationToken)
     {
         var configure = declaration.Members.OfType<MethodDeclarationSyntax>()
@@ -550,6 +552,13 @@ internal static class HttpEntryCatalog
         if (!prefix.Known)
         {
             // A prefix the configuration does not state as a constant cannot place these routes.
+            return ImmutableArray<HttpEntryRoute>.Empty;
+        }
+
+        var version = versioning.Known ? EndpointVersion(model, configure, versioning.DefaultVersion, cancellationToken) : null;
+        if (version is not { } endpointVersion)
+        {
+            // A version the configuration does not state as a constant leaves these routes unread.
             return ImmutableArray<HttpEntryRoute>.Empty;
         }
 
@@ -572,7 +581,10 @@ internal static class HttpEntryCatalog
                     {
                         if (model.GetConstantValue(argument.Expression, cancellationToken).Value is string routePattern)
                         {
-                            routes.Add(new HttpEntryRoute(method.Name.ToUpperInvariant(), NormalizeRoute(JoinRoute(prefix.Value ?? string.Empty, routePattern))));
+                            if (VersionedRoute(prefix.Value, routePattern, endpointVersion, versioning) is { } fullRoute)
+                            {
+                                routes.Add(new HttpEntryRoute(method.Name.ToUpperInvariant(), NormalizeRoute(fullRoute)));
+                            }
                         }
                     }
 
@@ -606,11 +618,86 @@ internal static class HttpEntryCatalog
         {
             foreach (var pattern in patterns)
             {
-                routes.Add(new HttpEntryRoute(verb, NormalizeRoute(JoinRoute(prefix.Value ?? string.Empty, pattern))));
+                if (VersionedRoute(prefix.Value, pattern, endpointVersion, versioning) is { } fullRoute)
+                {
+                    routes.Add(new HttpEntryRoute(verb, NormalizeRoute(fullRoute)));
+                }
             }
         }
 
         return routes.ToImmutable();
+    }
+
+    // The versioning options that place a version segment on an endpoint's routes. Known is false
+    // when an option is set to something other than a constant.
+    private readonly record struct EndpointVersioning(bool Known, string? Prefix, string? RouteTemplate, bool? PrependToRoute, int DefaultVersion)
+    {
+        internal static EndpointVersioning Default => new(true, null, null, null, 0);
+
+        internal static EndpointVersioning Unknown => new(false, null, null, null, 0);
+    }
+
+    // The version an endpoint serves: the number its Version call states, zero when it calls
+    // DontVersion, and otherwise the global default. A version that is not a constant is unknown.
+    private static int? EndpointVersion(
+        SemanticModel model,
+        MethodDeclarationSyntax configure,
+        int defaultVersion,
+        CancellationToken cancellationToken)
+    {
+        int? version = null;
+        foreach (var invocation in configure.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol method ||
+                !IsFastEndpointsMethod(method))
+            {
+                continue;
+            }
+
+            if (method.Name == "DontVersion")
+            {
+                version = 0;
+            }
+            else if (method.Name == "Version" && invocation.ArgumentList.Arguments.Count > 0)
+            {
+                if (model.GetConstantValue(invocation.ArgumentList.Arguments[0].Expression, cancellationToken).Value is not int number)
+                {
+                    return null;
+                }
+
+                version = number;
+            }
+        }
+
+        return version ?? defaultVersion;
+    }
+
+    // The route an endpoint serves, built as FastEndpoints builds it: the global prefix, then the
+    // version segment placed as the versioning options say, then the route. Null when a RouteTemplate
+    // is set and the route does not contain it, which FastEndpoints rejects at startup.
+    private static string? VersionedRoute(string? routePrefix, string pattern, int version, EndpointVersioning versioning)
+    {
+        var prefix = routePrefix ?? string.Empty;
+        if (version == 0)
+        {
+            return JoinRoute(prefix, pattern);
+        }
+
+        var segment = (versioning.Prefix ?? "v") + version.ToString(CultureInfo.InvariantCulture);
+        if (versioning.RouteTemplate is { } template)
+        {
+            var index = pattern.IndexOf(template, StringComparison.Ordinal);
+            if (index < 0)
+            {
+                return null;
+            }
+
+            return JoinRoute(prefix, pattern.Substring(0, index) + segment + pattern.Substring(index + template.Length));
+        }
+
+        return versioning.PrependToRoute is true
+            ? JoinRoute(JoinRoute(prefix, segment), pattern)
+            : JoinRoute(JoinRoute(prefix, pattern), segment);
     }
 
     // A route prefix. Known is false when the configuration states it other than as a constant.
@@ -630,7 +717,10 @@ internal static class HttpEntryCatalog
     // The prefix FastEndpoints applies to every endpoint, from the RoutePrefix that the
     // UseFastEndpoints configuration assigns. Without that configuration no prefix applies,
     // and a prefix assigned anything but a constant is unknown.
-    private static EndpointRoutePrefix GlobalFastEndpointsPrefix(Compilation compilation, CancellationToken cancellationToken)
+    // The UseFastEndpoints call that configures the application, with the model that binds it.
+    private static (SemanticModel Model, InvocationExpressionSyntax Invocation)? UseFastEndpointsCall(
+        Compilation compilation,
+        CancellationToken cancellationToken)
     {
         foreach (var tree in compilation.SyntaxTrees)
         {
@@ -641,27 +731,87 @@ internal static class HttpEntryCatalog
 
             foreach (var invocation in tree.GetRoot(cancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol { Name: "UseFastEndpoints" } method ||
-                    !IsFastEndpointsMethod(method))
+                if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol { Name: "UseFastEndpoints" } method &&
+                    IsFastEndpointsMethod(method))
                 {
-                    continue;
+                    return (model, invocation);
                 }
+            }
+        }
 
-                foreach (var assignment in invocation.DescendantNodes().OfType<AssignmentExpressionSyntax>())
-                {
-                    if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "RoutePrefix" })
-                    {
-                        return model.GetConstantValue(assignment.Right, cancellationToken).Value is string prefix
-                            ? EndpointRoutePrefix.Of(prefix)
-                            : EndpointRoutePrefix.Unknown;
-                    }
-                }
+        return null;
+    }
 
-                return EndpointRoutePrefix.None;
+    private static EndpointRoutePrefix GlobalFastEndpointsPrefix(Compilation compilation, CancellationToken cancellationToken)
+    {
+        if (UseFastEndpointsCall(compilation, cancellationToken) is not { } call)
+        {
+            return EndpointRoutePrefix.None;
+        }
+
+        foreach (var assignment in call.Invocation.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+        {
+            if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "RoutePrefix" })
+            {
+                return call.Model.GetConstantValue(assignment.Right, cancellationToken).Value is string prefix
+                    ? EndpointRoutePrefix.Of(prefix)
+                    : EndpointRoutePrefix.Unknown;
             }
         }
 
         return EndpointRoutePrefix.None;
+    }
+
+    // The versioning FastEndpoints applies, from the Versioning assignments in the UseFastEndpoints
+    // configuration. Without that configuration the defaults apply. An option assigned anything
+    // but a constant makes the whole versioning unknown.
+    private static EndpointVersioning GlobalFastEndpointsVersioning(Compilation compilation, CancellationToken cancellationToken)
+    {
+        if (UseFastEndpointsCall(compilation, cancellationToken) is not { } call)
+        {
+            return EndpointVersioning.Default;
+        }
+
+        string? prefix = null;
+        string? routeTemplate = null;
+        bool? prependToRoute = null;
+        var defaultVersion = 0;
+        foreach (var assignment in call.Invocation.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+        {
+            if (assignment.Left is not MemberAccessExpressionSyntax
+                {
+                    Name.Identifier.ValueText: var option,
+                    Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Versioning" }
+                })
+            {
+                continue;
+            }
+
+            var value = call.Model.GetConstantValue(assignment.Right, cancellationToken).Value;
+            switch (option)
+            {
+                case "Prefix" when value is string text:
+                    prefix = text;
+                    break;
+
+                case "RouteTemplate" when value is string template:
+                    routeTemplate = template;
+                    break;
+
+                case "PrependToRoute" when value is bool flag:
+                    prependToRoute = flag;
+                    break;
+
+                case "DefaultVersion" when value is int number:
+                    defaultVersion = number;
+                    break;
+
+                case "Prefix" or "RouteTemplate" or "PrependToRoute" or "DefaultVersion":
+                    return EndpointVersioning.Unknown;
+            }
+        }
+
+        return new EndpointVersioning(true, prefix, routeTemplate, prependToRoute, defaultVersion);
     }
 
     // The prefix an endpoint's routes carry: its RoutePrefixOverride when it declares one,

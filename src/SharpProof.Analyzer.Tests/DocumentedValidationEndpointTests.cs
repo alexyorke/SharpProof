@@ -36,6 +36,8 @@ public sealed class DocumentedValidationEndpointTests
                 public void ThrowError(string message, int? statusCode = null) { }
                 public void ThrowIfAnyErrors() { }
                 protected void RoutePrefixOverride(string routePrefix) { }
+                protected void Version(int version, int deprecateAt = 0) { }
+                protected void DontVersion() { }
             }
             public abstract class Endpoint<TRequest, TResponse> : BaseEndpoint
             {
@@ -52,7 +54,18 @@ public sealed class DocumentedValidationEndpointTests
         namespace FastEndpoints
         {
             public sealed class EndpointOptions { public string RoutePrefix { get; set; } }
-            public sealed class FastEndpointsConfig { public EndpointOptions Endpoints { get; } = new EndpointOptions(); }
+            public sealed class VersioningStub
+            {
+                public string Prefix { get; set; }
+                public string RouteTemplate { get; set; }
+                public bool? PrependToRoute { get; set; }
+                public int DefaultVersion { get; set; }
+            }
+            public sealed class FastEndpointsConfig
+            {
+                public EndpointOptions Endpoints { get; } = new EndpointOptions();
+                public VersioningStub Versioning { get; } = new VersioningStub();
+            }
             public static class FastEndpointsStartup
             {
                 public static void UseFastEndpoints(this object app, Action<FastEndpointsConfig> configure) { }
@@ -82,6 +95,108 @@ public sealed class DocumentedValidationEndpointTests
                 }
             }
             """.Replace("STATEMENT", statement, StringComparison.Ordinal);
+    }
+
+    // An endpoint with the given Configure body and a request whose id the document leaves at 500.
+    private static string Endpoint(string configureBody, string members = "")
+    {
+        return """
+            public sealed class VersionedRequest
+            {
+                [System.ComponentModel.DataAnnotations.Range(1, 1000)]
+                public int Id { get; set; }
+            }
+            public sealed class VersionedEndpoint : Endpoint<VersionedRequest>
+            {
+                MEMBERS
+                public override void Configure() { BODY }
+                public override Task HandleAsync(VersionedRequest req, CancellationToken ct) => Task.CompletedTask;
+            }
+            """.Replace("MEMBERS", members, StringComparison.Ordinal).Replace("BODY", configureBody, StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task ASuffixVersionFollowsTheRoute()
+    {
+        var diagnostics = await Analyze(Startup("c.Endpoints.RoutePrefix = \"api\";") + Endpoint("Version(1); Get(\"/items/{Id}\");"), "Id", "get", "/api/items/{Id}/v1", 500);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{Id}/v1,");
+    }
+
+    [Test]
+    public async Task APrependedVersionPrecedesTheRoute()
+    {
+        var diagnostics = await Analyze(
+            Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.PrependToRoute = true;") + Endpoint("Version(1); Get(\"/items/{Id}\");"),
+            "Id",
+            "get",
+            "/api/v1/items/{Id}",
+            500);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/v1/items/{Id},");
+    }
+
+    [Test]
+    public async Task ARouteTemplateIsReplacedByTheVersion()
+    {
+        var diagnostics = await Analyze(
+            Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.RouteTemplate = \"{version}\";") + Endpoint("Version(2); Get(\"/items/{version}/{Id}\");"),
+            "Id",
+            "get",
+            "/api/items/v2/{Id}",
+            500);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/v2/{Id},");
+    }
+
+    [Test]
+    public async Task TheDefaultVersionAppliesToAnEndpointWithoutAVersionCall()
+    {
+        var diagnostics = await Analyze(
+            Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.DefaultVersion = 3;") + Endpoint("Get(\"/items/{Id}\");"),
+            "Id",
+            "get",
+            "/api/items/{Id}/v3",
+            500);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{Id}/v3,");
+    }
+
+    [Test]
+    public async Task DontVersionOmitsTheVersionSegment()
+    {
+        var diagnostics = await Analyze(
+            Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.DefaultVersion = 3;") + Endpoint("DontVersion(); Get(\"/items/{Id}\");"),
+            "Id",
+            "get",
+            "/api/items/{Id}",
+            500);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{Id},");
+    }
+
+    [Test]
+    public async Task AVersionThatIsNotAConstantLeavesTheRouteUnread()
+    {
+        var diagnostics = await Analyze(
+            Startup("c.Endpoints.RoutePrefix = \"api\";") + Endpoint("Version(Number); Get(\"/items/{Id}\");", "private static readonly int Number = 1;"),
+            "Id",
+            "get",
+            "/api/items/{Id}/v1",
+            500);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task AVersioningOptionThatIsNotAConstantLeavesEveryRouteUnread()
+    {
+        var diagnostics = await Analyze(
+            Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.Prefix = Prefix;") + Endpoint("Version(1); Get(\"/items/{Id}\");"),
+            "Id",
+            "get",
+            "/api/items/{Id}/api1",
+            500);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]
