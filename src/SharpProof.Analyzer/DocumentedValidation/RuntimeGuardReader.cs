@@ -147,8 +147,12 @@ internal static class RuntimeGuardReader
             return null;
         }
 
-        return SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree)
-            .GetOperation(body, cancellationToken) as IBlockOperation;
+        if (!AnalyzedTrees.TryGetSemanticModel(compilation, declaration.SyntaxTree, out var model) || model is null)
+        {
+            return null;
+        }
+
+        return model.GetOperation(body, cancellationToken) as IBlockOperation;
     }
 
     // Returns false when the statement is not a rejection, which ends the

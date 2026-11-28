@@ -43,7 +43,11 @@ internal static class DocumentedValidationAnalyzer
                 continue;
             }
 
-            var model = SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, tree);
+            if (!AnalyzedTrees.TryGetSemanticModel(compilation, tree, out var model) || model is null)
+            {
+                continue;
+            }
+
             var root = tree.GetRoot(cancellationToken);
             foreach (var declaration in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
             {
