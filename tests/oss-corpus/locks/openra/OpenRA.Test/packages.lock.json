@@ -1,0 +1,235 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.NET.Test.Sdk": {
+        "type": "Direct",
+        "requested": "[17.12.0, )",
+        "resolved": "17.12.0",
+        "contentHash": "kt/PKBZ91rFCWxVIJZSgVLk+YR+4KxTuHf799ho8WNiK5ZQpJNAEZCAWX86vcKrs+DiYjiibpYKdGZP6+/N17w==",
+        "dependencies": {
+          "Microsoft.CodeCoverage": "17.12.0",
+          "Microsoft.TestPlatform.TestHost": "17.12.0"
+        }
+      },
+      "NUnit": {
+        "type": "Direct",
+        "requested": "[4.3.2, )",
+        "resolved": "4.3.2",
+        "contentHash": "puVXayXNmEu7MFQSUswGmUjOy3M3baprMbkLl5PAutpeDoGTr+jPv33qAYsqxywi2wJCq8l/O3EhHoLulPE1iQ=="
+      },
+      "NUnit.Console": {
+        "type": "Direct",
+        "requested": "[3.19.0, )",
+        "resolved": "3.19.0",
+        "contentHash": "06Q77aO2zhq3+8uy4cbXEOhHISYGf9Jx+gUVVaJfcMv84FQm0Ny5KZatu/vwSLZP4ADZB21LMbZtj2NQlPC6/g==",
+        "dependencies": {
+          "NUnit.ConsoleRunner": "3.19.0",
+          "NUnit.Extension.NUnitProjectLoader": "3.8.0",
+          "NUnit.Extension.NUnitV2Driver": "3.9.0",
+          "NUnit.Extension.NUnitV2ResultWriter": "3.8.0",
+          "NUnit.Extension.TeamCityEventListener": "1.0.7",
+          "NUnit.Extension.VSProjectLoader": "3.9.0"
+        }
+      },
+      "NUnit3TestAdapter": {
+        "type": "Direct",
+        "requested": "[4.6.0, )",
+        "resolved": "4.6.0",
+        "contentHash": "R7e1+a4vuV/YS+ItfL7f//rG+JBvVeVLX4mHzFEZo4W1qEKl8Zz27AqvQSAqo+BtIzUCo4aAJMYa56VXS4hudw=="
+      },
+      "Roslynator.Analyzers": {
+        "type": "Direct",
+        "requested": "[4.13.0, )",
+        "resolved": "4.13.0",
+        "contentHash": "SSYEq2tPT4nmElTGJvpDsLmEw1mWY+Z+CM+H7gO49fSq4VyFivrmHyCeP3gWcDmgqMg77h2tLYRoZ0cjgnKmuA=="
+      },
+      "Roslynator.Formatting.Analyzers": {
+        "type": "Direct",
+        "requested": "[4.13.0, )",
+        "resolved": "4.13.0",
+        "contentHash": "WxayP0vkpigClbmsRmt1Mn2kBEAE+klgeE9HSHECDyWDAvuPS2BV6CKWkm7/J/cGtFuaGn0yQhv3v4bbD6GnPg=="
+      },
+      "StyleCop.Analyzers": {
+        "type": "Direct",
+        "requested": "[1.2.0-beta.556, )",
+        "resolved": "1.2.0-beta.556",
+        "contentHash": "llRPgmA1fhC0I0QyFLEcjvtM2239QzKr/tcnbsjArLMJxJlu0AA5G7Fft0OI30pHF3MW63Gf4aSSsjc5m82J1Q==",
+        "dependencies": {
+          "StyleCop.Analyzers.Unstable": "1.2.0.556"
+        }
+      },
+      "DiscordRichPresence": {
+        "type": "Transitive",
+        "resolved": "1.2.1.24",
+        "contentHash": "DVmmlFQ/oQmidNRmZhPzYjC7ryaT4beWcKaMKPVw6fhOzM/HOoY6NOL4KMOYEnD4M7SNsODjleYimvUNIZcbiA==",
+        "dependencies": {
+          "Newtonsoft.Json": "13.0.1"
+        }
+      },
+      "Linguini.Bundle": {
+        "type": "Transitive",
+        "resolved": "0.8.1",
+        "contentHash": "JXHdVG2rpbEDVL5K4P7sltB/ISYJzfOySEnMPa0PWhxpnczYF9aEdtRR3ntFllXENT/A+YfY4AOOpkF2P/H8yg==",
+        "dependencies": {
+          "Linguini.Shared": "0.8.0",
+          "Linguini.Syntax": "0.8.0"
+        }
+      },
+      "Linguini.Shared": {
+        "type": "Transitive",
+        "resolved": "0.8.0",
+        "contentHash": "o4CerBzUuyeexu3OoDDk57phWjKk4Ga1gr6MTQD44S9B4KmUkhG/IHuOkHbs2tLt0OtiOkq7Molsz1YDdEUj5g=="
+      },
+      "Linguini.Syntax": {
+        "type": "Transitive",
+        "resolved": "0.8.0",
+        "contentHash": "VxF6m0BKFdNrIT98RDJ7kyBmm729EhvOfYk+fxrj9MjK+qyrpypxJmBPkvK8SavPc2DKpblT3TIKG7p9Hp4EaA==",
+        "dependencies": {
+          "Linguini.Shared": "0.8.0"
+        }
+      },
+      "Microsoft.CodeCoverage": {
+        "type": "Transitive",
+        "resolved": "17.12.0",
+        "contentHash": "4svMznBd5JM21JIG2xZKGNanAHNXplxf/kQDFfLHXQ3OnpJkayRK/TjacFjA+EYmoyuNXHo/sOETEfcYtAzIrA=="
+      },
+      "Microsoft.Extensions.DependencyModel": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "RFYJR7APio/BiqdQunRq6DB+nDB6nc2qhHr77mlvZ0q0BT8PubMXN7XicmfzCbrDE/dzhBnUKBRXLTcqUiZDGg=="
+      },
+      "Microsoft.TestPlatform.ObjectModel": {
+        "type": "Transitive",
+        "resolved": "17.12.0",
+        "contentHash": "TDqkTKLfQuAaPcEb3pDDWnh7b3SyZF+/W9OZvWFp6eJCIiiYFdSB6taE2I6tWrFw5ywhzOb6sreoGJTI6m3rSQ=="
+      },
+      "Microsoft.TestPlatform.TestHost": {
+        "type": "Transitive",
+        "resolved": "17.12.0",
+        "contentHash": "MiPEJQNyADfwZ4pJNpQex+t9/jOClBGMiCiVVFuELCMSX2nmNfvUor3uFVxNNCg30uxDP8JDYfPnMXQzsfzYyg==",
+        "dependencies": {
+          "Microsoft.TestPlatform.ObjectModel": "17.12.0",
+          "Newtonsoft.Json": "13.0.1"
+        }
+      },
+      "Mono.Nat": {
+        "type": "Transitive",
+        "resolved": "3.0.4",
+        "contentHash": "oodXnwdcML4qUaZ+J44gaC/hn0n3uZHkvxScdt8NOcBbmbNmA7z1t5FEvUvn8cOnYSha8F4ZS57FJuXSKYhqdw=="
+      },
+      "MP3Sharp": {
+        "type": "Transitive",
+        "resolved": "1.0.5",
+        "contentHash": "KyGy1ZBVEXfovHdJRY8NzjWZBdL75PSx+13KW720JuUTKyWbDCHk0jgjif9b62UPnBZu5V/ZB+tpHWcPhoZS8Q=="
+      },
+      "Newtonsoft.Json": {
+        "type": "Transitive",
+        "resolved": "13.0.1",
+        "contentHash": "ppPFpBcvxdsfUonNcvITKqLl3bqxWbDCZIzDWHzjpdAHRFfZe0Dw9HmA0+za13IdyrgJwpkDTDA9fHaxOrt20A=="
+      },
+      "NuGet.CommandLine": {
+        "type": "Transitive",
+        "resolved": "6.12.5",
+        "contentHash": "yHodFC7ZpNbfWriRLfOBh7RujZnqHd/FE2zJDAEGyyVntBOVtQph0aDJ7l1bej2fTmvZ1TcQXo0iAP0nMCIarw=="
+      },
+      "NUnit.ConsoleRunner": {
+        "type": "Transitive",
+        "resolved": "3.19.0",
+        "contentHash": "ri9K9xzUyIpaT2LxgfKRC/TLHXdarniTyFvZ7g1o9/J5jLjWK8rDNDMDdi8O+LL4ybFTSLyALUikQ3ayy+YDgw=="
+      },
+      "NUnit.Extension.NUnitProjectLoader": {
+        "type": "Transitive",
+        "resolved": "3.8.0",
+        "contentHash": "luFf2sI7Nw6qc3GTm7rcQKqrrp1uGp5z8USUu6CjfjYg6Pwo1TCS0WsaBHA1afmHDT7WJuuJ1dzAMdEDUm8UdQ=="
+      },
+      "NUnit.Extension.NUnitV2Driver": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "h4sqAl2dBh+PpClkYB5cCkfDtTitC0sZeFEf6j0Bmk8yrc8lN7dpQ67QFnlf0FnyspI409QVf6uM+7gPXzJ8+w=="
+      },
+      "NUnit.Extension.NUnitV2ResultWriter": {
+        "type": "Transitive",
+        "resolved": "3.8.0",
+        "contentHash": "uvbFF+RcJdHcB8A+XmkLz0ANVbpU8+A9AghAMZ3y/JORHz15Hps6U4Yy8oP7OWQ+4lm4bA65D1CcIFLIpVX/5A=="
+      },
+      "NUnit.Extension.TeamCityEventListener": {
+        "type": "Transitive",
+        "resolved": "1.0.7",
+        "contentHash": "bw+ZwHsUmxqb9leo91qLEF7ggtdpawY2V6wNqHI6+ATa2SHxHxoxiV5UV07ZWDRpf/qlQJELNlZu7wIB3+w2qQ=="
+      },
+      "NUnit.Extension.VSProjectLoader": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "KDCliBK7Db3PPheXfp0gaUQdT2AyRCVPPSnI4/cI2umRmEnNM7uKnZOIJflN7MebjqUpMyi92OAm7dIbaAK4NA=="
+      },
+      "NVorbis": {
+        "type": "Transitive",
+        "resolved": "0.10.5",
+        "contentHash": "o+IptCG4Avze39HrGeztC+xIp6fOOwGVAwkoa1J++4Ji1WmZ+KIKlFl5wsgxsXqBkmdpfs/vFSUproiLKYa2bw=="
+      },
+      "OpenRA-Eluant": {
+        "type": "Transitive",
+        "resolved": "1.0.23",
+        "contentHash": "CYhtjhSttJh+fe+4NxvQVZl1ogH+eajsXWD6+3+muMZXDbtAbAejX+8fL0S2j2xvSiHYKSKooMqkQeHI3NQTYw=="
+      },
+      "OpenRA-FuzzyLogicLibrary": {
+        "type": "Transitive",
+        "resolved": "1.0.1",
+        "contentHash": "s0946MdefEATcnR003jlO4eEbnSp2hGgJ6Wgpodwzw5BYWVisvJHAVFNLCUwEMxMrSVe0YBUucqlugoVyb3/ig=="
+      },
+      "Pfim": {
+        "type": "Transitive",
+        "resolved": "0.11.3",
+        "contentHash": "UNVStuGHVIGyBlQaLX8VY6KpzZm/pG2zpV8ewNSXNFKFVPn8dLQKJITfps3lwUMzwTL+Do7RrMUvgQ1ZsPTu4w=="
+      },
+      "rix0rrr.BeaconLib": {
+        "type": "Transitive",
+        "resolved": "1.0.2",
+        "contentHash": "zIrNwNejV0lS9Zg1AFkODpoH2x1a38SNWs7Jhous87fbIK3OBAScIIF26QmQG4Q7ZBlBPsG/oldfUfygbqW65w==",
+        "dependencies": {
+          "NuGet.CommandLine": "4.4.1"
+        }
+      },
+      "SharpZipLib": {
+        "type": "Transitive",
+        "resolved": "1.4.2",
+        "contentHash": "yjj+3zgz8zgXpiiC3ZdF/iyTBbz2fFvMxZFEBPUcwZjIvXOf37Ylm+K58hqMfIBt5JgU/Z2uoUS67JmTLe973A=="
+      },
+      "StyleCop.Analyzers.Unstable": {
+        "type": "Transitive",
+        "resolved": "1.2.0.556",
+        "contentHash": "zvn9Mqs/ox/83cpYPignI8hJEM2A93s2HkHs8HYMOAQW0PkampyoErAiIyKxgTLqbbad29HX/shv/6LGSjPJNQ=="
+      },
+      "TagLibSharp": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "Qo4z6ZjnIfbR3Us1Za5M2vQ97OWZPmODvVmepxZ8XW0UIVLGdO2T63/N3b23kCcyiwuIe0TQvMEQG8wUCCD1mA=="
+      },
+      "openra.game": {
+        "type": "Project",
+        "dependencies": {
+          "Linguini.Bundle": "[0.8.1, )",
+          "Microsoft.Extensions.DependencyModel": "[10.0.0, )",
+          "Mono.NAT": "[3.0.4, )",
+          "OpenRA-Eluant": "[1.0.23, )",
+          "SharpZipLib": "[1.4.2, )"
+        }
+      },
+      "openra.mods.common": {
+        "type": "Project",
+        "dependencies": {
+          "DiscordRichPresence": "[1.2.1.24, )",
+          "MP3Sharp": "[1.0.5, )",
+          "NVorbis": "[0.10.5, )",
+          "NuGet.CommandLine": "[6.12.5, )",
+          "OpenRA-FuzzyLogicLibrary": "[1.0.1, )",
+          "OpenRA.Game": "[1.0.0, )",
+          "Pfim": "[0.11.3, )",
+          "TagLibSharp": "[2.3.0, )",
+          "rix0rrr.BeaconLib": "[1.0.2, )"
+        }
+      }
+    }
+  }
+}
