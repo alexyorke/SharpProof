@@ -177,6 +177,127 @@ public sealed class DocumentedValidationRouteTests
             "PATCH /api/Items/{id}");
     }
 
+    private const string WebApiStubs = """
+        namespace System.Web.Http
+        {
+            public abstract class ApiController { }
+            [System.AttributeUsage(System.AttributeTargets.Class)]
+            public sealed class RoutePrefixAttribute : System.Attribute { public RoutePrefixAttribute(string prefix) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class RouteAttribute : System.Attribute { public RouteAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpPutAttribute : System.Attribute
+            {
+                public HttpPutAttribute() { }
+                public HttpPutAttribute(string template) { }
+            }
+        }
+        """;
+
+    private const string FunctionStubs = """
+        using System;
+        namespace Microsoft.Azure.Functions.Worker
+        {
+            public enum AuthorizationLevel { Anonymous, Function }
+            [AttributeUsage(AttributeTargets.Parameter)]
+            public sealed class HttpTriggerAttribute : Attribute
+            {
+                public HttpTriggerAttribute(AuthorizationLevel authLevel, params string[] methods) { }
+                public string Route { get; set; }
+            }
+        }
+        """;
+
+    [Test]
+    public async Task WebApiControllerWithARoutePrefixIsAnEntry()
+    {
+        var diagnostics = await Analyze(WebApiStubs + """
+
+            [System.Web.Http.RoutePrefix("api/items")]
+            public sealed class ItemsController : System.Web.Http.ApiController {
+                /// <param name="id">Item number.</param>
+                [System.Web.Http.HttpPut("{id}")]
+                public object Act(int id) {
+                    if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                    return id;
+                }
+            }
+            """, "put", "/api/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of PUT /api/items/{id},");
+    }
+
+    [Test]
+    public async Task WebApiMethodRouteWithoutAVerbTemplateIsAnEntry()
+    {
+        var diagnostics = await Analyze(WebApiStubs + """
+
+            [System.Web.Http.RoutePrefix("api/items")]
+            public sealed class ItemsController : System.Web.Http.ApiController {
+                /// <param name="id">Item number.</param>
+                [System.Web.Http.Route("{id}")]
+                [System.Web.Http.HttpPut]
+                public object Act(int id) {
+                    if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                    return id;
+                }
+            }
+            """, "put", "/api/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of PUT /api/items/{id},");
+    }
+
+    [Test]
+    public async Task AzureFunctionHttpTriggerIsAnEntry()
+    {
+        var diagnostics = await Analyze(FunctionSource(), "get", "/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /items/{id},");
+    }
+
+    [Test]
+    public async Task AzureFunctionRouteUnderTheDefaultApiPrefixIsAnEntry()
+    {
+        var diagnostics = await Analyze(FunctionSource(), "get", "/api/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{id},");
+    }
+
+    [Test]
+    public async Task AzureFunctionTriggerWithoutNamedMethodsContributesNoRoute()
+    {
+        var source = FunctionStubs + """
+
+            public static class Functions {
+                /// <param name="id">Item number.</param>
+                public static object GetItem(
+                    [Microsoft.Azure.Functions.Worker.HttpTrigger(Microsoft.Azure.Functions.Worker.AuthorizationLevel.Anonymous, Route = "items/{id}")] object request,
+                    int id) {
+                    if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                    return id;
+                }
+            }
+            """;
+        var diagnostics = await Analyze(source, "get", "/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    private static string FunctionSource()
+    {
+        return FunctionStubs + """
+
+            public static class Functions {
+                /// <param name="id">Item number.</param>
+                public static object GetItem(
+                    [Microsoft.Azure.Functions.Worker.HttpTrigger(Microsoft.Azure.Functions.Worker.AuthorizationLevel.Anonymous, "get", Route = "items/{id:int}")] object request,
+                    int id) {
+                    if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                    return id;
+                }
+            }
+            """;
+    }
+
     private static async Task AssertRoute(string registration, string verb, string route, string expected)
     {
         var diagnostics = await Analyze(Stubs + Program(registration), verb, route);

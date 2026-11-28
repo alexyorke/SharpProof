@@ -69,6 +69,11 @@ internal static class HttpEntryCatalog
                 {
                     Add(routes, method, route);
                 }
+
+                foreach (var route in AzureFunctionRoutes(method))
+                {
+                    Add(routes, method, route);
+                }
             }
         }
 
@@ -320,7 +325,10 @@ internal static class HttpEntryCatalog
             return ImmutableArray<HttpEntryRoute>.Empty;
         }
 
-        var controllerRoute = AttributeTemplate(type, "RouteAttribute") ?? string.Empty;
+        // ASP.NET Web API 2 names the class template RoutePrefix; ASP.NET Core uses Route.
+        var controllerRoute = AttributeTemplate(type, "RouteAttribute") ??
+            AttributeTemplate(type, "RoutePrefixAttribute") ??
+            string.Empty;
         var controllerName = type.Name.EndsWith("Controller", StringComparison.Ordinal)
             ? type.Name.Substring(0, type.Name.Length - "Controller".Length)
             : type.Name;
@@ -336,6 +344,12 @@ internal static class HttpEntryCatalog
             var template = attribute.ConstructorArguments.Length > 0 && attribute.ConstructorArguments[0].Value is string text
                 ? text
                 : string.Empty;
+
+            // A verb attribute without its own template takes the action's Route template.
+            if (template.Length == 0)
+            {
+                template = AttributeTemplate(method, "RouteAttribute") ?? string.Empty;
+            }
             var combined = template.StartsWith("/", StringComparison.Ordinal) || template.StartsWith("~/", StringComparison.Ordinal)
                 ? template.TrimStart('~')
                 : string.Join("/", new[]
@@ -364,10 +378,97 @@ internal static class HttpEntryCatalog
         return null;
     }
 
+    // ASP.NET Core MVC and ASP.NET Web API 2 declare the same verb and route attributes
+    // in different namespaces.
+    private static bool IsControllerNamespace(string name)
+    {
+        return name.StartsWith("Microsoft.AspNetCore.Mvc", StringComparison.Ordinal) ||
+            name.StartsWith("System.Web.Http", StringComparison.Ordinal);
+    }
+
+    // An Azure Functions HTTP trigger names the route and methods on a function parameter.
+    // The host serves a route under the default "api" prefix as well, so both are read; an
+    // OpenAPI document that declares neither path compares nothing.
+    private static ImmutableArray<HttpEntryRoute> AzureFunctionRoutes(IMethodSymbol method)
+    {
+        var routes = ImmutableArray.CreateBuilder<HttpEntryRoute>();
+        foreach (var parameter in method.Parameters)
+        {
+            foreach (var attribute in parameter.GetAttributes())
+            {
+                if (!IsHttpTrigger(attribute.AttributeClass) ||
+                    NamedString(attribute, "Route") is not { } template)
+                {
+                    continue;
+                }
+
+                var declared = NormalizeRoute(template);
+                var prefixed = NormalizeRoute("api/" + template.Trim('/'));
+                foreach (var verb in TriggerMethods(attribute))
+                {
+                    routes.Add(new HttpEntryRoute(verb, declared));
+                    if (prefixed != declared)
+                    {
+                        routes.Add(new HttpEntryRoute(verb, prefixed));
+                    }
+                }
+            }
+        }
+
+        return routes.ToImmutable();
+    }
+
+    private static bool IsHttpTrigger(INamedTypeSymbol? attributeClass)
+    {
+        return attributeClass is not null &&
+            attributeClass.Name == "HttpTriggerAttribute" &&
+            NamespaceNames.Of(attributeClass.ContainingNamespace).StartsWith("Microsoft.Azure", StringComparison.Ordinal);
+    }
+
+    // The methods an HTTP trigger accepts, named after its authorization level. A trigger
+    // with no named methods accepts every method, which has no single OpenAPI operation,
+    // so it contributes no route.
+    private static ImmutableArray<string> TriggerMethods(AttributeData attribute)
+    {
+        var verbs = ImmutableArray.CreateBuilder<string>();
+        foreach (var argument in attribute.ConstructorArguments)
+        {
+            if (argument.Kind == TypedConstantKind.Array)
+            {
+                foreach (var element in argument.Values)
+                {
+                    if (element.Value is string verb)
+                    {
+                        verbs.Add(verb.ToUpperInvariant());
+                    }
+                }
+            }
+            else if (argument.Value is string single)
+            {
+                verbs.Add(single.ToUpperInvariant());
+            }
+        }
+
+        return verbs.ToImmutable();
+    }
+
+    private static string? NamedString(AttributeData attribute, string name)
+    {
+        foreach (var argument in attribute.NamedArguments)
+        {
+            if (argument.Key == name && argument.Value.Value is string text)
+            {
+                return text;
+            }
+        }
+
+        return null;
+    }
+
     private static string? ControllerVerb(INamedTypeSymbol? attributeClass)
     {
         if (attributeClass is null ||
-            !NamespaceNames.Of(attributeClass.ContainingNamespace).StartsWith("Microsoft.AspNetCore.Mvc", StringComparison.Ordinal))
+            !IsControllerNamespace(NamespaceNames.Of(attributeClass.ContainingNamespace)))
         {
             return null;
         }
