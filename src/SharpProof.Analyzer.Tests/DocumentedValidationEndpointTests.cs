@@ -35,6 +35,7 @@ public sealed class DocumentedValidationEndpointTests
                 public void AddError(string message) { }
                 public void ThrowError(string message, int? statusCode = null) { }
                 public void ThrowIfAnyErrors() { }
+                protected void RoutePrefixOverride(string routePrefix) { }
             }
             public abstract class Endpoint<TRequest, TResponse> : BaseEndpoint
             {
@@ -48,6 +49,15 @@ public sealed class DocumentedValidationEndpointTests
                 public virtual Task HandleAsync(CancellationToken ct) => Task.CompletedTask;
             }
         }
+        namespace FastEndpoints
+        {
+            public sealed class EndpointOptions { public string RoutePrefix { get; set; } }
+            public sealed class FastEndpointsConfig { public EndpointOptions Endpoints { get; } = new EndpointOptions(); }
+            public static class FastEndpointsStartup
+            {
+                public static void UseFastEndpoints(this object app, Action<FastEndpointsConfig> configure) { }
+            }
+        }
         namespace System.ComponentModel.DataAnnotations
         {
             [System.AttributeUsage(System.AttributeTargets.Property)]
@@ -57,6 +67,55 @@ public sealed class DocumentedValidationEndpointTests
             }
         }
         """;
+
+    // The application's startup, which assigns the global route prefix as the statement says.
+    private static string Startup(string statement)
+    {
+        return """
+            public static class Startup
+            {
+                private static readonly string Prefix = "api";
+
+                public static void Configure(object app)
+                {
+                    app.UseFastEndpoints(c => { STATEMENT });
+                }
+            }
+            """.Replace("STATEMENT", statement, StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task TheGlobalRoutePrefixIsPartOfEveryRoute()
+    {
+        var diagnostics = await Analyze(Startup("c.Endpoints.RoutePrefix = \"api\";") + GetItem, "Id", "get", "/api/items/{Id}", 1000);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{Id},");
+    }
+
+    [Test]
+    public async Task AnEndpointsOverrideReplacesTheGlobalPrefix()
+    {
+        var endpoint = GetItem.Replace("Get(\"/items/{Id}\"); }", "Get(\"/items/{Id}\"); RoutePrefixOverride(\"v2\"); }", StringComparison.Ordinal);
+        var diagnostics = await Analyze(Startup("c.Endpoints.RoutePrefix = \"api\";") + endpoint, "Id", "get", "/v2/items/{Id}", 1000);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /v2/items/{Id},");
+    }
+
+    [Test]
+    public async Task AnEmptyOverrideRemovesTheGlobalPrefix()
+    {
+        var endpoint = GetItem.Replace("Get(\"/items/{Id}\"); }", "Get(\"/items/{Id}\"); RoutePrefixOverride(\"\"); }", StringComparison.Ordinal);
+        var diagnostics = await Analyze(Startup("c.Endpoints.RoutePrefix = \"api\";") + endpoint, "Id", "get", "/items/{Id}", 1000);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /items/{Id},");
+    }
+
+    [Test]
+    public async Task AGlobalPrefixThatIsNotAConstantLeavesTheRoutesUnread()
+    {
+        var diagnostics = await Analyze(Startup("c.Endpoints.RoutePrefix = Prefix;") + GetItem, "Id", "get", "/api/items/{Id}", 1000);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
 
     // The request is bounded 1 through 1000 by its annotation, and the handler rejects every
     // id above 90, so the entry admits 1 through 90.

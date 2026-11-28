@@ -36,6 +36,7 @@ internal static class HttpEntryCatalog
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         var routes = ImmutableDictionary.CreateBuilder<IMethodSymbol, ImmutableArray<HttpEntryRoute>>(SymbolEqualityComparer.Default);
+        var globalPrefix = GlobalFastEndpointsPrefix(compilation, cancellationToken);
         foreach (var tree in compilation.SyntaxTrees)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -85,7 +86,7 @@ internal static class HttpEntryCatalog
                     continue;
                 }
 
-                foreach (var route in FastEndpointRoutes(model, declaration, cancellationToken))
+                foreach (var route in FastEndpointRoutes(model, declaration, globalPrefix, cancellationToken))
                 {
                     Add(routes, handler, route);
                 }
@@ -535,12 +536,20 @@ internal static class HttpEntryCatalog
     private static ImmutableArray<HttpEntryRoute> FastEndpointRoutes(
         SemanticModel model,
         ClassDeclarationSyntax declaration,
+        EndpointRoutePrefix globalPrefix,
         CancellationToken cancellationToken)
     {
         var configure = declaration.Members.OfType<MethodDeclarationSyntax>()
             .FirstOrDefault(static method => method.Identifier.ValueText == "Configure" && method.ParameterList.Parameters.Count == 0);
         if (configure is null)
         {
+            return ImmutableArray<HttpEntryRoute>.Empty;
+        }
+
+        var prefix = EndpointPrefix(model, configure, globalPrefix, cancellationToken);
+        if (!prefix.Known)
+        {
+            // A prefix the configuration does not state as a constant cannot place these routes.
             return ImmutableArray<HttpEntryRoute>.Empty;
         }
 
@@ -563,7 +572,7 @@ internal static class HttpEntryCatalog
                     {
                         if (model.GetConstantValue(argument.Expression, cancellationToken).Value is string routePattern)
                         {
-                            routes.Add(new HttpEntryRoute(method.Name.ToUpperInvariant(), NormalizeRoute(routePattern)));
+                            routes.Add(new HttpEntryRoute(method.Name.ToUpperInvariant(), NormalizeRoute(JoinRoute(prefix.Value ?? string.Empty, routePattern))));
                         }
                     }
 
@@ -597,11 +606,121 @@ internal static class HttpEntryCatalog
         {
             foreach (var pattern in patterns)
             {
-                routes.Add(new HttpEntryRoute(verb, NormalizeRoute(pattern)));
+                routes.Add(new HttpEntryRoute(verb, NormalizeRoute(JoinRoute(prefix.Value ?? string.Empty, pattern))));
             }
         }
 
         return routes.ToImmutable();
+    }
+
+    // A route prefix. Known is false when the configuration states it other than as a constant.
+    // A known prefix with no value applies no prefix.
+    private readonly record struct EndpointRoutePrefix(bool Known, string? Value)
+    {
+        internal static EndpointRoutePrefix None => new(true, null);
+
+        internal static EndpointRoutePrefix Unknown => new(false, null);
+
+        internal static EndpointRoutePrefix Of(string? value)
+        {
+            return new(true, value);
+        }
+    }
+
+    // The prefix FastEndpoints applies to every endpoint, from the RoutePrefix that the
+    // UseFastEndpoints configuration assigns. Without that configuration no prefix applies,
+    // and a prefix assigned anything but a constant is unknown.
+    private static EndpointRoutePrefix GlobalFastEndpointsPrefix(Compilation compilation, CancellationToken cancellationToken)
+    {
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            if (!AnalyzedTrees.TryGetSemanticModel(compilation, tree, out var model) || model is null)
+            {
+                continue;
+            }
+
+            foreach (var invocation in tree.GetRoot(cancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol { Name: "UseFastEndpoints" } method ||
+                    !IsFastEndpointsMethod(method))
+                {
+                    continue;
+                }
+
+                foreach (var assignment in invocation.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+                {
+                    if (assignment.Left is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "RoutePrefix" })
+                    {
+                        return model.GetConstantValue(assignment.Right, cancellationToken).Value is string prefix
+                            ? EndpointRoutePrefix.Of(prefix)
+                            : EndpointRoutePrefix.Unknown;
+                    }
+                }
+
+                return EndpointRoutePrefix.None;
+            }
+        }
+
+        return EndpointRoutePrefix.None;
+    }
+
+    // The prefix an endpoint's routes carry: its RoutePrefixOverride when it declares one,
+    // otherwise the global prefix, resolved as FastEndpoints does. A global prefix that is
+    // absent or empty applies to no endpoint, even one that overrides it, and an override of
+    // exactly the empty string removes the prefix.
+    private static EndpointRoutePrefix EndpointPrefix(
+        SemanticModel model,
+        MethodDeclarationSyntax configure,
+        EndpointRoutePrefix globalPrefix,
+        CancellationToken cancellationToken)
+    {
+        if (!globalPrefix.Known)
+        {
+            return EndpointRoutePrefix.Unknown;
+        }
+
+        var globalValue = NormalizePrefix(globalPrefix.Value);
+        if (globalValue is null)
+        {
+            return EndpointRoutePrefix.None;
+        }
+
+        EndpointRoutePrefix? overridden = null;
+        foreach (var invocation in configure.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol { Name: "RoutePrefixOverride" } method &&
+                IsFastEndpointsMethod(method) &&
+                invocation.ArgumentList.Arguments.Count == 1)
+            {
+                overridden = model.GetConstantValue(invocation.ArgumentList.Arguments[0].Expression, cancellationToken).Value is string text
+                    ? EndpointRoutePrefix.Of(text)
+                    : EndpointRoutePrefix.Unknown;
+            }
+        }
+
+        if (overridden is not { } chosen)
+        {
+            return EndpointRoutePrefix.Of(globalValue);
+        }
+
+        if (!chosen.Known)
+        {
+            return EndpointRoutePrefix.Unknown;
+        }
+
+        if (chosen.Value is { Length: 0 })
+        {
+            return EndpointRoutePrefix.None;
+        }
+
+        return EndpointRoutePrefix.Of(NormalizePrefix(chosen.Value) ?? globalValue);
+    }
+
+    // FastEndpoints trims the slashes from a prefix, and a prefix left with nothing applies none.
+    private static string? NormalizePrefix(string? prefix)
+    {
+        var trimmed = prefix?.Trim('/');
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }
 
     // A verb given as a string, or as a member of the Http enum.
