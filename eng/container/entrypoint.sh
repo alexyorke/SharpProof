@@ -145,9 +145,14 @@ if [[ "${source_has_git}" = "true" ]]; then
   # bits. Ignore their synthetic working-tree modes in the disposable clone;
   # real mode changes committed between Git trees remain part of comparisons.
   git -C "${task_root}" config core.filemode false
-  if ! git -C "${repo_root}" diff --quiet HEAD --; then
+  # The disposable clone never initializes submodules, so the parent tree is the
+  # whole source. --ignore-submodules=all keeps the comparison away from each
+  # submodule's git directory; that directory is unreachable from inside the
+  # container when the checkout is a Git worktree, and a submodule with
+  # CRLF-normalized files would otherwise look dirty.
+  if ! git -C "${repo_root}" diff --quiet --ignore-submodules=all HEAD --; then
     git -C "${repo_root}" diff \
-      --binary --full-index --no-ext-diff HEAD -- . |
+      --binary --full-index --no-ext-diff --ignore-submodules=all HEAD -- . |
       git -C "${task_root}" apply \
         --binary --whitespace=nowarn -
   fi
