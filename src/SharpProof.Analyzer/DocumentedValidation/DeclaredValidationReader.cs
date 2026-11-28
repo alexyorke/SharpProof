@@ -32,7 +32,7 @@ internal sealed record DeclaredValidation(
 internal static class IntegralDomain
 {
     // The integral types the closed Positive and InRange contracts admit,
-    // whose bounds fit in the long used by the claim grammar. ulong is excluded.
+    // whose bounds fit in the long used for claims. ulong is excluded.
     internal static bool TryGet(ITypeSymbol type, out long minimum, out long maximum)
     {
         switch (type.SpecialType)

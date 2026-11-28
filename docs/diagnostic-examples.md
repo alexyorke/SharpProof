@@ -107,7 +107,7 @@ The complete modeled body summary exceeds an `[EffectContract]` declaration. Eff
 
 ## SP0061
 
-An XML documentation `<param>` or `<returns>` sentence states a validation, and the SharpProof declaration on the same value does not establish it. The reported sentence is the documented claim; the message names the declaration that disagrees with it or says that none backs it.
+A validation a reviewer accepted from an XML documentation `<param>`, `<returns>`, `<summary>`, `<value>` or `<remarks>` text is not established by the SharpProof declaration on the same value. The reported sentence is the accepted claim; the message names the declaration that disagrees with it or says that none backs it.
 
 ```csharp
 using SharpProof.Attributes;
@@ -119,16 +119,7 @@ public static class Handlers
 }
 ```
 
-The claim grammar is closed. A sentence is read as a claim only when it is exactly one of these, ignoring case and a trailing period:
-
-| Documented sentence | Claim |
-| --- | --- |
-| `Must not be null`, `Must be non-null`, `Must be non null`, `Cannot be null` | the value is non-null |
-| `Must be positive`, `Must be greater than zero`, `Must be greater than 0` | integral value `>= 1` |
-| `Must be between A and B` (optional `inclusive`) | integral value in `[A, B]` |
-| `Must be at least A`, `Must be at most B` | one-sided integral bound |
-
-Any other sentence is not a claim and is never reported. A documented claim is compared with the declarations on the same value:
+The analyzer does not read documentation prose. A claim exists only when a reviewer accepted it in a review sidecar: an additional file whose name ends in `.sharpproof-claims.json`. An entry states the claim as a `nonNull` claim, or an `interval` claim with an optional lower and upper bound, and names the subject (a parameter, the return value, or a property) and the exact documentation text it was proposed from. Each entry is keyed by the SHA-256 of its subject and that text, so an entry whose text has changed no longer applies. A rejected entry is ignored, and a proposal awaiting review is reported as SP0064 rather than compared. An accepted claim is compared with the declarations on the same value:
 
 - `[NonNull]`, `[Positive]`, `[InRange]` on the parameter or `[return: ...]`;
 - valid `Contract.Requires` clauses on the parameter, or `Contract.Ensures` clauses on `Contract.Result<T>()`, whose conjuncts are `!= null`, `is not null`, or integral comparisons with a constant (either operand order). `==`, `>`, `<`, `>=` and `<=` against a constant are read as bounds.
@@ -145,7 +136,7 @@ An OpenAPI 3 document in the build's additional files declares a parameter bound
 
 ## SP0063
 
-A runtime guard, `ArgumentException` ThrowIf call, or DataAnnotations `Range` enforces a bound or non-null requirement on a parameter whose XML documentation does not state it. This is informational. `Required` alone is not reported, because it restates non-nullability.
+A runtime guard, `ArgumentException` ThrowIf call, or DataAnnotations `Range` enforces a bound or non-null requirement on a parameter whose XML documentation does not state it. The documentation counts as stating it only through an accepted review claim, so a documented bound that no reviewer has accepted is reported here too. This is informational. `Required` alone is not reported, because it restates non-nullability.
 
 ## SP0064
 

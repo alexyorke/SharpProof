@@ -7,8 +7,9 @@ namespace SharpProof.Analyzer;
 // the runtime guards together with the DataAnnotations and required-ness the
 // framework applies. A property's evidence is its DataAnnotations Range. OpenAPI
 // parameter constraints are compared with the handler's evidence and documentation.
-// A sentence the claim grammar does not recognize is never reported, and evidence
-// the readers cannot establish exactly leaves its subject silent.
+// A claim is an entry a person accepted in the review sidecar, so the analyzer
+// reads no documentation prose itself. Evidence the readers cannot establish exactly
+// leaves its subject silent.
 internal static class DocumentedValidationAnalyzer
 {
     private static readonly DeclaredValidation RequiredFact = new(true, null, null, false);
@@ -82,7 +83,7 @@ internal static class DocumentedValidationAnalyzer
                     compilation,
                     method,
                     documented,
-                    ApplyReview(method, documentation, DocumentedClaimParser.Parse(documentation), sidecar, context.ReportDiagnostic),
+                    ReviewMethodClaims(method, documentation, sidecar, context.ReportDiagnostic),
                     routes,
                     resolution,
                     openApi,
@@ -94,70 +95,106 @@ internal static class DocumentedValidationAnalyzer
             {
                 if (model.GetDeclaredSymbol(declaration, cancellationToken) is IPropertySymbol property)
                 {
-                    AnalyzeProperty(property, context.ReportDiagnostic, cancellationToken);
+                    AnalyzeProperty(property, sidecar, context.ReportDiagnostic, cancellationToken);
                 }
             }
         }
     }
 
-    // Merges the claims a person accepted into their parameters, and reports the
-    // proposals still awaiting review. Only a parameter whose documentation text
+    // The accepted claims of each parameter and of the return value, keyed by parameter
+    // name, with the return value under DocumentationText.ReturnKey. Only text that
     // matches an entry's key is affected.
-    private static ImmutableDictionary<string, ImmutableArray<DocumentedClaim>> ApplyReview(
+    private static ImmutableDictionary<string, ImmutableArray<DocumentedClaim>> ReviewMethodClaims(
         IMethodSymbol method,
         string documentation,
-        ImmutableDictionary<string, ImmutableArray<DocumentedClaim>> claims,
         ClaimReviewSidecar sidecar,
         Action<Diagnostic> report)
     {
+        var claims = ImmutableDictionary.CreateBuilder<string, ImmutableArray<DocumentedClaim>>(StringComparer.Ordinal);
         if (sidecar.IsEmpty)
         {
-            return claims;
+            return claims.ToImmutable();
         }
 
-        var merged = claims.ToBuilder();
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None ||
-                DocumentedClaimParser.ParameterText(documentation, parameter.Name) is not { } text)
+                DocumentationText.ParameterText(documentation, parameter.Name) is not { } text)
             {
                 continue;
             }
 
-            foreach (var entry in sidecar.For(parameter.Name, text))
+            var accepted = ReviewClaims(
+                sidecar,
+                $"Parameter '{parameter.Name}'",
+                parameter.Name,
+                text,
+                FirstLocation(parameter.Locations),
+                report);
+            if (!accepted.IsEmpty)
             {
-                switch (entry.Status)
-                {
-                    case ReviewStatus.Accepted when entry.Claim is { } accepted:
-                        var existing = merged.TryGetValue(parameter.Name, out var found)
-                            ? found
-                            : ImmutableArray<DocumentedClaim>.Empty;
-
-                        // A claim the grammar already reads from the same text is not
-                        // added twice, so its bounds are not reported twice.
-                        if (!existing.Any(claim => claim.Kind == accepted.Kind && claim.Lower == accepted.Lower && claim.Upper == accepted.Upper))
-                        {
-                            merged[parameter.Name] = existing.Add(accepted);
-                        }
-
-                        break;
-                    case ReviewStatus.Proposed:
-                        report(Diagnostic.Create(
-                            DocumentedValidationDiagnosticDescriptors.ReviewRule,
-                            FirstLocation(parameter.Locations),
-                            $"Parameter '{parameter.Name}' has a validation claim proposed from its documentation that awaits review: '{entry.SourceText}'"));
-                        break;
-                    case ReviewStatus.Ambiguous:
-                        report(Diagnostic.Create(
-                            DocumentedValidationDiagnosticDescriptors.ReviewRule,
-                            FirstLocation(parameter.Locations),
-                            $"Parameter '{parameter.Name}' has documentation the local model could not read as a validation claim: {entry.Reason}"));
-                        break;
-                }
+                claims[parameter.Name] = accepted;
             }
         }
 
-        return merged.ToImmutable();
+        if (!method.ReturnsVoid &&
+            DocumentationText.ReturnText(documentation) is { } returnText)
+        {
+            var accepted = ReviewClaims(
+                sidecar,
+                $"The return value of '{method.Name}'",
+                DocumentationText.ReturnKey,
+                returnText,
+                FirstLocation(method.Locations),
+                report);
+            if (!accepted.IsEmpty)
+            {
+                claims[DocumentationText.ReturnKey] = accepted;
+            }
+        }
+
+        return claims.ToImmutable();
+    }
+
+    // The accepted claims for one subject's text. Proposals and ambiguous entries are
+    // reported as awaiting review. A claim accepted twice is kept once, so its bounds
+    // are not reported twice.
+    private static ImmutableArray<DocumentedClaim> ReviewClaims(
+        ClaimReviewSidecar sidecar,
+        string subject,
+        string key,
+        string text,
+        Location location,
+        Action<Diagnostic> report)
+    {
+        var accepted = ImmutableArray.CreateBuilder<DocumentedClaim>();
+        foreach (var entry in sidecar.For(key, text))
+        {
+            switch (entry.Status)
+            {
+                case ReviewStatus.Accepted when entry.Claim is { } claim:
+                    if (!accepted.Any(existing => existing.Kind == claim.Kind && existing.Lower == claim.Lower && existing.Upper == claim.Upper))
+                    {
+                        accepted.Add(claim);
+                    }
+
+                    break;
+                case ReviewStatus.Proposed:
+                    report(Diagnostic.Create(
+                        DocumentedValidationDiagnosticDescriptors.ReviewRule,
+                        location,
+                        $"{subject} has a validation claim proposed from its documentation that awaits review: '{entry.SourceText}'"));
+                    break;
+                case ReviewStatus.Ambiguous:
+                    report(Diagnostic.Create(
+                        DocumentedValidationDiagnosticDescriptors.ReviewRule,
+                        location,
+                        $"{subject} has documentation the local model could not read as a validation claim: {entry.Reason}"));
+                    break;
+            }
+        }
+
+        return accepted.ToImmutable();
     }
 
     private static void AnalyzeMethod(
@@ -238,7 +275,7 @@ internal static class DocumentedValidationAnalyzer
 
         if (documented &&
             !method.ReturnsVoid &&
-            claims.TryGetValue(DocumentedClaimParser.ReturnKey, out var returnClaims))
+            claims.TryGetValue(DocumentationText.ReturnKey, out var returnClaims))
         {
             CompareClaims(
                 $"The return value of '{method.Name}'",
@@ -256,6 +293,7 @@ internal static class DocumentedValidationAnalyzer
     // about validation the analyzer cannot see produces no finding.
     private static void AnalyzeProperty(
         IPropertySymbol property,
+        ClaimReviewSidecar sidecar,
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
@@ -265,8 +303,13 @@ internal static class DocumentedValidationAnalyzer
             return;
         }
 
+        var subject = $"Property '{property.Name}'";
+        var location = FirstLocation(property.Locations);
         var documentation = property.GetDocumentationCommentXml(cancellationToken: cancellationToken) ?? string.Empty;
-        var claims = DocumentedClaimParser.ParseDescription(documentation);
+        var text = DocumentationText.DescriptionText(documentation);
+        var claims = text is null
+            ? ImmutableArray<DocumentedClaim>.Empty
+            : ReviewClaims(sidecar, subject, property.Name, text, location, report);
         var intervalClaims = claims.Where(static claim => claim.Kind == DocumentedClaimKind.Interval).ToImmutableArray();
         var hasBounds = range.Lower is not null || range.Upper is not null;
         if (!hasBounds && intervalClaims.IsEmpty)
@@ -274,8 +317,6 @@ internal static class DocumentedValidationAnalyzer
             return;
         }
 
-        var subject = $"Property '{property.Name}'";
-        var location = FirstLocation(property.Locations);
         if (hasBounds && !intervalClaims.IsEmpty)
         {
             CompareInterval(subject, property.Type, intervalClaims, range, location, report, PropertyReasons);

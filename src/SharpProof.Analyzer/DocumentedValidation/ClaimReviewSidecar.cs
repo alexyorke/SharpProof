@@ -4,8 +4,9 @@ using System.Text;
 namespace SharpProof.Analyzer;
 
 // The review status a person gave a claim a local model proposed. Only Accepted
-// claims become claims of their parameter. Proposed and Ambiguous entries are
-// reported as awaiting review, and Rejected entries are ignored.
+// claims become claims of their subject: a parameter, the return value, or a
+// property. Proposed and Ambiguous entries are reported as awaiting review, and
+// Rejected entries are ignored.
 internal enum ReviewStatus
 {
     Proposed,

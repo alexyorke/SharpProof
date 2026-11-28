@@ -8,9 +8,8 @@ namespace SharpProof.Analyzer.Test;
 
 // The review sidecar: a claim a local or hosted model proposed from documentation is
 // used only after a person accepts it, a proposal awaiting review is reported, and an
-// entry whose key does not match its own parameter text is ignored. The documentation
-// here is prose the claim grammar does not read, which is the only text a proposal
-// can be about.
+// entry whose key does not match its own parameter text is ignored. The analyzer reads
+// no documentation prose itself, so the text here is only the key a proposal is about.
 [TestFixture]
 public sealed class DocumentedValidationReviewTests
 {

@@ -1,15 +1,15 @@
 using System.Collections.Immutable;
-using System.Threading;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.Text;
 using NUnit.Framework;
 
 namespace SharpProof.Analyzer.Test;
 
 // The runtime and HTTP-entry checks: a documented validation is compared with the
 // guards the body runs, with the DataAnnotations and required-ness an ASP.NET Core
-// handler declares, and with an OpenAPI 3 document. ASP.NET Core types are declared
-// in each test source, so the analyzer sees the same full names the framework uses.
+// handler declares, and with an OpenAPI 3 document. The documented claim is an accepted
+// entry in a review sidecar, since the analyzer reads no documentation prose itself.
+// ASP.NET Core types are declared in each test source, so the analyzer sees the same
+// full names the framework uses.
 [TestFixture]
 public sealed class DocumentedValidationRuntimeTests
 {
@@ -59,7 +59,8 @@ public sealed class DocumentedValidationRuntimeTests
                     return page;
                 }
             }
-            """, [MismatchRule, UndocumentedRule]);
+            """, [MismatchRule, UndocumentedRule],
+            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -75,7 +76,8 @@ public sealed class DocumentedValidationRuntimeTests
                     return page;
                 }
             }
-            """, [MismatchRule]);
+            """, [MismatchRule],
+            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "its declarations and runtime guards admit 1 through 50");
@@ -94,7 +96,8 @@ public sealed class DocumentedValidationRuntimeTests
                     return page;
                 }
             }
-            """, [MismatchRule, UndocumentedRule]);
+            """, [MismatchRule, UndocumentedRule],
+            DocumentedValidationSidecar.Interval("page", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -116,9 +119,9 @@ public sealed class DocumentedValidationRuntimeTests
             "Parameter 'page' is checked at runtime and admits at least 1, but its XML documentation does not state it");
     }
 
-    // The leading run of guards ends at the first statement that is not a
-    // rejection, so a later guard is not read. The mention makes page Unknown,
-    // which keeps the analyzer silent instead of reporting "no runtime check".
+    // The leading run of guards ends at the first statement that is not a rejection, so
+    // a later guard is not read. The mention makes page Unknown, which keeps the analyzer
+    // silent instead of reporting "no runtime check".
     [Test]
     public async Task GuardAfterOtherWorkIsNotReadAndStaysSilent()
     {
@@ -132,7 +135,8 @@ public sealed class DocumentedValidationRuntimeTests
                     return doubled;
                 }
             }
-            """, [MismatchRule, UndocumentedRule]);
+            """, [MismatchRule, UndocumentedRule],
+            DocumentedValidationSidecar.Interval("page", "Must be at least 1.", 1, null, "Must be at least 1"));
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -151,7 +155,8 @@ public sealed class DocumentedValidationRuntimeTests
                     app.MapGet("/items/{id}", Handlers.GetItem);
                 }
             }
-            """, [MismatchRule]);
+            """, [MismatchRule],
+            DocumentedValidationSidecar.Interval("id", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "no runtime guard or DataAnnotation bounds it on this HTTP entry");
@@ -175,7 +180,8 @@ public sealed class DocumentedValidationRuntimeTests
                     app.MapGet("/items/{id}", Handlers.GetItem);
                 }
             }
-            """, [MismatchRule, OpenApiRule]);
+            """, [MismatchRule, OpenApiRule],
+            DocumentedValidationSidecar.Interval("id", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -194,7 +200,8 @@ public sealed class DocumentedValidationRuntimeTests
                     app.MapGet("/items/{id}", Handlers.GetItem);
                 }
             }
-            """, [MismatchRule, UndocumentedRule]);
+            """, [MismatchRule, UndocumentedRule],
+            DocumentedValidationSidecar.Interval("id", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -236,7 +243,8 @@ public sealed class DocumentedValidationRuntimeTests
                 [Microsoft.AspNetCore.Mvc.HttpGet("{id}")]
                 public object Get(int id) => id;
             }
-            """, [MismatchRule]);
+            """, [MismatchRule],
+            DocumentedValidationSidecar.Interval("id", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
     }
 
@@ -262,7 +270,8 @@ public sealed class DocumentedValidationRuntimeTests
                     app.MapGet("/items/{id}", Handlers.GetItem);
                 }
             }
-            """, openApi);
+            """, openApi,
+            DocumentedValidationSidecar.Interval("id", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule, OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "OpenAPI declares 1 through 1000 for 'id' of GET /items/{id}, but the HTTP entry admits 1 through 100");
@@ -290,7 +299,8 @@ public sealed class DocumentedValidationRuntimeTests
                     app.MapGet("/items/{id}", Handlers.GetItem);
                 }
             }
-            """, openApi);
+            """, openApi,
+            DocumentedValidationSidecar.Interval("id", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
@@ -339,12 +349,15 @@ public sealed class DocumentedValidationRuntimeTests
                     app.MapGet("/items/{id}", Handlers.GetItem);
                 }
             }
-            """, "{\"openapi\":\"3.0.1\",\"paths\":{");
+            """, "{\"openapi\":\"3.0.1\",\"paths\":{",
+            DocumentedValidationSidecar.Interval("id", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
+    // The accepted clause is the reviewed source text, here "from 0-100" after the
+    // description, and it is compared with the guards like any other accepted range.
     [Test]
-    public async Task ClauseAfterADescriptionIsReadAsAClaim()
+    public async Task AcceptedClauseIsComparedWithTheGuards()
     {
         var diagnostics = await Analyze("""
             using System;
@@ -355,7 +368,8 @@ public sealed class DocumentedValidationRuntimeTests
                     return quality;
                 }
             }
-            """, [MismatchRule]);
+            """, [MismatchRule],
+            DocumentedValidationSidecar.Interval("quality", "Quality setting, from 0-100.", 0, 100, "from 0-100"));
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "Parameter 'quality' is documented as 'from 0-100', but its declarations and runtime guards admit 0 through 90");
@@ -372,7 +386,8 @@ public sealed class DocumentedValidationRuntimeTests
                 [System.ComponentModel.DataAnnotations.Range(10, 500)]
                 public int Limit { get; set; }
             }
-            """, [MismatchRule]);
+            """, [MismatchRule],
+            DocumentedValidationSidecar.Interval("Limit", "Items per page. Minimum 10, maximum 1000.", 10, 1000, "Minimum 10, maximum 1000"));
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "Property 'Limit' is documented as 'Minimum 10, maximum 1000', but its DataAnnotations admit 10 through 500");
@@ -436,40 +451,24 @@ public sealed class DocumentedValidationRuntimeTests
                     group.MapGet("/{id}", Handlers.GetItem);
                 }
             }
-            """, openApi);
+            """, openApi,
+            DocumentedValidationSidecar.Interval("id", "Must be between 1 and 100.", 1, 100, "Must be between 1 and 100"));
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule, OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{id}");
     }
 
-    private static Task<ImmutableArray<Diagnostic>> Analyze(string source, string[] enabledIds)
+    private static Task<ImmutableArray<Diagnostic>> Analyze(string source, string[] enabledIds, params string[] entries)
     {
-        return AnalyzerTestHost.AnalyzeAsync(source, "contracts", enabledIds, profile: "strict");
+        return DocumentedValidationSidecar.AnalyzeAsync(source, enabledIds, "strict", DocumentedValidationSidecar.File(entries));
     }
 
-    private static Task<ImmutableArray<Diagnostic>> AnalyzeWithOpenApi(string source, string openApi)
+    private static Task<ImmutableArray<Diagnostic>> AnalyzeWithOpenApi(string source, string openApi, params string[] entries)
     {
-        var compilation = AnalyzerTestHost.CreateCompilation(
+        return DocumentedValidationSidecar.AnalyzeAsync(
             source,
-            [MismatchRule, OpenApiRule, UndocumentedRule]);
-        var values = ImmutableDictionary.CreateRange(
-            StringComparer.OrdinalIgnoreCase,
-            [
-                KeyValuePair.Create("build_property.SharpProofProfile", "strict"),
-                KeyValuePair.Create("build_property.SharpProofFeatures", "contracts")
-            ]);
-        return AnalyzerTestHost.AnalyzeAsync(
-            compilation,
-            values,
-            ImmutableArray.Create<AdditionalText>(new MemoryAdditionalText("openapi.json", openApi)));
-    }
-
-    private sealed class MemoryAdditionalText(string path, string text) : AdditionalText
-    {
-        public override string Path => path;
-
-        public override SourceText GetText(CancellationToken cancellationToken)
-        {
-            return SourceText.From(text);
-        }
+            [MismatchRule, OpenApiRule, UndocumentedRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", openApi),
+            DocumentedValidationSidecar.File(entries));
     }
 }
