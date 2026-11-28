@@ -126,14 +126,56 @@ public sealed class DocumentedValidationParserTests
             TestContext.CurrentContext.CancellationToken);
         Assert.That(document, Is.Not.Null);
 
-        var count = document!.RequestBodySchemas("POST", "/items", "count");
+        var count = document!.Declarations("POST", "/items", "count", DeclarationScope.Members);
         Assert.That(count, Has.Length.EqualTo(1));
         Assert.That(count[0].Schema.Maximum, Is.EqualTo(5));
-        Assert.That(count[0].RequestBody, Is.True);
-        Assert.That(document.RequestBodySchemas("POST", "/items", "nested")[0].Schema.Unknown, Is.True);
-        Assert.That(document.RequestBodySchemas("POST", "/other", "anything"), Is.Empty);
-        Assert.That(document.RequestBodySchemas("PUT", "/inline", "size")[0].Schema.Maximum, Is.EqualTo(9));
+        Assert.That(count[0].Location, Is.EqualTo(DeclarationLocation.RequestBody));
+        Assert.That(document.Declarations("POST", "/items", "nested", DeclarationScope.Members)[0].Schema.Unknown, Is.True);
+        Assert.That(document.Declarations("POST", "/other", "anything", DeclarationScope.Members), Is.Empty);
+        Assert.That(document.Declarations("PUT", "/inline", "size", DeclarationScope.Members)[0].Schema.Maximum, Is.EqualTo(9));
         Assert.That(document.ParameterSchemas("POST", "/items", "count"), Is.Empty);
+    }
+
+    [Test]
+    public void RequestBodyAllOfAndElementPropertiesAreRead()
+    {
+        const string json = """
+            {"openapi":"3.0.1","paths":{
+              "/composed":{"post":{"requestBody":{"content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Base"},{"type":"object","properties":{"size":{"type":"integer","minimum":2,"maximum":8},"choice":{"anyOf":[{"type":"integer"}]}}}]}}}}}},
+              "/clash":{"post":{"requestBody":{"content":{"application/json":{"schema":{"allOf":[{"$ref":"#/components/schemas/Base"},{"$ref":"#/components/schemas/Other"}]}}}}}},
+              "/bulk":{"post":{"requestBody":{"content":{"application/json":{"schema":{"type":"array","items":{"$ref":"#/components/schemas/Item"}}}}}}},
+              "/bulk-inline":{"post":{"requestBody":{"content":{"application/json":{"schema":{"type":"array","items":{"type":"object","properties":{"rate":{"type":"integer","maximum":3}}}}}}}}}
+            },
+            "components":{"schemas":{
+              "Base":{"type":"object","properties":{"count":{"type":"integer","minimum":1,"maximum":5}}},
+              "Other":{"type":"object","properties":{"count":{"type":"integer","minimum":3,"maximum":9}}},
+              "Item":{"type":"object","properties":{"quantity":{"type":"integer","minimum":1,"maximum":50}}}
+            }}}
+            """;
+        var document = OpenApiDocumentReader.Find(
+            ImmutableArray.Create<AdditionalText>(DocumentedValidationSidecar.Named("openapi.json", json)),
+            TestContext.CurrentContext.CancellationToken);
+        Assert.That(document, Is.Not.Null);
+
+        // An allOf body reads the properties of each composed schema through local references.
+        var size = document!.Declarations("POST", "/composed", "size", DeclarationScope.Members);
+        Assert.That(size, Has.Length.EqualTo(1));
+        Assert.That(size[0].Schema.Maximum, Is.EqualTo(8));
+        Assert.That(document.Declarations("POST", "/composed", "count", DeclarationScope.Members)[0].Schema.Maximum, Is.EqualTo(5));
+
+        // A composed schema's anyOf property is not read exactly, so it is unknown.
+        Assert.That(document.Declarations("POST", "/composed", "choice", DeclarationScope.Members)[0].Schema.Unknown, Is.True);
+
+        // A property two composed schemas both declare is constrained by both, so it is unknown.
+        Assert.That(document.Declarations("POST", "/clash", "count", DeclarationScope.Members)[0].Schema.Unknown, Is.True);
+
+        // An array body declares its elements' properties, not properties of the body itself.
+        var quantity = document.Declarations("POST", "/bulk", "quantity", DeclarationScope.Elements);
+        Assert.That(quantity, Has.Length.EqualTo(1));
+        Assert.That(quantity[0].Location, Is.EqualTo(DeclarationLocation.RequestBodyElement));
+        Assert.That(quantity[0].Schema.Maximum, Is.EqualTo(50));
+        Assert.That(document.Declarations("POST", "/bulk", "quantity", DeclarationScope.Members), Is.Empty);
+        Assert.That(document.Declarations("POST", "/bulk-inline", "rate", DeclarationScope.Elements)[0].Schema.Maximum, Is.EqualTo(3));
     }
 
     private static void Known(OpenApiDocument document, string name, long? minimum, long? maximum)

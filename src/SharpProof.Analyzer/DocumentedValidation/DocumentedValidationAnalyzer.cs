@@ -163,8 +163,13 @@ internal static class DocumentedValidationAnalyzer
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
+        // A collection of objects binds its elements, so the elements' properties are compared with
+        // the request body's elements. Runtime checks are read only on the bound object's own
+        // properties, so an element's evidence is its DataAnnotations.
+        var element = HttpEntryCatalog.BodyElementType(bound.Type);
+        var scope = element is null ? DeclarationScope.Members : DeclarationScope.Elements;
         var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken, bound);
-        foreach (var property in RequestProperties(bound.Type))
+        foreach (var property in RequestProperties(element ?? bound.Type))
         {
             var runtime = guards.TryGetValue(property, out var guard) ? guard : DeclaredValidation.None;
             var evidence = runtime.And(HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: true));
@@ -175,6 +180,7 @@ internal static class DocumentedValidationAnalyzer
                 ImmutableArray<DocumentedClaim>.Empty,
                 evidence,
                 openApi,
+                scope,
                 FirstLocation(property.Locations),
                 report);
         }
@@ -243,12 +249,11 @@ internal static class DocumentedValidationAnalyzer
                 ImmutableArray<DocumentedClaim>.Empty,
                 evidence,
                 openApi,
+                DeclarationScope.Members,
                 FirstLocation(parameter.Locations),
                 report);
         }
     }
-
-    // The accepted claims of each parameter and of the return value, keyed by parameter
 
     // The accepted claims of each parameter and of the return value, keyed by parameter
     // name, with the return value under DocumentationText.ReturnKey. Only text that
@@ -398,7 +403,7 @@ internal static class DocumentedValidationAnalyzer
                 ReportUndocumented(parameter, parameterClaims, bounds, location, report);
                 if (openApi is not null)
                 {
-                    CompareOpenApi(parameter.Name, parameter.Type, routes, parameterClaims, evidence, openApi, location, report);
+                    CompareOpenApi(parameter.Name, parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Members, location, report);
                     if (HttpEntryCatalog.IsBodyParameter(parameter))
                     {
                         CompareObjectProperties(compilation, method, parameter, routes, openApi, report, cancellationToken);
@@ -612,10 +617,11 @@ internal static class DocumentedValidationAnalyzer
         ImmutableArray<DocumentedClaim> claims,
         DeclaredValidation evidence,
         OpenApiDocument openApi,
+        DeclarationScope scope,
         Location location,
         Action<Diagnostic> report)
     {
-        foreach (var (route, declaration) in DeclaredSchemas(routes, openApi, parameterName))
+        foreach (var (route, declaration) in DeclaredSchemas(routes, openApi, parameterName, scope))
         {
             var schema = declaration.Schema;
             if (schema.Unknown)
@@ -625,7 +631,12 @@ internal static class DocumentedValidationAnalyzer
 
             // A versioned API has one document per version, and a finding names the one it is about.
             var source = openApi.DocumentCount > 1 ? " in " + declaration.Document : string.Empty;
-            var target = declaration.RequestBody ? "in the request body of " : "of ";
+            var target = declaration.Location switch
+            {
+                DeclarationLocation.RequestBody => "in the request body of ",
+                DeclarationLocation.RequestBodyElement => "in the request body elements of ",
+                _ => "of "
+            };
             var operation = route.Verb + " " + route.Route;
             var name = parameterName;
             if (IntegralDomain.TryGet(parameterType, out var minimum, out var maximum))
@@ -677,16 +688,17 @@ internal static class DocumentedValidationAnalyzer
     }
 
     // The declarations of the parameter across the routes, each with its route and the name of
-    // the document that declares it.
+    // the document that declares it, in the scope the caller compares.
     private static ImmutableArray<(HttpEntryRoute Route, NamedSchema Declaration)> DeclaredSchemas(
         ImmutableArray<HttpEntryRoute> routes,
         OpenApiDocument openApi,
-        string name)
+        string name,
+        DeclarationScope scope)
     {
         var declared = ImmutableArray.CreateBuilder<(HttpEntryRoute Route, NamedSchema Declaration)>();
         foreach (var route in routes)
         {
-            foreach (var declaration in openApi.Declarations(route.Verb, route.Route, name))
+            foreach (var declaration in openApi.Declarations(route.Verb, route.Route, name, scope))
             {
                 declared.Add((route, declaration));
             }

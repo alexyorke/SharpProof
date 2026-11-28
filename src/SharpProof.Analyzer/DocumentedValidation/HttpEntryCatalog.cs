@@ -482,13 +482,14 @@ internal static class HttpEntryCatalog
         return null;
     }
 
-    // A parameter a handler binds from the request body: a class that is not a framework type and
-    // is not bound from a route, query, header, form, or service.
+    // A parameter a handler binds from the request body: a class that is not a framework type, or a
+    // collection of such classes, and is not bound from a route, query, header, form, or service.
     internal static bool IsBodyParameter(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        var element = BodyElementType(parameter.Type) ?? parameter.Type;
         if (parameter.RefKind != RefKind.None ||
-            parameter.Type is not INamedTypeSymbol { TypeKind: TypeKind.Class } type ||
+            element is not INamedTypeSymbol { TypeKind: TypeKind.Class } type ||
             IsFrameworkNamespace(NamespaceNames.Of(type.ContainingNamespace)))
         {
             return false;
@@ -497,6 +498,24 @@ internal static class HttpEntryCatalog
         return !parameter.GetAttributes().Any(static attribute =>
             attribute.AttributeClass?.Name is "FromServicesAttribute" or "FromKeyedServicesAttribute" or "FromRouteAttribute" or
                 "FromQueryAttribute" or "FromHeaderAttribute" or "FromFormAttribute" or "AsParametersAttribute");
+    }
+
+    // The element type of a collection a request body binds: a one-dimensional array, or a list,
+    // enumerable, or read-only collection with one type argument. Null for any other type.
+    internal static ITypeSymbol? BodyElementType(ITypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        if (type is IArrayTypeSymbol { Rank: 1 } array)
+        {
+            return array.ElementType;
+        }
+
+        return type is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } generic &&
+            generic.Name is "List" or "IList" or "ICollection" or "IEnumerable" or "IReadOnlyList" or "IReadOnlyCollection" or
+                "ImmutableArray" or "IImmutableList" &&
+            NamespaceNames.Of(generic.ContainingNamespace) is "System.Collections.Generic" or "System.Collections.Immutable"
+                ? generic.TypeArguments[0]
+                : null;
     }
 
     private static bool IsFrameworkNamespace(string name)

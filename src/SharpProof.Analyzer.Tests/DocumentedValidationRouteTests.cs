@@ -231,6 +231,30 @@ public sealed class DocumentedValidationRouteTests
             "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 40");
     }
 
+    // A collection body binds each element, so the element's DataAnnotations are compared with
+    // the OpenAPI request body elements, and the finding names them as elements.
+    [Test]
+    public async Task ACollectionBodysElementsAreComparedWithTheOpenApiRequestBodyElements()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + BodyTypes + Program(
+                "app.MapPost(\"/items\", (System.Collections.Generic.List<CreateItemRequest> requests) => requests);"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", CollectionBodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body elements of POST /items, but the HTTP entry admits 1 through 50");
+    }
+
+    private static string CollectionBodyDocument(int maximum)
+    {
+        return "{\"openapi\":\"3.0.1\",\"paths\":{\"/items\":{\"post\":{\"requestBody\":{\"content\":{\"application/json\":{" +
+            "\"schema\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/components/schemas/CreateItem\"}}}}}}}}," +
+            "\"components\":{\"schemas\":{\"CreateItem\":{\"type\":\"object\",\"properties\":{\"quantity\":{\"type\":\"integer\"," +
+            "\"minimum\":1,\"maximum\":" + maximum.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}}}}}";
+    }
+
     private static string BodyDocument(int maximum)
     {
         return "{\"openapi\":\"3.0.1\",\"paths\":{\"/items\":{\"post\":{\"requestBody\":{\"content\":{\"application/json\":{" +
