@@ -127,7 +127,8 @@ internal static class DocumentedValidationAnalyzer
 
     // An endpoint's request object carries the values its route and body bind, so each of its
     // properties is compared with the OpenAPI parameter of the same name. The property's
-    // DataAnnotations and the runtime checks the handler makes on it are its evidence.
+    // DataAnnotations, the runtime checks the handler makes on it, and the rules its
+    // FluentValidation validator declares are its evidence.
     private static void AnalyzeEndpointHandler(
         Compilation compilation,
         IMethodSymbol handler,
@@ -147,7 +148,8 @@ internal static class DocumentedValidationAnalyzer
             return;
         }
 
-        CompareObjectProperties(compilation, handler, request, routes, openApi, report, cancellationToken);
+        var rules = FluentValidationRules.ForRequest(compilation, request.Type);
+        CompareObjectProperties(compilation, handler, request, routes, openApi, rules, report, cancellationToken);
     }
 
     // The properties of an object a handler binds from the request, such as an endpoint's
@@ -160,6 +162,7 @@ internal static class DocumentedValidationAnalyzer
         IParameterSymbol bound,
         ImmutableArray<HttpEntryRoute> routes,
         OpenApiDocument openApi,
+        FluentRules rules,
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
@@ -172,7 +175,9 @@ internal static class DocumentedValidationAnalyzer
         foreach (var property in RequestProperties(element ?? bound.Type))
         {
             var runtime = guards.TryGetValue(property, out var guard) ? guard : DeclaredValidation.None;
-            var evidence = runtime.And(HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: true));
+            var evidence = runtime
+                .And(HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: true))
+                .And(rules.ForProperty(property.Name));
             CompareOpenApi(
                 property.Name,
                 property.Type,
@@ -230,7 +235,7 @@ internal static class DocumentedValidationAnalyzer
         {
             if (HttpEntryCatalog.IsBodyParameter(parameter))
             {
-                CompareObjectProperties(compilation, handler, parameter, routes, openApi, report, cancellationToken);
+                CompareObjectProperties(compilation, handler, parameter, routes, openApi, FluentRules.None, report, cancellationToken);
             }
 
             if (parameter.RefKind != RefKind.None)
@@ -406,7 +411,7 @@ internal static class DocumentedValidationAnalyzer
                     CompareOpenApi(parameter.Name, parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Members, location, report);
                     if (HttpEntryCatalog.IsBodyParameter(parameter))
                     {
-                        CompareObjectProperties(compilation, method, parameter, routes, openApi, report, cancellationToken);
+                        CompareObjectProperties(compilation, method, parameter, routes, openApi, FluentRules.None, report, cancellationToken);
                     }
                 }
             }
