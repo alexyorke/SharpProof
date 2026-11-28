@@ -149,7 +149,8 @@ internal static class DocumentedValidationAnalyzer
         }
 
         var rules = FluentValidationRules.ForRequest(compilation, request.Type);
-        CompareObjectProperties(compilation, handler, request, routes, openApi, rules, report, cancellationToken);
+        var annotated = HttpEntryCatalog.DataAnnotationsEnforcedByFastEndpoints(compilation, rules);
+        CompareObjectProperties(compilation, handler, request, routes, openApi, annotated, rules, report, cancellationToken);
     }
 
     // The properties of an object a handler binds from the request, such as an endpoint's
@@ -162,6 +163,7 @@ internal static class DocumentedValidationAnalyzer
         IParameterSymbol bound,
         ImmutableArray<HttpEntryRoute> routes,
         OpenApiDocument openApi,
+        bool annotated,
         FluentRules rules,
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
@@ -176,7 +178,7 @@ internal static class DocumentedValidationAnalyzer
         {
             var runtime = guards.TryGetValue(property, out var guard) ? guard : DeclaredValidation.None;
             var evidence = runtime
-                .And(HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: true))
+                .And(annotated ? HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: true) : DeclaredValidation.None)
                 .And(rules.ForProperty(property.Name));
             CompareOpenApi(
                 property.Name,
@@ -231,11 +233,12 @@ internal static class DocumentedValidationAnalyzer
         }
 
         var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken);
+        var annotated = HttpEntryCatalog.DataAnnotationsEnforced(compilation, handler);
         foreach (var parameter in handler.Parameters)
         {
             if (HttpEntryCatalog.IsBodyParameter(parameter))
             {
-                CompareObjectProperties(compilation, handler, parameter, routes, openApi, FluentRules.None, report, cancellationToken);
+                CompareObjectProperties(compilation, handler, parameter, routes, openApi, annotated, FluentRules.None, report, cancellationToken);
             }
 
             if (parameter.RefKind != RefKind.None)
@@ -245,7 +248,7 @@ internal static class DocumentedValidationAnalyzer
 
             var runtime = guards.TryGetValue(parameter, out var guard) ? guard : DeclaredValidation.None;
             var evidence = runtime
-                .And(HttpEntryCatalog.DeclaredFrameworkValidation(parameter))
+                .And(annotated ? HttpEntryCatalog.DeclaredFrameworkValidation(parameter) : DeclaredValidation.None)
                 .And(HttpEntryCatalog.IsRequestBound(parameter) ? RequiredFact : DeclaredValidation.None);
             CompareOpenApi(
                 parameter.Name,
@@ -370,6 +373,7 @@ internal static class DocumentedValidationAnalyzer
         var declared = new DeclaredValidationReader(compilation, method, resolution);
         var guards = RuntimeGuardReader.Read(compilation, method, cancellationToken);
         var isEntry = !routes.IsEmpty;
+        var annotated = HttpEntryCatalog.DataAnnotationsEnforced(compilation, method);
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None)
@@ -388,9 +392,11 @@ internal static class DocumentedValidationAnalyzer
                 // Required restates non-nullability, so it counts as evidence of the
                 // entry but is not reported as undocumented validation. The bounds and
                 // runtime guards are what SP0063 reports.
-                var bounds = runtime.And(HttpEntryCatalog.DataAnnotationValidation(parameter.GetAttributes(), includeRequired: false));
+                var bounds = annotated
+                    ? runtime.And(HttpEntryCatalog.DataAnnotationValidation(parameter.GetAttributes(), includeRequired: false))
+                    : runtime;
                 var evidence = runtime
-                    .And(HttpEntryCatalog.DeclaredFrameworkValidation(parameter))
+                    .And(annotated ? HttpEntryCatalog.DeclaredFrameworkValidation(parameter) : DeclaredValidation.None)
                     .And(HttpEntryCatalog.IsRequestBound(parameter) ? RequiredFact : DeclaredValidation.None);
                 var declaredBounds = !declaredFacts.Unknown && (declaredFacts.Lower is not null || declaredFacts.Upper is not null);
                 if (!parameterClaims.IsEmpty)
@@ -411,7 +417,7 @@ internal static class DocumentedValidationAnalyzer
                     CompareOpenApi(parameter.Name, parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Members, location, report);
                     if (HttpEntryCatalog.IsBodyParameter(parameter))
                     {
-                        CompareObjectProperties(compilation, method, parameter, routes, openApi, FluentRules.None, report, cancellationToken);
+                        CompareObjectProperties(compilation, method, parameter, routes, openApi, annotated, FluentRules.None, report, cancellationToken);
                     }
                 }
             }

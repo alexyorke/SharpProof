@@ -54,6 +54,8 @@ public sealed class DocumentedValidationRouteTests
             public sealed class HttpDeleteAttribute : System.Attribute { public HttpDeleteAttribute(string template) { } }
             [System.AttributeUsage(System.AttributeTargets.Method)]
             public sealed class HttpPatchAttribute : System.Attribute { public HttpPatchAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Class)]
+            public sealed class ApiControllerAttribute : System.Attribute { }
         }
         """;
 
@@ -237,7 +239,7 @@ public sealed class DocumentedValidationRouteTests
     public async Task ACollectionBodysElementsAreComparedWithTheOpenApiRequestBodyElements()
     {
         var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
-            Stubs + BodyTypes + Program(
+            Stubs + DocumentedValidationSidecar.ValidationStubs + BodyTypes + ValidatedProgram(
                 "app.MapPost(\"/items\", (System.Collections.Generic.List<CreateItemRequest> requests) => requests);"),
             [OpenApiRule],
             "strict",
@@ -245,6 +247,95 @@ public sealed class DocumentedValidationRouteTests
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "OpenAPI declares 1 through 100 for 'Quantity' in the request body elements of POST /items, but the HTTP entry admits 1 through 50");
+    }
+
+    // A minimal API validates a body's DataAnnotations only once validation is registered. Without it
+    // the annotation is not enforced, so the entry admits every quantity.
+    [Test]
+    public async Task AMinimalApiBodysAnnotationIsNotEvidenceUntilValidationIsRegistered()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + BodyTypes + Program("app.MapPost(\"/items\", (CreateItemRequest request) => request);"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits no bound");
+    }
+
+    [Test]
+    public async Task AMinimalApiBodysAnnotationIsEvidenceOnceValidationIsRegistered()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + DocumentedValidationSidecar.ValidationStubs + BodyTypes +
+                ValidatedProgram("app.MapPost(\"/items\", (CreateItemRequest request) => request);"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 50");
+    }
+
+    // An ASP.NET Core controller validates its parameters' DataAnnotations under [ApiController]. Without
+    // that attribute the annotation is not enforced, so the entry admits every id.
+    [Test]
+    public async Task AnApiControllersParameterAnnotationIsEvidence()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            ControllerStubs + ControllerItems("[Microsoft.AspNetCore.Mvc.ApiController]"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", ParameterDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'id' of GET /items/{id}, but the HTTP entry admits 1 through 50");
+    }
+
+    [Test]
+    public async Task AControllerWithoutApiControllerDoesNotEnforceTheAnnotation()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            ControllerStubs + ControllerItems(string.Empty),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", ParameterDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'id' of GET /items/{id}, but the HTTP entry admits no bound");
+    }
+
+    // A controller with the given class attribute and one action whose id carries a 1 through 50 annotation.
+    private static string ControllerItems(string attribute)
+    {
+        return """
+            namespace System.ComponentModel.DataAnnotations
+            {
+                [System.AttributeUsage(System.AttributeTargets.Parameter | System.AttributeTargets.Property)]
+                public sealed class RangeAttribute : System.Attribute { public RangeAttribute(int minimum, int maximum) { } }
+            }
+            [Microsoft.AspNetCore.Mvc.Route("items")]
+            ATTRIBUTE
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase
+            {
+                [Microsoft.AspNetCore.Mvc.HttpGet("{id}")]
+                public object Get([System.ComponentModel.DataAnnotations.Range(1, 50)] int id) => id;
+            }
+            """.Replace("ATTRIBUTE", attribute, StringComparison.Ordinal);
+    }
+
+    // The OpenAPI document declares the id parameter of GET /items/{id} as 1 through the given maximum.
+    private static string ParameterDocument(int maximum)
+    {
+        return "{\"openapi\":\"3.0.1\",\"paths\":{\"/items/{id}\":{\"get\":{\"parameters\":[{\"name\":\"id\",\"in\":\"path\",\"required\":true," +
+            "\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":" + maximum.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}]}}}}";
+    }
+
+    // A minimal API program that registers validation before its routes.
+    private static string ValidatedProgram(string registration)
+    {
+        return Program("Microsoft.Extensions.DependencyInjection.ValidationServiceExtensions.AddValidation(app);\n" + registration);
     }
 
     private static string CollectionBodyDocument(int maximum)

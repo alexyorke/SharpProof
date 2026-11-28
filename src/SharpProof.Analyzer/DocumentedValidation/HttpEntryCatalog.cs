@@ -124,9 +124,135 @@ internal static class HttpEntryCatalog
             attribute.AttributeClass?.Name is "FromServicesAttribute" or "FromKeyedServicesAttribute" or "AsParametersAttribute");
     }
 
-    // The validation a handler parameter declares to the framework: DataAnnotations
-    // Range and Required. Whether the host enforces them depends on its
-    // configuration, so these are declared behavior, not verified behavior.
+    // Whether the framework that serves a handler validates DataAnnotations on its parameters and
+    // request properties by default. An ASP.NET Core controller does under [ApiController]. A minimal
+    // API does once AddValidation is called. ASP.NET Web API 2 controllers and Azure Functions never
+    // do, so their annotations say nothing about what the entry admits. A FastEndpoints endpoint is
+    // decided by DataAnnotationsEnforcedByFastEndpoints.
+    internal static bool DataAnnotationsEnforced(Compilation compilation, IMethodSymbol handler)
+    {
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+        handler = RepositoryParameterGuard.NotNull(handler, nameof(handler));
+        if (handler.Parameters.Any(static parameter =>
+                parameter.GetAttributes().Any(static attribute => IsHttpTrigger(attribute.AttributeClass))))
+        {
+            return false;
+        }
+
+        return IsControllerClass(handler.ContainingType)
+            ? HasApiControllerAttribute(handler.ContainingType)
+            : ValidationRegistered(compilation);
+    }
+
+    // FastEndpoints runs an endpoint's FluentValidation validator instead of its DataAnnotations when
+    // the request type has one. Otherwise it runs the DataAnnotations only when the validation
+    // options enable them.
+    internal static bool DataAnnotationsEnforcedByFastEndpoints(Compilation compilation, FluentRules rules)
+    {
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+        rules = RepositoryParameterGuard.NotNull(rules, nameof(rules));
+        return !rules.Present && DataAnnotationsSupportEnabled(compilation);
+    }
+
+    // A controller derives from an ASP.NET Core or Web API 2 controller base.
+    private static bool IsControllerClass(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (IsControllerNamespace(NamespaceNames.Of(current.ContainingNamespace)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // [ApiController] applies to its class and to the classes that derive from it.
+    private static bool HasApiControllerAttribute(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.GetAttributes().Any(static attribute =>
+                    attribute.AttributeClass is { Name: "ApiControllerAttribute" } attributeClass &&
+                    NamespaceNames.Of(attributeClass.ContainingNamespace) == "Microsoft.AspNetCore.Mvc"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Per compilation, whether the framework switches a handler's validation depends on are set. They
+    // are read once, from the compilation's syntax.
+    private static readonly ConditionalWeakTable<Compilation, StrongBox<bool>> ValidationRegistrations = new();
+
+    private static readonly ConditionalWeakTable<Compilation, StrongBox<bool>> DataAnnotationsSwitches = new();
+
+    private static bool ValidationRegistered(Compilation compilation)
+    {
+        return ValidationRegistrations.GetValue(compilation, static c => new StrongBox<bool>(CallsAddValidation(c))).Value;
+    }
+
+    private static bool DataAnnotationsSupportEnabled(Compilation compilation)
+    {
+        return DataAnnotationsSwitches.GetValue(compilation, static c => new StrongBox<bool>(SetsDataAnnotationsSupport(c))).Value;
+    }
+
+    // Whether the compilation calls a Microsoft extension named AddValidation, which registers minimal
+    // API validation.
+    private static bool CallsAddValidation(Compilation compilation)
+    {
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var calls = tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
+                .Where(static name => name.Identifier.ValueText == "AddValidation")
+                .ToImmutableArray();
+            if (calls.IsEmpty || !AnalyzedTrees.TryGetSemanticModel(compilation, tree, out var model) || model is null)
+            {
+                continue;
+            }
+
+            foreach (var call in calls)
+            {
+                if (model.GetSymbolInfo(call).Symbol is IMethodSymbol method &&
+                    NamespaceNames.Of(method.ContainingNamespace).StartsWith("Microsoft.", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // Whether the compilation sets EnableDataAnnotationsSupport to true, which FastEndpoints reads from
+    // its validation options. A setting of false alone leaves the DataAnnotations off.
+    private static bool SetsDataAnnotationsSupport(Compilation compilation)
+    {
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            foreach (var assignment in tree.GetRoot().DescendantNodes().OfType<AssignmentExpressionSyntax>())
+            {
+                var name = assignment.Left switch
+                {
+                    MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+                    IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+                    _ => null,
+                };
+                if (name == "EnableDataAnnotationsSupport" && assignment.Right.IsKind(SyntaxKind.TrueLiteralExpression))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // The DataAnnotations Range and Required a handler parameter declares. A caller counts them as
+    // evidence only where DataAnnotationsEnforced or DataAnnotationsEnforcedByFastEndpoints holds.
     internal static DeclaredValidation DeclaredFrameworkValidation(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));

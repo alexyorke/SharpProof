@@ -33,6 +33,26 @@ public sealed class DocumentedValidationFluentTests
             public abstract class Validator<TRequest> : AbstractValidator<TRequest>
             {
             }
+            public sealed class FastEndpointsConfig
+            {
+                public ValidationStub Validation { get; } = new ValidationStub();
+            }
+            public sealed class ValidationStub
+            {
+                public bool EnableDataAnnotationsSupport { get; set; }
+            }
+            public static class FastEndpointsStartup
+            {
+                public static void UseFastEndpoints(this object app, Action<FastEndpointsConfig> configure) { }
+            }
+        }
+        namespace System.ComponentModel.DataAnnotations
+        {
+            [System.AttributeUsage(System.AttributeTargets.Property)]
+            public sealed class RangeAttribute : System.Attribute
+            {
+                public RangeAttribute(int minimum, int maximum) { }
+            }
         }
         namespace FluentValidation
         {
@@ -62,6 +82,7 @@ public sealed class DocumentedValidationFluentTests
     private const string RequestEndpoint = """
         public sealed class CreateItemRequest
         {
+            [System.ComponentModel.DataAnnotations.Range(1, 50)]
             public int Quantity { get; set; }
             public int Page { get; set; }
             public string Name { get; set; }
@@ -159,6 +180,54 @@ public sealed class DocumentedValidationFluentTests
             inherited,
             OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
         AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    // A startup that turns on FastEndpoints' DataAnnotations support.
+    private const string EnableDataAnnotations = """
+        public static class Startup
+        {
+            public static void Configure(object app)
+            {
+                app.UseFastEndpoints(c => { c.Validation.EnableDataAnnotationsSupport = true; });
+            }
+        }
+        """;
+
+    // A validator replaces the request's DataAnnotations: FastEndpoints runs the validator alone, so the
+    // validator's bounds are what the endpoint admits even when the annotation is enabled.
+    [Test]
+    public async Task AValidatorReplacesTheRequestsDataAnnotations()
+    {
+        var diagnostics = await Analyze(
+            Validator("RuleFor(x => x.Quantity).InclusiveBetween(1, 60);") + EnableDataAnnotations,
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 60");
+    }
+
+    // Without a validator, FastEndpoints runs the annotation once DataAnnotations support is enabled.
+    [Test]
+    public async Task AnAnnotationIsEvidenceWhenFastEndpointsRunsDataAnnotations()
+    {
+        var diagnostics = await Analyze(
+            EnableDataAnnotations,
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 50");
+    }
+
+    // Without a validator or the option, FastEndpoints does not run the annotation.
+    [Test]
+    public async Task AnAnnotationIsNotEvidenceWhenFastEndpointsDoesNotRunDataAnnotations()
+    {
+        var diagnostics = await Analyze(
+            string.Empty,
+            OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits no bound");
     }
 
     private static string Validator(string rules)

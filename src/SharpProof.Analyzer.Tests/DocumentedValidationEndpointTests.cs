@@ -65,6 +65,11 @@ public sealed class DocumentedValidationEndpointTests
             {
                 public EndpointOptions Endpoints { get; } = new EndpointOptions();
                 public VersioningStub Versioning { get; } = new VersioningStub();
+                public ValidationStub Validation { get; } = new ValidationStub();
+            }
+            public sealed class ValidationStub
+            {
+                public bool EnableDataAnnotationsSupport { get; set; }
             }
             public static class FastEndpointsStartup
             {
@@ -278,10 +283,33 @@ public sealed class DocumentedValidationEndpointTests
                 public override Task HandleAsync(PutItemRequest req, CancellationToken ct) => Task.CompletedTask;
             }
             """;
-        var diagnostics = await Analyze(put, "Id", "put", "/items/{Id}", 500);
+        var diagnostics = await Analyze(Startup("c.Validation.EnableDataAnnotationsSupport = true;") + put, "Id", "put", "/items/{Id}", 500);
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "OpenAPI declares 1 through 500 for 'Id' of PUT /items/{Id}, but the HTTP entry admits 1 through 1000");
+    }
+
+    // FastEndpoints runs an endpoint's DataAnnotations only when the validation option enables them.
+    // Without it the annotation is not enforced, so the entry admits every id.
+    [Test]
+    public async Task ADataAnnotationIsNotEvidenceUntilFastEndpointsRunsIt()
+    {
+        const string put = """
+            public sealed class PutItemRequest
+            {
+                [System.ComponentModel.DataAnnotations.Range(1, 1000)]
+                public int Id { get; set; }
+            }
+            public sealed class PutItemEndpoint : Endpoint<PutItemRequest>
+            {
+                public override void Configure() { Verbs(Http.PUT); Routes("/items/{Id}"); }
+                public override Task HandleAsync(PutItemRequest req, CancellationToken ct) => Task.CompletedTask;
+            }
+            """;
+        var diagnostics = await Analyze(put, "Id", "put", "/items/{Id}", 500);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 500 for 'Id' of PUT /items/{Id}, but the HTTP entry admits no bound");
     }
 
     [Test]

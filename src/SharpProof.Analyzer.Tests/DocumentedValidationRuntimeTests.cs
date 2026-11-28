@@ -188,7 +188,7 @@ public sealed class DocumentedValidationRuntimeTests
     [Test]
     public async Task HttpEntryDataAnnotationRangeCountsAsDeclaredValidation()
     {
-        var diagnostics = await Analyze(AspNetStubs + """
+        var diagnostics = await Analyze(AspNetStubs + DocumentedValidationSidecar.ValidationStubs + """
 
             public static class Handlers {
                 /// <param name="id">Must be between 1 and 100.</param>
@@ -197,6 +197,7 @@ public sealed class DocumentedValidationRuntimeTests
             public static class Program {
                 public static void Main() {
                     object app = new object();
+                    Microsoft.Extensions.DependencyInjection.ValidationServiceExtensions.AddValidation(app);
                     app.MapGet("/items/{id}", Handlers.GetItem);
                 }
             }
@@ -207,6 +208,28 @@ public sealed class DocumentedValidationRuntimeTests
 
     [Test]
     public async Task UndocumentedDataAnnotationOnAnHttpEntryIsReportedAsInfo()
+    {
+        var diagnostics = await Analyze(AspNetStubs + DocumentedValidationSidecar.ValidationStubs + """
+
+            public static class Handlers {
+                public static object GetItem([System.ComponentModel.DataAnnotations.Range(1, 100)] int id) => id;
+            }
+            public static class Program {
+                public static void Main() {
+                    object app = new object();
+                    Microsoft.Extensions.DependencyInjection.ValidationServiceExtensions.AddValidation(app);
+                    app.MapGet("/items/{id}", Handlers.GetItem);
+                }
+            }
+            """, [UndocumentedRule]);
+        AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "Parameter 'id' is checked at runtime and admits 1 through 100");
+    }
+
+    // Without validation registered the annotation is not checked at runtime, so there is nothing to report.
+    [Test]
+    public async Task AnAnnotationThatTheHostDoesNotCheckIsNotReported()
     {
         var diagnostics = await Analyze(AspNetStubs + """
 
@@ -220,9 +243,7 @@ public sealed class DocumentedValidationRuntimeTests
                 }
             }
             """, [UndocumentedRule]);
-        AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
-        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
-            "Parameter 'id' is checked at runtime and admits 1 through 100");
+        AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]

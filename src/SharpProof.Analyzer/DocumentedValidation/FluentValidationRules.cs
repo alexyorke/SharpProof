@@ -1,21 +1,25 @@
 namespace SharpProof.Analyzer;
 
 // The rules a request type's FluentValidation validator declares, which a FastEndpoints endpoint
-// enforces on the request it binds. Properties holds what each property's rules establish. Unknown
-// means the validator is not read exactly, so no property's rules are used.
+// enforces on the request it binds. Present means the request has a validator, which FastEndpoints
+// runs in place of the request's DataAnnotations. Properties holds what each property's rules
+// establish. Unknown means the validator is not read exactly, so no property's rules are used.
 internal sealed class FluentRules
 {
-    public FluentRules(ImmutableDictionary<string, DeclaredValidation> properties, bool unknown)
+    public FluentRules(ImmutableDictionary<string, DeclaredValidation> properties, bool unknown, bool present)
     {
         Properties = RepositoryParameterGuard.NotNull(properties, nameof(properties));
         Unknown = unknown;
+        Present = present;
     }
 
-    public static FluentRules None { get; } = new(ImmutableDictionary<string, DeclaredValidation>.Empty, unknown: false);
+    public static FluentRules None { get; } = new(ImmutableDictionary<string, DeclaredValidation>.Empty, unknown: false, present: false);
 
     public ImmutableDictionary<string, DeclaredValidation> Properties { get; }
 
     public bool Unknown { get; }
+
+    public bool Present { get; }
 
     public DeclaredValidation ForProperty(string name)
     {
@@ -52,7 +56,7 @@ internal static class FluentValidationRules
         {
             0 => FluentRules.None,
             1 => ReadValidator(compilation, matches[0]),
-            _ => new FluentRules(ImmutableDictionary<string, DeclaredValidation>.Empty, unknown: true),
+            _ => new FluentRules(ImmutableDictionary<string, DeclaredValidation>.Empty, unknown: true, present: true),
         };
     }
 
@@ -152,7 +156,7 @@ internal static class FluentValidationRules
             }
         }
 
-        return new FluentRules(rules.ToImmutableDictionary(StringComparer.Ordinal), unknown);
+        return new FluentRules(rules.ToImmutableDictionary(StringComparer.Ordinal), unknown, present: true);
     }
 
     // Reads each statement of a constructor. A statement that is neither a rule nor a cascade mode

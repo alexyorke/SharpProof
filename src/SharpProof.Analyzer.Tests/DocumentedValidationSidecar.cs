@@ -13,6 +13,18 @@ internal static class DocumentedValidationSidecar
 {
     private const string FileName = "fixture.sharpproof-claims.json";
 
+    // The Microsoft extension a minimal API program calls to register validation. Once it is called,
+    // the framework validates the DataAnnotations of the handler's parameters.
+    internal const string ValidationStubs = """
+        namespace Microsoft.Extensions.DependencyInjection
+        {
+            public static class ValidationServiceExtensions
+            {
+                public static object AddValidation(this object services) => services;
+            }
+        }
+        """;
+
     // A reviewer accepted a non-null claim from the text.
     internal static string NonNull(string subject, string text, string sourceText)
     {
