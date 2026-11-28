@@ -5,28 +5,80 @@ namespace SharpProof.Analyzer;
 // read exactly, such as a $ref, a non-integer bound, or a boolean exclusive flag.
 internal sealed record OpenApiSchema(long? Minimum, long? Maximum, bool Nullable, bool Unknown);
 
-// The parameter schemas of an OpenAPI 3 document, keyed by HTTP verb and route.
+// One operation of one named document: the schemas of its parameters.
+internal sealed class OpenApiOperationSource
+{
+    public OpenApiOperationSource(string document, ImmutableDictionary<string, OpenApiSchema> parameters)
+    {
+        Document = RepositoryParameterGuard.NotNull(document, nameof(document));
+        Parameters = RepositoryParameterGuard.NotNull(parameters, nameof(parameters));
+    }
+
+    public string Document { get; }
+
+    public ImmutableDictionary<string, OpenApiSchema> Parameters { get; }
+}
+
+// A parameter schema together with the name of the document that declares it.
+internal sealed class NamedSchema
+{
+    public NamedSchema(string document, OpenApiSchema schema)
+    {
+        Document = RepositoryParameterGuard.NotNull(document, nameof(document));
+        Schema = RepositoryParameterGuard.NotNull(schema, nameof(schema));
+    }
+
+    public string Document { get; }
+
+    public OpenApiSchema Schema { get; }
+}
+
+// The parameter schemas of every OpenAPI 3 document in the build, keyed by HTTP verb and
+// route. A route two documents both declare keeps both, since a versioned API serves the
+// same handler under each version's document, and each declaration is compared.
 internal sealed class OpenApiDocument
 {
-    private readonly ImmutableDictionary<string, ImmutableDictionary<string, OpenApiSchema>> _operations;
+    private readonly ImmutableDictionary<string, ImmutableArray<OpenApiOperationSource>> _operations;
 
-    internal OpenApiDocument(ImmutableDictionary<string, ImmutableDictionary<string, OpenApiSchema>> operations)
+    internal OpenApiDocument(ImmutableDictionary<string, ImmutableArray<OpenApiOperationSource>> operations, int documentCount)
     {
         _operations = RepositoryParameterGuard.NotNull(operations, nameof(operations));
+        DocumentCount = documentCount;
+    }
+
+    internal int DocumentCount { get; }
+
+    internal ImmutableArray<NamedSchema> ParameterSchemas(string verb, string route, string name)
+    {
+        verb = RepositoryParameterGuard.NotNull(verb, nameof(verb));
+        route = RepositoryParameterGuard.NotNull(route, nameof(route));
+        name = RepositoryParameterGuard.NotNull(name, nameof(name));
+        var found = ImmutableArray.CreateBuilder<NamedSchema>();
+        if (_operations.TryGetValue(Key(verb, route), out var sources))
+        {
+            foreach (var source in sources)
+            {
+                if (source.Parameters.TryGetValue(name, out var schema))
+                {
+                    found.Add(new NamedSchema(source.Document, schema));
+                }
+            }
+        }
+
+        return found.ToImmutable();
     }
 
     internal bool TryGetParameter(string verb, string route, string name, out OpenApiSchema schema)
     {
-        name = RepositoryParameterGuard.NotNull(name, nameof(name));
-        if (_operations.TryGetValue(Key(verb, route), out var parameters) &&
-            parameters.TryGetValue(name, out var found))
+        var found = ParameterSchemas(verb, route, name);
+        if (found.IsEmpty)
         {
-            schema = found;
-            return true;
+            schema = new OpenApiSchema(null, null, false, true);
+            return false;
         }
 
-        schema = new OpenApiSchema(null, null, false, true);
-        return false;
+        schema = found[0].Schema;
+        return true;
     }
 
     internal static string Key(string verb, string route)
@@ -40,9 +92,9 @@ internal sealed class OpenApiDocument
     }
 }
 
-// Finds an OpenAPI 3 document among the build's additional files. The reader
-// takes the first JSON file, in path order, whose root declares an openapi 3.x
-// version. A file that does not parse is skipped, so nothing is compared with it.
+// Reads every OpenAPI 3 document among the build's additional files, in path order. A
+// JSON file whose root declares an openapi 3.x version is a document; one that does not
+// parse, or is not an OpenAPI 3 document, is skipped, so nothing is compared with it.
 internal static class OpenApiDocumentReader
 {
     private static readonly ImmutableArray<string> Verbs =
@@ -51,6 +103,8 @@ internal static class OpenApiDocumentReader
     internal static OpenApiDocument? Find(ImmutableArray<AdditionalText> files, CancellationToken cancellationToken)
     {
         RepositoryParameterGuard.RequireInitialized(files.IsDefault, nameof(files), "Array must be initialized.");
+        var operations = ImmutableDictionary.CreateBuilder<string, ImmutableArray<OpenApiOperationSource>>(StringComparer.Ordinal);
+        var documentCount = 0;
         foreach (var file in files.OrderBy(static file => file.Path, StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -63,10 +117,11 @@ internal static class OpenApiDocumentReader
                 continue;
             }
 
-            return Read(document);
+            documentCount++;
+            Read(document, System.IO.Path.GetFileName(file.Path), operations);
         }
 
-        return null;
+        return documentCount == 0 ? null : new OpenApiDocument(operations.ToImmutable(), documentCount);
     }
 
     private static bool IsOpenApi3(Dictionary<string, object?> document)
@@ -76,9 +131,11 @@ internal static class OpenApiDocumentReader
             versionText.StartsWith("3.", StringComparison.Ordinal);
     }
 
-    private static OpenApiDocument Read(Dictionary<string, object?> document)
+    private static void Read(
+        Dictionary<string, object?> document,
+        string name,
+        ImmutableDictionary<string, ImmutableArray<OpenApiOperationSource>>.Builder operations)
     {
-        var operations = ImmutableDictionary.CreateBuilder<string, ImmutableDictionary<string, OpenApiSchema>>(StringComparer.Ordinal);
         if (document.TryGetValue("paths", out var paths) && paths is Dictionary<string, object?> pathItems)
         {
             foreach (var entry in pathItems)
@@ -93,13 +150,15 @@ internal static class OpenApiDocumentReader
                 {
                     if (item.TryGetValue(verb, out var operation) && operation is Dictionary<string, object?> body)
                     {
-                        operations[OpenApiDocument.Key(verb, HttpEntryCatalog.NormalizeRoute(path))] = Parameters(body);
+                        var key = OpenApiDocument.Key(verb, HttpEntryCatalog.NormalizeRoute(path));
+                        var source = new OpenApiOperationSource(name, Parameters(body));
+                        operations[key] = operations.TryGetValue(key, out var existing)
+                            ? existing.Add(source)
+                            : ImmutableArray.Create(source);
                     }
                 }
             }
         }
-
-        return new OpenApiDocument(operations.ToImmutable());
     }
 
     private static ImmutableDictionary<string, OpenApiSchema> Parameters(Dictionary<string, object?> operation)

@@ -510,13 +510,16 @@ internal static class DocumentedValidationAnalyzer
         Location location,
         Action<Diagnostic> report)
     {
-        foreach (var route in routes)
+        foreach (var (route, declaration) in DeclaredSchemas(routes, openApi, parameter.Name))
         {
-            if (!openApi.TryGetParameter(route.Verb, route.Route, parameter.Name, out var schema) || schema.Unknown)
+            var schema = declaration.Schema;
+            if (schema.Unknown)
             {
                 continue;
             }
 
+            // A versioned API has one document per version, and a finding names the one it is about.
+            var source = openApi.DocumentCount > 1 ? " in " + declaration.Document : string.Empty;
             var operation = route.Verb + " " + route.Route;
             var name = parameter.Name;
             if (IntegralDomain.TryGet(parameter.Type, out var minimum, out var maximum))
@@ -531,7 +534,7 @@ internal static class DocumentedValidationAnalyzer
                         report(Diagnostic.Create(
                             DocumentedValidationDiagnosticDescriptors.OpenApiRule,
                             location,
-                            $"OpenAPI declares {RangePhrase(declaredLower, declaredUpper, minimum, maximum)} for '{name}' of {operation}, but the HTTP entry admits {RangePhrase(admittedLower, admittedUpper, minimum, maximum)}"));
+                            $"OpenAPI declares {RangePhrase(declaredLower, declaredUpper, minimum, maximum)} for '{name}' of {operation}, but the HTTP entry admits {RangePhrase(admittedLower, admittedUpper, minimum, maximum)}{source}"));
                     }
                 }
 
@@ -542,7 +545,7 @@ internal static class DocumentedValidationAnalyzer
                     report(Diagnostic.Create(
                         DocumentedValidationDiagnosticDescriptors.OpenApiRule,
                         location,
-                        $"OpenAPI declares {RangePhrase(declaredLower, declaredUpper, minimum, maximum)} for '{name}' of {operation}, but its XML documentation says {RangePhrase(documentedLower, documentedUpper, minimum, maximum)}"));
+                        $"OpenAPI declares {RangePhrase(declaredLower, declaredUpper, minimum, maximum)} for '{name}' of {operation}, but its XML documentation says {RangePhrase(documentedLower, documentedUpper, minimum, maximum)}{source}"));
                 }
             }
 
@@ -553,7 +556,7 @@ internal static class DocumentedValidationAnalyzer
                     report(Diagnostic.Create(
                         DocumentedValidationDiagnosticDescriptors.OpenApiRule,
                         location,
-                        $"OpenAPI declares '{name}' of {operation} nullable, but the HTTP entry rejects null"));
+                        $"OpenAPI declares '{name}' of {operation} nullable, but the HTTP entry rejects null{source}"));
                 }
 
                 if (claims.Any(static claim => claim.Kind == DocumentedClaimKind.NonNull))
@@ -561,10 +564,29 @@ internal static class DocumentedValidationAnalyzer
                     report(Diagnostic.Create(
                         DocumentedValidationDiagnosticDescriptors.OpenApiRule,
                         location,
-                        $"OpenAPI declares '{name}' of {operation} nullable, but its XML documentation says it is non-null"));
+                        $"OpenAPI declares '{name}' of {operation} nullable, but its XML documentation says it is non-null{source}"));
                 }
             }
         }
+    }
+
+    // The declarations of the parameter across the routes, each with its route and the name of
+    // the document that declares it.
+    private static ImmutableArray<(HttpEntryRoute Route, NamedSchema Declaration)> DeclaredSchemas(
+        ImmutableArray<HttpEntryRoute> routes,
+        OpenApiDocument openApi,
+        string name)
+    {
+        var declared = ImmutableArray.CreateBuilder<(HttpEntryRoute Route, NamedSchema Declaration)>();
+        foreach (var route in routes)
+        {
+            foreach (var declaration in openApi.ParameterSchemas(route.Verb, route.Route, name))
+            {
+                declared.Add((route, declaration));
+            }
+        }
+
+        return declared.ToImmutable();
     }
 
     private static bool TryDocumented(

@@ -62,7 +62,7 @@ public sealed class DocumentedValidationParserTests
     }
 
     [Test]
-    public void TheFirstOpenApi3JsonFileIsRead()
+    public void EveryOpenApi3JsonFileIsRead()
     {
         var files = ImmutableArray.Create<AdditionalText>(
             DocumentedValidationSidecar.Named("a.yaml", "openapi: 3.0.1"),

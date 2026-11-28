@@ -177,6 +177,30 @@ public sealed class DocumentedValidationRouteTests
             "PATCH /api/Items/{id}");
     }
 
+    // Two documents, as a versioned API has one per version, each declaring the route.
+    [Test]
+    public async Task EveryVersionDocumentIsComparedAndNamed()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + Program("app.MapGet(\"/items/{id}\", Handlers.Act);"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("Catalog.API.json", OpenApi("get", "/items/{id}", 1000)),
+            DocumentedValidationSidecar.Named("Catalog.API_v2.json", OpenApi("get", "/items/{id}", 500)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule, OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 1000 for 'id' of GET /items/{id}, but the HTTP entry admits 1 through 90 in Catalog.API.json");
+        AnalyzerTestHost.AssertMessageContains(diagnostics[1],
+            "OpenAPI declares 1 through 500 for 'id' of GET /items/{id}, but the HTTP entry admits 1 through 90 in Catalog.API_v2.json");
+    }
+
+    private static string OpenApi(string verb, string route, int maximum)
+    {
+        return "{\"openapi\":\"3.0.1\",\"paths\":{\"" + route + "\":{\"" + verb + "\":{\"parameters\":[" +
+            "{\"name\":\"id\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":" +
+            maximum.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}]}}}}";
+    }
+
     private const string WebApiStubs = """
         namespace System.Web.Http
         {
@@ -352,8 +376,7 @@ public sealed class DocumentedValidationRouteTests
     // handler admits 1 through 90, so the route, when recognized, is reported.
     private static Task<ImmutableArray<Diagnostic>> Analyze(string source, string verb, string route)
     {
-        var openApi = "{\"openapi\":\"3.0.1\",\"paths\":{\"" + route + "\":{\"" + verb + "\":{\"parameters\":[" +
-            "{\"name\":\"id\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":1000}}]}}}}";
+        var openApi = OpenApi(verb, route, 1000);
         return DocumentedValidationSidecar.AnalyzeAsync(
             source,
             [OpenApiRule],
