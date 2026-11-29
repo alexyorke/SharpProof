@@ -54,6 +54,29 @@ services:
       - nuget-mudblazor:/nuget/packages
       - ../../locks/mudblazor:/locks:ro
 
+  audit:
+    image: mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599
+    platform: linux/amd64
+    init: true
+    network_mode: bridge
+    mem_limit: 24g
+    command: ["/bin/bash", "/corpus/build-project.sh"]
+    environment:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: "0"
+      NUGET_PACKAGES: /nuget/packages
+      OSS_CORPUS_ID: mudblazor
+      OSS_CORPUS_MODE: audit
+      OSS_CORPUS_TARGETS: "src/MudBlazor.slnx"
+    volumes:
+      - ../../repos/mudblazor:/source:ro
+      - ../../build:/corpus:ro
+      - nuget-mudblazor:/nuget/packages
+      - ../../locks/mudblazor:/locks:ro
+      - ../../../../artifacts/oss-audit/mudblazor:/audit-out
+
 volumes:
   nuget-mudblazor:
     name: sp-oss-nuget-mudblazor

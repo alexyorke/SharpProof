@@ -119,8 +119,11 @@ foreach ($source in $manifest.sources) {
         "name: sp-oss-$id",
         '',
         'services:')) { $lines.Add($line) }
-    foreach ($mode in @('lock', 'build')) {
+    foreach ($mode in @('lock', 'build', 'audit')) {
         $lockMount = if ($mode -eq 'lock') { "../../locks/${id}:/lock-out" } else { "../../locks/${id}:/locks:ro" }
+        # The audit writes what the SharpProof audit reads into artifacts/, which is
+        # ignored by Git; the audit service is the only one that mounts it.
+        $auditMount = if ($mode -eq 'audit') { "      - ../../../../artifacts/oss-audit/${id}:/audit-out" } else { $null }
         foreach ($line in @(
             "  ${mode}:",
             "    image: $ref",
@@ -143,7 +146,11 @@ foreach ($source in $manifest.sources) {
             '      - ../../build:/corpus:ro',
             "      - nuget-${id}:/nuget/packages",
             "      - $lockMount",
-            '')) { $lines.Add($line) }
+            '')) {
+            $lines.Add($line)
+            # Insert the audit output mount after the lock mount, inside the volumes list.
+            if ($null -ne $auditMount -and $line -eq "      - $lockMount") { $lines.Add($auditMount) }
+        }
     }
     foreach ($line in @('volumes:', "  nuget-${id}:", "    name: sp-oss-nuget-${id}")) { $lines.Add($line) }
     $text = ($lines -join "`n") + "`n"

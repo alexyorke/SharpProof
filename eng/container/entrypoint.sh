@@ -199,6 +199,11 @@ if [[ "${source_has_git}" = "true" ]] &&
   git -C "${task_root}" add --intent-to-add --all -- .
 fi
 export SHARPPROOF_REPO_ROOT="${task_root}"
+if [[ "${command_name}" == oss-audit ]]; then
+  # The audit reads the oss-corpus outputs from the bind-mounted checkout; the
+  # disposable task clone never contains ignored artifacts.
+  export SHARPPROOF_OSS_AUDIT_INPUT_ROOT="${repo_root}/artifacts/oss-audit"
+fi
 cd "${task_root}"
 set +e
 if [[ "${command_name}" == arcade ]]; then

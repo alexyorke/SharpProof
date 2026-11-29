@@ -1,0 +1,20 @@
+<Project>
+  <!--
+    Imported after the Microsoft common targets through
+    CustomAfterMicrosoftCommonTargets by build-project.sh's audit mode. After each
+    project compiles, it writes the inputs the SharpProof audit needs: the compile
+    items, the resolved reference assemblies, and the language settings. One file
+    per project, named after its full path, goes into AuditOutDir.
+  -->
+  <Target Name="SharpProofAuditDump"
+          AfterTargets="CoreCompile"
+          Condition="'$(AuditOutDir)' != ''">
+    <PropertyGroup>
+      <_SharpProofAuditFile>$(AuditOutDir)/$(MSBuildProjectFullPath.Replace('/', '_')).txt</_SharpProofAuditFile>
+    </PropertyGroup>
+    <MakeDir Directories="$(AuditOutDir)" />
+    <WriteLinesToFile File="$(_SharpProofAuditFile)"
+                      Overwrite="true"
+                      Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(DefineConstants.Replace(';', ','));@(Compile->'COMPILE=%(FullPath)');@(ReferencePath->'REF=%(FullPath)')" />
+  </Target>
+</Project>

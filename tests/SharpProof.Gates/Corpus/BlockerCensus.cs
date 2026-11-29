@@ -21,7 +21,7 @@ namespace SharpProof.Gates.Corpus;
 // fixed. Developer evidence only; it publishes no verdict.
 internal static class BlockerCensus
 {
-    private const string Exact = "(lowers exactly)";
+    internal const string Exact = "(lowers exactly)";
     private const string WorkBudget = "(lowering work budget exhausted)";
     private const string ByReference = "(by-reference signature; effect sites not tabulated)";
 
