@@ -148,6 +148,7 @@ internal static class OssAudit
             SlowestMethod = projects.OrderByDescending(static project => project.SlowestMs).Select(static project => project.SlowestMethod).FirstOrDefault() ?? string.Empty,
             GeneratedSkipped = projects.Sum(static project => project.GeneratedSkipped),
             ErrorCodes = Merge(projects.Select(static project => project.ErrorCodes)),
+            ErrorSamples = [.. projects.SelectMany(static project => project.ErrorSamples).Take(12)],
         };
     }
 
@@ -174,6 +175,11 @@ internal static class OssAudit
         var compileErrors = errors.Length;
         var errorCodes = errors.GroupBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)
             .ToImmutableSortedDictionary(static group => group.Key, static group => group.Count(), StringComparer.Ordinal);
+        // Two examples per code, so the report shows what is missing rather than only counts.
+        var errorSamples = errors.GroupBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)
+            .SelectMany(static group => group.Take(2))
+            .Select(static diagnostic => DescribeDiagnostic(diagnostic))
+            .ToImmutableArray();
         var generatedSkipped = 0;
         var diagnosticsMs = diagnosticsClock.Elapsed.TotalMilliseconds;
         var labels = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -208,7 +214,7 @@ internal static class OssAudit
                 cancellationToken.ThrowIfCancellationRequested();
                 methodCount++;
                 var classifyClock = Stopwatch.StartNew();
-                var found = Classify(compilation, declaration, cancellationToken);
+                var found = Classify(compilation, declaration, cancellationToken, out var detail);
                 var elapsedMs = classifyClock.Elapsed.TotalMilliseconds;
                 classifyMs += elapsedMs;
                 var methodName = $"{RelativePath(tree.FilePath)}:{declaration.Identifier.ValueText}";
@@ -244,6 +250,7 @@ internal static class OssAudit
                     Exact = isExact,
                     Labels = found,
                     Milliseconds = Math.Round(elapsedMs, 1, MidpointRounding.AwayFromZero),
+                    Detail = detail,
                 };
                 methods.WriteLine(JsonSerializer.Serialize(record));
             }
@@ -266,7 +273,17 @@ internal static class OssAudit
             SlowestMethod = slowestMethod,
             GeneratedSkipped = generatedSkipped,
             ErrorCodes = errorCodes,
+            ErrorSamples = errorSamples,
         };
+    }
+
+    private static string DescribeDiagnostic(Diagnostic diagnostic)
+    {
+        ArgumentNullException.ThrowIfNull(diagnostic);
+        var location = diagnostic.Location.IsInSource
+            ? $"{RelativePath(diagnostic.Location.SourceTree!.FilePath)}:{diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}"
+            : "(no source location)";
+        return $"{diagnostic.Id} {location}: {diagnostic.GetMessage(CultureInfo.InvariantCulture)}";
     }
 
     // Generated code: a file the compiler marks as generated, or one the common
@@ -295,10 +312,11 @@ internal static class OssAudit
         "CA1031:Do not catch general exception types",
         Justification = "An analyzer exception on one method is an audit finding; the audit records it and continues.")]
     private static ImmutableArray<string> Classify(
-        CSharpCompilation compilation, MethodDeclarationSyntax declaration, CancellationToken cancellationToken)
+        CSharpCompilation compilation, MethodDeclarationSyntax declaration, CancellationToken cancellationToken, out string? detail)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
+        detail = null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(MethodTimeLimit);
         try
@@ -311,6 +329,9 @@ internal static class OssAudit
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
+            // The first lines of the exception and its frames show where the analyzer failed.
+            var text = exception.ToString();
+            detail = text.Length > 1500 ? text[..1500] : text;
             return [$"AnalyzerException: {exception.GetType().Name}"];
         }
     }
@@ -353,11 +374,17 @@ internal static class OssAudit
         // and only trusts the build that is running the analyzer, so the audit must
         // reference that same assembly for the contract API to exist.
         metadata.Add(ContractAttributesReference(references));
+        // NoWarn lists numbers (1591) while compiler diagnostics are named (CS1591).
+        var suppressed = dump.NoWarn.ToImmutableDictionary(
+            code => code.All(char.IsDigit) ? "CS" + code : code,
+            static _ => ReportDiagnostic.Suppress,
+            StringComparer.Ordinal);
         var options = new CSharpCompilationOptions(
             OutputKind.DynamicallyLinkedLibrary,
             allowUnsafe: dump.AllowUnsafe,
             checkOverflow: dump.CheckOverflow,
-            nullableContextOptions: dump.Nullable);
+            nullableContextOptions: dump.Nullable)
+            .WithSpecificDiagnosticOptions(suppressed);
         return (CSharpCompilation.Create(dump.Name, trees, metadata.ToImmutable(), options), missing);
     }
 
@@ -375,11 +402,22 @@ internal static class OssAudit
         return reference;
     }
 
-    // The language version is recorded as the MSBuild property value, such as "13".
-    // An unrecognized value falls back to the compiler's default.
+    // The language version is recorded as the MSBuild property value: a number such as
+    // "13", or a keyword such as "preview" or "latest". An unrecognized value falls back
+    // to the compiler's default.
     private static LanguageVersion ParseLanguageVersion(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (value.Equals("preview", StringComparison.OrdinalIgnoreCase))
+        {
+            return LanguageVersion.Preview;
+        }
+
+        if (value.Equals("latest", StringComparison.OrdinalIgnoreCase))
+        {
+            return LanguageVersion.Latest;
+        }
+
         return Enum.TryParse<LanguageVersion>("CSharp" + value, ignoreCase: true, out var parsed) ? parsed : LanguageVersion.Default;
     }
 
@@ -430,6 +468,7 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(path);
         var dump = new ProjectDump { LanguageVersion = "default" };
         var defines = string.Empty;
+        var noWarn = string.Empty;
         var nullable = string.Empty;
         var unsafeText = string.Empty;
         var checkedText = string.Empty;
@@ -464,6 +503,9 @@ internal static class OssAudit
                 case "DEFINES":
                     defines = value;
                     break;
+                case "NOWARN":
+                    noWarn = value;
+                    break;
                 case "COMPILE":
                     compile.Add(value);
                     break;
@@ -474,6 +516,7 @@ internal static class OssAudit
         }
 
         dump.Defines = [.. defines.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        dump.NoWarn = [.. noWarn.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
         dump.AllowUnsafe = string.Equals(unsafeText, "true", StringComparison.OrdinalIgnoreCase);
         dump.CheckOverflow = string.Equals(checkedText, "true", StringComparison.OrdinalIgnoreCase);
         dump.Nullable = nullable.Equals("enable", StringComparison.OrdinalIgnoreCase)
@@ -591,6 +634,18 @@ internal static class OssAudit
             _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {code}: {count}");
         }
 
+        _ = builder.AppendLine().AppendLine("## Sample compile errors (first few per repository)").AppendLine();
+        foreach (var repository in summary.Repositories.Where(static repository => repository.ErrorSamples.Length > 0))
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"### {repository.Id}").AppendLine();
+            foreach (var sample in repository.ErrorSamples.Take(4))
+            {
+                _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {sample}");
+            }
+
+            _ = builder.AppendLine();
+        }
+
         _ = builder.AppendLine().AppendLine("## Declarations the audit does not classify").AppendLine();
         foreach (var (kind, count) in total.NonCallable.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
         {
@@ -629,6 +684,9 @@ internal static class OssAudit
         public IReadOnlyList<string> Compile { get; set; } = [];
 
         public IReadOnlyList<string> References { get; set; } = [];
+
+        // Diagnostic IDs the project suppresses (NoWarn), as MSBuild lists them.
+        public ImmutableArray<string> NoWarn { get; set; } = [];
     }
 
     private sealed class BuildStatus
@@ -669,6 +727,8 @@ internal static class OssAudit
         public int GeneratedSkipped { get; init; }
 
         public ImmutableSortedDictionary<string, int> ErrorCodes { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableArray<string> ErrorSamples { get; init; } = [];
     }
 
     private sealed class RepositorySummary
@@ -710,6 +770,8 @@ internal static class OssAudit
         public int GeneratedSkipped { get; init; }
 
         public ImmutableSortedDictionary<string, int> ErrorCodes { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableArray<string> ErrorSamples { get; init; } = [];
     }
 
     private sealed class AggregateSummary
@@ -763,5 +825,7 @@ internal static class OssAudit
         public ImmutableArray<string> Labels { get; init; } = [];
 
         public double Milliseconds { get; init; }
+
+        public string? Detail { get; init; }
     }
 }

@@ -97,7 +97,10 @@ case "${OSS_CORPUS_MODE}" in
         set +e
         for target in "${targets[@]}"; do
             log "build ${target} with the audit dump"
+            # Source generators write their output to disk only when asked; the audit
+            # needs that output as compile inputs.
             dotnet build "${target}" --configuration Release --no-restore "${restore_properties[@]}" \
+                -p:EmitCompilerGeneratedFiles=true \
                 -p:CustomAfterMicrosoftCommonTargets=/corpus/audit-dump.targets \
                 -p:AuditOutDir=/audit-out/projects > "/audit-out/build-${target//\//_}.log" 2>&1
             printf '%s\t%s\n' "${target}" "$?" >> /audit-out/build-status.txt
