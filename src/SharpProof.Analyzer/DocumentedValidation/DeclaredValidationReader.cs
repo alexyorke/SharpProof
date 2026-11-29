@@ -126,6 +126,13 @@ internal sealed class DeclaredValidationReader
 
         foreach (var clause in _resolution.Inventory.Clauses)
         {
+            if (clause.Placement == ContractClausePlacement.NestedCallable)
+            {
+                // A nested lambda or local function declares its own contract. Its clauses say
+                // nothing about this method's parameters or return value.
+                continue;
+            }
+
             if (clause.Kind != kind && clause.Kind != BoundContractKind.Assume)
             {
                 // A postcondition on a parameter, or a precondition on the

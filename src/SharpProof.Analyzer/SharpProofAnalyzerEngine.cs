@@ -121,7 +121,12 @@ internal sealed partial class SharpProofAnalyzerEngine
         if (configuration.ContractsEnabled)
         {
             context.RegisterCompilationEndAction(
-                compilationContext => DocumentedValidationAnalyzer.Validate(compilationContext));
+                compilationContext => DocumentedValidationAnalyzer.Validate(
+                    compilationContext,
+                    () => _sessionFactory.Create(
+                        compilationContext.Compilation,
+                        configuration,
+                        compilationContext.CancellationToken)));
         }
 
         var activation = configuration.Profile == SharpProofProfile.Advisory

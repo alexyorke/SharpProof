@@ -29,8 +29,12 @@ internal static class DocumentedValidationAnalyzer
         string.Empty,
         "its DataAnnotations admit ");
 
-    internal static void Validate(CompilationAnalysisContext context)
+    internal static void Validate(CompilationAnalysisContext context, Func<AnalyzerSession> sessionFactory)
     {
+        sessionFactory = RepositoryParameterGuard.NotNull(sessionFactory, nameof(sessionFactory));
+        // The session is created only when a suppression needs it, so a compilation with no
+        // SharpProof suppression creates none.
+        var session = new Lazy<AnalyzerSession>(sessionFactory);
         var compilation = context.Compilation;
         var cancellationToken = context.CancellationToken;
         var entries = HttpEntryCatalog.Collect(compilation, cancellationToken);
@@ -52,7 +56,8 @@ internal static class DocumentedValidationAnalyzer
             var root = tree.GetRoot(cancellationToken);
             foreach (var declaration in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
             {
-                if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method)
+                if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method ||
+                    Suppressed(method, session, cancellationToken))
                 {
                     continue;
                 }
@@ -108,7 +113,8 @@ internal static class DocumentedValidationAnalyzer
 
             foreach (var declaration in root.DescendantNodes().OfType<PropertyDeclarationSyntax>())
             {
-                if (model.GetDeclaredSymbol(declaration, cancellationToken) is IPropertySymbol property)
+                if (model.GetDeclaredSymbol(declaration, cancellationToken) is IPropertySymbol property &&
+                    !SuppressedProperty(property, session, cancellationToken))
                 {
                     AnalyzeProperty(property, sidecar, context.ReportDiagnostic, cancellationToken);
                 }
@@ -117,7 +123,8 @@ internal static class DocumentedValidationAnalyzer
             foreach (var lambda in root.DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>())
             {
                 if (model.GetSymbolInfo(lambda, cancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } handler &&
-                    entries.TryGetValue(handler, out var lambdaRoutes))
+                    entries.TryGetValue(handler, out var lambdaRoutes) &&
+                    !Suppressed(handler, session, cancellationToken))
                 {
                     AnalyzeHandlerLambda(compilation, handler, lambdaRoutes, openApi, context.ReportDiagnostic, cancellationToken);
                 }
@@ -574,6 +581,29 @@ internal static class DocumentedValidationAnalyzer
             subject,
             JoinSentences(intervalClaims),
             reason));
+    }
+
+    // Whether a valid SharpProofSuppress on the method, or on an enclosing scope, suppresses its
+    // documentation checks. The main pipeline reports an invalid suppression, so the reports made
+    // here are discarded to avoid duplicates.
+    private static bool Suppressed(IMethodSymbol method, Lazy<AnalyzerSession> session, CancellationToken cancellationToken)
+    {
+        // Only a scope that carries a SharpProofSuppress attribute can suppress, so the policy and its
+        // session are needed only for those.
+        if (!CompilerMethodScopes.Enumerate(method).Any(static scope =>
+                scope.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "SharpProofSuppressAttribute")))
+        {
+            return false;
+        }
+
+        return SharpProofControlAttributePolicy.ValidateAndShouldSuppress(method, session.Value, static _ => { }, cancellationToken);
+    }
+
+    // A property is suppressed by the suppression on its accessor, which covers the property too.
+    private static bool SuppressedProperty(IPropertySymbol property, Lazy<AnalyzerSession> session, CancellationToken cancellationToken)
+    {
+        var accessor = property.GetMethod ?? property.SetMethod;
+        return accessor is not null && Suppressed(accessor, session, cancellationToken);
     }
 
     // Reports what the runtime checks or DataAnnotations bounds enforce that the

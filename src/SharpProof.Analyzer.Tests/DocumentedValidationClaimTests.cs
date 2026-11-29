@@ -402,6 +402,47 @@ public sealed class DocumentedValidationClaimTests
         AnalyzerTestHost.AssertIds(diagnostics, [Rule]);
     }
 
+    // A local function's postcondition is its own contract, so it does not bound the enclosing return
+    // value. The enclosing method's documented positive return is still unsupported.
+    [Test]
+    public async Task ANestedCallablesPostconditionDoesNotBoundTheEnclosingReturn()
+    {
+        var diagnostics = await Analyze("""
+            using SharpProof.Attributes;
+            public static class Fixture {
+                /// <returns>Must be positive.</returns>
+                public static int Square(int value) {
+                    int Helper() {
+                        Contract.Ensures(Contract.Result<int>() > 0);
+                        return 1;
+                    }
+                    return value * value;
+                }
+            }
+            """,
+            DocumentedValidationSidecar.Interval(DocumentationText.ReturnKey, "Must be positive.", 1, null, "Must be positive"));
+        AnalyzerTestHost.AssertIds(diagnostics, [Rule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "no [return: Positive], [return: InRange] attribute or Contract.Ensures bounds it");
+    }
+
+    // A valid SharpProofSuppress on the method suppresses its documentation checks, as it does the
+    // other SharpProof reports.
+    [Test]
+    public async Task ASuppressedMethodsDocumentationIsNotChecked()
+    {
+        var diagnostics = await Analyze("""
+            using SharpProof.Attributes;
+            public static class Fixture {
+                /// <param name="value">Must be positive.</param>
+                [SharpProofSuppress("Reviewed the documented range.")]
+                public static int Square(int value) => value * value;
+            }
+            """,
+            DocumentedValidationSidecar.Interval("value", "Must be positive.", 1, null, "Must be positive"));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
     private static Task<ImmutableArray<Diagnostic>> Analyze(string source, params string[] entries)
     {
         return DocumentedValidationSidecar.AnalyzeAsync(source, [Rule], "strict", DocumentedValidationSidecar.File(entries));
