@@ -15,14 +15,15 @@ internal static class ConformanceCommand
 
     private static readonly JsonSerializerOptions ReportOptions = new() { WriteIndented = true };
 
-    internal static async Task<int> RunAsync(string[] args, TextWriter output, CancellationToken cancellationToken)
+    // The handler is the network by default. Tests pass a handler so the whole command runs against a fake service.
+    internal static async Task<int> RunAsync(string[] args, TextWriter output, CancellationToken cancellationToken, HttpMessageHandler? handler = null)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(output);
         var options = ConformanceOptions.Parse(args);
         var document = await File.ReadAllTextAsync(options.Document, cancellationToken).ConfigureAwait(false);
-        using var handler = new SocketsHttpHandler { AllowAutoRedirect = false };
-        var result = await ConformanceProbe.RunAsync(OpenApiProbeModel.Read(document), options, handler, cancellationToken)
+        using var network = handler is null ? new SocketsHttpHandler { AllowAutoRedirect = false } : null;
+        var result = await ConformanceProbe.RunAsync(OpenApiProbeModel.Read(document), options, handler ?? network!, cancellationToken)
             .ConfigureAwait(false);
         await output.WriteAsync(Render(options, result).AsMemory(), cancellationToken).ConfigureAwait(false);
         if (options.OutputPath is { } path)
