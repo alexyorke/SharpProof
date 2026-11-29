@@ -12,12 +12,21 @@ internal enum ProbeLocation
     Body
 }
 
-// One value the probe sends: its name and location, whether it is required, the sample value it takes
-// in a valid request, and the integer range its schema declares. Minimum and Maximum are null when the
-// schema declares no bound on that side, or when the schema is not an integer.
+// One value the probe sends: its name and location, whether it is required, the values a valid request may
+// carry in the order the sample search tries them, and the integer range its schema declares. Minimum and
+// Maximum are null when the schema declares no bound on that side, or when the schema is not an integer.
+// UnsupportedReason is set when the schema has a constraint the probe does not model, so the operation is
+// skipped rather than judged.
 internal sealed class ProbeParameter
 {
-    public ProbeParameter(string name, ProbeLocation location, bool required, ImmutableArray<JsonNode> candidates, long? minimum, long? maximum)
+    public ProbeParameter(
+        string name,
+        ProbeLocation location,
+        bool required,
+        ImmutableArray<JsonNode> candidates,
+        long? minimum,
+        long? maximum,
+        string? unsupportedReason)
     {
         ArgumentNullException.ThrowIfNull(name);
         RepositoryParameterGuard.ThrowIfMissing(candidates.IsDefault, nameof(candidates));
@@ -32,6 +41,7 @@ internal sealed class ProbeParameter
         Candidates = candidates;
         Minimum = minimum;
         Maximum = maximum;
+        UnsupportedReason = unsupportedReason;
     }
 
     public string Name { get; }
@@ -40,7 +50,7 @@ internal sealed class ProbeParameter
 
     public bool Required { get; }
 
-    // The values a valid request may carry for this parameter, in the order the sample search tries them.
+    // The values a valid request may carry for this parameter, most typical first.
     public ImmutableArray<JsonNode> Candidates { get; }
 
     public JsonNode Sample => Candidates[0];
@@ -48,6 +58,8 @@ internal sealed class ProbeParameter
     public long? Minimum { get; }
 
     public long? Maximum { get; }
+
+    public string? UnsupportedReason { get; }
 }
 
 // One operation of the document. SkipReason is set when the probe cannot build a valid request for it,
@@ -77,9 +89,10 @@ internal sealed class ProbeOperation
     public string? SkipReason { get; }
 }
 
-// Reads the operations of an OpenAPI 3 document: path and query parameters, and the properties of a
-// JSON object request body. Only local component references are followed. A composed body, or one
-// that is not a JSON object, is skipped with its reason.
+// Reads the operations of an OpenAPI 3 document: path and query parameters, including parameters that are
+// references to components, and the properties of a JSON object request body. Only local component references
+// are followed. A composed body, a body that is not a JSON object, an unreadable reference, and a constraint
+// the probe does not model are each skipped with their reason.
 internal static class OpenApiProbeModel
 {
     private static readonly ImmutableArray<string> Methods = ["get", "put", "post", "delete", "patch", "head", "options"];
@@ -136,6 +149,7 @@ internal static class OpenApiProbeModel
     private static ProbeOperation ReadOperation(string method, string route, JsonElement pathItem, JsonElement operation, JsonElement root)
     {
         var parameters = new List<ProbeParameter>();
+        string? skipReason = null;
         foreach (var source in new[] { pathItem, operation })
         {
             if (!source.TryGetProperty("parameters", out var declared) || declared.ValueKind != JsonValueKind.Array)
@@ -145,23 +159,70 @@ internal static class OpenApiProbeModel
 
             foreach (var element in declared.EnumerateArray())
             {
-                if (ReadParameter(element, root) is { } parameter)
+                var resolved = ResolveParameter(element, root);
+                if (resolved.ValueKind != JsonValueKind.Object)
                 {
-                    // An operation's own parameter replaces a path-level one of the same name and location.
-                    parameters.RemoveAll(existing => existing.Name == parameter.Name && existing.Location == parameter.Location);
-                    parameters.Add(parameter);
+                    skipReason ??= "a parameter reference cannot be read";
+                    continue;
                 }
+
+                if (ReadParameter(resolved, root) is not { } parameter)
+                {
+                    continue;
+                }
+
+                if (parameter.UnsupportedReason is { } unsupported)
+                {
+                    skipReason ??= unsupported;
+                }
+
+                // An operation's own parameter replaces a path-level one of the same name and location.
+                parameters.RemoveAll(existing => existing.Name == parameter.Name && existing.Location == parameter.Location);
+                parameters.Add(parameter);
             }
         }
 
         var body = ReadBody(operation, root);
-        if (body.SkipReason is not null)
+        skipReason ??= body.SkipReason;
+        foreach (var property in body.Properties)
         {
-            return new ProbeOperation(method, route, parameters.ToImmutableArray(), false, body.SkipReason);
+            if (property.UnsupportedReason is { } unsupported)
+            {
+                skipReason ??= unsupported;
+            }
+        }
+
+        if (skipReason is not null)
+        {
+            return new ProbeOperation(method, route, parameters.ToImmutableArray(), false, skipReason);
         }
 
         parameters.AddRange(body.Properties);
         return new ProbeOperation(method, route, parameters.ToImmutableArray(), body.HasBody, null);
+    }
+
+    // A parameter may be a reference to a component parameter, which is followed once. A reference that cannot be
+    // followed returns a default element, which the caller reports as unreadable.
+    private static JsonElement ResolveParameter(JsonElement parameter, JsonElement root)
+    {
+        if (parameter.ValueKind != JsonValueKind.Object || !TryString(parameter, "$ref", out var reference))
+        {
+            return parameter;
+        }
+
+        const string Prefix = "#/components/parameters/";
+        if (!reference.StartsWith(Prefix, StringComparison.Ordinal) ||
+            !root.TryGetProperty("components", out var components) ||
+            components.ValueKind != JsonValueKind.Object ||
+            !components.TryGetProperty("parameters", out var parameters) ||
+            parameters.ValueKind != JsonValueKind.Object ||
+            !parameters.TryGetProperty(reference[Prefix.Length..], out var target) ||
+            target.ValueKind != JsonValueKind.Object)
+        {
+            return default;
+        }
+
+        return target;
     }
 
     // A header or cookie parameter is neither varied nor sent, so it is not read.
@@ -249,13 +310,23 @@ internal static class OpenApiProbeModel
         var sample = SampleOf(schema, type);
         if (type != "integer")
         {
-            return new ProbeParameter(name, location, required, ImmutableArray.Create(sample), null, null);
+            return new ProbeParameter(name, location, required, ImmutableArray.Create(sample), null, null, null);
         }
 
         var minimum = LowerBound(schema);
         var maximum = UpperBound(schema);
         var candidates = IntegerCandidates(minimum, maximum).Select(static value => (JsonNode)JsonValue.Create(value)!).ToImmutableArray();
-        return new ProbeParameter(name, location, required, candidates, minimum, maximum);
+        return new ProbeParameter(name, location, required, candidates, minimum, maximum, UnsupportedConstraint(name, schema));
+    }
+
+    // An enumeration or a multiple constrains which integers are valid beyond the bounds, so a bound probed on its
+    // own could be rejected for that reason. The probe does not model them, so the operation is skipped.
+    private static string? UnsupportedConstraint(string name, JsonElement schema)
+    {
+        return schema.ValueKind == JsonValueKind.Object &&
+            (schema.TryGetProperty("enum", out _) || schema.TryGetProperty("multipleOf", out _))
+                ? "parameter '" + name + "' has an enum or multipleOf constraint, which the probe does not model"
+                : null;
     }
 
     // Sample values strictly inside the declared range, most typical first: the midpoint, then values next to
@@ -311,53 +382,64 @@ internal static class OpenApiProbeModel
         };
     }
 
-    // The smallest integer the schema admits. OpenAPI 3.0 marks an exclusive bound with a boolean
-    // beside the inclusive one; OpenAPI 3.1 gives the exclusive bound itself.
+    // The smallest integer the schema admits. OpenAPI 3.0 marks an exclusive minimum with a boolean beside the
+    // inclusive one; OpenAPI 3.1 gives the exclusive minimum as a number. A fractional bound admits the integers
+    // beyond it, so a minimum of 1.5 admits 2 onward. Every numeric read checks the JSON kind first.
     private static long? LowerBound(JsonElement schema)
     {
-        long? lower = null;
-        if (schema.TryGetProperty("minimum", out var minimum) && minimum.TryGetInt64(out var inclusive))
+        decimal? lower = null;
+        if (schema.TryGetProperty("minimum", out var minimum) &&
+            minimum.ValueKind == JsonValueKind.Number &&
+            minimum.TryGetDecimal(out var declared))
         {
-            lower = inclusive;
-        }
-
-        if (schema.TryGetProperty("exclusiveMinimum", out var exclusive))
-        {
-            if (exclusive.ValueKind == JsonValueKind.True && lower is { } inclusiveLower && inclusiveLower < long.MaxValue)
+            lower = Math.Ceiling(declared);
+            if (schema.TryGetProperty("exclusiveMinimum", out var flag) && flag.ValueKind == JsonValueKind.True)
             {
-                lower = inclusiveLower + 1;
-            }
-            else if (exclusive.TryGetInt64(out var value) && value < long.MaxValue)
-            {
-                lower = Math.Max(lower ?? value + 1, value + 1);
+                lower = Math.Floor(declared) + 1;
             }
         }
 
-        return lower;
+        if (schema.TryGetProperty("exclusiveMinimum", out var exclusive) &&
+            exclusive.ValueKind == JsonValueKind.Number &&
+            exclusive.TryGetDecimal(out var above))
+        {
+            var firstAbove = Math.Floor(above) + 1;
+            lower = lower is { } current ? Math.Max(current, firstAbove) : firstAbove;
+        }
+
+        return ToLong(lower);
     }
 
-    // The largest integer the schema admits, with the exclusive bound read as LowerBound reads its own.
+    // The largest integer the schema admits, read as LowerBound reads the minimum.
     private static long? UpperBound(JsonElement schema)
     {
-        long? upper = null;
-        if (schema.TryGetProperty("maximum", out var maximum) && maximum.TryGetInt64(out var inclusive))
+        decimal? upper = null;
+        if (schema.TryGetProperty("maximum", out var maximum) &&
+            maximum.ValueKind == JsonValueKind.Number &&
+            maximum.TryGetDecimal(out var declared))
         {
-            upper = inclusive;
-        }
-
-        if (schema.TryGetProperty("exclusiveMaximum", out var exclusive))
-        {
-            if (exclusive.ValueKind == JsonValueKind.True && upper is { } inclusiveUpper && inclusiveUpper > long.MinValue)
+            upper = Math.Floor(declared);
+            if (schema.TryGetProperty("exclusiveMaximum", out var flag) && flag.ValueKind == JsonValueKind.True)
             {
-                upper = inclusiveUpper - 1;
-            }
-            else if (exclusive.TryGetInt64(out var value) && value > long.MinValue)
-            {
-                upper = Math.Min(upper ?? value - 1, value - 1);
+                upper = Math.Ceiling(declared) - 1;
             }
         }
 
-        return upper;
+        if (schema.TryGetProperty("exclusiveMaximum", out var exclusive) &&
+            exclusive.ValueKind == JsonValueKind.Number &&
+            exclusive.TryGetDecimal(out var below))
+        {
+            var lastBelow = Math.Ceiling(below) - 1;
+            upper = upper is { } current ? Math.Min(current, lastBelow) : lastBelow;
+        }
+
+        return ToLong(upper);
+    }
+
+    // A bound outside the range of a long cannot be probed, so it is treated as absent.
+    private static long? ToLong(decimal? value)
+    {
+        return value is { } whole && whole >= long.MinValue && whole <= long.MaxValue ? (long)whole : null;
     }
 
     // A local component reference is followed once. Any other reference is left unresolved, and an

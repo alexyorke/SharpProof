@@ -75,6 +75,82 @@ public sealed class ConformanceTests
     }
 
     [Test]
+    public void AnExclusiveBoundSetToFalseIsReadWithoutFailing()
+    {
+        const string document = """
+            {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"x","in":"query","schema":{"type":"integer","minimum":5,"exclusiveMinimum":false,"maximum":9,"exclusiveMaximum":false}}]}}}}
+            """;
+        var parameter = OpenApiProbeModel.Read(document)[0].Parameters[0];
+        Assert.That(parameter.Minimum, Is.EqualTo(5L));
+        Assert.That(parameter.Maximum, Is.EqualTo(9L));
+    }
+
+    [Test]
+    public void AFractionalBoundAdmitsTheIntegersInsideIt()
+    {
+        const string document = """
+            {"openapi":"3.1.0","paths":{"/a":{"get":{"parameters":[{"name":"x","in":"query","schema":{"type":"integer","minimum":1.5,"exclusiveMaximum":9.5}}]}}}}
+            """;
+        var parameter = OpenApiProbeModel.Read(document)[0].Parameters[0];
+        Assert.That(parameter.Minimum, Is.EqualTo(2L));
+        Assert.That(parameter.Maximum, Is.EqualTo(9L));
+    }
+
+    [Test]
+    public async Task AParameterWithAnEnumerationIsSkippedWithItsReason()
+    {
+        const string document = """
+            {"openapi":"3.0.1","paths":{"/a":{"get":{"parameters":[{"name":"x","in":"query","required":true,"schema":{"type":"integer","enum":[2,5,9],"minimum":1,"maximum":10}}],"responses":{"200":{"description":"OK"}}}}}}
+            """;
+        using var service = new FakeService((uri, body) => 200);
+        var result = await Run(document, service);
+        Assert.That(result.Probes, Is.Zero);
+        Assert.That(result.Skipped, Has.Length.EqualTo(1));
+        Assert.That(result.Skipped[0], Does.Contain("enum"));
+        Assert.That(service.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task AParameterReferenceIsFollowedToItsComponent()
+    {
+        const string document = """
+            {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[{"$ref":"#/components/parameters/Limit"}],"responses":{"200":{"description":"OK"}}}}},
+            "components":{"parameters":{"Limit":{"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":100}}}}}
+            """;
+        using var service = new FakeService((uri, body) => QueryInt(uri, "limit") is >= 1 and <= 90 ? 200 : 400);
+        var result = await Run(document, service);
+        Assert.That(result.Findings, Has.Length.EqualTo(1));
+        Assert.That(result.Findings[0].Parameter, Is.EqualTo("limit"));
+        Assert.That(result.Findings[0].Value, Is.EqualTo("100"));
+    }
+
+    [Test]
+    public void AnUnreadableParameterReferenceSkipsTheOperation()
+    {
+        const string document = """
+            {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[{"$ref":"#/components/parameters/Missing"}],"responses":{"200":{"description":"OK"}}}}}}
+            """;
+        var operation = OpenApiProbeModel.Read(document)[0];
+        Assert.That(operation.SkipReason, Does.Contain("parameter reference"));
+    }
+
+    [Test]
+    public async Task ACombinationOfSampleValuesIsFoundWhenParametersDependOnEachOther()
+    {
+        const string document = """
+            {"openapi":"3.0.1","paths":{"/pair":{"get":{"parameters":[{"name":"a","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}},{"name":"b","in":"query","required":true,"schema":{"type":"integer","minimum":1,"maximum":100}}],"responses":{"200":{"description":"OK"}}}}}}
+            """;
+
+        // The service accepts a only from 90 through 100 and b only from 1 through 10, so no single candidate
+        // position for either parameter is valid on its own: the sample must pair them.
+        using var service = new FakeService((uri, body) =>
+            QueryInt(uri, "a") is >= 90 and <= 100 && QueryInt(uri, "b") is >= 1 and <= 10 ? 200 : 400);
+        var result = await Run(document, service);
+        Assert.That(result.Skipped, Is.Empty);
+        Assert.That(result.Probes, Is.EqualTo(8));
+    }
+
+    [Test]
     public async Task AWriteIsNotSentWithoutAllowWrites()
     {
         using var service = new FakeService((uri, body) => 200);
@@ -194,6 +270,21 @@ public sealed class ConformanceTests
     private static T Rejects<T>(Action code) where T : Exception
     {
         return Assert.Throws<T>(code)!;
+    }
+
+    // The integer value of a query parameter; an absent one is outside every range the tests declare.
+    private static long QueryInt(Uri uri, string name)
+    {
+        foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (parts[0] == name)
+            {
+                return long.Parse(parts[1], CultureInfo.InvariantCulture);
+            }
+        }
+
+        return long.MinValue;
     }
 
     private static long Quantity(string? body)

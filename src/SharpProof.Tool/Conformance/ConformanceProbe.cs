@@ -76,6 +76,9 @@ internal static class ConformanceProbe
     internal const string ServerRejectsDocumentedValue = "server-rejects-documented-value";
     internal const string ServerAcceptsUndocumentedValue = "server-accepts-undocumented-value";
 
+    // The most sample requests one operation may send while it searches for a valid baseline.
+    private const int MaxSampleRequests = 32;
+
     private static readonly ImmutableArray<string> SafeMethods = ["GET", "HEAD", "OPTIONS"];
 
     private enum Verdict
@@ -94,7 +97,10 @@ internal static class ConformanceProbe
         RepositoryParameterGuard.ThrowIfMissing(operations.IsDefault, nameof(operations));
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(handler);
-        using var client = new HttpClient(handler, disposeHandler: false);
+
+        // Each request's own deadline, set from the options, is the only timeout, so the client does not impose
+        // its default of 100 seconds on a service that answers within the configured limit.
+        using var client = new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
         var findings = ImmutableArray.CreateBuilder<ConformanceFinding>();
         var skipped = ImmutableArray.CreateBuilder<string>();
         var probes = 0;
@@ -115,24 +121,24 @@ internal static class ConformanceProbe
                 continue;
             }
 
-            // A service stricter than its document can reject the first sample, so each position in the candidate
-            // lists is tried in turn until one valid request is accepted.
+            // A service stricter than its document can reject some samples while accepting others, and a bound on one
+            // parameter may depend on another's value. The candidate combinations are tried in rank order, most typical
+            // first, until one valid request is accepted.
             JsonNode[]? baseline = null;
             int? sampleStatus = null;
-            var attempts = operation.Parameters.Length == 0 ? 1 : operation.Parameters.Max(static parameter => parameter.Candidates.Length);
-            for (var attempt = 0; attempt < attempts && baseline is null; attempt++)
+            foreach (var combination in SampleCombinations(operation.Parameters, MaxSampleRequests))
             {
                 var candidate = new JsonNode[operation.Parameters.Length];
                 for (var index = 0; index < candidate.Length; index++)
                 {
-                    var candidates = operation.Parameters[index].Candidates;
-                    candidate[index] = candidates[Math.Min(attempt, candidates.Length - 1)];
+                    candidate[index] = operation.Parameters[index].Candidates[combination[index]];
                 }
 
                 sampleStatus = await SendAsync(client, options, operation, candidate, cancellationToken).ConfigureAwait(false);
                 if (sampleStatus is { } code && Classify(code) == Verdict.Accepted)
                 {
                     baseline = candidate;
+                    break;
                 }
             }
 
@@ -170,6 +176,53 @@ internal static class ConformanceProbe
         }
 
         return new ConformanceResult(findings.ToImmutable(), probes, matched, inconclusive, skipped.ToImmutable());
+    }
+
+    // Candidate positions for the sample request, ordered by their total rank so the most typical combinations come
+    // first. At most budget combinations are produced, which bounds the requests one operation can send.
+    private static IEnumerable<int[]> SampleCombinations(ImmutableArray<ProbeParameter> parameters, int budget)
+    {
+        var lengths = parameters.Select(static parameter => parameter.Candidates.Length).ToArray();
+        var maximumRank = lengths.Sum(static length => length - 1);
+        var produced = 0;
+        for (var rank = 0; rank <= maximumRank; rank++)
+        {
+            foreach (var combination in Combinations(lengths, 0, rank))
+            {
+                if (produced == budget)
+                {
+                    yield break;
+                }
+
+                produced++;
+                yield return combination;
+            }
+        }
+    }
+
+    // Every choice of one candidate position per parameter, from index onward, whose positions sum to remaining.
+    private static IEnumerable<int[]> Combinations(int[] lengths, int index, int remaining)
+    {
+        if (index == lengths.Length)
+        {
+            if (remaining == 0)
+            {
+                yield return [];
+            }
+
+            yield break;
+        }
+
+        for (var position = 0; position < lengths[index] && position <= remaining; position++)
+        {
+            foreach (var suffix in Combinations(lengths, index + 1, remaining - position))
+            {
+                var combination = new int[suffix.Length + 1];
+                combination[0] = position;
+                suffix.CopyTo(combination, 1);
+                yield return combination;
+            }
+        }
     }
 
     // The values a bound is probed at: the bound itself, which the document admits, and the value one step
