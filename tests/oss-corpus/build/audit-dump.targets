@@ -3,14 +3,20 @@
     Imported after the Microsoft common targets through
     CustomAfterMicrosoftCommonTargets by build-project.sh's audit mode. After each
     project compiles, it writes the inputs the SharpProof audit needs: the compile
-    items, the resolved reference assemblies, and the language settings. One file
-    per project, named after its full path, goes into AuditOutDir.
+    items, the resolved reference assemblies, the assembly identity and strong-name
+    key, and the language settings. One file per project and target framework, named
+    after its full path, goes into AuditOutDir.
   -->
   <Target Name="SharpProofAuditDump"
           AfterTargets="CoreCompile"
           Condition="'$(AuditOutDir)' != ''">
     <PropertyGroup>
-      <_SharpProofAuditFile>$(AuditOutDir)/$(MSBuildProjectFullPath.Replace('/', '_')).txt</_SharpProofAuditFile>
+      <!-- A multi-targeted project compiles once per framework, so each framework gets its own dump. -->
+      <_SharpProofAuditName>$(MSBuildProjectFullPath.Replace('/', '_'))</_SharpProofAuditName>
+      <_SharpProofAuditName Condition="'$(TargetFramework)' != ''">$(_SharpProofAuditName)__$(TargetFramework)</_SharpProofAuditName>
+      <_SharpProofAuditFile>$(AuditOutDir)/$(_SharpProofAuditName).txt</_SharpProofAuditFile>
+      <!-- The strong-name key, when the project signs, so the audit can compile a friend assembly with the same identity. -->
+      <_SharpProofKeyFile Condition="'$(SignAssembly)' == 'true' and '$(AssemblyOriginatorKeyFile)' != ''">$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(AssemblyOriginatorKeyFile)'))))</_SharpProofKeyFile>
     </PropertyGroup>
     <MakeDir Directories="$(AuditOutDir)" />
     <!-- Source-generator output is passed to the compiler outside the Compile items. -->
@@ -20,6 +26,6 @@
     </ItemGroup>
     <WriteLinesToFile File="$(_SharpProofAuditFile)"
                       Overwrite="true"
-                      Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(DefineConstants.Replace(';', ','));NOWARN=$(NoWarn.Replace(';', ','));@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(ReferencePath->'REF=%(FullPath)')" />
+                      Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);ASSEMBLY=$(AssemblyName);KEYFILE=$(_SharpProofKeyFile);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(DefineConstants.Replace(';', ','));NOWARN=$(NoWarn.Replace(';', ','));@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(ReferencePath->'REF=%(FullPath)')" />
   </Target>
 </Project>

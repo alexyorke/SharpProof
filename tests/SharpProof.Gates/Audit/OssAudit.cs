@@ -25,14 +25,12 @@ namespace SharpProof.Gates.Audit;
 internal static class OssAudit
 {
     // Test, benchmark, sample, example, demo and documentation projects are not
-    // product code. The oss-corpus audit step applies the same rule when it copies
-    // inputs, so the two cannot disagree.
-    private static readonly Regex NonProductDirectory = new(
-        @"(^|/)(tests?|benchmarks?|samples?|examples?|demos?|docs?)(/|$)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
-
-    private static readonly Regex NonProductName = new(
-        @"(^|\.)(tests?|unittests?|integrationtests?|benchmarks?|samples?|demos?|examples?)$",
+    // product code. A project is excluded when a segment of its path, directory or file
+    // name has one of these words as a dotted component: tests/ by directory, and
+    // Quartz.Tests.AspNetCore or Quartz.Examples.Worker by name. The gate applies this
+    // rule; the audit step copies the inputs of every project it builds.
+    private static readonly Regex NonProductSegment = new(
+        @"(^|\.)(tests?|unittests?|integrationtests?|performancetests?|benchmarks?|samples?|demos?|examples?|docs?)(\.|$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
 
     // Classification of one method is cancelled after this long and recorded as a
@@ -70,6 +68,14 @@ internal static class OssAudit
         // ignored oss-corpus outputs; the entrypoint exports where they live.
         var auditRoot = Environment.GetEnvironmentVariable("SHARPPROOF_OSS_AUDIT_INPUT_ROOT")
             is { Length: > 0 } inputRoot ? inputRoot : Path.Combine(root, "artifacts", "oss-audit");
+        // A missing extraction is an error, not an empty audit. Checking every selected
+        // repository before the report files are opened keeps a partial run from
+        // overwriting the report with zero totals.
+        foreach (var id in selected)
+        {
+            RequireExtraction(id, Path.Combine(auditRoot, id));
+        }
+
         var reportRoot = Path.Combine(root, "artifacts", "oss-audit-report");
         _ = Directory.CreateDirectory(reportRoot);
         var repositories = new List<RepositorySummary>();
@@ -94,6 +100,19 @@ internal static class OssAudit
         return 0;
     }
 
+    private static void RequireExtraction(string id, string auditDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(auditDirectory);
+        if (!Directory.Exists(Path.Combine(auditDirectory, "projects")) ||
+            !File.Exists(Path.Combine(auditDirectory, "build-status.txt")))
+        {
+            throw new DirectoryNotFoundException(
+                $"No extraction for '{id}' under {auditDirectory}. Run its audit service first: " +
+                $"docker compose -f tests/oss-corpus/builds/{id}/compose.yaml run --rm audit");
+        }
+    }
+
     private static RepositorySummary AuditRepository(
         string id, string auditDirectory, StreamWriter methods, RepositoryLogger log, CancellationToken cancellationToken)
     {
@@ -104,6 +123,7 @@ internal static class OssAudit
         var projectsDirectory = Path.Combine(auditDirectory, "projects");
         var builds = ReadBuildStatus(Path.Combine(auditDirectory, "build-status.txt"));
         var projects = new List<ProjectSummary>();
+        var unaudited = new List<string>();
         var skipped = 0;
         // Projects of one repository reference the same assemblies; each is loaded once.
         var references = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
@@ -116,6 +136,15 @@ internal static class OssAudit
                 if (!IsProductProject(dump.Project))
                 {
                     skipped++;
+                    continue;
+                }
+
+                // A language version the audit compiler cannot represent is reported, not
+                // audited under a substituted version.
+                if (!LanguageVersionFacts.TryParse(dump.LanguageVersion, out _))
+                {
+                    unaudited.Add($"{dump.DisplayName}: language version '{dump.LanguageVersion}' is not supported by the audit compiler");
+                    log.Error($"  {id} / {dump.DisplayName}: not audited, language version '{dump.LanguageVersion}' is not supported.");
                     continue;
                 }
 
@@ -132,6 +161,7 @@ internal static class OssAudit
             Id = id,
             Projects = projects.Count,
             SkippedNonProduct = skipped,
+            UnauditedProjects = [.. unaudited],
             FailedBuilds = builds.Count(static build => build.Status != 0),
             Methods = projects.Sum(static project => project.Methods),
             Exact = projects.Sum(static project => project.Exact),
@@ -243,7 +273,7 @@ internal static class OssAudit
                 var record = new MethodRecord
                 {
                     Repository = id,
-                    Project = dump.Name,
+                    Project = dump.DisplayName,
                     File = RelativePath(tree.FilePath),
                     Line = declaration.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
                     Method = declaration.Identifier.ValueText,
@@ -258,7 +288,7 @@ internal static class OssAudit
 
         return new ProjectSummary
         {
-            Name = dump.Name,
+            Name = dump.DisplayName,
             Methods = methodCount,
             Exact = exactCount,
             CompileErrors = compileErrors,
@@ -385,7 +415,25 @@ internal static class OssAudit
             checkOverflow: dump.CheckOverflow,
             nullableContextOptions: dump.Nullable)
             .WithSpecificDiagnosticOptions(suppressed);
-        return (CSharpCompilation.Create(dump.Name, trees, metadata.ToImmutable(), options), missing);
+        // Friend access is granted by strong-named identity, so the audit compiles under the
+        // project's own assembly name and carries the project's public key. Public signing
+        // needs only the public part of the key and no signing support, which the audit host
+        // (Linux) does not have. The key is copied with the inputs; a key the dump names but
+        // the audit lacks is counted as a missing input rather than compiled unsigned.
+        if (dump.KeyFile.Length > 0)
+        {
+            var keyFile = HashedPath(auditDirectory, "files", dump.KeyFile);
+            if (File.Exists(keyFile))
+            {
+                options = options.WithPublicSign(true).WithCryptoKeyFile(keyFile);
+            }
+            else
+            {
+                missing++;
+            }
+        }
+
+        return (CSharpCompilation.Create(dump.AssemblyName, trees, metadata.ToImmutable(), options), missing);
     }
 
     // The analyzer's own contract attributes, loaded once per repository.
@@ -402,23 +450,16 @@ internal static class OssAudit
         return reference;
     }
 
-    // The language version is recorded as the MSBuild property value: a number such as
-    // "13", or a keyword such as "preview" or "latest". An unrecognized value falls back
-    // to the compiler's default.
+    // The language version is recorded as the MSBuild LangVersion value: a number such as
+    // "13" or "7.3", or a keyword such as "latest", "preview" or "default". The compiler's
+    // own parser reads every form MSBuild writes. A value it does not recognize is never
+    // replaced by a default; the caller reports the project as not audited.
     private static LanguageVersion ParseLanguageVersion(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        if (value.Equals("preview", StringComparison.OrdinalIgnoreCase))
-        {
-            return LanguageVersion.Preview;
-        }
-
-        if (value.Equals("latest", StringComparison.OrdinalIgnoreCase))
-        {
-            return LanguageVersion.Latest;
-        }
-
-        return Enum.TryParse<LanguageVersion>("CSharp" + value, ignoreCase: true, out var parsed) ? parsed : LanguageVersion.Default;
+        return LanguageVersionFacts.TryParse(value, out var version)
+            ? version
+            : throw new NotSupportedException($"The audit compiler does not support language version '{value}'.");
     }
 
     private static string? NonCallableKind(SyntaxNode node)
@@ -441,8 +482,8 @@ internal static class OssAudit
     private static bool IsProductProject(string projectPath)
     {
         ArgumentNullException.ThrowIfNull(projectPath);
-        var name = Path.GetFileNameWithoutExtension(projectPath);
-        return !NonProductDirectory.IsMatch(projectPath.Replace('\\', '/')) && !NonProductName.IsMatch(name);
+        return !projectPath.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+            .Any(segment => NonProductSegment.IsMatch(segment));
     }
 
     private static string HashedPath(string auditDirectory, string folder, string path)
@@ -488,8 +529,18 @@ internal static class OssAudit
                 case "PROJECT":
                     dump.Project = value;
                     break;
+                case "TFM":
+                    dump.TargetFramework = value;
+                    break;
+                case "ASSEMBLY":
+                    dump.AssemblyName = value;
+                    break;
+                case "KEYFILE":
+                    dump.KeyFile = value;
+                    break;
                 case "LANG":
-                    dump.LanguageVersion = value;
+                    // An empty LangVersion is the compiler's default.
+                    dump.LanguageVersion = value.Length == 0 ? "default" : value;
                     break;
                 case "NULLABLE":
                     nullable = value;
@@ -524,6 +575,12 @@ internal static class OssAudit
             : NullableContextOptions.Disable;
         dump.Compile = compile;
         dump.References = references;
+        // Dumps from before the ASSEMBLY line named the compilation after the project file.
+        if (dump.AssemblyName.Length == 0)
+        {
+            dump.AssemblyName = dump.Name;
+        }
+
         return dump;
     }
 
@@ -571,6 +628,7 @@ internal static class OssAudit
             SoleBlockers = Merge(repositories.Select(static repository => repository.SoleBlockers)),
             NonCallable = Merge(repositories.Select(static repository => repository.NonCallable)),
             GeneratedSkipped = repositories.Sum(static repository => repository.GeneratedSkipped),
+            UnauditedProjects = [.. repositories.SelectMany(static repository => repository.UnauditedProjects)],
             ErrorCodes = Merge(repositories.Select(static repository => repository.ErrorCodes)),
         };
     }
@@ -646,6 +704,17 @@ internal static class OssAudit
             _ = builder.AppendLine();
         }
 
+        _ = builder.AppendLine().AppendLine("## Projects not audited").AppendLine();
+        if (total.UnauditedProjects.Length == 0)
+        {
+            _ = builder.AppendLine("None.");
+        }
+
+        foreach (var entry in total.UnauditedProjects)
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {entry}");
+        }
+
         _ = builder.AppendLine().AppendLine("## Declarations the audit does not classify").AppendLine();
         foreach (var (kind, count) in total.NonCallable.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
         {
@@ -670,6 +739,17 @@ internal static class OssAudit
         public string Project { get; set; } = string.Empty;
 
         public string Name => Path.GetFileNameWithoutExtension(Project);
+
+        // A multi-targeted project is audited once per framework, so each framework is its own entry.
+        public string DisplayName => TargetFramework.Length == 0 ? Name : $"{Name} [{TargetFramework}]";
+
+        public string TargetFramework { get; set; } = string.Empty;
+
+        // The compiled assembly name. Friend access matches it, so it is not the project file name.
+        public string AssemblyName { get; set; } = string.Empty;
+
+        // The strong-name key the project signs with, when it signs.
+        public string KeyFile { get; set; } = string.Empty;
 
         public string LanguageVersion { get; set; } = "default";
 
@@ -739,6 +819,8 @@ internal static class OssAudit
 
         public int SkippedNonProduct { get; init; }
 
+        public ImmutableArray<string> UnauditedProjects { get; init; } = [];
+
         public int FailedBuilds { get; init; }
 
         public int Methods { get; init; }
@@ -776,6 +858,8 @@ internal static class OssAudit
 
     private sealed class AggregateSummary
     {
+        public ImmutableArray<string> UnauditedProjects { get; init; } = [];
+
         public int Projects { get; init; }
 
         public int Methods { get; init; }

@@ -80,8 +80,8 @@ case "${OSS_CORPUS_MODE}" in
         ;;
     audit)
         # Builds each target with the audit dump hook, then copies every compile
-        # input and reference assembly the dumps name. Files are keyed by the SHA-1
-        # of their path as written in the dump, so the gate can find them.
+        # input, reference assembly and strong-name key the dumps name. Files are keyed
+        # by the SHA-256 of their path as written in the dump, so the gate can find them.
         if [[ ! -d /locks ]] || [[ -z "$(find /locks -name packages.lock.json -print -quit)" ]]; then
             log "no lock files in /locks; run the lock service first" >&2
             exit 2
@@ -122,6 +122,7 @@ case "${OSS_CORPUS_MODE}" in
             while IFS= read -r line; do
                 case "${line}" in
                     COMPILE=*) copy_by_hash "${line#COMPILE=}" /audit-out/files ;;
+                    KEYFILE=?*) copy_by_hash "${line#KEYFILE=}" /audit-out/files ;;
                     REF=*) copy_by_hash "${line#REF=}" /audit-out/refs ;;
                 esac
             done < "${dump}"
