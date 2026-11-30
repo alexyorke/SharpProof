@@ -21,6 +21,7 @@ definedness
 discordchatexporter
 disjointness
 dotnetcore
+effectful
 eshop
 extensionless
 fluentvalidation
@@ -104,6 +105,7 @@ syft
 tmpfs
 tyrrrz
 ucrt
+unadmitted
 uncancellable
 unevaluable
 unmodeled
