@@ -376,7 +376,8 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(references);
         var parseOptions = new CSharpParseOptions(
             languageVersion: ParseLanguageVersion(dump.LanguageVersion),
-            preprocessorSymbols: dump.Defines);
+            preprocessorSymbols: dump.Defines)
+            .WithFeatures(dump.Features);
         // A compile input the copy step did not capture is counted, not silently dropped.
         var missingInputs = 0;
         var treeBuilder = ImmutableArray.CreateBuilder<SyntaxTree>();
@@ -422,11 +423,16 @@ internal static class OssAudit
             static _ => ReportDiagnostic.Suppress,
             StringComparer.Ordinal);
         var options = new CSharpCompilationOptions(
-            OutputKind.DynamicallyLinkedLibrary,
+            OutputKindOf(dump.OutputType),
             allowUnsafe: dump.AllowUnsafe,
             checkOverflow: dump.CheckOverflow,
             nullableContextOptions: dump.Nullable)
             .WithSpecificDiagnosticOptions(suppressed);
+        // An executable names its entry point, so the compiler does not have to find a single Main.
+        if (dump.StartupObject.Length > 0)
+        {
+            options = options.WithMainTypeName(dump.StartupObject);
+        }
         // Friend access is granted by strong-named identity, so the audit compiles under the
         // project's own assembly name and carries the project's public key. Public signing
         // needs only the public part of the key and no signing support, which the audit host
@@ -522,6 +528,9 @@ internal static class OssAudit
         var dump = new ProjectDump { LanguageVersion = "default" };
         var defines = string.Empty;
         var noWarn = string.Empty;
+        var features = string.Empty;
+        var interceptors = string.Empty;
+        var interceptorsPreview = string.Empty;
         var nullable = string.Empty;
         var unsafeText = string.Empty;
         var checkedText = string.Empty;
@@ -592,6 +601,21 @@ internal static class OssAudit
                 case "NOWARN":
                     noWarn = value;
                     break;
+                case "OUTPUT":
+                    dump.OutputType = value;
+                    break;
+                case "STARTUP":
+                    dump.StartupObject = value;
+                    break;
+                case "FEATURES":
+                    features = value;
+                    break;
+                case "INTERCEPTORS":
+                    interceptors = value;
+                    break;
+                case "INTERCEPTORSPREVIEW":
+                    interceptorsPreview = value;
+                    break;
                 case "COMPILE":
                     compile.Add(value);
                     break;
@@ -603,6 +627,7 @@ internal static class OssAudit
 
         dump.Defines = [.. defines.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
         dump.NoWarn = [.. noWarn.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        dump.Features = ParseFeatures(features, interceptors, interceptorsPreview);
         dump.AllowUnsafe = string.Equals(unsafeText, "true", StringComparison.OrdinalIgnoreCase);
         dump.CheckOverflow = string.Equals(checkedText, "true", StringComparison.OrdinalIgnoreCase);
         dump.Nullable = nullable.Equals("enable", StringComparison.OrdinalIgnoreCase)
@@ -617,6 +642,57 @@ internal static class OssAudit
         }
 
         return dump;
+    }
+
+    // Reads MSBuild's Features property, a comma-separated list of key or key=value entries, and
+    // the Interceptors namespace properties, which the SDK passes as their own compiler features.
+    internal static ImmutableArray<KeyValuePair<string, string>> ParseFeatures(
+        string features, string interceptors, string interceptorsPreview)
+    {
+        ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(interceptors);
+        ArgumentNullException.ThrowIfNull(interceptorsPreview);
+        var builder = ImmutableArray.CreateBuilder<KeyValuePair<string, string>>();
+        foreach (var entry in features.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var separator = entry.IndexOf('=', StringComparison.Ordinal);
+            builder.Add(separator < 0
+                ? new KeyValuePair<string, string>(entry, string.Empty)
+                : new KeyValuePair<string, string>(entry[..separator], entry[(separator + 1)..]));
+        }
+
+        // The namespace lists are ';'-separated in the compiler, and the dump writes them with ','
+        // and a leading comma when the property starts with whitespace. Empty entries are dropped.
+        // Generators such as the ASP.NET Core request-delegate generator list their namespaces only as
+        // preview. The compiler still requires them under InterceptorsNamespaces, so both lists feed it.
+        AddNamespaceFeature(builder, "InterceptorsNamespaces", interceptors + "," + interceptorsPreview);
+        AddNamespaceFeature(builder, "InterceptorsPreviewNamespaces", interceptorsPreview);
+
+        return builder.ToImmutable();
+    }
+
+    private static void AddNamespaceFeature(ImmutableArray<KeyValuePair<string, string>>.Builder builder, string feature, string namespaces)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(namespaces);
+        var entries = namespaces.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (entries.Length > 0)
+        {
+            builder.Add(new KeyValuePair<string, string>(feature, string.Join(';', entries)));
+        }
+    }
+
+    // The compilation kind the project builds, so an executable compiles as a console application.
+    private static OutputKind OutputKindOf(string outputType)
+    {
+        ArgumentNullException.ThrowIfNull(outputType);
+        return outputType switch
+        {
+            "Exe" => OutputKind.ConsoleApplication,
+            "WinExe" => OutputKind.WindowsApplication,
+            "Module" => OutputKind.NetModule,
+            _ => OutputKind.DynamicallyLinkedLibrary,
+        };
     }
 
     private static ImmutableArray<BuildStatus> ReadBuildStatus(string path)
@@ -814,6 +890,15 @@ internal static class OssAudit
 
         // Diagnostic IDs the project suppresses (NoWarn), as MSBuild lists them.
         public ImmutableArray<string> NoWarn { get; set; } = [];
+
+        // The project's OutputType (Exe, WinExe, Module or Library), as MSBuild names it.
+        public string OutputType { get; set; } = string.Empty;
+
+        // The project's StartupObject: the type whose Main is the entry point, when it names one.
+        public string StartupObject { get; set; } = string.Empty;
+
+        // Compiler features the project passes to the SDK compiler, as key and value pairs.
+        public ImmutableArray<KeyValuePair<string, string>> Features { get; set; } = [];
     }
 
     private sealed class BuildStatus

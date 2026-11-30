@@ -17,6 +17,13 @@
       <_SharpProofAuditFile>$(AuditOutDir)/$(_SharpProofAuditName).txt</_SharpProofAuditFile>
       <!-- The strong-name key, when the project signs, so the audit can compile a friend assembly with the same identity. -->
       <_SharpProofKeyFile Condition="'$(SignAssembly)' == 'true' and '$(AssemblyOriginatorKeyFile)' != ''">$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(AssemblyOriginatorKeyFile)'))))</_SharpProofKeyFile>
+      <!-- MSBuild writes multi-valued properties across lines and splits dump lines on ';'. Each list
+           becomes one comma-separated line, so the reader sees every value under its key. -->
+      <_SharpProofNoWarn>$([System.Text.RegularExpressions.Regex]::Replace('$(NoWarn)', '[\s;]+', ','))</_SharpProofNoWarn>
+      <_SharpProofDefines>$([System.Text.RegularExpressions.Regex]::Replace('$(DefineConstants)', '[\s;]+', ','))</_SharpProofDefines>
+      <_SharpProofFeatures>$([System.Text.RegularExpressions.Regex]::Replace('$(Features)', '[\s;]+', ','))</_SharpProofFeatures>
+      <_SharpProofInterceptors>$([System.Text.RegularExpressions.Regex]::Replace('$(InterceptorsNamespaces)', '[\s;]+', ','))</_SharpProofInterceptors>
+      <_SharpProofInterceptorsPreview>$([System.Text.RegularExpressions.Regex]::Replace('$(InterceptorsPreviewNamespaces)', '[\s;]+', ','))</_SharpProofInterceptorsPreview>
     </PropertyGroup>
     <MakeDir Directories="$(AuditOutDir)" />
     <!-- Source-generator output is passed to the compiler outside the Compile items. -->
@@ -26,6 +33,6 @@
     </ItemGroup>
     <WriteLinesToFile File="$(_SharpProofAuditFile)"
                       Overwrite="true"
-                      Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);ASSEMBLY=$(AssemblyName);KEYFILE=$(_SharpProofKeyFile);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(DefineConstants.Replace(';', ','));NOWARN=$(NoWarn.Replace(';', ','));@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(ReferencePath->'REF=%(FullPath)')" />
+                      Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);ASSEMBLY=$(AssemblyName);KEYFILE=$(_SharpProofKeyFile);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(_SharpProofDefines);NOWARN=$(_SharpProofNoWarn);OUTPUT=$(OutputType);STARTUP=$(StartupObject);FEATURES=$(_SharpProofFeatures);INTERCEPTORS=$(_SharpProofInterceptors);INTERCEPTORSPREVIEW=$(_SharpProofInterceptorsPreview);@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(ReferencePath->'REF=%(FullPath)')" />
   </Target>
 </Project>

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
 using SharpProof.Gates.Audit;
@@ -35,6 +36,39 @@ public sealed class OssAuditDumpReaderTests
             Assert.That(dump.NoWarn, Does.Contain("8002"));
             Assert.That(dump.NoWarn.Length, Is.EqualTo(6));
             Assert.That(dump.Compile, Is.EqualTo(ExpectedCompile));
+        }
+    }
+
+    [Test]
+    public void ReadDumpMapsOutputStartupAndFeatures()
+    {
+        // The dump writes each list on one line, comma-separated. The output kind, the entry
+        // point and the features reach the compilation the audit builds.
+        using var directory = new TempDirectory("oss-dump-");
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllLines(path,
+        [
+            "PROJECT=/work/src/App.csproj",
+            "TFM=net10.0",
+            "ASSEMBLY=App",
+            "NOWARN=,CA2007,SKEXP0080",
+            "OUTPUT=Exe",
+            "STARTUP=App.Program",
+            "FEATURES=run-nullable-analysis=never,strict",
+            "INTERCEPTORS=,Sample.Generated,Other.Generated",
+            "COMPILE=/work/src/Program.cs",
+        ]);
+
+        var dump = OssAudit.ReadDump(path);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(dump.OutputType, Is.EqualTo("Exe"));
+            Assert.That(dump.StartupObject, Is.EqualTo("App.Program"));
+            Assert.That(dump.NoWarn, Does.Contain("SKEXP0080"));
+            Assert.That(dump.Features, Does.Contain(new KeyValuePair<string, string>("run-nullable-analysis", "never")));
+            Assert.That(dump.Features, Does.Contain(new KeyValuePair<string, string>("strict", string.Empty)));
+            Assert.That(dump.Features, Does.Contain(new KeyValuePair<string, string>("InterceptorsNamespaces", "Sample.Generated;Other.Generated")));
         }
     }
 
