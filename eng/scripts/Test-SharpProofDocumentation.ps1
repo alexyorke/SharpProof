@@ -41,6 +41,10 @@ foreach ($file in $files) {
     foreach ($match in [regex]::Matches($content, '(?m)^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?')) { $targetBuilder.Add($match.Groups[1].Value) }
     $targets = $targetBuilder.ToImmutable()
     foreach ($target in $targets) {
+        # Same-repository GitHub links name files in this checkout. Check them here, so the
+        # link check never depends on GitHub's availability; lychee.toml excludes these URLs.
+        $sameRepository = [regex]::Match($target, '^https://github\.com/alexyorke/SharpProof/(?:blob|tree)/master(/.*)$')
+        if ($sameRepository.Success) { $target = $sameRepository.Groups[1].Value }
         if ($target -match '^[a-zA-Z][a-zA-Z0-9+.-]*:' -or $target.StartsWith('//')) { continue }
         $parts = $target.Split('#', 2)
         $pathPart = [Uri]::UnescapeDataString($parts[0].Split('?')[0])
