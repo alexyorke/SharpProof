@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/dotnet/arcade",
-  "commit": "22d6512a34c1219c826b834c07f53cda666b9ddb",
-  "sdkVersion": "9.0.0-beta.26561.5",
+  "commit": "af06b6542e20317201343daf700cc22af1627684",
+  "sdkVersion": "9.0.0-beta.26569.4",
   "commonFiles": [
     {
       "path": "eng/common/BuildConfiguration/build-configuration.json",
@@ -17,8 +17,8 @@
     },
     {
       "path": "eng/common/Get-GitHubAppToken.ps1",
-      "gitBlob": "ea776bd6bc28a823956426294a133b2162e8715b",
-      "sha256": "d11dc2244f17e3582c995186158cb1ef219b42dd78191f1db9e8e4691f340661",
+      "gitBlob": "8b26d303b4f0c8dc4157097e14ca912f89eb2d43",
+      "sha256": "ce64850617225d85585c563a28cf93bad56a60b7d38d294dd5fd1f9ef467ad3b",
       "mode": "100644"
     },
     {
@@ -77,8 +77,8 @@
     },
     {
       "path": "eng/common/core-templates/job/onelocbuild.yml",
-      "gitBlob": "98eb4d5071d2f940ba9d985285d5aae623f045c7",
-      "sha256": "75db55c959de781c62735d65307d507fb854f21854160cff5d633e1a7e9a617a",
+      "gitBlob": "5e8359ba7723fd4737b0a1823e5674108e6af85b",
+      "sha256": "2357dfb5a0bf56bdf6f44db04e852ffc8bccc814753fc640859f85da2a65743a",
       "mode": "100644"
     },
     {
@@ -173,8 +173,8 @@
     },
     {
       "path": "eng/common/core-templates/steps/get-github-app-token.yml",
-      "gitBlob": "6d42a48d3c3671f73b9bb5dec01b61104648faae",
-      "sha256": "bd3ab496f1811206845f794ca6d5d1d754871b1c47ec90ccc2855db7a2dc88c4",
+      "gitBlob": "66c6440e8afbb1910315c3e30f5b2201894994ce",
+      "sha256": "9e3af67ef5d11d59001d67b83a360d9ead19f32e3b4b71c269bd325e5e0ebc21",
       "mode": "100644"
     },
     {
