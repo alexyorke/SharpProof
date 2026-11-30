@@ -1,0 +1,563 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using NUnit.Framework;
+
+namespace SharpProof.Analyzer.Test;
+
+// Which handlers the analyzer recognizes as HTTP entries. Each test pairs the handler with
+// an OpenAPI bound the handler contradicts, so a recognized route is reported with its verb
+// and path, and an unrecognized one stays silent.
+[TestFixture]
+public sealed class DocumentedValidationRouteTests
+{
+    private const string OpenApiRule = "SP0062";
+
+    private const string Stubs = """
+        using System;
+        using Microsoft.AspNetCore.Builder;
+        namespace Microsoft.AspNetCore.Builder
+        {
+            public static class EndpointRouteBuilderExtensions
+            {
+                public static void MapGet(this object app, string pattern, Delegate handler) { }
+                public static void MapPost(this object app, string pattern, Delegate handler) { }
+                public static void MapPut(this object app, string pattern, Delegate handler) { }
+                public static void MapDelete(this object app, string pattern, Delegate handler) { }
+                public static void MapPatch(this object app, string pattern, Delegate handler) { }
+                public static object MapGroup(this object app, string prefix) => app;
+            }
+        }
+        public static class Handlers
+        {
+            /// <param name="id">Item number.</param>
+            public static object Act(int id)
+            {
+                if (id < 1 || id > 90) throw new ArgumentOutOfRangeException(nameof(id));
+                return id;
+            }
+        }
+        """;
+
+    private const string ControllerStubs = """
+        namespace Microsoft.AspNetCore.Mvc
+        {
+            public abstract class ControllerBase { }
+            [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Method)]
+            public sealed class RouteAttribute : System.Attribute { public RouteAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpGetAttribute : System.Attribute { public HttpGetAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpPostAttribute : System.Attribute { public HttpPostAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpPutAttribute : System.Attribute { public HttpPutAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpDeleteAttribute : System.Attribute { public HttpDeleteAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpPatchAttribute : System.Attribute { public HttpPatchAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Class)]
+            public sealed class ApiControllerAttribute : System.Attribute { }
+        }
+        """;
+
+    [Test]
+    public async Task MapPostWithAMethodGroupIsAnEntry()
+    {
+        await AssertRoute("app.MapPost(\"/items/{id}\", Handlers.Act);", "post", "/items/{id}", "POST /items/{id}");
+    }
+
+    [Test]
+    public async Task MapPutWithAMethodGroupIsAnEntry()
+    {
+        await AssertRoute("app.MapPut(\"/items/{id}\", Handlers.Act);", "put", "/items/{id}", "PUT /items/{id}");
+    }
+
+    [Test]
+    public async Task MapDeleteWithAMethodGroupIsAnEntry()
+    {
+        await AssertRoute("app.MapDelete(\"/items/{id}\", Handlers.Act);", "delete", "/items/{id}", "DELETE /items/{id}");
+    }
+
+    [Test]
+    public async Task MapPatchWithAMethodGroupIsAnEntry()
+    {
+        await AssertRoute("app.MapPatch(\"/items/{id}\", Handlers.Act);", "patch", "/items/{id}", "PATCH /items/{id}");
+    }
+
+    [Test]
+    public async Task RouteConstraintsAreNotPartOfTheOpenApiPath()
+    {
+        await AssertRoute("app.MapGet(\"/items/{id:int}\", Handlers.Act);", "get", "/items/{id}", "GET /items/{id}");
+    }
+
+    [Test]
+    public async Task MapPostBehindAMapGroupPrefixIsAnEntry()
+    {
+        await AssertRoute(
+            "object group = app.MapGroup(\"api\");\n            group.MapPost(\"/items/{id}\", Handlers.Act);",
+            "post",
+            "/api/items/{id}",
+            "POST /api/items/{id}");
+    }
+
+    [Test]
+    public async Task ALambdaHandlerWithoutAGuardIsCheckedAgainstOpenApi()
+    {
+        await AssertRoute("app.MapGet(\"/items/{id}\", (int id) => id);", "get", "/items/{id}", "GET /items/{id}");
+    }
+
+    [Test]
+    public async Task ALambdaHandlersGuardIsComparedWithOpenApi()
+    {
+        var diagnostics = await Analyze(
+            Stubs + Program("app.MapGet(\"/items/{id}\", (int id) => { if (id < 1 || id > 90) throw new ArgumentOutOfRangeException(nameof(id)); return id; });"),
+            "get",
+            "/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 1000 for 'id' of GET /items/{id}, but the HTTP entry admits 1 through 90");
+    }
+
+    [Test]
+    public async Task ARouteBuiltAtRunTimeIsNotRecognized()
+    {
+        await AssertSilent(
+            "string route = \"/items/{id}\";\n            app.MapGet(route, Handlers.Act);",
+            "get",
+            "/items/{id}");
+    }
+
+    [Test]
+    public async Task AGroupPrefixBuiltAtRunTimeIsNotRecognized()
+    {
+        await AssertSilent(
+            "string prefix = \"api\";\n            object group = app.MapGroup(prefix);\n            group.MapGet(\"/items/{id}\", Handlers.Act);",
+            "get",
+            "/api/items/{id}");
+    }
+
+    [Test]
+    public async Task ControllerPostWithAClassRouteIsAnEntry()
+    {
+        await AssertController(
+            "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
+            "[Microsoft.AspNetCore.Mvc.HttpPost(\"{id}\")]",
+            "post",
+            "/api/items/{id}",
+            "POST /api/Items/{id}");
+    }
+
+    [Test]
+    public async Task ControllerPutIsAnEntry()
+    {
+        await AssertController(
+            "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
+            "[Microsoft.AspNetCore.Mvc.HttpPut(\"{id}\")]",
+            "put",
+            "/api/items/{id}",
+            "PUT /api/Items/{id}");
+    }
+
+    [Test]
+    public async Task ControllerDeleteWithAnAbsoluteTemplateIsAnEntry()
+    {
+        await AssertController(
+            "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
+            "[Microsoft.AspNetCore.Mvc.HttpDelete(\"~/legacy/items/{id}\")]",
+            "delete",
+            "/legacy/items/{id}",
+            "DELETE /legacy/items/{id}");
+    }
+
+    [Test]
+    public async Task ControllerPatchIsAnEntry()
+    {
+        await AssertController(
+            "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\")]",
+            "[Microsoft.AspNetCore.Mvc.HttpPatch(\"{id}\")]",
+            "patch",
+            "/api/items/{id}",
+            "PATCH /api/Items/{id}");
+    }
+
+    // A request body DTO whose property the handler checks, and the OpenAPI document whose
+    // request body declares the property with the given maximum.
+    private const string BodyTypes = """
+        namespace System.ComponentModel.DataAnnotations
+        {
+            [System.AttributeUsage(System.AttributeTargets.Property)]
+            public sealed class RangeAttribute : System.Attribute
+            {
+                public RangeAttribute(int minimum, int maximum) { }
+            }
+        }
+        public sealed class CreateItemRequest
+        {
+            [System.ComponentModel.DataAnnotations.Range(1, 50)]
+            public int Quantity { get; set; }
+        }
+        public static class BodyHandlers
+        {
+            /// <summary>Creates an item.</summary>
+            public static object Create(CreateItemRequest request)
+            {
+                if (request.Quantity < 1 || request.Quantity > 40) throw new System.ArgumentOutOfRangeException(nameof(request));
+                return request;
+            }
+        }
+        """;
+
+    [Test]
+    public async Task AMethodGroupsBodyPropertyIsComparedWithTheOpenApiRequestBody()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + BodyTypes + Program("app.MapPost(\"/items\", BodyHandlers.Create);"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 40");
+    }
+
+    [Test]
+    public async Task ALambdasBodyPropertyIsComparedWithTheOpenApiRequestBody()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + BodyTypes + Program(
+                "app.MapPost(\"/items\", (CreateItemRequest request) => { if (request.Quantity < 1 || request.Quantity > 40) throw new System.ArgumentOutOfRangeException(nameof(request)); return request; });"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 40");
+    }
+
+    // A collection body binds each element, so the element's DataAnnotations are compared with
+    // the OpenAPI request body elements, and the finding names them as elements.
+    [Test]
+    public async Task ACollectionBodysElementsAreComparedWithTheOpenApiRequestBodyElements()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + DocumentedValidationSidecar.ValidationStubs + BodyTypes + ValidatedProgram(
+                "app.MapPost(\"/items\", (System.Collections.Generic.List<CreateItemRequest> requests) => requests);"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", CollectionBodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body elements of POST /items, but the HTTP entry admits 1 through 50");
+    }
+
+    // A minimal API validates a body's DataAnnotations only once validation is registered. Without it
+    // the annotation is not enforced, so the entry admits every quantity.
+    [Test]
+    public async Task AMinimalApiBodysAnnotationIsNotEvidenceUntilValidationIsRegistered()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + BodyTypes + Program("app.MapPost(\"/items\", (CreateItemRequest request) => request);"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits no bound");
+    }
+
+    [Test]
+    public async Task AMinimalApiBodysAnnotationIsEvidenceOnceValidationIsRegistered()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + DocumentedValidationSidecar.ValidationStubs + BodyTypes +
+                ValidatedProgram("app.MapPost(\"/items\", (CreateItemRequest request) => request);"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits 1 through 50");
+    }
+
+    // An ASP.NET Core controller validates its parameters' DataAnnotations under [ApiController]. Without
+    // that attribute the annotation is not enforced, so the entry admits every id.
+    [Test]
+    public async Task AnApiControllersParameterAnnotationIsEvidence()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            ControllerStubs + ControllerItems("[Microsoft.AspNetCore.Mvc.ApiController]"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", ParameterDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'id' of GET /items/{id}, but the HTTP entry admits 1 through 50");
+    }
+
+    [Test]
+    public async Task AControllerWithoutApiControllerDoesNotEnforceTheAnnotation()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            ControllerStubs + ControllerItems(string.Empty),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", ParameterDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 100 for 'id' of GET /items/{id}, but the HTTP entry admits no bound");
+    }
+
+    // A controller with the given class attribute and one action whose id carries a 1 through 50 annotation.
+    private static string ControllerItems(string attribute)
+    {
+        return """
+            namespace System.ComponentModel.DataAnnotations
+            {
+                [System.AttributeUsage(System.AttributeTargets.Parameter | System.AttributeTargets.Property)]
+                public sealed class RangeAttribute : System.Attribute { public RangeAttribute(int minimum, int maximum) { } }
+            }
+            [Microsoft.AspNetCore.Mvc.Route("items")]
+            ATTRIBUTE
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase
+            {
+                [Microsoft.AspNetCore.Mvc.HttpGet("{id}")]
+                public object Get([System.ComponentModel.DataAnnotations.Range(1, 50)] int id) => id;
+            }
+            """.Replace("ATTRIBUTE", attribute, StringComparison.Ordinal);
+    }
+
+    // The OpenAPI document declares the id parameter of GET /items/{id} as 1 through the given maximum.
+    private static string ParameterDocument(int maximum)
+    {
+        return "{\"openapi\":\"3.0.1\",\"paths\":{\"/items/{id}\":{\"get\":{\"parameters\":[{\"name\":\"id\",\"in\":\"path\",\"required\":true," +
+            "\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":" + maximum.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}]}}}}";
+    }
+
+    // A minimal API program that registers validation before its routes.
+    private static string ValidatedProgram(string registration)
+    {
+        return Program("Microsoft.Extensions.DependencyInjection.ValidationServiceExtensions.AddValidation(app);\n" + registration);
+    }
+
+    private static string CollectionBodyDocument(int maximum)
+    {
+        return "{\"openapi\":\"3.0.1\",\"paths\":{\"/items\":{\"post\":{\"requestBody\":{\"content\":{\"application/json\":{" +
+            "\"schema\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/components/schemas/CreateItem\"}}}}}}}}," +
+            "\"components\":{\"schemas\":{\"CreateItem\":{\"type\":\"object\",\"properties\":{\"quantity\":{\"type\":\"integer\"," +
+            "\"minimum\":1,\"maximum\":" + maximum.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}}}}}";
+    }
+
+    private static string BodyDocument(int maximum)
+    {
+        return "{\"openapi\":\"3.0.1\",\"paths\":{\"/items\":{\"post\":{\"requestBody\":{\"content\":{\"application/json\":{" +
+            "\"schema\":{\"$ref\":\"#/components/schemas/CreateItem\"}}}}}}}," +
+            "\"components\":{\"schemas\":{\"CreateItem\":{\"type\":\"object\",\"properties\":{\"quantity\":{\"type\":\"integer\"," +
+            "\"minimum\":1,\"maximum\":" + maximum.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}}}}}";
+    }
+
+    // Two documents, as a versioned API has one per version, each declaring the route.
+    [Test]
+    public async Task EveryVersionDocumentIsComparedAndNamed()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + Program("app.MapGet(\"/items/{id}\", Handlers.Act);"),
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("Catalog.API.json", OpenApi("get", "/items/{id}", 1000)),
+            DocumentedValidationSidecar.Named("Catalog.API_v2.json", OpenApi("get", "/items/{id}", 500)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule, OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 1000 for 'id' of GET /items/{id}, but the HTTP entry admits 1 through 90 in Catalog.API.json");
+        AnalyzerTestHost.AssertMessageContains(diagnostics[1],
+            "OpenAPI declares 1 through 500 for 'id' of GET /items/{id}, but the HTTP entry admits 1 through 90 in Catalog.API_v2.json");
+    }
+
+    private static string OpenApi(string verb, string route, int maximum)
+    {
+        return "{\"openapi\":\"3.0.1\",\"paths\":{\"" + route + "\":{\"" + verb + "\":{\"parameters\":[" +
+            "{\"name\":\"id\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":" +
+            maximum.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}]}}}}";
+    }
+
+    private const string WebApiStubs = """
+        namespace System.Web.Http
+        {
+            public abstract class ApiController { }
+            [System.AttributeUsage(System.AttributeTargets.Class)]
+            public sealed class RoutePrefixAttribute : System.Attribute { public RoutePrefixAttribute(string prefix) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class RouteAttribute : System.Attribute { public RouteAttribute(string template) { } }
+            [System.AttributeUsage(System.AttributeTargets.Method)]
+            public sealed class HttpPutAttribute : System.Attribute
+            {
+                public HttpPutAttribute() { }
+                public HttpPutAttribute(string template) { }
+            }
+        }
+        """;
+
+    private const string FunctionStubs = """
+        using System;
+        namespace Microsoft.Azure.Functions.Worker
+        {
+            public enum AuthorizationLevel { Anonymous, Function }
+            [AttributeUsage(AttributeTargets.Parameter)]
+            public sealed class HttpTriggerAttribute : Attribute
+            {
+                public HttpTriggerAttribute(AuthorizationLevel authLevel, params string[] methods) { }
+                public string Route { get; set; }
+            }
+        }
+        """;
+
+    [Test]
+    public async Task WebApiControllerWithARoutePrefixIsAnEntry()
+    {
+        var diagnostics = await Analyze(WebApiStubs + """
+
+            [System.Web.Http.RoutePrefix("api/items")]
+            public sealed class ItemsController : System.Web.Http.ApiController {
+                /// <param name="id">Item number.</param>
+                [System.Web.Http.HttpPut("{id}")]
+                public object Act(int id) {
+                    if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                    return id;
+                }
+            }
+            """, "put", "/api/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of PUT /api/items/{id},");
+    }
+
+    [Test]
+    public async Task WebApiMethodRouteWithoutAVerbTemplateIsAnEntry()
+    {
+        var diagnostics = await Analyze(WebApiStubs + """
+
+            [System.Web.Http.RoutePrefix("api/items")]
+            public sealed class ItemsController : System.Web.Http.ApiController {
+                /// <param name="id">Item number.</param>
+                [System.Web.Http.Route("{id}")]
+                [System.Web.Http.HttpPut]
+                public object Act(int id) {
+                    if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                    return id;
+                }
+            }
+            """, "put", "/api/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of PUT /api/items/{id},");
+    }
+
+    [Test]
+    public async Task AzureFunctionHttpTriggerIsAnEntry()
+    {
+        var diagnostics = await Analyze(FunctionSource(), "get", "/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /items/{id},");
+    }
+
+    [Test]
+    public async Task AzureFunctionRouteUnderTheDefaultApiPrefixIsAnEntry()
+    {
+        var diagnostics = await Analyze(FunctionSource(), "get", "/api/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{id},");
+    }
+
+    [Test]
+    public async Task AzureFunctionTriggerWithoutNamedMethodsContributesNoRoute()
+    {
+        var source = FunctionStubs + """
+
+            public static class Functions {
+                /// <param name="id">Item number.</param>
+                public static object GetItem(
+                    [Microsoft.Azure.Functions.Worker.HttpTrigger(Microsoft.Azure.Functions.Worker.AuthorizationLevel.Anonymous, Route = "items/{id}")] object request,
+                    int id) {
+                    if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                    return id;
+                }
+            }
+            """;
+        var diagnostics = await Analyze(source, "get", "/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    private static string FunctionSource()
+    {
+        return FunctionStubs + """
+
+            public static class Functions {
+                /// <param name="id">Item number.</param>
+                public static object GetItem(
+                    [Microsoft.Azure.Functions.Worker.HttpTrigger(Microsoft.Azure.Functions.Worker.AuthorizationLevel.Anonymous, "get", Route = "items/{id:int}")] object request,
+                    int id) {
+                    if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                    return id;
+                }
+            }
+            """;
+    }
+
+    private static async Task AssertRoute(string registration, string verb, string route, string expected)
+    {
+        var diagnostics = await Analyze(Stubs + Program(registration), verb, route);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of " + expected + ",");
+    }
+
+    private static async Task AssertSilent(string registration, string verb, string route)
+    {
+        var diagnostics = await Analyze(Stubs + Program(registration), verb, route);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    private static async Task AssertController(
+        string classAttribute,
+        string methodAttribute,
+        string verb,
+        string route,
+        string expected)
+    {
+        var source = ControllerStubs + $$"""
+
+            {{classAttribute}}
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                /// <param name="id">Item number.</param>
+                {{methodAttribute}}
+                public object Act(int id) {
+                    if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                    return id;
+                }
+            }
+            """;
+        var diagnostics = await Analyze(source, verb, route);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of " + expected + ",");
+    }
+
+    private static string Program(string registration)
+    {
+        return """
+
+            public static class Program {
+                public static void Main() {
+                    object app = new object();
+                    REGISTRATION
+                }
+            }
+            """.Replace("REGISTRATION", registration, StringComparison.Ordinal);
+    }
+
+    // The OpenAPI document declares the route's id parameter as 1 through 1000, while the
+    // handler admits 1 through 90, so the route, when recognized, is reported.
+    private static Task<ImmutableArray<Diagnostic>> Analyze(string source, string verb, string route)
+    {
+        var openApi = OpenApi(verb, route, 1000);
+        return DocumentedValidationSidecar.AnalyzeAsync(
+            source,
+            [OpenApiRule],
+            "strict",
+            DocumentedValidationSidecar.Named("openapi.json", openApi));
+    }
+}
