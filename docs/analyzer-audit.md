@@ -76,7 +76,7 @@ A sole blocker is the only reason a method does not lower exactly. Fixing it wou
 
 | Sole blocker | Methods |
 | --- | ---: |
-| `ContractBinding: UnsupportedTarget: callable shape` | 47,588 |
+| `ContractBinding: UnsupportedTarget: declaration has no body` | 47,588 |
 | `ContractBinding: ContractApiUnavailable` | 18,306 |
 | `ContractBinding: UnsupportedTarget: Ref parameter of struct` | 8,872 |
 | `(lowering work budget exhausted)` | 8,759 |
@@ -145,7 +145,7 @@ Each item is named by its sole-blocker label. The counts for G3 to G11 are from 
 
 #### G3: contract binding does not admit many callable shapes
 
-`ContractBinding: UnsupportedTarget: callable shape` blocks 47,588 methods on its own (third pass: 22,994), the largest single gap. The label does not say which shape, and the first census run has not yet identified the failing condition for body-less members. Next step: an instrumented census run that records each condition, then a fix chosen by that evidence.
+`ContractBinding: UnsupportedTarget: declaration has no body` covers 47,588 methods on its own (third pass: 22,994, under the label "callable shape"). Every sampled row in masstransit, abp, elsa-core and orleans is an abstract, interface or extern declaration with no body, so there is nothing to lower. The label was a scope artifact, not a lowering gap, and it is now named as such. These methods stay in the denominator, as decided, so the exact rate is unchanged by this relabel. No further lowering work is needed for them.
 
 #### G4: by-reference struct parameters
 

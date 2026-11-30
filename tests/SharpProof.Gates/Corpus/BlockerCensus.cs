@@ -257,9 +257,26 @@ internal static class BlockerCensus
         {
             return "by-reference parameters in a combination not admitted";
         }
-        return !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType)
-            ? "return of " + Kind(method.ReturnType)
-            : "callable shape";
+        if (!method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType))
+        {
+            return "return of " + Kind(method.ReturnType);
+        }
+
+        // An abstract, interface or extern declaration has no body, so there is nothing to lower.
+        // The census counts it as a declaration rather than a callable shape the analyzer lacks.
+        return HasOnlyBodylessDeclarations(method) ? "declaration has no body" : "callable shape";
+    }
+
+    // True when every syntax declaration of the method is a method declaration with no body.
+    private static bool HasOnlyBodylessDeclarations(IMethodSymbol method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        var declarations = method.DeclaringSyntaxReferences
+            .Select(static reference => reference.GetSyntax())
+            .OfType<MethodDeclarationSyntax>()
+            .ToArray();
+        return declarations.Length > 0 &&
+            declarations.All(static declaration => declaration.Body == null && declaration.ExpressionBody == null);
     }
 
     // A callee type whose initializer, or an enclosing type's, has an
