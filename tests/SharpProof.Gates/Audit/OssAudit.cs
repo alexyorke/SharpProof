@@ -167,6 +167,7 @@ internal static class OssAudit
             Exact = projects.Sum(static project => project.Exact),
             CompileErrors = projects.Sum(static project => project.CompileErrors),
             MissingReferences = projects.Sum(static project => project.MissingReferences),
+            MissingInputs = projects.Sum(static project => project.MissingInputs),
             NonCallable = Merge(projects.Select(static project => project.NonCallable)),
             Labels = Merge(projects.Select(static project => project.Labels)),
             SoleBlockers = Merge(projects.Select(static project => project.SoleBlockers)),
@@ -196,7 +197,7 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(references);
         ArgumentNullException.ThrowIfNull(methods);
         var loadClock = Stopwatch.StartNew();
-        var (compilation, missingReferences) = BuildCompilation(auditDirectory, dump, references);
+        var (compilation, missingReferences, missingInputs) = BuildCompilation(auditDirectory, dump, references);
         var loadMs = loadClock.Elapsed.TotalMilliseconds;
         var diagnosticsClock = Stopwatch.StartNew();
         var errors = compilation.GetDiagnostics(cancellationToken)
@@ -293,6 +294,7 @@ internal static class OssAudit
             Exact = exactCount,
             CompileErrors = compileErrors,
             MissingReferences = missingReferences,
+            MissingInputs = missingInputs,
             NonCallable = nonCallable.ToImmutableSortedDictionary(StringComparer.Ordinal),
             Labels = labels.ToImmutableSortedDictionary(StringComparer.Ordinal),
             SoleBlockers = soleBlockers.ToImmutableSortedDictionary(StringComparer.Ordinal),
@@ -366,7 +368,7 @@ internal static class OssAudit
         }
     }
 
-    private static (CSharpCompilation Compilation, int MissingReferences) BuildCompilation(
+    private static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
         string auditDirectory, ProjectDump dump, Dictionary<string, MetadataReference> references)
     {
         ArgumentNullException.ThrowIfNull(auditDirectory);
@@ -375,11 +377,21 @@ internal static class OssAudit
         var parseOptions = new CSharpParseOptions(
             languageVersion: ParseLanguageVersion(dump.LanguageVersion),
             preprocessorSymbols: dump.Defines);
-        var trees = dump.Compile
-            .Where(path => File.Exists(HashedPath(auditDirectory, "files", path)))
-            .Select(path => CSharpSyntaxTree.ParseText(
-                File.ReadAllText(HashedPath(auditDirectory, "files", path)), parseOptions, path: path))
-            .ToImmutableArray();
+        // A compile input the copy step did not capture is counted, not silently dropped.
+        var missingInputs = 0;
+        var treeBuilder = ImmutableArray.CreateBuilder<SyntaxTree>();
+        foreach (var path in dump.Compile)
+        {
+            var file = HashedPath(auditDirectory, "files", path);
+            if (!File.Exists(file))
+            {
+                missingInputs++;
+                continue;
+            }
+
+            treeBuilder.Add(CSharpSyntaxTree.ParseText(File.ReadAllText(file), parseOptions, path: path));
+        }
+
         var missing = 0;
         var metadata = ImmutableArray.CreateBuilder<MetadataReference>();
         foreach (var path in dump.References)
@@ -429,11 +441,11 @@ internal static class OssAudit
             }
             else
             {
-                missing++;
+                missingInputs++;
             }
         }
 
-        return (CSharpCompilation.Create(dump.AssemblyName, trees, metadata.ToImmutable(), options), missing);
+        return (CSharpCompilation.Create(dump.AssemblyName, treeBuilder.ToImmutable(), metadata.ToImmutable(), options), missing, missingInputs);
     }
 
     // The analyzer's own contract attributes, loaded once per repository.
@@ -504,7 +516,7 @@ internal static class OssAudit
         return path.StartsWith(prefix, StringComparison.Ordinal) ? path[prefix.Length..] : path;
     }
 
-    private static ProjectDump ReadDump(string path)
+    internal static ProjectDump ReadDump(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
         var dump = new ProjectDump { LanguageVersion = "default" };
@@ -515,16 +527,39 @@ internal static class OssAudit
         var checkedText = string.Empty;
         var compile = new List<string>();
         var references = new List<string>();
+        string? listKey = null;
         foreach (var line in File.ReadLines(path))
         {
             var separator = line.IndexOf('=', StringComparison.Ordinal);
             if (separator < 0)
             {
+                // MSBuild writes long NoWarn and DefineConstants lists across several lines, and the
+                // continuation lines carry no key. Join each one to the list it continues.
+                var continuation = line.Trim();
+                if (continuation.Length == 0)
+                {
+                    continue;
+                }
+
+                switch (listKey)
+                {
+                    case "NOWARN":
+                        noWarn += continuation;
+                        break;
+                    case "DEFINES":
+                        defines += continuation;
+                        break;
+                    default:
+                        throw new InvalidDataException($"Audit dump {path} has a line with no key outside a list: {line}");
+                }
+
                 continue;
             }
 
+            var key = line[..separator];
             var value = line[(separator + 1)..];
-            switch (line[..separator])
+            listKey = key;
+            switch (key)
             {
                 case "PROJECT":
                     dump.Project = value;
@@ -622,6 +657,7 @@ internal static class OssAudit
             Exact = repositories.Sum(static repository => repository.Exact),
             CompileErrors = repositories.Sum(static repository => repository.CompileErrors),
             MissingReferences = repositories.Sum(static repository => repository.MissingReferences),
+            MissingInputs = repositories.Sum(static repository => repository.MissingInputs),
             FailedBuilds = repositories.Sum(static repository => repository.FailedBuilds),
             Families = families,
             Labels = labels,
@@ -692,6 +728,17 @@ internal static class OssAudit
             _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {code}: {count}");
         }
 
+        _ = builder.AppendLine().AppendLine("## Compile errors by repository and code").AppendLine();
+        _ = builder.AppendLine(CultureInfo.InvariantCulture, $"Compile inputs not captured by the copy step (not compiled): {total.MissingInputs}.").AppendLine();
+        foreach (var repository in summary.Repositories.Where(static repository => repository.ErrorCodes.Count > 0))
+        {
+            var codes = string.Join(", ", repository.ErrorCodes
+                .OrderByDescending(static pair => pair.Value)
+                .ThenBy(static pair => pair.Key, StringComparer.Ordinal)
+                .Select(static pair => FormattableString.Invariant($"{pair.Key} {pair.Value}")));
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {repository.Id}: {codes}");
+        }
+
         _ = builder.AppendLine().AppendLine("## Sample compile errors (first few per repository)").AppendLine();
         foreach (var repository in summary.Repositories.Where(static repository => repository.ErrorSamples.Length > 0))
         {
@@ -734,7 +781,7 @@ internal static class OssAudit
         public string Id { get; init; } = string.Empty;
     }
 
-    private sealed class ProjectDump
+    internal sealed class ProjectDump
     {
         public string Project { get; set; } = string.Empty;
 
@@ -809,6 +856,8 @@ internal static class OssAudit
         public ImmutableSortedDictionary<string, int> ErrorCodes { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public ImmutableArray<string> ErrorSamples { get; init; } = [];
+
+        public int MissingInputs { get; init; }
     }
 
     private sealed class RepositorySummary
@@ -854,6 +903,8 @@ internal static class OssAudit
         public ImmutableSortedDictionary<string, int> ErrorCodes { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public ImmutableArray<string> ErrorSamples { get; init; } = [];
+
+        public int MissingInputs { get; init; }
     }
 
     private sealed class AggregateSummary
@@ -883,6 +934,8 @@ internal static class OssAudit
         public int GeneratedSkipped { get; init; }
 
         public ImmutableSortedDictionary<string, int> ErrorCodes { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public int MissingInputs { get; init; }
     }
 
     private sealed class AuditSummary
