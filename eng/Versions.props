@@ -27,6 +27,9 @@
     <MicrosoftCodeAnalysisCSharpWorkspacesVersion>4.14.0</MicrosoftCodeAnalysisCSharpWorkspacesVersion>
     <MicrosoftCodeAnalysisVisualBasicVersion>4.14.0</MicrosoftCodeAnalysisVisualBasicVersion>
     <MicrosoftCodeAnalysisPublicApiAnalyzersVersion>5.6.0</MicrosoftCodeAnalysisPublicApiAnalyzersVersion>
+    <!-- The corpus audit gate compiles projects that use C# 15, which the pinned SDK's Roslyn
+         does not parse. The gate loads this Roslyn release, the one the corpus SDK ships. -->
+    <MicrosoftCodeAnalysisAuditVersion>5.12.0</MicrosoftCodeAnalysisAuditVersion>
     <MicrosoftBuildFrameworkVersion>17.7.2</MicrosoftBuildFrameworkVersion>
     <MicrosoftBuildUtilitiesCoreVersion>17.7.2</MicrosoftBuildUtilitiesCoreVersion>
     <MicrosoftNETTestSdkVersion>18.11.0</MicrosoftNETTestSdkVersion>
