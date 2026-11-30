@@ -225,8 +225,9 @@ Done:
 Still open:
 
 - **A6 Capture the rest of the diagnostic settings.** `NoWarn` does not explain SKEXP0080. The next candidate is the project's analyzer config (`.editorconfig` and global config files), which the audit compilation does not load. Unverified.
-- **A7 Compile each project with its output kind.** `OssAudit.BuildCompilation` hard-codes `OutputKind.DynamicallyLinkedLibrary`. The dump should record the project's `OutputType`, and an executable project should compile as a console application. Fixes CS8805 (60 errors).
-- **A8 Capture compiler features.** The dump does not record `InterceptorsNamespaces` or the other feature switches the SDK passes to the compiler. Fixes CS9137 (183 errors) and may explain CS8652 (228).
+- **A7 Compile each project with its output kind.** `OssAudit.BuildCompilation` hard-codes `OutputKind.DynamicallyLinkedLibrary`. The dump should record the project's `OutputType`, and an executable project should compile as a console application. Fixes CS8805 (63 errors).
+- **A8 Capture compiler features.** The dump does not record `InterceptorsNamespaces` or the other feature switches the SDK passes to the compiler. Fixes CS9137 (185 errors). CS8652 no longer appears, so it needs no fix.
+
 ## Next steps
 
 1. Fix G1 and A7 and A8, rerun the affected repositories one at a time, and regenerate the gate. These decide whether the numbers above are right.
