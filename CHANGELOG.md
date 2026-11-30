@@ -6,6 +6,32 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Documentation validation claims
+
+- New analyzer rule SP0061 (warning). A validation a reviewer accepted from an
+  XML documentation `<param>`, `<returns>`, `<summary>`, `<value>` or `<remarks>`
+  text, such as "Must be between 1 and 100" or "Must not be null", is compared
+  with the SharpProof declaration on the same value: `[NonNull]`, `[Positive]`,
+  `[InRange]`, or a prologue `Contract.Requires` or `Contract.Ensures` clause. It
+  reports a claim that the declaration does not establish, and a claim that no
+  declaration backs. The analyzer reads no documentation prose itself: only an
+  accepted review sidecar entry is a claim, and any declaration it cannot read
+  stays silent. This checks the documentation against the declarations. It does
+  not read ASP.NET Core routing, model binding or OpenAPI output, and it does not
+  prove that the implementation enforces a documented range at runtime. See
+  [diagnostic examples](docs/diagnostic-examples.md#sp0061).
+
+- SP0061 now also compares documentation with runtime guards, with
+  DataAnnotations `Range` on handler parameters and properties, and with
+  OpenAPI 3 parameter constraints.
+- New analyzer rules SP0062 (OpenAPI disagrees), SP0063 (runtime validation not
+  documented), and SP0064 (a model-proposed claim awaits review). The documentation
+  check runs under the advisory profile too, because it reports only.
+- The review sidecar, `*.sharpproof-claims.json`, is the only source of claims.
+  A local or hosted model proposes each claim from documentation text, and a
+  person accepts it before it is checked. Proposals and ambiguous entries are
+  reported as awaiting review, and rejected entries are ignored.
+
 ### Packages and requirements
 
 - One reference is the whole setup. `SharpProof` brings the contract API
