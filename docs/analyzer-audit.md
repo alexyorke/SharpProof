@@ -220,7 +220,7 @@ Done:
 - **A6 (part) Capture `NoWarn`.** The reader joins a multi-line `NOWARN` list onto its key, so SKEXP0080 is suppressed (542 errors to 0). The dump writer still emits the list across lines, and that is open below.
 - **A9 Match the strong-name key for friend assemblies.** Done and verified across the corpus. The dump records the assembly name and key file, and the gate compiles with the project's public key. CS0281 no longer appears, and CS0122 appears once.
 - **A10 Audit projects that use C# 15.** Done. The gate loads Roslyn 5.12.0 (`MicrosoftCodeAnalysisAuditVersion` in `eng/Versions.props`), the release the corpus SDK ships. The product analyzers keep 4.14.0.
-- **A11 Count missing compile inputs.** A compile input the copy step did not capture is counted in `MissingInputs` and reported, not dropped silently. The reader also rejects an unkeyed dump line outside a list, so a future dump problem fails the audit instead of disappearing.
+- **A11 Count missing compile inputs.** A compile input the copy step did not capture is counted in `MissingInputs` and reported, not dropped silently. The reader also rejects a dump line that has no key and is not part of a list, so a future dump problem fails the audit instead of disappearing.
 - **Report encoding.** The report is written without a byte-order mark.
 - **Sequential extraction.** Run one repository at a time. See [Run it](#run-it).
 
