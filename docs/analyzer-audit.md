@@ -2,7 +2,7 @@
 
 The audit runs SharpProof's advisory lowering over the product code of the pinned open-source corpus in [tests/oss-corpus](../tests/oss-corpus/README.md). It reports what the analyzer cannot account for, so the next analyzer work can be ranked by evidence. It publishes no verdict. An `exact` method is one the lowering covers completely; it is not a proof that the method meets any contract.
 
-**Status:** sixth pass, after the Phase 1 fixes (commit `2214ecd77`). All 50 repositories were classified in one gate run: 2,572 project entries and 468,975 methods, of which 216,654 (46.2%) lower exactly. Compile errors are 969, down from 1,511 in the fifth pass and 16,805 in the third. Analyzer exceptions are 0, down from 24. The counts for G3 to G11, G13 and G15 come from this pass. G12, G14, G16, G17 and G18 are still from the third pass and have not been regenerated.
+**Status:** seventh pass, after the Phase 1 and Phase 2 fixes (commit `7171c5066`). All 50 repositories were classified in one gate run: 2,572 project entries and 468,975 methods, of which 216,649 (46.2%) lower exactly. Compile errors are 729, down from 969 in the sixth pass and 16,805 in the third. Analyzer exceptions are 0. The counts for G3 to G11, G13 and G15 are from the sixth pass and have not been regenerated since. G12, G14, G16, G17 and G18 are still from the third pass.
 
 ## Run it
 
@@ -40,14 +40,14 @@ A label is either `(lowers exactly)` or the reason the lowering abstained. The l
 | Projects audited (per target framework) | 2,572 |
 | Projects not audited | 0 |
 | Methods classified | 468,975 |
-| Methods that lower exactly | 216,654 (46.2%) |
-| Methods that do not | 252,321 |
+| Methods that lower exactly | 216,649 (46.2%) |
+| Methods that do not | 252,326 |
 | Analyzer exceptions (`ArgumentException`) | 0 |
 | Per-method time limits reached | 1 |
 | Generated files skipped | 17,439 |
 | Missing references | 0 |
 | Missing compile inputs | 0 |
-| Compile errors in the audit's own compilation | 969, of which MessagePack has 493 and Spectre.Console 189; see [G2](#g2-the-audit-cannot-compile-many-projects) |
+| Compile errors in the audit's own compilation | 729, of which MessagePack has 492 and Spectre.Console 189; see [G2](#g2-the-audit-cannot-compile-many-projects) |
 
 The 24 exceptions of the fifth pass are gone. Bogus and Lean had the same `IrFactory.Cast` crash, and it now abstains instead. The fix is described under [G1](#g1-analyzer-exceptions-done-in-phase-1). The one time limit reached is in nopCommerce and was cancelled at 10 seconds.
 
@@ -117,7 +117,7 @@ Not yet covered: direct `factory.Cast` calls elsewhere in the frontend bypass `B
 
 #### G2: the audit cannot compile many projects
 
-969 compile errors come from the audit's own compilation. The SDK build of the same projects succeeds: every target in the corpus build exited 0. Per repository: MessagePack 493, Spectre.Console 189, Orleans 101, QuartzNet 95, Refit 46, Elsa-core 23, eShop 11, Ocelot 3, semantic-kernel 1, and one or two each in ArchiSteamFarm, AutoMapper, QuestPDF and two clean-architecture samples.
+729 compile errors come from the audit's own compilation. The SDK build of the same projects succeeds: every target in the corpus build exited 0. Per repository: MessagePack 492, Spectre.Console 189, Refit 40, Elsa-core 8. Orleans, QuartzNet, eShop, Ocelot, ArchiSteamFarm, AutoMapper, QuestPDF and the two clean-architecture samples now have none. The Phase 2 dump changes removed CS9137 entirely and cut CS8805 from 63 to 8.
 
 SKEXP0080 (542 errors in the fifth pass) is gone. Seven semantic-kernel dumps write `NOWARN` across several lines, and the reader used to drop the continuation lines, so the suppressions were lost. The reader now joins them. The dump writer still emits the list across lines, which Phase 2 fixes. CS0281 (8,919 in the third pass) does not appear, so the signing fix in A9 holds across the corpus. CS8652 no longer appears either: Polly's 186 errors were C# 15 syntax that the old compiler rejected.
 
@@ -125,11 +125,10 @@ The codes that remain:
 
 | Code | Errors | Cause |
 | --- | ---: | --- |
-| CS0234 | 310 | Missing namespace members. Not yet investigated. |
-| CS9137 | 185 | Interceptors feature not enabled for the namespace: the generated code needs `InterceptorsNamespaces`, which the dump does not capture. Addressed by A8, which is still open. |
+| CS0234 | 310 | Missing namespace members, all in MessagePack. Not yet investigated. |
 | CS0430 | 86 | Not yet investigated. |
 | CS0029 | 75 | Implicit conversion not allowed. Not yet investigated. |
-| CS8805 | 63 | "Top-level statements must be an executable": the audit compiles every project as a library. Addressed by A7, which is still open. |
+| CS8805 | 8 | "Top-level statements must be an executable". A7 fixed most of these; eight remain. Not yet investigated. |
 | CS0103 | 57 | Missing names. Not yet investigated. |
 | CS1503 | 54 | Argument type mismatch. Not yet investigated. |
 | CS0246 | 44 | Type or namespace not found. Not yet investigated. |
@@ -217,7 +216,7 @@ Done:
 - **A3 Capture generator output.** The dump now compiles with `EmitCompilerGeneratedFiles=true` and includes the generated files. This removed the partial-method errors (CS8795).
 - **A4 Report compile-error codes.** The histogram is in the summary, and the summary now also breaks compile errors down by repository.
 - **A5 Progress per project.** The gate logs each project as it finishes.
-- **A6 (part) Capture `NoWarn`.** The reader joins a multi-line `NOWARN` list onto its key, so SKEXP0080 is suppressed (542 errors to 0). The dump writer still emits the list across lines, and that is open below.
+- **A6 Capture `NoWarn`.** The dump writes `NOWARN` and `DEFINES` as single lines, and the reader joins any continuation line onto its list. SKEXP0080 is suppressed (542 errors to 0).
 - **A9 Match the strong-name key for friend assemblies.** Done and verified across the corpus. The dump records the assembly name and key file, and the gate compiles with the project's public key. CS0281 no longer appears, and CS0122 appears once.
 - **A10 Audit projects that use C# 15.** Done. The gate loads Roslyn 5.12.0 (`MicrosoftCodeAnalysisAuditVersion` in `eng/Versions.props`), the release the corpus SDK ships. The product analyzers keep 4.14.0.
 - **A11 Count missing compile inputs.** A compile input the copy step did not capture is counted in `MissingInputs` and reported, not dropped silently. The reader also rejects a dump line that has no key and is not part of a list, so a future dump problem fails the audit instead of disappearing.
@@ -226,14 +225,13 @@ Done:
 
 Still open:
 
-- **A6 Write `NOWARN` on one line.** `tests/oss-corpus/build/audit-dump.targets` still emits `NOWARN` and `DEFINES` across lines. The reader handles it now, but the dump should be written correctly at the source.
-- **A7 Compile each project with its output kind.** `OssAudit.BuildCompilation` hard-codes `OutputKind.DynamicallyLinkedLibrary`. The dump should record the project's `OutputType`, and an executable project should compile as a console application. Fixes CS8805 (63 errors).
-- **A8 Capture compiler features.** The dump does not record `InterceptorsNamespaces` or the other feature switches the SDK passes to the compiler. Fixes CS9137 (185 errors).
+- **A7 Compile each project with its output kind (done).** The dump records `OUTPUT` and `STARTUP`, and an executable compiles as a console application. CS8805 fell from 63 to 8.
+- **A8 Capture compiler features (done).** The dump records `FEATURES` and the interceptor namespace lists. CS9137 fell from 185 to 0.
 - **A12 Capture analyzer config.** `.editorconfig` and global config files are not captured or loaded. Lower priority now that the SKEXP0080 cause is fixed.
 
 ## Next steps
 
-1. Phase 2 (A6 to A8): write `NOWARN` and `DEFINES` on one line in `tests/oss-corpus/build/audit-dump.targets`, capture `OUTPUT`, `STARTUP` and `FEATURES`, and apply them in `BuildCompilation`. Then re-extract semantic-kernel and the repositories with CS8805 and CS9137, one at a time, and rerun the gate.
+1. Investigate the remaining 729 compile errors, starting with MessagePack's 310 CS0234 errors, since they make its labels suspect.
 2. Phase 3 (census experiments): record the failing condition for callable shape (G3), ContractApiUnavailable (G11), and ParameterReference (G10) on a sample of methods, before changing any lowering code.
 3. Phase 4 (coverage fixes): one PR per shape, starting with the largest evidence-backed gap. Type-initializer and static-field items (G5 and G6) wait for coordination with the other session.
 4. Decide the scope question in G12 before adding any new entry points.
