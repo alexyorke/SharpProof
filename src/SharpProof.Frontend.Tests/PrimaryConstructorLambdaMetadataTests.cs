@@ -43,7 +43,24 @@ public sealed class PrimaryConstructorLambdaMetadataTests
             Is.EqualTo(admitted));
     }
 
-    private static ImmutableArray<byte> CreateImage(bool initializer, bool managedConstructor, bool badSignature, bool generic)
+    [TestCase(true, false, false)]
+    [TestCase(true, false, true)]
+    [TestCase(false, true, false)]
+    [TestCase(false, true, true)]
+    public void PrimaryCaptureRejectsMalformedDelegateType(bool unsealedType, bool managedInvoke, bool generic)
+    {
+        var delegateName = generic ? "ExternalDelegate<int>" : "ExternalDelegate";
+        var tree = CSharpSyntaxTree.ParseText($"public class C(int value) {{ public {delegateName} Target() => () => System.GC.KeepAlive(value); }}");
+        var reference = MetadataReference.CreateFromImage(CreateImage(false, false, false, generic, unsealedType, managedInvoke));
+        var compilation = CSharpCompilation.Create("subject", [tree], TestMetadataReferences.Platform.Add(reference),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var creation = compilation.GetSemanticModel(tree).GetOperation(method)!.Descendants().OfType<IDelegateCreationOperation>().Single();
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
+    private static ImmutableArray<byte> CreateImage(bool initializer, bool managedConstructor, bool badSignature, bool generic,
+        bool unsealedType = false, bool managedInvoke = false)
     {
         var metadata = new MetadataBuilder();
         metadata.AddModule(0, metadata.GetOrAddString("DelegateBoundary.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
@@ -59,7 +76,8 @@ public sealed class PrimaryConstructorLambdaMetadataTests
             managedConstructor ? MethodImplAttributes.IL : MethodImplAttributes.Runtime, metadata.GetOrAddString(".ctor"),
             metadata.GetOrAddBlob(constructorSignature), managedConstructor ? 4 : 0, parameters);
         metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.NewSlot | MethodAttributes.Virtual,
-            MethodImplAttributes.Runtime, metadata.GetOrAddString("Invoke"), metadata.GetOrAddBlob(ImmutableArray.Create<byte>(0x20, 0, 1)), 0, parameters);
+            managedInvoke ? MethodImplAttributes.IL : MethodImplAttributes.Runtime, metadata.GetOrAddString("Invoke"),
+            metadata.GetOrAddBlob(ImmutableArray.Create<byte>(0x20, 0, 1)), managedInvoke ? 4 : 0, parameters);
         if (initializer)
         {
             metadata.AddMethodDefinition(MethodAttributes.Private | MethodAttributes.Static | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName,
@@ -67,7 +85,7 @@ public sealed class PrimaryConstructorLambdaMetadataTests
         }
         metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"), default,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
-        var definition = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed, default,
+        var definition = metadata.AddTypeDefinition(TypeAttributes.Public | (unsealedType ? 0 : TypeAttributes.Sealed), default,
             metadata.GetOrAddString(generic ? "ExternalDelegate`1" : "ExternalDelegate"), parent,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         if (generic)

@@ -13,6 +13,8 @@ internal static class DelegateConstructionPolicy
     {
         cancellationToken.ThrowIfCancellationRequested();
         type = RepositoryParameterGuard.NotNull(type, nameof(type)).OriginalDefinition;
+        if (type.TypeKind != TypeKind.Delegate || type.BaseType?.SpecialType != SpecialType.System_MulticastDelegate)
+        { return false; }
         if (type.MetadataToken == 0)
         {
             return !type.DeclaringSyntaxReferences.IsEmpty && type.DeclaringSyntaxReferences.All(reference =>
@@ -26,9 +28,14 @@ internal static class DelegateConstructionPolicy
             var handle = System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(type.MetadataToken);
             if (handle.Kind != System.Reflection.Metadata.HandleKind.TypeDefinition)
             { return false; }
+            var delegateDefinition = reader.GetTypeDefinition((System.Reflection.Metadata.TypeDefinitionHandle)handle);
+            if ((delegateDefinition.Attributes & System.Reflection.TypeAttributes.Sealed) == 0 ||
+                (delegateDefinition.Attributes & (System.Reflection.TypeAttributes.Abstract | System.Reflection.TypeAttributes.Interface)) != 0)
+            { return false; }
             var constructors = 0;
+            var invocations = 0;
             var remaining = MaximumMethods;
-            foreach (var method in reader.GetTypeDefinition((System.Reflection.Metadata.TypeDefinitionHandle)handle).GetMethods())
+            foreach (var method in delegateDefinition.GetMethods())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (--remaining < 0)
@@ -36,6 +43,22 @@ internal static class DelegateConstructionPolicy
                 var definition = reader.GetMethodDefinition(method);
                 if (reader.StringComparer.Equals(definition.Name, ".cctor"))
                 { return false; }
+                if (reader.StringComparer.Equals(definition.Name, "Invoke"))
+                {
+                    invocations++;
+                    var invocationAttributes = definition.Attributes;
+                    const System.Reflection.MethodAttributes invokeRequired = System.Reflection.MethodAttributes.Virtual | System.Reflection.MethodAttributes.NewSlot;
+                    if ((invocationAttributes & System.Reflection.MethodAttributes.MemberAccessMask) != System.Reflection.MethodAttributes.Public ||
+                        (invocationAttributes & invokeRequired) != invokeRequired ||
+                        (invocationAttributes & (System.Reflection.MethodAttributes.Static | System.Reflection.MethodAttributes.Abstract |
+                            System.Reflection.MethodAttributes.PinvokeImpl | System.Reflection.MethodAttributes.UnmanagedExport)) != 0 ||
+                        (definition.ImplAttributes & System.Reflection.MethodImplAttributes.CodeTypeMask) != System.Reflection.MethodImplAttributes.Runtime ||
+                        (definition.ImplAttributes & System.Reflection.MethodImplAttributes.ManagedMask) != System.Reflection.MethodImplAttributes.Managed ||
+                        (definition.ImplAttributes & (System.Reflection.MethodImplAttributes.Synchronized | System.Reflection.MethodImplAttributes.InternalCall |
+                            System.Reflection.MethodImplAttributes.ForwardRef)) != 0)
+                    { return false; }
+                    continue;
+                }
                 if (!reader.StringComparer.Equals(definition.Name, ".ctor"))
                 { continue; }
                 constructors++;
@@ -57,7 +80,7 @@ internal static class DelegateConstructionPolicy
                     signature.ReadByte() != 1 || signature.ReadByte() != 0x1c || signature.ReadByte() != 0x18)
                 { return false; }
             }
-            return constructors == 1;
+            return constructors == 1 && invocations == 1 && type.DelegateInvokeMethod != null;
         }
         catch (Exception exception) when (exception is BadImageFormatException or ArgumentException or ObjectDisposedException or InvalidOperationException)
         { return false; }
