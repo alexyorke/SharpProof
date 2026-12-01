@@ -102,6 +102,11 @@ The combined command checks links using `lychee.toml` and saves its detailed rep
 to `artifacts/lint/links.md`. The `repository` lane retains it with the other lint
 reports. The script fails on broken links and empty input and exercises
 missing-file and missing-anchor fixtures on successful runs.
+Same-repository GitHub links to `master` are checked against the checkout by
+the local documentation gate. For external GitHub file and directory links at a
+commit ID or the `main`/`master` refs, lychee checks raw content or the GitHub
+contents API instead of the less reliable HTML pages. Those remaps check that
+the target exists, not its fragment. Other ref forms use their original URLs.
 One historical Debian license reference is mapped to an archive mirror of the
 same message, verified by its Message-ID, because the original host times out in
 CI. The exact URL mapping is recorded in `lychee.toml`; the mirror is checked.
