@@ -47,7 +47,7 @@ A second full run recorded the first structural classifier failure in the replay
 
 These categories overlap when a method has several callees. They name the first failure in the structural classifier, not necessarily the reason its closed-evaluator fallback failed, and they do not establish an actual effect. A metadata-type failure can arise in a dependency of the callee's initializer. Counts cannot be added to obtain unique methods.
 
-A Semantic Kernel sample traced a collection-expression refusal to a `HashSet<string>` initialized from string literals in `Verify`. The structural classifier already has a separate allow-list for callback-free collection initializer syntax; determining whether that proof extends to this collection-expression emission is a specific candidate for further work, not evidence that all collection expressions are safe. Another sample refused a `typeof(...).Namespace` property read, which needs its own framework and runtime proof.
+A Semantic Kernel sample traced a collection-expression refusal to a `HashSet<string>` initialized from string literals in `Verify`. A separate narrow proposal checks the bound framework construction, literal elements and capacity method before admitting that form; it does not admit arbitrary collection expressions. On the same 35,758 Semantic Kernel entries, it yielded 981 exact gains and two losses, with no audit compilation errors. A strict-baseline replay confirmed the two losses in variants of `ToChatMessageContent`: an unsupported helper expansion consumes work needed for a later call. A prototype recovery change did not remove the losses. Another sample refused a `typeof(...).Namespace` property read, which needs its own framework and runtime proof.
 
 ## Remaining investigation
 

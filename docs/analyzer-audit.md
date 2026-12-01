@@ -167,11 +167,13 @@ A proposed implementation admits writable references to unmodeled opaque structs
 
 #### G5: static fields of source classes
 
-`UnsupportedOperationKind: field source class static` blocks 6,599 methods (third pass: 3,525). The analyzer reads these fields only in the narrow cases its type-initialization model admits. Ownership has been coordinated; see the [type-initializer design](design/type-initializer-effects.md) and split the remaining reasons before changing admission.
+`UnsupportedOperationKind: field source class static` blocks 6,599 methods (third pass: 3,525). The analyzer reads these fields only in the narrow cases its type-initialization model admits. Ownership has been coordinated; the [type-initializer design](design/type-initializer-effects.md) records the reason split and limits of the measurement.
 
 #### G6: calls into type initializers
 
 `call source class static [type-initializer]` blocks 4,163 methods (third pass: 2,201), and `call source class instance [type-initializer]` blocks 2,885 (third pass: 2,218). The suffix records that the callee's type has initializer syntax; it does not establish that initialization caused the call refusal. A temporary full-corpus probe associated actual initializer-classifier refusals with 4,009 of the static rows and 2,760 of the instance rows, but the classifier combines real effects with unsupported constructs. Limits were observed on five static rows. Associations are by callee symbol, not exact call site, and some rows also contain unmatched calls. A later replay grouped the first structural failures, including invocations and collection expressions, but did not establish why the closed-evaluator fallback failed. See the [measurement](design/type-initializer-effects.md#measurement-e5); effectful initializers stay refused.
+
+A proposed narrow `HashSet<string>` collection-expression admission gained 981 exact entries and lost two in a 35,758-entry Semantic Kernel replay. The losses were confirmed against a strict baseline and traced to source-call work exhaustion; see the type-initializer design for the limits of that result.
 
 #### G7: method groups
 
@@ -254,6 +256,6 @@ Still open:
 ## Next steps
 
 1. Review the separate generated-input and output-kind fixes, then re-extract the remaining repositories before claiming a new full-corpus error total.
-2. Split initializer-classifier refusals by their first disqualifying construct before proposing admission changes. The suffix is a syntax heuristic, and the Elsa-core abstention and parameter samples are not corpus-wide frequencies.
+2. Investigate individual initializer-classifier refusal groups and the closed evaluator's fallback before proposing further admissions. The suffix is a syntax heuristic, and the Elsa-core abstention and parameter samples are not corpus-wide frequencies.
 3. Review the separate proposed coverage fixes with their soundness designs and tests. Keep effectful initializers refused until their behavior is modeled.
 4. Decide the scope question in G12 before adding any new entry points.
