@@ -177,7 +177,9 @@ Each item is named by its sole-blocker label. The counts for G3 to G11 are from 
 
 #### G11: contract API unavailable
 
-`ContractBinding: ContractApiUnavailable` blocks 18,306 methods on its own (third pass: 2,215). The audit references the analyzer's attributes assembly, so the cause is still unexplained. Next step: check which repositories and target frameworks produce this label. Most of the affected projects are on legacy targets.
+`ContractBinding: ContractApiUnavailable` blocked 18,306 methods on its own in the seventh pass (third pass: 2,215). In an instrumented Newtonsoft.Json run, identity and payload checks passed, but the conditional attribute on contract methods could not be resolved in the .NET Framework compilations. The framework's `ConditionalAttribute` did not match the unresolved forwarded type, and its constructor argument was unavailable to Roslyn.
+
+The audit supplies the pinned .NET Framework reference facade under a private alias for legacy framework targets that do not already reference an assembly named `netstandard`. The production identity, symbol, and constructor-argument checks are unchanged. On the same Newtonsoft.Json dump, `ContractApiUnavailable` fell from 7,601 entries to zero and exact entries rose from 5,267 to 10,124 out of 16,227; both runs had zero audit compile errors. The revised run had zero analyzer exceptions. This is a one-repository result, not a corpus-wide measurement.
 
 #### G12: declarations the audit does not classify
 
