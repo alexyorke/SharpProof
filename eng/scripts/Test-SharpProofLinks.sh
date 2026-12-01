@@ -57,7 +57,7 @@ done
 
 # The broad GitHub exclusion previously hid external file and directory links.
 # Verify the remaps and the same-repository exception without a network request.
-cat > "$fixture_root/github.md" <<'EOF'
+cat > "$fixture_root/github.md" << 'EOF'
 [file](https://github.com/example/project/blob/0123456789012345678901234567890123456789/missing.cs#L1)
 [directory](https://github.com/example/project/tree/0123456789012345678901234567890123456789/missing)
 [local](https://github.com/alexyorke/SharpProof/blob/master/README.md)
