@@ -43,6 +43,7 @@ internal static class OssAudit
     private const string FrameworkFacadeAlias = "__SharpProofAuditFacade";
 
     private static readonly Lazy<PortableExecutableReference> FrameworkFacade = new(CreateFrameworkFacade);
+    private static readonly Lazy<PortableExecutableReference> RuntimeFacade = new(CreateRuntimeFacade);
 
     private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -421,14 +422,15 @@ internal static class OssAudit
         // and only trusts the build that is running the analyzer, so the audit must
         // reference that same assembly for the contract API to exist.
         metadata.Add(ContractAttributesReference(references));
-        // SharpProof.Attributes targets netstandard2.0. Old .NET Framework
-        // compilations need its type forwards resolved even when their own
-        // source never referenced netstandard. Keep the facade out of the
-        // global namespace and choose an alias unused by the source or its
-        // references so it cannot introduce source-visible types.
-        if (IsFrameworkTarget(dump.TargetFramework) && !metadata.Any(IsNetStandardReference))
+        // SharpProof.Attributes targets netstandard2.0. Older .NET Framework
+        // and .NET Standard compilations can need its type forwards resolved
+        // even when their own source never referenced netstandard. Keep the
+        // facade out of the global namespace and use an otherwise unused alias.
+        var frameworkTarget = IsFrameworkTarget(dump.TargetFramework);
+        if ((frameworkTarget || IsEarlyNetStandardTarget(dump.TargetFramework)) && !metadata.Any(IsNetStandardReference))
         {
-            metadata.Add(FrameworkFacade.Value.WithAliases([UnusedFrameworkFacadeAlias(treeBuilder, metadata)]));
+            var facade = frameworkTarget ? FrameworkFacade.Value : RuntimeFacade.Value;
+            metadata.Add(facade.WithAliases([UnusedFrameworkFacadeAlias(treeBuilder, metadata)]));
         }
         // NoWarn lists numbers (1591) while compiler diagnostics are named (CS1591).
         var suppressed = dump.NoWarn.ToImmutableDictionary(
@@ -483,6 +485,14 @@ internal static class OssAudit
         return true;
     }
 
+    internal static bool IsEarlyNetStandardTarget(string targetFramework)
+    {
+        ArgumentNullException.ThrowIfNull(targetFramework);
+        const string prefix = "netstandard1.";
+        return targetFramework.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+            targetFramework.Length == prefix.Length + 1 && targetFramework[^1] is >= '0' and <= '6';
+    }
+
     private static bool IsNetStandardReference(MetadataReference reference)
     {
         if (reference is not PortableExecutableReference portable || portable.GetMetadata() is not AssemblyMetadata assembly ||
@@ -509,9 +519,15 @@ internal static class OssAudit
     }
 
     private static PortableExecutableReference CreateFrameworkFacade()
+    { return CreateFacade("SharpProof.Gates.Audit.NetStandardFacade"); }
+
+    private static PortableExecutableReference CreateRuntimeFacade()
+    { return CreateFacade("SharpProof.Gates.Audit.NetStandardRuntimeFacade"); }
+
+    private static PortableExecutableReference CreateFacade(string resourceName)
     {
-        using var stream = typeof(OssAudit).Assembly.GetManifestResourceStream("SharpProof.Gates.Audit.NetStandardFacade") ??
-            throw new InvalidOperationException("The pinned .NET Framework netstandard facade is missing.");
+        using var stream = typeof(OssAudit).Assembly.GetManifestResourceStream(resourceName) ??
+            throw new InvalidOperationException("The audit netstandard facade is missing: " + resourceName);
         using var image = new MemoryStream();
         stream.CopyTo(image);
         return MetadataReference.CreateFromImage(image.ToArray());
