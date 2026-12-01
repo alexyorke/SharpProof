@@ -1,6 +1,6 @@
 # Method-group delegate conversions
 
-**Status:** narrow static method-group implementation tested; full-corpus measurement pending.
+**Status:** narrow static and non-virtual instance method-group implementations tested; full-corpus measurement pending.
 
 ## Existing boundary
 
@@ -12,9 +12,19 @@ The first increment admits a direct conversion of an ordinary **static** source 
 
 The static method's type initializer and the compiler-generated cache are distinct. The binding check admits only initializers already classified as harmless or fresh-value initialization, and reports the latter's possible allocation. Tests execute emitted debug and release conversions and verify that the target body runs only when the delegate is invoked. Effectful or unclassified target initialization remains refused.
 
+For source delegates, the type must come from a delegate declaration. For metadata delegates, the bound metadata must be readable, contain no type initializer, and specify a single runtime-provided constructor without synchronization or native invocation flags. Roslyn's delegate symbols can hide a nonconforming initializer, so the symbol list alone is insufficient for this check. [ECMA-335 II.14.6](https://www.ecma-international.org/wp-content/uploads/ECMA-335_6th_edition_june_2012.pdf#page=198) describes the members of a conforming delegate. A runtime probe did not observe the synthetic initializer running at construction on the tested runtime; rejecting it is a conservative boundary, not a claim that it ran there.
+
 ## Instance and other method groups
 
-An instance conversion evaluates its receiver exactly once and in source order, may fail on a null receiver, and retains that receiver. For virtual methods, the binding must preserve runtime dispatch. A struct receiver may require boxing or copying; a reduced extension method can capture an argument. These cases need their own admission proof and must not be treated as static methods. Generic or open targets, dynamic binding, local functions, expression trees, and multicast construction remain refused until their respective binding and storage semantics are modeled.
+An instance conversion evaluates its receiver exactly once and in source order, may fail on a null receiver, and retains that receiver. For virtual methods, the binding must preserve runtime dispatch. A struct receiver may require boxing or copying; a reduced extension method can capture an argument. These cases need their own admission proof and must not be treated as static methods. In particular, Roslyn's flow graph can represent a bound extension group as a static method reference with no instance, so this increment rejects extension methods on both paths. Generic or open targets, dynamic binding, local functions, expression trees, and multicast construction remain refused until their respective binding and storage semantics are modeled.
+
+### Non-virtual reference-receiver increment
+
+For an implicit conversion to a delegate, the implementation admits an ordinary, non-virtual, non-generic source method on a non-generic class with a reference-type receiver only when the existing delegate-binding and type-initialization checks succeed. It excludes extension methods, virtual dispatch, struct receivers, generic target methods, and generic target containers. The delegate type itself may be a closed generic type: the compiler has already resolved the conversion, and this increment does not inspect or call the delegate's target. Delegate-type metadata is checked separately; an initializer cannot be treated as harmless merely because the target is trusted.
+
+Evaluate the receiver exactly once. A directly returned conversion takes the same null-receiver exception path as an explicit bound instance delegate. For other contexts, retain both null-check and erasure possibilities. Treat the result as an unknown reference and its creation as possibly allocating: do not claim it is fresh, cacheable, non-null, or bound to a particular target. Calling that unknown delegate retains the existing opaque-call effects and exceptions. No certified delegate-to-receiver edge is emitted, because this model has not established freshness. Effects from evaluating the receiver and from an admitted initializer remain visible.
+
+Emitted-code tests for a non-virtual reference receiver observed an `ArgumentException` for an escaping null receiver in both debug and release, and observed that release erased the unused conversion's null check while still evaluating the receiver. Admission and worker tests also cover null receivers, receiver effects, invocation, generic delegate types, and excluded targets.
 
 For a certified reference receiver, any fresh delegate carrying a target must use the existing target-edge protocol: the allocation and its immediately following target store are one certified pair. If compiler optimization can erase a discarded conversion or reuse a value, the model must include those possibilities without incorrectly erasing receiver evaluation or exception behavior. Delegate equality, escape, invocation, and identity comparisons must not infer a target or freshness the creation site did not establish.
 
@@ -28,3 +38,7 @@ For a certified reference receiver, any fresh delegate carrying a target must us
 ## Initial measurement
 
 On the existing Polly dump, the same 8,300 method entries produced 3,111 exact entries in the baseline and 3,115 with this increment. Four target-framework entries for `CircuitBreaker`, which passes the static `EmptyCallback` method group, became exact; no previously exact entry was lost. The baseline included the pre-existing conditional-attribute experiment and the new run used the original validator. Both runs had zero audit compile errors. This is one repository, not a full-corpus measurement.
+
+With both increments and the later extension-method and metadata guards, the same Polly inputs produced 3,119 exact entries: eight gains and no losses relative to that baseline. The four additional entries are target-framework variants of `BuildPipelineComponent`. Both runs had zero audit compilation errors.
+
+On the existing Jellyfin dump, a matched comparison with extension methods excluded on both sides found 13 new exact entries, from 2,582 to 2,595 of 6,160. No exact entry was lost, and both runs had zero audit compilation errors. The `MethodReference` label appeared on 79 entries before and 45 afterward. These are method entries, not a corpus-wide estimate.

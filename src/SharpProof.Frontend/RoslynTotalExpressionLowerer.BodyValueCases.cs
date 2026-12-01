@@ -157,6 +157,25 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : AllocateValue(operation, block);
     }
 
+    // Evaluate the receiver once. An unused conversion may be erased, so a
+    // non-escaping value retains both the null-check and erasure paths.
+    private TotalBodyValue LowerImplicitInstanceDelegateCreation(IOperation operation, IDelegateCreationOperation creation, IrBlockId block, int depth)
+    {
+        var instance = ((IMethodReferenceOperation)creation.Target).Instance!;
+        var receiver = LowerBodyValue(instance, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
+        IrTerm? mayCheckNull = null;
+        if (!CSharpOperationSemantics.DelegateValueEscapesDirectly(creation))
+        {
+            var choice = _context.Temporary(_factory.BooleanType);
+            _builder!.Havoc(receiver.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, choice);
+            mayCheckNull = _factory.Variable(choice);
+        }
+        block = ApplyRule(operation, CSharpOperationSemantics.DelegateReceiver(_factory, receiver.Value, mayCheckNull), receiver.Continuation).Continuation;
+        return LowerPossiblyCachedDelegate(operation, creation, "instance-method-group", block);
+    }
+
     // A lambda or anonymous method converted to a delegate. Its body does not
     // run. A capturing one allocates a new delegate each time; a
     // non-capturing one reads the compiler's cached delegate, allocated by

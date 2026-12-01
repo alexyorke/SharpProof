@@ -294,6 +294,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsImplicitStaticDelegateCreation(staticMethodCreation) &&
             DelegateBinding?.Invoke(((IMethodReferenceOperation)staticMethodCreation.Target).Method) == true)
         { return LowerPossiblyCachedDelegate(operation, staticMethodCreation, "method-group", block); }
+        if (depth < 256 && operation is IDelegateCreationOperation instanceMethodCreation &&
+            CSharpOperationSemantics.IsImplicitInstanceDelegateCreation(instanceMethodCreation) &&
+            DelegateBinding?.Invoke(((IMethodReferenceOperation)instanceMethodCreation.Target).Method) == true)
+        { return LowerImplicitInstanceDelegateCreation(operation, instanceMethodCreation, block, depth); }
         if (depth < 256 && operation is IDelegateCreationOperation delegateCreation &&
             CSharpOperationSemantics.IsExplicitDelegateCreation(delegateCreation))
         { return LowerExplicitDelegateCreation(operation, delegateCreation, block, depth); }

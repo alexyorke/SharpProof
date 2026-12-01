@@ -415,7 +415,8 @@ internal static partial class CSharpOperationSemantics
             IsImplicit: true,
             Type: INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType,
             Target: IMethodReferenceOperation { Instance: null } target
-        } && target.Method.IsStatic && !target.Method.IsAbstract && !target.Method.IsVirtual && !target.Method.IsExtern &&
+        } && HasSafeDelegateConstruction(delegateType) && target.Method.IsStatic && !target.Method.IsExtensionMethod &&
+            !target.Method.IsAbstract && !target.Method.IsVirtual && !target.Method.IsExtern &&
             target.Method.MethodKind == MethodKind.Ordinary && target.Method.Arity == 0 &&
             target.Method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
             !HasGenericContainer(delegateType) && !HasGenericContainer(target.Method.ContainingType);
@@ -429,6 +430,84 @@ internal static partial class CSharpOperationSemantics
             }
             return false;
         }
+    }
+
+    internal static bool IsImplicitInstanceDelegateCreation(IDelegateCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is
+        {
+            IsImplicit: true,
+            Type: INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType,
+            Target: IMethodReferenceOperation { Instance.Type.IsReferenceType: true } target
+        } && HasSafeDelegateConstruction(delegateType) && !HasOpenType(delegateType) && !target.Method.IsStatic && !target.Method.IsExtensionMethod && !target.Method.IsAbstract &&
+            !target.Method.IsVirtual && !target.Method.IsOverride && !target.Method.IsExtern &&
+            target.Method.MethodKind == MethodKind.Ordinary && target.Method.Arity == 0 &&
+            target.Method.ReducedFrom == null && target.Method.ContainingType.TypeKind == TypeKind.Class &&
+            !HasGenericContainer(target.Method.ContainingType) &&
+            !target.Method.ReturnsByRef && !target.Method.ReturnsByRefReadonly &&
+            target.Method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
+
+        static bool HasOpenType(ITypeSymbol type)
+        {
+            return type switch
+            {
+                ITypeParameterSymbol => true,
+                IArrayTypeSymbol array => HasOpenType(array.ElementType),
+                INamedTypeSymbol named => named.IsUnboundGenericType || named.TypeArguments.Any(HasOpenType) ||
+                    named.ContainingType != null && HasOpenType(named.ContainingType),
+                _ => false
+            };
+        }
+
+        static bool HasGenericContainer(INamedTypeSymbol type)
+        {
+            for (var current = type; current != null; current = current.ContainingType)
+            {
+                if (current.IsGenericType)
+                { return true; }
+            }
+            return false;
+        }
+    }
+
+    // Roslyn does not surface all nonconforming delegate members as symbols.
+    // Inspect the bound metadata rather than assuming its initializer is absent.
+    private static bool HasSafeDelegateConstruction(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type)).OriginalDefinition;
+        if (type.MetadataToken == 0)
+        {
+            return !type.DeclaringSyntaxReferences.IsEmpty && type.DeclaringSyntaxReferences.All(static reference =>
+                reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.DelegateDeclarationSyntax);
+        }
+        try
+        {
+            if (type.ContainingModule.GetMetadata() is not { } metadata)
+            { return false; }
+            var reader = metadata.GetMetadataReader();
+            var handle = System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(type.MetadataToken);
+            if (handle.Kind != System.Reflection.Metadata.HandleKind.TypeDefinition)
+            { return false; }
+            var constructors = 0;
+            foreach (var method in reader.GetTypeDefinition((System.Reflection.Metadata.TypeDefinitionHandle)handle).GetMethods())
+            {
+                var definition = reader.GetMethodDefinition(method);
+                if (reader.StringComparer.Equals(definition.Name, ".cctor"))
+                { return false; }
+                if (!reader.StringComparer.Equals(definition.Name, ".ctor"))
+                { continue; }
+                constructors++;
+                if ((definition.ImplAttributes & System.Reflection.MethodImplAttributes.CodeTypeMask) != System.Reflection.MethodImplAttributes.Runtime ||
+                    (definition.ImplAttributes & System.Reflection.MethodImplAttributes.ManagedMask) != System.Reflection.MethodImplAttributes.Managed ||
+                    (definition.ImplAttributes & System.Reflection.MethodImplAttributes.Synchronized) != 0 ||
+                    (definition.Attributes & System.Reflection.MethodAttributes.PinvokeImpl) != 0)
+                { return false; }
+            }
+            return constructors == 1;
+        }
+        catch (Exception exception) when (exception is BadImageFormatException or ArgumentException or ObjectDisposedException or InvalidOperationException)
+        { return false; }
     }
 
     internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrTerm? mayCheckNull = null)
