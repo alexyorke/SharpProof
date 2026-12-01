@@ -47,11 +47,13 @@ internal static class AnonymousFunctionCreation
         foreach (var operation in function.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // A local function's captures are not the lambda's in compiler
-            // data flow, yet calling one shares its frame.
-            if (--remaining < 0 || operation is ILocalFunctionOperation ||
-                operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction } ||
-                operation is IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction })
+            // A non-static local function's captures are not the lambda's in
+            // compiler data flow, yet calling one shares its frame. A static
+            // local function cannot capture that storage; the lambda body
+            // still runs as an unknown call when the delegate is invoked.
+            if (--remaining < 0 || operation is ILocalFunctionOperation { Symbol.IsStatic: false } ||
+                operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction, TargetMethod.IsStatic: false } ||
+                operation is IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction, Method.IsStatic: false })
             { return null; }
             if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
             { usesThis = true; }
