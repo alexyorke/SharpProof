@@ -297,7 +297,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IDelegateCreationOperation instanceMethodCreation &&
             CSharpOperationSemantics.IsImplicitInstanceDelegateCreation(instanceMethodCreation) &&
             DelegateBinding?.Invoke(((IMethodReferenceOperation)instanceMethodCreation.Target).Method) == true)
-        { return LowerImplicitInstanceDelegateCreation(operation, instanceMethodCreation, block, depth); }
+        { return LowerImplicitInstanceDelegateCreation(operation, instanceMethodCreation, block, depth, virtualDispatch: false); }
+        if (depth < 256 && operation is IDelegateCreationOperation virtualMethodCreation &&
+            CSharpOperationSemantics.IsImplicitVirtualDelegateCreation(virtualMethodCreation) &&
+            (((IMethodReferenceOperation)virtualMethodCreation.Target).Method.ContainingType.TypeKind != TypeKind.Interface ||
+                AllowOpaqueCalls && !ShadowCallSkeleton) &&
+            DelegateBinding?.Invoke(((IMethodReferenceOperation)virtualMethodCreation.Target).Method) == true)
+        { return LowerImplicitInstanceDelegateCreation(operation, virtualMethodCreation, block, depth, virtualDispatch: true); }
         if (depth < 256 && operation is IDelegateCreationOperation delegateCreation &&
             CSharpOperationSemantics.IsExplicitDelegateCreation(delegateCreation))
         { return LowerExplicitDelegateCreation(operation, delegateCreation, block, depth); }

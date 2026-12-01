@@ -159,7 +159,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // Evaluate the receiver once. An unused conversion may be erased, so a
     // non-escaping value retains both the null-check and erasure paths.
-    private TotalBodyValue LowerImplicitInstanceDelegateCreation(IOperation operation, IDelegateCreationOperation creation, IrBlockId block, int depth)
+    private TotalBodyValue LowerImplicitInstanceDelegateCreation(IOperation operation, IDelegateCreationOperation creation, IrBlockId block, int depth, bool virtualDispatch)
     {
         var instance = ((IMethodReferenceOperation)creation.Target).Instance!;
         var receiver = LowerBodyValue(instance, block, depth + 1);
@@ -172,8 +172,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder!.Havoc(receiver.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, choice);
             mayCheckNull = _factory.Variable(choice);
         }
-        block = ApplyRule(operation, CSharpOperationSemantics.DelegateReceiver(_factory, receiver.Value, mayCheckNull), receiver.Continuation).Continuation;
+        var receiverCheck = CSharpOperationSemantics.DelegateReceiver(_factory, receiver.Value, mayCheckNull, virtualDispatch);
+        block = ApplyRule(operation, receiverCheck, receiver.Continuation).Continuation;
+        if (virtualDispatch && ((IMethodReferenceOperation)creation.Target).Method.ContainingType.TypeKind == TypeKind.Interface)
+        { block = InterfaceDelegateBinding(operation, receiver.Value, block); }
         return LowerPossiblyCachedDelegate(operation, creation, "instance-method-group", block);
+    }
+
+    private IrBlockId InterfaceDelegateBinding(IOperation operation, IrTerm receiver, IrBlockId block)
+    {
+        var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, "interface-method-group-binding");
+        var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
+            "opaque-call:interface-method-group-binding", _factory.BooleanType, true, receiver.Type);
+        _builder!.CallSnapshot(block, site, null, member, null, [receiver]);
+        var throws = _context.Temporary(_factory.BooleanType);
+        _builder.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
+        return ApplyRule(operation, new TotalScalarRule(_factory.Boolean(false),
+            [new(IrExceptionKind.Unknown, _factory.Variable(throws))], FrontendSubsetClassification.Exact), block).Continuation;
     }
 
     // A lambda or anonymous method converted to a delegate. Its body does not

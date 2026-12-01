@@ -439,6 +439,27 @@ internal static partial class CSharpOperationSemantics
             target.Method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
     }
 
+    // Virtual method lookup can use the receiver's runtime implementation.
+    // The caller separately accounts for interface-dispatch callbacks.
+    internal static bool IsImplicitVirtualDelegateCreation(IDelegateCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is
+        {
+            IsImplicit: true,
+            Type: INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType,
+            Target: IMethodReferenceOperation { IsVirtual: true, Instance.Type.IsReferenceType: true } target
+        } && DelegateConstructionPolicy.HasSafeConstruction(delegateType, default) && !HasOpenType(delegateType) &&
+            !HasOpenType(target.Instance!.Type!) &&
+            !target.Method.IsStatic && !target.Method.IsExtensionMethod && !target.Method.IsExtern &&
+            target.Method.MethodKind == MethodKind.Ordinary && target.Method.Arity == 0 &&
+            target.Method.ReducedFrom == null && !IsBaseAccess(target.Instance) &&
+            target.Method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Interface &&
+            !HasGenericContainer(target.Method.ContainingType) &&
+            !target.Method.ReturnsByRef && !target.Method.ReturnsByRefReadonly &&
+            target.Method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
+    }
+
     private static bool HasOpenType(ITypeSymbol type)
     {
         return type switch
@@ -461,14 +482,14 @@ internal static partial class CSharpOperationSemantics
         return false;
     }
 
-    internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrTerm? mayCheckNull = null)
+    internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrTerm? mayCheckNull = null, bool virtualDispatch = false)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
         var isNull = factory.Binary(IrBinaryOperator.Equal, receiver, factory.Null(receiver.Type));
         var fails = mayCheckNull == null ? isNull : factory.Binary(IrBinaryOperator.AndAlso, isNull, mayCheckNull);
         return new(receiver,
-            [new(IrExceptionKind.Argument, fails)],
+            [new(virtualDispatch ? IrExceptionKind.NullReference : IrExceptionKind.Argument, fails)],
             FrontendSubsetClassification.Exact);
     }
 
