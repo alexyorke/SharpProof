@@ -30,9 +30,12 @@
     <ItemGroup>
       <_SharpProofGeneratedFile Include="$(CompilerGeneratedFilesOutputPath)/**/*.cs"
                                 Condition="'$(CompilerGeneratedFilesOutputPath)' != ''" />
+      <_SharpProofAuditReference Include="@(ReferencePath)">
+        <SharpProofAliases>$([System.Text.RegularExpressions.Regex]::Replace('%(ReferencePath.Aliases)', '[\s;]+', ','))</SharpProofAliases>
+      </_SharpProofAuditReference>
     </ItemGroup>
     <WriteLinesToFile File="$(_SharpProofAuditFile)"
                       Overwrite="true"
-                      Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);ASSEMBLY=$(AssemblyName);KEYFILE=$(_SharpProofKeyFile);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(_SharpProofDefines);NOWARN=$(_SharpProofNoWarn);OUTPUT=$(OutputType);STARTUP=$(StartupObject);FEATURES=$(_SharpProofFeatures);INTERCEPTORS=$(_SharpProofInterceptors);INTERCEPTORSPREVIEW=$(_SharpProofInterceptorsPreview);@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(ReferencePath->'REF=%(FullPath)')" />
+                      Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);ASSEMBLY=$(AssemblyName);KEYFILE=$(_SharpProofKeyFile);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(_SharpProofDefines);NOWARN=$(_SharpProofNoWarn);OUTPUT=$(OutputType);STARTUP=$(StartupObject);FEATURES=$(_SharpProofFeatures);INTERCEPTORS=$(_SharpProofInterceptors);INTERCEPTORSPREVIEW=$(_SharpProofInterceptorsPreview);REFERENCEALIASES=1;@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(_SharpProofAuditReference->'REF=%(FullPath)');@(_SharpProofAuditReference->'REFALIAS=%(SharpProofAliases)')" />
   </Target>
 </Project>
