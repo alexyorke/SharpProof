@@ -245,6 +245,8 @@ internal static partial class CSharpOperationSemantics
         left = RepositoryParameterGuard.NotNull(left, nameof(left));
         right = RepositoryParameterGuard.NotNull(right, nameof(right));
         var info = factory.GetTypeInfo(left.Type);
+        if (info.Kind != IrTypeKind.Integer)
+        { return Fail(factory, FrontendAbstention.UnsupportedMutation); }
         var promoted = PromoteCompoundShiftValue(factory, left, info.Width);
         var rule = Shift(factory, kind, promoted, right);
         if (!rule.Classification.IsExact)
