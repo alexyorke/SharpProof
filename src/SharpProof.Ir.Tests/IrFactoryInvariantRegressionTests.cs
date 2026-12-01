@@ -69,6 +69,31 @@ public sealed class IrFactoryInvariantRegressionTests
     }
 
     [Test]
+    public void CanCastAgreesWithCastGuards()
+    {
+        var factory = new IrFactory();
+        var customReferenceType = factory.GetOrCreateReferenceType(
+            factory.CreateIdentity(),
+            "Box");
+        var customValue = factory.CreateVariable(
+            "customValue",
+            customReferenceType);
+
+        using (Assert.EnterMultipleScope())
+        {
+            // The rejected shapes are exactly the ones Cast throws for.
+            Assert.That(factory.CanCast(factory.BooleanType, factory.Integer(1)), Is.False);
+            Assert.That(factory.CanCast(factory.ObjectType, factory.Integer(1)), Is.False);
+            Assert.That(factory.CanCast(factory.IntegerType, factory.Null(factory.StringType)), Is.False);
+
+            // The admitted shapes are identity, unboxing from a reference, and reference-to-reference.
+            Assert.That(factory.CanCast(factory.IntegerType, factory.Integer(1)), Is.True);
+            Assert.That(factory.CanCast(factory.BooleanType, factory.Variable(customValue)), Is.True);
+            Assert.That(factory.CanCast(factory.ObjectType, factory.Null(factory.StringType)), Is.True);
+        }
+    }
+
+    [Test]
     public void ExistingReferenceTypeLookupDoesNotInternDiscardedDisplayName()
     {
         var factory = new IrFactory();

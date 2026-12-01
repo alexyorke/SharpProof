@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net11.0": {
+      "Microsoft.AspNetCore.App.Internal.Assets": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "Mc4ywjacnewbl9TPTfRaBxGpBJudLEHCpJrG4digzG5v32aJkC1PwCDHwSq0nPiuMftMVAqnlhl6nKZpW60Gwg=="
+      },
+      "Blazor-Analytics": {
+        "type": "Transitive",
+        "resolved": "4.0.0",
+        "contentHash": "118lqRYqjxAc/lPldPdZGTo17cEQ8rYdgGupB1auci3+UeV1EZ5B43XBaajgU8cLYLbgCwyJl0+Vme7IJTAz5A=="
+      },
+      "BytexDigital.Blazor.Components.CookieConsent": {
+        "type": "Transitive",
+        "resolved": "1.2.1",
+        "contentHash": "4lfGRpHQISxraHQicJW3/EjVSBwJFPEBv45eP8FAy0esjk/Zx/t9EXzTz2OyorEVfKXI4I2Ah7S2D6JSAqFO9w=="
+      },
+      "FluentValidation": {
+        "type": "Transitive",
+        "resolved": "12.2.0",
+        "contentHash": "DR3lFbdnKucaaj1/8zMNOACMz/64igzox1yVZSFVsLxYB5mxAB+wFP1WZ8fjwrZnbU1KA1DoMzHKYKxUfuZ4wQ=="
+      },
+      "Markdig": {
+        "type": "Transitive",
+        "resolved": "1.6.0",
+        "contentHash": "rJEpDfPM8wrfXUgkNejjg2bJN9bciy44uVyRwKUI+92CnSmbaLeJTLPYcCdvgM4RFsKrhs8d2H2hO78yZpMl3g=="
+      },
+      "mudblazor": {
+        "type": "Project"
+      },
+      "mudblazor.docs": {
+        "type": "Project",
+        "dependencies": {
+          "Blazor-Analytics": "[4.0.0, )",
+          "BytexDigital.Blazor.Components.CookieConsent": "[1.2.1, )",
+          "FluentValidation": "[12.2.0, )",
+          "Markdig": "[1.6.0, )",
+          "MudBlazor": "[1.0.0, )",
+          "MudBlazor.Examples.Data": "[1.0.0, )"
+        }
+      },
+      "mudblazor.examples.data": {
+        "type": "Project"
+      }
+    }
+  }
+}

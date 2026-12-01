@@ -1041,6 +1041,36 @@ internal sealed class IrFactory
         }
     }
 
+    // Reports whether Cast accepts this operand and target, without throwing. The guards mirror
+    // Cast's, so a caller that must not crash on an unsupported cast can abstain instead.
+    public bool CanCast(IrTypeId targetType, IrTerm operand)
+    {
+        ArgumentNullGuard.NotNull(operand, nameof(operand));
+
+        lock (_gate)
+        {
+            var target = GetTypeInfoCore(targetType, nameof(targetType));
+            EnsureTermCore(operand, nameof(operand));
+            if (operand.Type == targetType)
+            {
+                return true;
+            }
+
+            var source = GetTypeInfoCore(operand.Type, nameof(operand));
+            if (source.Kind == IrTypeKind.Integer && target.Kind == IrTypeKind.Integer &&
+                source.Width != 0 && target.Width != 0)
+            {
+                return true;
+            }
+
+            var isUnboxing =
+                source.Kind == IrTypeKind.Reference &&
+                target.Kind is IrTypeKind.Boolean or IrTypeKind.Integer;
+            return IrOperatorCatalog.IsNullable(source.Kind) &&
+                (IrOperatorCatalog.IsNullable(target.Kind) || isUnboxing);
+        }
+    }
+
     public IrTerm Length(IrTerm value)
     {
         ArgumentNullGuard.NotNull(value, nameof(value));

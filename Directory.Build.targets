@@ -21,14 +21,6 @@
     <Error Text="SharpProof repository restore, build, test, pack, and release commands must run through the canonical Docker Compose tooling container. See docs/container-development.md." />
   </Target>
 
-  <Target Name="_CopySharpProofCompilerRuntime"
-          AfterTargets="Build"
-          Condition="'$(SharpProofProjectName)' == 'SharpProof.Gates' Or
-                    '$(SharpProofProjectName)' == 'SharpProof.Gates.Tests'">
-    <Copy SourceFiles="$(RoslynTargetsPath)\bincore\Microsoft.CodeAnalysis.dll;$(RoslynTargetsPath)\bincore\Microsoft.CodeAnalysis.CSharp.dll"
-          DestinationFolder="$(TargetDir)" />
-  </Target>
-
   <PropertyGroup Condition="'$(IsTestProject)' == 'true'">
     <!-- Test frameworks discover fixtures through reflection; test awaits do not
          expose a reusable library synchronization-context contract. -->
