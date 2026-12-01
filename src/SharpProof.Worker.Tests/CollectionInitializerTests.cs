@@ -28,6 +28,7 @@ public sealed class CollectionInitializerTests
     [TestCase("private static readonly System.Collections.Concurrent.ConcurrentDictionary<Key, string> Cache = new();")]
     [TestCase("private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Cache = new(System.StringComparer.OrdinalIgnoreCase);")]
     [TestCase("private static readonly " + Generic + "HashSet<string> Reserved = new(System.StringComparer.Ordinal) { \"class\", \"end\", \"class\" };")]
+    [TestCase("private static readonly " + Generic + "HashSet<string> Reserved = [\"class\", \"end\", \"class\"];")]
     [TestCase("private static readonly " + Generic + "HashSet<string> Reserved = new(8, System.StringComparer.OrdinalIgnoreCase) { \"Class\", \"class\" };")]
     [TestCase("private static readonly " + Generic + "Dictionary<long, string> Ordinals = new() { { 1, \"first\" }, { 2, \"second\" }, { 12, \"twelfth\" } };")]
     [TestCase("private static readonly " + Generic + "Dictionary<char, string> Suffixes = new " + Generic + "Dictionary<char, string> { { 'a', \"first\" }, { 'e', \"second\" } };")]
@@ -75,6 +76,9 @@ public sealed class CollectionInitializerTests
     [TestCase("private static readonly " + Generic + "HashSet<string> Names = new(System.StringComparer.InvariantCultureIgnoreCase);")]
     [TestCase("private static readonly " + Generic + "Dictionary<Key, int> Map = new() { { new Key(), 1 } };")]
     [TestCase("private static readonly " + Generic + "HashSet<Key> Seen = new() { new Key() };")]
+    [TestCase("private static readonly " + Generic + "HashSet<Key> Seen = [new Key()];")]
+    [TestCase("private static readonly " + Generic + "HashSet<string> Names = [Name()]; private static string Name() => System.Environment.MachineName;")]
+    [TestCase("private static readonly " + Generic + "HashSet<string> Names = [.. new[] { \"a\" }];")]
     [TestCase("private static readonly " + Generic + "Dictionary<double, int> Map = new() { { 0.5, 1 } };")]
     [TestCase("private static readonly " + Generic + "Dictionary<int, int> Map = new() { { 1, 2 }, { 1, 3 } };")]
     [TestCase("private static readonly " + Generic + "Dictionary<string, int> Map = new(System.StringComparer.OrdinalIgnoreCase) { { \"a\", 1 }, { \"A\", 2 } };")]
@@ -104,12 +108,14 @@ public sealed class CollectionInitializerTests
     // known: a read of it is a read of state other code can change.
     [TestCase("public static int Target(int x) { return Items.Count + x; }")]
     [TestCase("public static bool Target(long x) { return Ordinals.ContainsKey(x); }")]
+    [TestCase("public static bool Target(int x) { return Reserved.Contains(\"class\"); }")]
     [TestCase("public static void Target(int x) { Items.Add(x); }")]
     public async Task ReadsOfTheCollectionsAreNotProven(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
         var purity = await VerifyAsync("private static readonly " + Generic + "List<int> Items = new(); " +
-            "private static readonly " + Generic + "Dictionary<long, string> Ordinals = new() { { 1, \"first\" } };",
+            "private static readonly " + Generic + "Dictionary<long, string> Ordinals = new() { { 1, \"first\" } }; " +
+            "private static readonly " + Generic + "HashSet<string> Reserved = [\"class\", \"end\"];",
             "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
         Assert.That(purity.Outcome, Is.Not.TypeOf<ProvenOutcome>());
     }
