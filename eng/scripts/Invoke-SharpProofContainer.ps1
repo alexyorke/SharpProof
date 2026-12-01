@@ -1,13 +1,17 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('lint', 'doctor', 'quick', 'pr', 'nightly', 'security', 'layout', 'restore', 'build', 'self-apply', 'check', 'pr-gates', 'test', 'test-changed', 'semantic-tests', 'portable-tests', 'worker-tests', 'package-tests', 'samples', 'corpus', 'corpus-update', 'oss-census', 'effect-oracles', 'perf-baseline', 'perf-self', 'library-build', 'coverage', 'fuzz-nightly', 'dependency-audit', 'pack', 'pack-tool', 'format-check', 'docs')]
+    [ValidateSet('lint', 'doctor', 'quick', 'pr', 'nightly', 'security', 'layout', 'restore', 'build', 'self-apply', 'check', 'pr-gates', 'test', 'test-changed', 'semantic-tests', 'portable-tests', 'worker-tests', 'package-tests', 'samples', 'corpus', 'corpus-update', 'oss-census', 'oss-audit', 'effect-oracles', 'perf-baseline', 'perf-self', 'library-build', 'coverage', 'fuzz-nightly', 'dependency-audit', 'pack', 'pack-tool', 'format-check', 'docs')]
     [string]$Command,
 
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Debug',
 
     [string]$Target = 'SharpProof.slnx',
+
+    # oss-audit only: comma-separated repository ids from tests/oss-corpus/sources.json.
+    # Empty audits every repository.
+    [string]$OssSource = '',
 
     [string]$PackageSource = '',
 
@@ -692,7 +696,7 @@ switch ($Command) {
             'Sample validation failed.' `
         ([ordered]@{ Configuration = $Configuration; PackageSource = $PackageSource }).AsReadOnly()
     }
-    { $_ -in @('corpus', 'corpus-update', 'oss-census', 'effect-oracles', 'perf-baseline') } {
+    { $_ -in @('corpus', 'corpus-update', 'oss-census', 'oss-audit', 'effect-oracles', 'perf-baseline') } {
         # effect-oracles runs every native effect oracle over the selected
         # open-source methods, then over every method each pinned source
         # declares. Each run fails on a runtime contradiction.
@@ -713,6 +717,10 @@ switch ($Command) {
                     $gateRuns.Add([string[]]@($oracleMode, '--source', $source.id))
                 }
             }
+        }
+        elseif ($Command -eq 'oss-audit') {
+            $ossSources = @($OssSource -split ',' | Where-Object { $_ -ne '' })
+            $gateRuns.Add([string[]](@($Command) + $ossSources))
         }
         else {
             $gateRuns.Add([string[]]@($Command))

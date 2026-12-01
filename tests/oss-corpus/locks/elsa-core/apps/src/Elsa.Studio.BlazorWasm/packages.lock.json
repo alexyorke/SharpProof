@@ -1,0 +1,692 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.AspNetCore.Components.WebAssembly.Server": {
+        "type": "Direct",
+        "requested": "[10.0.14, )",
+        "resolved": "10.0.14",
+        "contentHash": "e2PlO/RdTYl1nQNOYbkZ+/a0r0RolKQZjR2X6PhqwGzW0f7OtO3GBAaX2X42DRur/Y/2Pn4A2Zhs+wwKnELC1g==",
+        "dependencies": {
+          "Microsoft.AspNetCore.Components.WebAssembly": "10.0.14"
+        }
+      },
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "u0WnRcZgBZYHlVFpbe/3Adpmb9rmNJ8/fmEwqc/xjB7fFppq+gfaLJd3Sdaw+J02zV0eP/T9dneQ3Dv5jWw6bw=="
+      },
+      "Blazilla": {
+        "type": "Transitive",
+        "resolved": "2.3.0",
+        "contentHash": "35ATru7vwYimX0gAuCndk94ynKhWwByn30L61gDugXAgZEeTCv5VjQmF11sRqJ8nHepT8lWQtZet2GFm837mKA==",
+        "dependencies": {
+          "FluentValidation": "12.1.1"
+        }
+      },
+      "Blazored.FluentValidation": {
+        "type": "Transitive",
+        "resolved": "2.2.0",
+        "contentHash": "lBSHW7faCJqwn7KtZt6vqHSiyGvTL5McpS4sQUW3RLu2R5eMmf4oolFeufZfcAB8TV8iI+/PYouz7sn773E8Og==",
+        "dependencies": {
+          "FluentValidation": "11.9.1"
+        }
+      },
+      "Blazored.LocalStorage": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "6nZuJwA7zNIKx83IsObiHXZb09ponJOpCClU3en+hI8ZFvrOKXeOw+H7TegQZQrvdR1n9fkrVkEBQZg8vx6ZTw=="
+      },
+      "BlazorMonaco": {
+        "type": "Transitive",
+        "resolved": "3.4.0",
+        "contentHash": "oVdjF5t6pOJLj/XKlNlO4uXuYU+xsBMLak3ZL1Q7Zyb8vBTOhzibampmhSUVvfXWe5e4w0HTKBZwQvuTJ77smg=="
+      },
+      "CodeBeam.MudBlazor.Extensions": {
+        "type": "Transitive",
+        "resolved": "9.1.0",
+        "contentHash": "iTcrWi8BUAriZYSKfcX8z02T38Wu8f0FXtigSV5UaIM9p6lJhQoK0iXgvo08xwbj+agmrQDvsxXxjN4HA5zFsg==",
+        "dependencies": {
+          "MudBlazor": "9.0.0"
+        }
+      },
+      "Elsa.Agents.Models": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "nOI1hiulSBgYG/aobdoOwyBEwZbA7WfcbkUqERmlJk9O/zIEQs1vAIS+qVb0N+0o9YW7VVpWKDpf3m65Ivb3dA=="
+      },
+      "Elsa.Studio.ActivityPortProviders": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "BDqNUd6xilSURvgPSmlm3sdJaQPKaJxE1Cjq0LMuMxjcWgakVPO+n/huLhihDoyzJaGGhMglU1/hSe8QVZJAHA==",
+        "dependencies": {
+          "Elsa.Studio.Core": "3.9.0",
+          "Elsa.Studio.Workflows.Core": "3.9.0"
+        }
+      },
+      "Elsa.Studio.AI": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "+2ASuoVYhRkeMTpOoiaEx85EY4Xq5mB5z9oJJnX5rC0s0zOH4skuwq9kCRNe/c3S1oJPBcDq44dqwVVZW+sQ0A==",
+        "dependencies": {
+          "Elsa.Studio.Shared": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Authentication.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "+MybBOHC7+3NuXMvP0y8hAkTvH2tCeSrfCBz+8H/Atc3zmzLqyDL9u4KbaRr03G/IEMAQqiSePfNy9/7od4j2g==",
+        "dependencies": {
+          "Elsa.Studio.Core": "3.9.0",
+          "Microsoft.AspNetCore.SignalR.Client": "10.0.3"
+        }
+      },
+      "Elsa.Studio.Authentication.Themes": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "X6uKr9HUlFNj0YkfdlQ9KvoohYGLvd3uPNJOxRfDCxdr8vUeQynW0nWvwSNLWo5L8tvc07vQEluD6EXZwQIkXg==",
+        "dependencies": {
+          "Elsa.Studio.Authentication.UI": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Authentication.UI": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "dEyzNpK7XxwM4+YxFQlqCAMHvd09ERpJkydQiki387f+FCKNYq9CzmdhgttSSaYP2kcTXBu6X1fXNqr0Zv7Iew==",
+        "dependencies": {
+          "Elsa.Studio.Authentication.Abstractions": "3.9.0",
+          "Elsa.Studio.Shared": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Dashboard": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "/vwPyWlQ658rg5JL2DlmQeN3Legr+T4rRS1U+n2yUzHbhALFRd3KMrV9RbW5kej4329wKWwY4tA8soi/a41IvQ==",
+        "dependencies": {
+          "Elsa.Studio.Shared": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Diagnostics.ConsoleLogs": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "XG0jR3oGwtVPPkh0JTfP2jnc3theD+G+IlycUCmdFXmQHLb7CDfKTjcmS8HXjq99rr8Tj0vi8Ok7phWFio4aIA==",
+        "dependencies": {
+          "Elsa.Studio.Authentication.Abstractions": "3.9.0",
+          "Elsa.Studio.Shared": "3.9.0",
+          "Elsa.Studio.Workflows": "3.9.0",
+          "Microsoft.AspNetCore.SignalR.Client": "10.0.3"
+        }
+      },
+      "Elsa.Studio.Diagnostics.ConsoleLogs.Dashboard": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "yk98MOZ6zR4uv11RLKBSnRhK596z8uAHEzY7ebMBnQCjDA33ZtlYwJ+5dOIu6zAulaeY0eVmeIU99xY6A/cKDA==",
+        "dependencies": {
+          "Elsa.Studio.Dashboard": "3.9.0",
+          "Elsa.Studio.Diagnostics.ConsoleLogs": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Diagnostics.OpenTelemetry": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "2IFBM4l3+6PrFYjfbLU8ytxyk5euYPRjHIikdAO5J+wd29zrCHO3y/iV4r2XohmNnAqT+DWqro7CFWNO6dFJ2g==",
+        "dependencies": {
+          "Elsa.Studio.Authentication.Abstractions": "3.9.0",
+          "Elsa.Studio.Shared": "3.9.0",
+          "Microsoft.AspNetCore.SignalR.Client": "10.0.3"
+        }
+      },
+      "Elsa.Studio.Diagnostics.OpenTelemetry.Dashboard": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "k7OXUeuDI3FSoNmMhnYtlM6eXH0ED9OzetoTp0Lf0CVw2yLfqFXwNaaOIFe2lFuLmXVfKPcxT3h5HMjZ/6+zEw==",
+        "dependencies": {
+          "Elsa.Studio.Dashboard": "3.9.0",
+          "Elsa.Studio.Diagnostics.OpenTelemetry": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Diagnostics.StructuredLogs": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "1QCrlZTOu5xhFSaSTk/8fkly94uFMKr1ekBkf8QwWj6i2F5CA+oP9x3dhW1ybpW/CC/fkic3q8T/MnjvXbRM2A==",
+        "dependencies": {
+          "Elsa.Studio.Authentication.Abstractions": "3.9.0",
+          "Elsa.Studio.Shared": "3.9.0",
+          "Microsoft.AspNetCore.SignalR.Client": "10.0.3"
+        }
+      },
+      "Elsa.Studio.Diagnostics.StructuredLogs.Dashboard": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "lefwxwW28Mvb5fHoHTDaaKG1qx557Zb44vriHw7vs7DKr4zoaC1vzSfWaBcOneI0bK7h6222Tbg4TgXyxM43bg==",
+        "dependencies": {
+          "Elsa.Studio.Dashboard": "3.9.0",
+          "Elsa.Studio.Diagnostics.StructuredLogs": "3.9.0"
+        }
+      },
+      "Elsa.Studio.DomInterop": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "v2rJyxWWMvIxVgbKrr/TY7bdMgdHLRu4w4qmFrgUzMynQd0KeMgmvlwSX/QLgG5j1L1OoSwS7TMH7lhFd/RQvw=="
+      },
+      "Elsa.Studio.Login": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "qlpLhvbOudu/dF06jHS3p/n3aSBZLY2EpEG2gf+cb3dXRF0qCam+3qK0jzZY8oEugi9avA2Nk5zF/jO0C0ZFZg==",
+        "dependencies": {
+          "Blazored.LocalStorage": "4.5.0",
+          "Elsa.Studio.Authentication.Abstractions": "3.9.0",
+          "Elsa.Studio.Core": "3.9.0",
+          "Elsa.Studio.Shared": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Secrets": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "bE4D2JsLbL+IO81xHPK7+YY3shEtr25kobez3lw40STrUGs3gw3U0oG3WY8TJnrw82rEKwIvI3kSp6AGtvE3rQ==",
+        "dependencies": {
+          "Elsa.Studio.Shared": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Security": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "bO0b2gPfQYPAdfW4fqKEsdX7WNS9Sd9bcH79Gh0ZeMu7Xy+XyNeMQeymJtnfH8W5gfbGzdtdqTJDb2MHIAjqPw==",
+        "dependencies": {
+          "Elsa.Studio.Shared": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Settings": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "X9jlL+DMrGJGV+atsqWUvxRatsiFqefMQj0JxhJLcVdOJfG83KJYn2HtEPFsKl8KPDgnP8DU45bf19Ajyrolew==",
+        "dependencies": {
+          "Elsa.Studio.Shared": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Shared": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "CSkz7UrYhJMAljHWCV5yKscb5+UZbqIbtfN53uIK8Q2JVBgTG+p9emMfwZ0uCQAq9DlxZjbRUAaI8aVoNvFEtQ==",
+        "dependencies": {
+          "BlazorMonaco": "3.4.0",
+          "Blazored.LocalStorage": "4.5.0",
+          "Elsa.Studio.Core": "3.9.0",
+          "Elsa.Studio.DomInterop": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Shell": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "RekJRSQ3kICuNO6/7WUHJi7syjwAm9rp7rVPtly3a8X2tpIyAKuLyWDx+4uN0NcYkpqNnMyhUNopkbS67jUnTw==",
+        "dependencies": {
+          "Elsa.Studio.Core": "3.9.0",
+          "Elsa.Studio.Shared": "3.9.0"
+        }
+      },
+      "Elsa.Studio.UIHints": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "WU6pC2J/2NI+8cGgTdDit0z2w8QATb3b0dJsBeahZFNeDzLEtZAWZrEgba2Ua77+LbxB6/CHvp3vyrBIpt3rpA==",
+        "dependencies": {
+          "Elsa.Studio.Shared": "3.9.0",
+          "Elsa.Studio.Workflows.Core": "3.9.0"
+        }
+      },
+      "Elsa.Studio.UserTasks": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "C8rgYYyynwQU1CsJhJgiGlGb+DIDTmGA2yXErF91hvjaEQDoe/JLZ0a1v3myPfji5aqbHQC4l2FZV/Oj6EmuJg==",
+        "dependencies": {
+          "Elsa.Studio.Authentication.Abstractions": "3.9.0",
+          "Elsa.Studio.Shared": "3.9.0",
+          "Elsa.Studio.Workflows": "3.9.0",
+          "Microsoft.AspNetCore.SignalR.Client": "10.0.3"
+        }
+      },
+      "Elsa.Studio.Workflows": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "fU4U8s8moTUfUrGd3wu39AVDYffIZawFw3oCe2RE4uoptv4uk0iwHv9T9Im05wBj53lZEsPcWh4TV3IhVvgZoQ==",
+        "dependencies": {
+          "Elsa.Studio.ActivityPortProviders": "3.9.0",
+          "Elsa.Studio.Authentication.Abstractions": "3.9.0",
+          "Elsa.Studio.DomInterop": "3.9.0",
+          "Elsa.Studio.Shared": "3.9.0",
+          "Elsa.Studio.UIHints": "3.9.0",
+          "Elsa.Studio.Workflows.Core": "3.9.0",
+          "Elsa.Studio.Workflows.Designer": "3.9.0",
+          "Microsoft.AspNetCore.SignalR.Client": "10.0.3"
+        }
+      },
+      "Elsa.Studio.Workflows.Core": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "Yu//x6JZOacONLZdSCu90LOHH/na5G48sxpnO7wWbKyOy+fJxaVKkre5OJWgsauVSP0NmfzrEorB/cm4V19hWA==",
+        "dependencies": {
+          "Elsa.Studio.Core": "3.9.0",
+          "Elsa.Studio.Shared": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Workflows.Designer": {
+        "type": "Transitive",
+        "resolved": "3.9.0",
+        "contentHash": "TQKMAAp4MqwLiFHaVWUcjCxZwLD8UBfPPIk7JO9iLAvu9Dd80GWd09QbyoUdG4hXyJlUkAhtE0HC/5XYzKLECA==",
+        "dependencies": {
+          "Elsa.Studio.Core": "3.9.0",
+          "Elsa.Studio.Workflows.Core": "3.9.0"
+        }
+      },
+      "FluentValidation": {
+        "type": "Transitive",
+        "resolved": "12.1.1",
+        "contentHash": "EPpkIe1yh1a0OXyC100oOA8WMbZvqUu5plwhvYcb7oSELfyUZzfxV48BLhvs3kKo4NwG7MGLNgy1RJiYtT8Dpw=="
+      },
+      "Humanizer.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.10",
+        "contentHash": "yZIhtw8sYuvsONzQbZxWpR60tMWYHXoo0DL6nyOqSFiU5POjBTSEyWFpTQtJEZuy+oqiYTXKXY/Mjx7KnqIQFw=="
+      },
+      "Microsoft.ApplicationInsights": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "nWArUZTdU7iqZLycLKWe0TDms48KKGE6pONH2terYNa8REXiqixrMOkf1sk5DHGMaUTqONU2YkS4SAXBhLStgw=="
+      },
+      "Microsoft.ApplicationInsights.DependencyCollector": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "9YRdl9SNbTxd4AafJckyoJLr5gJdnvqFivjo+PY0lQTPEncPB+z3ZABG4iDfxN9HI1aLqyRINr1/7de9Wg8ZuQ==",
+        "dependencies": {
+          "Microsoft.ApplicationInsights": "2.23.0"
+        }
+      },
+      "Microsoft.ApplicationInsights.EventCounterCollector": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "gGt0JPw2dcSeIAIefyORJBdeMz8KgAFIktu8HV/NwkiGmLyw+YtifLm6B5gvGxO15AeMsGPbmvWEIvLfq88XPw==",
+        "dependencies": {
+          "Microsoft.ApplicationInsights": "2.23.0"
+        }
+      },
+      "Microsoft.ApplicationInsights.PerfCounterCollector": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "q9ApjZfBS9O8m3aQM2oVjsGBmlE8BCFywT7UR+8aqdNuz7HpoIxw4jHy0XOBergiFX/olrJF4OyPkGxc3H5JHg==",
+        "dependencies": {
+          "Microsoft.ApplicationInsights": "2.23.0",
+          "System.Diagnostics.PerformanceCounter": "6.0.0"
+        }
+      },
+      "Microsoft.ApplicationInsights.WindowsServer": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "2B8CGfnB/tribkQAqRBhMvJYJK5TkEPMG/BB0QrlxdwVGEufayNLMveXjkQCqld9arXd6wKR1ve2XmkA0+xXKQ==",
+        "dependencies": {
+          "Microsoft.ApplicationInsights": "2.23.0",
+          "Microsoft.ApplicationInsights.DependencyCollector": "2.23.0",
+          "Microsoft.ApplicationInsights.PerfCounterCollector": "2.23.0",
+          "Microsoft.ApplicationInsights.WindowsServer.TelemetryChannel": "2.23.0"
+        }
+      },
+      "Microsoft.ApplicationInsights.WindowsServer.TelemetryChannel": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "798Dudr4tkujslk1w+XcXOcCErmVsk+nhp+QCHLa3lcgi25vkAxBmzPUeQlRJVCNL/1f4x/YF+vQZ8RSuTXWCw==",
+        "dependencies": {
+          "Microsoft.ApplicationInsights": "2.23.0",
+          "System.IO.FileSystem.AccessControl": "4.7.0"
+        }
+      },
+      "Microsoft.AspNetCore.Components.CustomElements": {
+        "type": "Transitive",
+        "resolved": "10.0.3",
+        "contentHash": "YtDH4GVA5k4EOdmF0TkCdqYlE7CTmGf3POU3UHFL+Ng0qEowe3CNOmhcEK9tdpGT5TPxoQM7h19FZYLYsbsEJg=="
+      },
+      "Microsoft.AspNetCore.Http.Connections.Client": {
+        "type": "Transitive",
+        "resolved": "10.0.14",
+        "contentHash": "z5HhaD3m3nHcXY/nQi2j72a3KmM6lIvT0c9hdIm9nzvI1Zrv1GVpi+K6fySMFBouDw+2Ud8RRaqs+QCKYhvodA=="
+      },
+      "Microsoft.AspNetCore.SignalR.Client.Core": {
+        "type": "Transitive",
+        "resolved": "10.0.14",
+        "contentHash": "VqJeoJoI2LZrG3hic5p5nBo9FOdt8nwJswKVff+7Zl7L/Bo9YQ5vpuPzyQn3/a0y4eIP7KX7Gq3cb4cXYecbFA=="
+      },
+      "Microsoft.Extensions.Http.Polly": {
+        "type": "Transitive",
+        "resolved": "10.0.9",
+        "contentHash": "bwfSg08DwmF6sR3HMLBLklxfHSoIgQFTsBqY+omxbNqVDPtjoGiWqMcZ5r+gSXRNEaptsXdVeN3QwHAKPspB+w==",
+        "dependencies": {
+          "Polly": "7.2.4",
+          "Polly.Extensions.Http": "3.0.0"
+        }
+      },
+      "Microsoft.Extensions.Logging.ApplicationInsights": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "JLEabPz445i1yRB0hKZVzJJE35QatRIzWlrMOiBQXr9kBJod0jkpkrBf94ln6kXu+jlEGohnXtuXacPPhybJDw==",
+        "dependencies": {
+          "Microsoft.ApplicationInsights": "2.23.0"
+        }
+      },
+      "Microsoft.JSInterop.WebAssembly": {
+        "type": "Transitive",
+        "resolved": "10.0.14",
+        "contentHash": "wT8f5A9FJpTYem4X2O0DJJsw3Bdayy5X/64we6CYOYtw32khmerwXnmiVhmuLDDChq7cNWru8otHVY7XXWw1rg=="
+      },
+      "Microsoft.Win32.SystemEvents": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "hqTM5628jSsQiv+HGpiq3WKBl2c8v1KZfby2J6Pr7pEPlK9waPdgEO6b8A/+/xn/yZ9ulv8HuqK71ONy2tg67A=="
+      },
+      "MudBlazor": {
+        "type": "Transitive",
+        "resolved": "9.0.0",
+        "contentHash": "sXE0gH+yuJe4bkfz0EqFI9LV+9M0ofMoyVUIWohtx1ofXNhV5fsjl/3NBsTzjQsU5y4qdOyBGedybpT1zL5C5g=="
+      },
+      "MudBlazor.Translations": {
+        "type": "Transitive",
+        "resolved": "2.7.0",
+        "contentHash": "pTNhnU/v3+MI7+eaxBetV0g5DNFKANx3gbFpmyyWPzK2aG6UWrTgcEWrHfXkOQ4k0mOMTNwu9CBIssJAOKbBeQ==",
+        "dependencies": {
+          "MudBlazor": "8.0.0"
+        }
+      },
+      "Polly": {
+        "type": "Transitive",
+        "resolved": "8.6.6",
+        "contentHash": "czKHYJ6uGowPijuZt4kgF4njfGvWxVZ8mKBcrZ9iEtwDe9HKdF0ug6p6TwUG8EHuuufgbDU//rSBFebt5/0Fyw==",
+        "dependencies": {
+          "Polly.Core": "8.6.6"
+        }
+      },
+      "Polly.Core": {
+        "type": "Transitive",
+        "resolved": "8.6.6",
+        "contentHash": "lCBL9mmhF9TZxHG3beVRkyjlLohkIC464xIAq7J7Y59C+z42hmsdUaeCKl2SIAYertOUU5TeBXyQDLDQGIKePQ=="
+      },
+      "Polly.Extensions.Http": {
+        "type": "Transitive",
+        "resolved": "3.0.0",
+        "contentHash": "drrG+hB3pYFY7w1c3BD+lSGYvH2oIclH8GRSehgfyP5kjnFnHKQuuBhuHLv+PWyFuaTDyk/vfRpnxOzd11+J8g==",
+        "dependencies": {
+          "Polly": "7.1.0"
+        }
+      },
+      "Radzen.Blazor": {
+        "type": "Transitive",
+        "resolved": "9.0.5",
+        "contentHash": "R1nAloWv52/pFO3Yh4qV85pbZyW2Kjxf8LSiO/4bRt/OjIOI7ntQbG6T37aquvnODEFEum2v1Zdi+YPPPQF9Yw=="
+      },
+      "Refit": {
+        "type": "Transitive",
+        "resolved": "9.0.2",
+        "contentHash": "zLAfOh1iYE1bXFdnPjX5V6Nq8d4vBwxXaCovNNcAt9Fz3mfxAqHS3fckbBX4wetVgN1A6tIOzrDtPTN2c4FNrQ=="
+      },
+      "Refit.HttpClientFactory": {
+        "type": "Transitive",
+        "resolved": "9.0.2",
+        "contentHash": "lv9vBbPaOZ6PARmWLkB3v+wBqoBDiI5ROS5KTbJEAAXMVaPG5V+AdjNmU+8NFkztZzJRqujREqmY69w7afRhJA==",
+        "dependencies": {
+          "Refit": "9.0.2"
+        }
+      },
+      "ShortGuid": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "I/bXxaY4BDC0mUCJvF9ZlUfWsq3nRswv53gyNrxqg5SmOObDkggNl7v21tHHMQaPC3PW6xdMS1IHeGzFi2GuAQ=="
+      },
+      "System.Configuration.ConfigurationManager": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "7T+m0kDSlIPTHIkPMIu6m6tV6qsMqJpvQWW2jIc2qi7sn40qxFo0q+7mEQAhMPXZHMKnWrnv47ntGlM/ejvw3g==",
+        "dependencies": {
+          "System.Security.Cryptography.ProtectedData": "6.0.0",
+          "System.Security.Permissions": "6.0.0"
+        }
+      },
+      "System.Diagnostics.PerformanceCounter": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "gbeE5tNp/oB7O8kTTLh3wPPJCxpNOphXPTWVs1BsYuFOYapFijWuh0LYw1qnDo4gwDUYPXOmpTIhvtxisGsYOQ==",
+        "dependencies": {
+          "System.Configuration.ConfigurationManager": "6.0.0"
+        }
+      },
+      "System.Drawing.Common": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "NfuoKUiP2nUWwKZN6twGqXioIe1zVD0RIj2t976A+czLHr2nY454RwwXs6JU9Htc6mwqL6Dn/nEL3dpVf2jOhg==",
+        "dependencies": {
+          "Microsoft.Win32.SystemEvents": "6.0.0"
+        }
+      },
+      "System.IO.FileSystem.AccessControl": {
+        "type": "Transitive",
+        "resolved": "4.7.0",
+        "contentHash": "vMToiarpU81LR1/KZtnT7VDPvqAZfw9oOS5nY6pPP78nGYz3COLsQH3OfzbR+SjTgltd31R6KmKklz/zDpTmzw=="
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "rp1gMNEZpvx9vP0JW0oHLxlf8oSiQgtno77Y4PLUBjSiDYoD77Y8uXHr1Ea5XG4/pIKhqAdxZ8v8OTUtqo9PeQ=="
+      },
+      "System.Security.Permissions": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "T/uuc7AklkDoxmcJ7LGkyX1CcSviZuLCa4jg3PekfJ7SU0niF0IVTXwUiNVP9DSpzou2PpxJ+eNY2IfDM90ZCg==",
+        "dependencies": {
+          "System.Windows.Extensions": "6.0.0"
+        }
+      },
+      "System.Windows.Extensions": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "IXoJOXIqc39AIe+CIR7koBtRGMiCt/LPM3lI+PELtDIy9XdyeSrwXFdWV9dzJ2Awl0paLWUaknLxFQ5HpHZUog==",
+        "dependencies": {
+          "System.Drawing.Common": "6.0.0"
+        }
+      },
+      "ThrottleDebounce": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "6kdd65+HCrSbO80ELfyQJMs/My8tbpqoxS6VDfhQSdTq8y2kLjxpfxnVEeh3Av1Q+XDOxMv/rBXYsgQR3iQswA=="
+      },
+      "elsa.studio.blazorwasm.client": {
+        "type": "Project",
+        "dependencies": {
+          "Elsa.Api.Client": "[3.9.0, )",
+          "Elsa.Studio": "[3.9.0, )",
+          "Elsa.Studio.Agents": "[3.9.0, )",
+          "Elsa.Studio.Core.BlazorWasm": "[3.9.0, )",
+          "Elsa.Studio.Http.Webhooks": "[3.9.0, )",
+          "Elsa.Studio.Localization": "[3.9.0, )",
+          "Elsa.Studio.Localization.BlazorWasm": "[3.9.0, )",
+          "Elsa.Studio.Login.BlazorWasm": "[3.9.0, )",
+          "Elsa.Studio.WorkflowContexts": "[3.9.0, )",
+          "Elsa.Studio.Workflows.Dashboard": "[3.9.0, )",
+          "Microsoft.ApplicationInsights.AspNetCore": "[2.23.0, )",
+          "Microsoft.AspNetCore.Components.WebAssembly": "[10.0.14, )",
+          "Shared": "[1.0.0, )"
+        }
+      },
+      "shared": {
+        "type": "Project"
+      },
+      "Elsa.Api.Client": {
+        "type": "CentralTransitive",
+        "requested": "[3.9.0, )",
+        "resolved": "3.9.0",
+        "contentHash": "MYFoPSs9YaaYZXwyRJviNRBxoCjiCT79J1ismiywZuQwbeiQoytFdlLbLDA5ZK/0FBGskMF45SDa3daX1ex8/g==",
+        "dependencies": {
+          "Humanizer.Core": "3.0.10",
+          "Microsoft.Extensions.Http.Polly": "10.0.9",
+          "Polly": "8.6.6",
+          "Polly.Extensions.Http": "3.0.0",
+          "Refit": "9.0.2",
+          "Refit.HttpClientFactory": "9.0.2"
+        }
+      },
+      "Elsa.Studio": {
+        "type": "CentralTransitive",
+        "requested": "[3.9.0, )",
+        "resolved": "3.9.0",
+        "contentHash": "qefl9/9M+DfmGtth7EcNjUJxOx1QSXf/DHmfuoxHBM1XZr5J1vf1T/hsUaURcwqXKtX2OC9nSEFsVgtVDqEjIg==",
+        "dependencies": {
+          "Elsa.Studio.AI": "3.9.0",
+          "Elsa.Studio.Authentication.Themes": "3.9.0",
+          "Elsa.Studio.Authentication.UI": "3.9.0",
+          "Elsa.Studio.Dashboard": "3.9.0",
+          "Elsa.Studio.Diagnostics.ConsoleLogs": "3.9.0",
+          "Elsa.Studio.Diagnostics.ConsoleLogs.Dashboard": "3.9.0",
+          "Elsa.Studio.Diagnostics.OpenTelemetry": "3.9.0",
+          "Elsa.Studio.Diagnostics.OpenTelemetry.Dashboard": "3.9.0",
+          "Elsa.Studio.Diagnostics.StructuredLogs": "3.9.0",
+          "Elsa.Studio.Diagnostics.StructuredLogs.Dashboard": "3.9.0",
+          "Elsa.Studio.Secrets": "3.9.0",
+          "Elsa.Studio.Security": "3.9.0",
+          "Elsa.Studio.Settings": "3.9.0",
+          "Elsa.Studio.Shell": "3.9.0",
+          "Elsa.Studio.UserTasks": "3.9.0",
+          "Elsa.Studio.Workflows": "3.9.0",
+          "Elsa.Studio.Workflows.Dashboard": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Agents": {
+        "type": "CentralTransitive",
+        "requested": "[3.9.0, )",
+        "resolved": "3.9.0",
+        "contentHash": "msNFCHdisCeXvmT8pWlt5Bfqnub2hqiKlYFZPubSYc1vl2gBLqw9muiuqqY1EC9CHz5afMOx33fScsoPuPWwkg==",
+        "dependencies": {
+          "Blazored.FluentValidation": "2.2.0",
+          "Elsa.Agents.Models": "3.9.0",
+          "Elsa.Studio.Workflows": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Core": {
+        "type": "CentralTransitive",
+        "requested": "[3.9.0, )",
+        "resolved": "3.9.0",
+        "contentHash": "MpRsVcIYZhyi9ZOIxlFtPctNqVTiMFY8Y+NaFx3FaoH4r2qPNqrInxVJaDORd8wDtvPvHA3abYP/cmstOXxG7g==",
+        "dependencies": {
+          "Blazilla": "2.3.0",
+          "Blazored.LocalStorage": "4.5.0",
+          "CodeBeam.MudBlazor.Extensions": "9.1.0",
+          "Elsa.Api.Client": "3.9.0",
+          "FluentValidation": "12.1.1",
+          "Microsoft.AspNetCore.Components.CustomElements": "10.0.3",
+          "MudBlazor": "9.0.0",
+          "Radzen.Blazor": "9.0.5",
+          "ShortGuid": "2.0.1",
+          "ThrottleDebounce": "2.0.1"
+        }
+      },
+      "Elsa.Studio.Core.BlazorWasm": {
+        "type": "CentralTransitive",
+        "requested": "[3.9.0, )",
+        "resolved": "3.9.0",
+        "contentHash": "Bh3DQ9G3xTXpZ9RZPG/37ay4lWgZl7RQMDisvdKD117oDU5Z2KuVN/iKX94FdyrD0GkkhmMB5/OydWLYVOf3bA==",
+        "dependencies": {
+          "Blazored.LocalStorage": "4.5.0",
+          "Elsa.Studio.Core": "3.9.0",
+          "Elsa.Studio.Shared": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Http.Webhooks": {
+        "type": "CentralTransitive",
+        "requested": "[3.9.0, )",
+        "resolved": "3.9.0",
+        "contentHash": "8Cbg0YKj13Qu7hrdm6aGxBfaXJrddsyqt7LKYJm2nf3NP5lvtHAdJ35MX1444CoZbxCguEDcf72Ot7n2VTOSmQ==",
+        "dependencies": {
+          "Elsa.Studio.Shared": "3.9.0",
+          "Elsa.Studio.Workflows": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Localization": {
+        "type": "CentralTransitive",
+        "requested": "[3.9.0, )",
+        "resolved": "3.9.0",
+        "contentHash": "uqPwJthFgNE7R+RvtleYUTRd4WnYnjy/35U0R3LwkXahoERLEC5DKbjW8BpNFGfyWkYc76GBwFxplRoPsFUFsg==",
+        "dependencies": {
+          "Elsa.Studio.Core": "3.9.0",
+          "Elsa.Studio.Shared": "3.9.0",
+          "MudBlazor.Translations": "2.7.0"
+        }
+      },
+      "Elsa.Studio.Localization.BlazorWasm": {
+        "type": "CentralTransitive",
+        "requested": "[3.9.0, )",
+        "resolved": "3.9.0",
+        "contentHash": "qGYSq+rhPcJ3fvPp2uw1zCAq9TTcGQbKMfrFJ1LEGqwdieS4i2jiLVN7hGOmfPz+fzNd4iTx+D0h57Rd97CusA==",
+        "dependencies": {
+          "Elsa.Studio.Localization": "3.9.0",
+          "Microsoft.AspNetCore.Components.WebAssembly": "10.0.3"
+        }
+      },
+      "Elsa.Studio.Login.BlazorWasm": {
+        "type": "CentralTransitive",
+        "requested": "[3.9.0, )",
+        "resolved": "3.9.0",
+        "contentHash": "BcdhcArc8RTpQWz1FjxDRk9TY2HW4pxKPfjjjEVxSMp/rer4rngMpdHnUJ6PeozrXsMYtcluhCKldAr9fx6n5g==",
+        "dependencies": {
+          "Elsa.Studio.Login": "3.9.0"
+        }
+      },
+      "Elsa.Studio.WorkflowContexts": {
+        "type": "CentralTransitive",
+        "requested": "[3.9.0, )",
+        "resolved": "3.9.0",
+        "contentHash": "k22ng344UepOTApB2M/nzFab++cQXvelS74dZy5/qOhBFaxFroTawR+lu88CA22w7+n+KnS5ZH84/IAito0sHQ==",
+        "dependencies": {
+          "Blazored.FluentValidation": "2.2.0",
+          "Elsa.Studio.Workflows": "3.9.0"
+        }
+      },
+      "Elsa.Studio.Workflows.Dashboard": {
+        "type": "CentralTransitive",
+        "requested": "[3.9.0, )",
+        "resolved": "3.9.0",
+        "contentHash": "lMqGgn7YDqecYxFOjAvnbuAte0eDBsFeqVAjf9zrawubYmB36nK/1oeT6J2Z4y1KljSbNXHCYJONcGrs9NKLhA==",
+        "dependencies": {
+          "Elsa.Studio.Dashboard": "3.9.0",
+          "Elsa.Studio.Workflows": "3.9.0"
+        }
+      },
+      "Microsoft.ApplicationInsights.AspNetCore": {
+        "type": "CentralTransitive",
+        "requested": "[2.23.0, )",
+        "resolved": "2.23.0",
+        "contentHash": "we/RsIn0Mwf/4ZNGXZixJ0lVD3pqjx2yVeKfqJybgYY/Lib8nnf+8YGJp+ULN3kOk39I0pI/7ZnF9LFy6hS3lw==",
+        "dependencies": {
+          "Microsoft.ApplicationInsights": "2.23.0",
+          "Microsoft.ApplicationInsights.DependencyCollector": "2.23.0",
+          "Microsoft.ApplicationInsights.EventCounterCollector": "2.23.0",
+          "Microsoft.ApplicationInsights.PerfCounterCollector": "2.23.0",
+          "Microsoft.ApplicationInsights.WindowsServer": "2.23.0",
+          "Microsoft.ApplicationInsights.WindowsServer.TelemetryChannel": "2.23.0",
+          "Microsoft.Extensions.Logging.ApplicationInsights": "2.23.0"
+        }
+      },
+      "Microsoft.AspNetCore.Components.WebAssembly": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.14, )",
+        "resolved": "10.0.14",
+        "contentHash": "svUQtruowkcELtgxYn290TjYJD0Ud7t1rIVHsb/7MCe5D7a+kWUTNSReHD8K4EFm6Ujr88D3dSsReuznh0je7A==",
+        "dependencies": {
+          "Microsoft.JSInterop.WebAssembly": "10.0.14"
+        }
+      },
+      "Microsoft.AspNetCore.SignalR.Client": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.14, )",
+        "resolved": "10.0.14",
+        "contentHash": "AdKnYJ7U+GYJfbL5siSN17lzA3mMC44rAK+UXq3qN7u0GB+0s327GihUN7PS8UvFxyo7MnTME5PtPQV6ZRQDHA==",
+        "dependencies": {
+          "Microsoft.AspNetCore.Http.Connections.Client": "10.0.14",
+          "Microsoft.AspNetCore.SignalR.Client.Core": "10.0.14"
+        }
+      }
+    }
+  }
+}

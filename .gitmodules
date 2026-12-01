@@ -1,0 +1,200 @@
+[submodule "tests/oss-corpus/repos/jellyfin"]
+	path = tests/oss-corpus/repos/jellyfin
+	url = https://github.com/jellyfin/jellyfin.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/semantic-kernel"]
+	path = tests/oss-corpus/repos/semantic-kernel
+	url = https://github.com/microsoft/semantic-kernel.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/ilspy"]
+	path = tests/oss-corpus/repos/ilspy
+	url = https://github.com/icsharpcode/ILSpy.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/lean"]
+	path = tests/oss-corpus/repos/lean
+	url = https://github.com/QuantConnect/Lean.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/jasontaylordev-cleanarchitecture"]
+	path = tests/oss-corpus/repos/jasontaylordev-cleanarchitecture
+	url = https://github.com/jasontaylordev/CleanArchitecture.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/ardalis-cleanarchitecture"]
+	path = tests/oss-corpus/repos/ardalis-cleanarchitecture
+	url = https://github.com/ardalis/CleanArchitecture.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/dapper"]
+	path = tests/oss-corpus/repos/dapper
+	url = https://github.com/DapperLib/Dapper.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/sonarr"]
+	path = tests/oss-corpus/repos/sonarr
+	url = https://github.com/Sonarr/Sonarr.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/openra"]
+	path = tests/oss-corpus/repos/openra
+	url = https://github.com/OpenRA/OpenRA.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/jackett"]
+	path = tests/oss-corpus/repos/jackett
+	url = https://github.com/Jackett/Jackett.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/radarr"]
+	path = tests/oss-corpus/repos/radarr
+	url = https://github.com/Radarr/Radarr.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/abp"]
+	path = tests/oss-corpus/repos/abp
+	url = https://github.com/abpframework/abp.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/polly"]
+	path = tests/oss-corpus/repos/polly
+	url = https://github.com/App-vNext/Polly.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/questpdf"]
+	path = tests/oss-corpus/repos/questpdf
+	url = https://github.com/QuestPDF/QuestPDF.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/modular-monolith-with-ddd"]
+	path = tests/oss-corpus/repos/modular-monolith-with-ddd
+	url = https://github.com/kgrzybek/modular-monolith-with-ddd.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/archisteamfarm"]
+	path = tests/oss-corpus/repos/archisteamfarm
+	url = https://github.com/JustArchiNET/ArchiSteamFarm.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/discordchatexporter"]
+	path = tests/oss-corpus/repos/discordchatexporter
+	url = https://github.com/Tyrrrz/DiscordChatExporter.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/kavita"]
+	path = tests/oss-corpus/repos/kavita
+	url = https://github.com/Kareadita/Kavita.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/garnet"]
+	path = tests/oss-corpus/repos/garnet
+	url = https://github.com/microsoft/garnet.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/mediatr"]
+	path = tests/oss-corpus/repos/mediatr
+	url = https://github.com/LuckyPennySoftware/MediatR.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/spectre-console"]
+	path = tests/oss-corpus/repos/spectre-console
+	url = https://github.com/spectreconsole/spectre.console.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/benchmarkdotnet"]
+	path = tests/oss-corpus/repos/benchmarkdotnet
+	url = https://github.com/dotnet/BenchmarkDotNet.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/newtonsoft-json"]
+	path = tests/oss-corpus/repos/newtonsoft-json
+	url = https://github.com/JamesNK/Newtonsoft.Json.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/eshop"]
+	path = tests/oss-corpus/repos/eshop
+	url = https://github.com/dotnet/eShop.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/orleans"]
+	path = tests/oss-corpus/repos/orleans
+	url = https://github.com/dotnet/orleans.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/mudblazor"]
+	path = tests/oss-corpus/repos/mudblazor
+	url = https://github.com/MudBlazor/MudBlazor.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/nopcommerce"]
+	path = tests/oss-corpus/repos/nopcommerce
+	url = https://github.com/nopSolutions/nopCommerce.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/automapper"]
+	path = tests/oss-corpus/repos/automapper
+	url = https://github.com/LuckyPennySoftware/AutoMapper.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/hangfire"]
+	path = tests/oss-corpus/repos/hangfire
+	url = https://github.com/HangfireIO/Hangfire.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/restsharp"]
+	path = tests/oss-corpus/repos/restsharp
+	url = https://github.com/restsharp/RestSharp.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/fluentvalidation"]
+	path = tests/oss-corpus/repos/fluentvalidation
+	url = https://github.com/FluentValidation/FluentValidation.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/bogus"]
+	path = tests/oss-corpus/repos/bogus
+	url = https://github.com/bchavez/Bogus.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/refit"]
+	path = tests/oss-corpus/repos/refit
+	url = https://github.com/reactiveui/refit.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/litedb"]
+	path = tests/oss-corpus/repos/litedb
+	url = https://github.com/litedb-org/LiteDB.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/n-m3u8dl-re"]
+	path = tests/oss-corpus/repos/n-m3u8dl-re
+	url = https://github.com/nilaoda/N_m3u8DL-RE.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/ocelot"]
+	path = tests/oss-corpus/repos/ocelot
+	url = https://github.com/ThreeMammals/Ocelot.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/serilog"]
+	path = tests/oss-corpus/repos/serilog
+	url = https://github.com/serilog/serilog.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/elsa-core"]
+	path = tests/oss-corpus/repos/elsa-core
+	url = https://github.com/elsa-workflows/elsa-core.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/btcpayserver"]
+	path = tests/oss-corpus/repos/btcpayserver
+	url = https://github.com/btcpayserver/btcpayserver.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/masstransit"]
+	path = tests/oss-corpus/repos/masstransit
+	url = https://github.com/MassTransit/MassTransit.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/nswag"]
+	path = tests/oss-corpus/repos/nswag
+	url = https://github.com/RicoSuter/NSwag.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/prowlarr"]
+	path = tests/oss-corpus/repos/prowlarr
+	url = https://github.com/Prowlarr/Prowlarr.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/reactive"]
+	path = tests/oss-corpus/repos/reactive
+	url = https://github.com/dotnet/reactive.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/cap"]
+	path = tests/oss-corpus/repos/cap
+	url = https://github.com/dotnetcore/CAP.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/quartznet"]
+	path = tests/oss-corpus/repos/quartznet
+	url = https://github.com/quartznet/quartznet.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/language-ext"]
+	path = tests/oss-corpus/repos/language-ext
+	url = https://github.com/louthy/language-ext.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/messagepack"]
+	path = tests/oss-corpus/repos/messagepack
+	url = https://github.com/MessagePack-CSharp/MessagePack-CSharp.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/faster"]
+	path = tests/oss-corpus/repos/faster
+	url = https://github.com/microsoft/FASTER.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/actions-runner"]
+	path = tests/oss-corpus/repos/actions-runner
+	url = https://github.com/actions/runner.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/stateless"]
+	path = tests/oss-corpus/repos/stateless
+	url = https://github.com/dotnet-state-machine/stateless.git
+	shallow = true

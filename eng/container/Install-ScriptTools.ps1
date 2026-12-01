@@ -13,12 +13,27 @@ $temporaryRoot = Join-Path ([IO.Path]::GetTempPath()) ('sharpproof-script-tools-
 [void][IO.Directory]::CreateDirectory($temporaryRoot)
 $binaryRoot = Join-Path $DestinationRoot 'bin'
 [void][IO.Directory]::CreateDirectory($binaryRoot)
+function Save-ToolArchive([string]$Uri, [string]$Destination) {
+    # Tool hosts can return transient gateway errors during image builds. Each attempt is a new
+    # request. Invoke-WebRequest's own -MaximumRetryCount resends one request message, which fails
+    # on the retry with "The request message was already sent".
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            Invoke-WebRequest -Uri $Uri -OutFile $Destination -ConnectionTimeoutSeconds 30 -OperationTimeoutSeconds 300
+            return
+        }
+        catch {
+            if ($attempt -ge 4) { throw }
+            Start-Sleep -Seconds 5
+        }
+    }
+}
+
 try {
     foreach ($name in @('psscriptAnalyzer', 'shellcheck', 'shfmt')) {
         $tool = $tools.$name
         $download = Join-Path $temporaryRoot $name
-        # Tool hosts can return transient gateway errors during image builds.
-        Invoke-WebRequest -Uri $tool.url -OutFile $download -MaximumRetryCount 3 -RetryIntervalSec 5 -ConnectionTimeoutSeconds 30 -OperationTimeoutSeconds 300
+        Save-ToolArchive -Uri $tool.url -Destination $download
         if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ine $tool.sha256) {
             throw "Downloaded $name does not match its pinned SHA256."
         }

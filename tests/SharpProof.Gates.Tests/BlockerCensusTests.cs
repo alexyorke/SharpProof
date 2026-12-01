@@ -141,6 +141,16 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    // An abstract declaration has no body. The census names it as such instead of as a callable
+    // shape the analyzer lacks, so the label does not suggest a lowering gap.
+    [Test]
+    public void BodylessDeclarationIsNamedAsSuch()
+    {
+        var (compilation, declaration) = Compile("public abstract class C { public abstract void M(); }");
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Does.Contain("ContractBinding: UnsupportedTarget: declaration has no body"), string.Join(" ; ", labels));
+    }
+
     // Conversions out of floating point and arithmetic still abstain.
     [TestCase("public static int M(double x) { return checked((int)x); }")]
     [TestCase("public static decimal M(decimal x) { return x + 1m; }")]
