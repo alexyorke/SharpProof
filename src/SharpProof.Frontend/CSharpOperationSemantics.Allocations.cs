@@ -404,6 +404,33 @@ internal static partial class CSharpOperationSemantics
                 target is { Instance.Type.IsReferenceType: true, Method: { IsStatic: false, IsVirtual: false, IsOverride: false, IsAbstract: false } });
     }
 
+    // An implicit static method-group conversion may reuse a compiler cache.
+    // Keep this first admission to closed, nongeneric source bindings; the
+    // caller certifies the source body and its type initialization.
+    internal static bool IsImplicitStaticDelegateCreation(IDelegateCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is
+        {
+            IsImplicit: true,
+            Type: INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType,
+            Target: IMethodReferenceOperation { Instance: null } target
+        } && target.Method.IsStatic && !target.Method.IsAbstract && !target.Method.IsVirtual && !target.Method.IsExtern &&
+            target.Method.MethodKind == MethodKind.Ordinary && target.Method.Arity == 0 &&
+            target.Method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
+            !HasGenericContainer(delegateType) && !HasGenericContainer(target.Method.ContainingType);
+
+        static bool HasGenericContainer(INamedTypeSymbol type)
+        {
+            for (var current = type; current != null; current = current.ContainingType)
+            {
+                if (current.IsGenericType)
+                { return true; }
+            }
+            return false;
+        }
+    }
+
     internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrTerm? mayCheckNull = null)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));

@@ -1,0 +1,42 @@
+using NUnit.Framework;
+using SharpProof.Worker.Protocol;
+
+namespace SharpProof.Worker.Test;
+
+[TestFixture]
+public sealed class ImplicitStaticMethodGroupTests
+{
+    [TestCase("[DoesNotThrow] public static System.Action M() => Throws;")]
+    [TestCase("[EnforcePure] public static System.Action M() => Writes;")]
+    public async Task ConversionDoesNotRunTheMethodBody(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow] public static void M() { System.Action a = Throws; a(); }")]
+    [TestCase("[EnforcePure] public static void M() { System.Action a = Writes; a(); }")]
+    [TestCase("[ZeroAllocations] public static System.Action M() => Writes;")]
+    [TestCase("[DoesNotThrow] public static System.Action M() => Dangerous.Callback;")]
+    public async Task InvocationAllocationAndTypeInitializationAreNotAssumedSafe(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        const string types = "using SharpProof.Attributes; public static class Dangerous { " +
+            "static Dangerous() { throw new System.Exception(); } public static void Callback() { } } " +
+            "public static class C { static int field; static void Throws() { throw new System.Exception(); } " +
+            "static void Writes() { field++; } ";
+        using var project = new ShadowTestProject(types + member + " }");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
+            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+}

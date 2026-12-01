@@ -167,11 +167,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         if (captures && !CSharpOperationSemantics.DelegateValueIsErased(creation, _context.Compilation))
         { return AllocateValue(operation, block); }
-        var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, "anonymous-function");
+        return LowerPossiblyCachedDelegate(operation, creation, "anonymous-function", block);
+    }
+
+    // A cached delegate can be reused, newly allocated, or omitted when its
+    // value is unused. Do not infer its identity or a definite allocation.
+    private TotalBodyValue LowerPossiblyCachedDelegate(IOperation operation, IDelegateCreationOperation creation, string description, IrBlockId block)
+    {
+        var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, description);
         if (!ShadowCallSkeleton)
         {
             var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-                "opaque-call:anonymous-function", _factory.BooleanType, true);
+                "opaque-call:" + description, _factory.BooleanType, true);
             _builder!.Call(block, site, null, member, null);
         }
         var value = _context.Temporary(_context.Type(creation.Type));
