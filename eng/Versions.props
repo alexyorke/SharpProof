@@ -41,6 +41,7 @@
     <NuGetConfigurationVersion>6.14.0</NuGetConfigurationVersion>
     <SystemCollectionsImmutableVersion>9.0.18</SystemCollectionsImmutableVersion>
     <SystemCompositionAttributedModelVersion>9.0.0</SystemCompositionAttributedModelVersion>
+    <SystemRuntimeAuditFixtureVersion>4.3.0</SystemRuntimeAuditFixtureVersion>
     <SystemTextJsonVersion>10.0.10</SystemTextJsonVersion>
   </PropertyGroup>
   <Target Name="ValidateSharpProofReleaseContext" BeforeTargets="PrepareForBuild;Pack">
