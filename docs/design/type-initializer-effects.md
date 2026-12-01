@@ -6,8 +6,8 @@
 
 Two sole-blocker families in the audit's current pass:
 
-- `UnsupportedOperationKind: call source class static [type-initializer]` (4,163) and `... instance [type-initializer]` (2,885): a call into a type whose static initializer the analyzer does not admit.
-- `UnsupportedOperationKind: field source class static` (6,599): a static field read of a type whose initializer runs first.
+- `UnsupportedOperationKind: call source class static [type-initializer]` (4,163) and `... instance [type-initializer]` (2,885): a refused call into a type with initializer syntax. The suffix alone does not identify the cause of the refusal.
+- `UnsupportedOperationKind: field source class static` (6,599): a refused static field read; the label alone does not identify why it was refused.
 
 ## What the code already does
 
@@ -15,21 +15,35 @@ Two sole-blocker families in the audit's current pass:
 - `TotalSourceCallSession.HasNoTypeInitialization` (lines 723-749) already admits a callee whose type is `None` or `FreshValues`, and it records allocation through `_allocatingInitialization`. So a call to a `FreshValues` type is not refused at the call site.
 - `CSharpOperationSemantics.IsSupportedFieldRead` (`CSharpOperationSemantics.Fields.cs`, lines 216-222) admits a static read only when the containing type has no explicit static constructor. `IsStaticFieldReadAfterInitialization` covers the read of a type with an initializer, and it needs the caller to admit that initializer.
 
-Consequence: a remaining `[type-initializer]` label means one of two things. Either the initializer classified as `Effectful`, or the work budget (`Spend()`) ran out. The label does not say which, and the census cannot tell them apart today.
+The census adds `[type-initializer]` when `HasTypeInitializer` finds initializer syntax on the callee's type; it does not observe the reason the source-call session declined the call. A `None` or `FreshValues` initializer can therefore have this suffix when some other call restriction caused the refusal. The initializer classifier also returns `Effectful` for work exhaustion, so that result alone does not distinguish a real effect from an analysis limit. Both distinctions require instrumentation at the actual decision points.
 
 ## Why this matters before any code
 
-The current label lumps together genuinely effectful initializers, which must stay refused, and initializers the classifier could not evaluate, which might be admissible with a better model. Only the second group is a fix. Changing classification without knowing the split risks admitting an effectful initializer, which would be unsound.
+The current label can include other call refusals as well as genuinely effectful initializers and initializers the classifier could not evaluate. Classifier limitations may be fixable; actual effects must stay refused. Changing classification without identifying the cause risks admitting an effectful initializer, which would be unsound.
 
-## Measurement plan (E5)
+## Measurement (E5)
 
-1. Add a census-only record of the `InitializationEffect` result and its first reason (the first disqualifying construct the classifier found) for every type a `[type-initializer]` label names. Record budget exhaustion separately.
-2. Run the gate over the corpus and group the reasons. Expected groups: calls to framework APIs outside the admitted set; object construction through unadmitted constructors; reads of statics of effectful types; budget exhaustion.
-3. Decide per group. A group is a fix only if its reason is a construct the initializer model already handles in principle but classifies as `Effectful` by mistake, or a budget artifact. A group that is genuinely effectful (I/O, a call that observes or mutates global state) stays refused and is reported as a scope limit.
+A temporary probe recorded actual initializer-related rejections in the source-call session and associated them with census labels by the callee's original symbol. A separate classifier replay checked whether its depth or work limit was observed, and the source-call session recorded its own work limit. It did not record the classifier's first disqualifying construct. Associations are at method and symbol level, not individual call sites. One row can contain both a matched rejection and an unmatched call to the same callee.
+
+The probe ran over all 50 baseline dumps: 2,572 project entries, 468,975 method entries, 216,649 exact, and 729 audit compilation errors. It had two timeouts, versus one in the baseline; the extra timing-dependent timeout is a limitation when comparing individual rows. The baseline included the uncommitted contract-validator experiment, while this probe used the original strict validator.
+
+| Observation | Any initializer-suffixed label | Static sole blocker | Instance sole blocker |
+| --- | ---: | ---: | ---: |
+| Method entries | 23,652 | 4,163 | 2,885 |
+| Matched classifier refusal | 16,177 | 4,009 | 2,760 |
+| No matched initializer rejection | 8,267 | 163 | 136 |
+| Classifier limit observed | 8 | 5 | 0 |
+
+The columns are method-entry counts, including target-framework entries. Sole blockers are counted after removing the probe suffix and deduplicating labels. The first two observations overlap on 800, 14, and 11 entries respectively; a limit observation does not prove the limit was the only reason for refusal. No source-call-session limit was observed among these rows. A classifier refusal means the classifier returned its conservative `Effectful` result without a limit observed on the replay; it does **not** prove that the initializer has an actual effect. The result also covers unsupported constructs.
+
+## Remaining investigation
+
+1. Record the first disqualifying construct in classifier refusals and distinguish actual effects from unsupported constructs. Calls to framework APIs, unadmitted constructors, and static reads are possible groups, not established frequencies.
+2. Decide per group. A group is a fix only if its reason is a construct the initializer model already handles in principle but classifies as `Effectful` by mistake, or a demonstrated budget artifact. A genuinely effectful initializer (I/O, a call that observes or mutates global state) stays refused and is reported as a scope limit.
 
 ## Candidate fixes (after E5)
 
-- **Budget:** if most `[type-initializer]` rows are budget exhaustion, raise or restructure the budget. The budget is a documented analysis limit, so this needs a stated reason.
+- **Budget:** the probe observed a classifier limit on eight suffixed entries, not most of them. Investigate those cases before proposing a budget change; a limit observation does not prove it was the sole cause.
 - **Admission gaps:** if the dominant reason is a framework call the initializer model could admit (with an explicit allow-list entry and a test), add it to `IsCallbackFreeCollectionCreation` or `FrameworkInitializerValue`.
 - **Static reads:** `IsStaticFieldReadAfterInitialization` can admit a read once the initializer is admitted at the caller, so the field-read rows follow the same classification. No separate model is needed.
 
