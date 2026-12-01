@@ -405,7 +405,7 @@ internal static partial class CSharpOperationSemantics
     }
 
     // An implicit static method-group conversion may reuse a compiler cache.
-    // Keep this first admission to closed, nongeneric source bindings; the
+    // Keep the source binding nongeneric and the delegate type closed; the
     // caller certifies the source body and its type initialization.
     internal static bool IsImplicitStaticDelegateCreation(IDelegateCreationOperation creation)
     {
@@ -415,21 +415,11 @@ internal static partial class CSharpOperationSemantics
             IsImplicit: true,
             Type: INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType,
             Target: IMethodReferenceOperation { Instance: null } target
-        } && HasSafeDelegateConstruction(delegateType) && target.Method.IsStatic && !target.Method.IsExtensionMethod &&
+        } && HasSafeDelegateConstruction(delegateType) && !HasOpenType(delegateType) && target.Method.IsStatic && !target.Method.IsExtensionMethod &&
             !target.Method.IsAbstract && !target.Method.IsVirtual && !target.Method.IsExtern &&
             target.Method.MethodKind == MethodKind.Ordinary && target.Method.Arity == 0 &&
             target.Method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
-            !HasGenericContainer(delegateType) && !HasGenericContainer(target.Method.ContainingType);
-
-        static bool HasGenericContainer(INamedTypeSymbol type)
-        {
-            for (var current = type; current != null; current = current.ContainingType)
-            {
-                if (current.IsGenericType)
-                { return true; }
-            }
-            return false;
-        }
+            !HasGenericContainer(target.Method.ContainingType);
     }
 
     internal static bool IsImplicitInstanceDelegateCreation(IDelegateCreationOperation creation)
@@ -447,28 +437,28 @@ internal static partial class CSharpOperationSemantics
             !HasGenericContainer(target.Method.ContainingType) &&
             !target.Method.ReturnsByRef && !target.Method.ReturnsByRefReadonly &&
             target.Method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
+    }
 
-        static bool HasOpenType(ITypeSymbol type)
+    private static bool HasOpenType(ITypeSymbol type)
+    {
+        return type switch
         {
-            return type switch
-            {
-                ITypeParameterSymbol => true,
-                IArrayTypeSymbol array => HasOpenType(array.ElementType),
-                INamedTypeSymbol named => named.IsUnboundGenericType || named.TypeArguments.Any(HasOpenType) ||
-                    named.ContainingType != null && HasOpenType(named.ContainingType),
-                _ => false
-            };
-        }
+            ITypeParameterSymbol => true,
+            IArrayTypeSymbol array => HasOpenType(array.ElementType),
+            INamedTypeSymbol named => named.IsUnboundGenericType || named.TypeArguments.Any(HasOpenType) ||
+                named.ContainingType != null && HasOpenType(named.ContainingType),
+            _ => false
+        };
+    }
 
-        static bool HasGenericContainer(INamedTypeSymbol type)
+    private static bool HasGenericContainer(INamedTypeSymbol type)
+    {
+        for (var current = type; current != null; current = current.ContainingType)
         {
-            for (var current = type; current != null; current = current.ContainingType)
-            {
-                if (current.IsGenericType)
-                { return true; }
-            }
-            return false;
+            if (current.IsGenericType)
+            { return true; }
         }
+        return false;
     }
 
     // Roslyn does not surface all nonconforming delegate members as symbols.

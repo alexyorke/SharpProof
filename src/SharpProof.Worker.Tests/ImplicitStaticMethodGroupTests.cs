@@ -8,6 +8,8 @@ public sealed class ImplicitStaticMethodGroupTests
 {
     [TestCase("[DoesNotThrow] public static System.Action M() => Throws;")]
     [TestCase("[EnforcePure] public static System.Action M() => Writes;")]
+    [TestCase("[DoesNotThrow] public static System.Func<int> M() => ThrowsInt;")]
+    [TestCase("[EnforcePure] public static System.Func<int> M() => WritesInt;")]
     public async Task ConversionDoesNotRunTheMethodBody(string member)
     {
         var result = await ResultAsync(member);
@@ -18,6 +20,10 @@ public sealed class ImplicitStaticMethodGroupTests
     [TestCase("[EnforcePure] public static void M() { System.Action a = Writes; a(); }")]
     [TestCase("[ZeroAllocations] public static System.Action M() => Writes;")]
     [TestCase("[DoesNotThrow] public static System.Action M() => Dangerous.Callback;")]
+    [TestCase("[DoesNotThrow] public static int M() { System.Func<int> f = ThrowsInt; return f(); }")]
+    [TestCase("[EnforcePure] public static int M() { System.Func<int> f = WritesInt; return f(); }")]
+    [TestCase("[ZeroAllocations] public static System.Func<int> M() => WritesInt;")]
+    [TestCase("[DoesNotThrow] public static System.Func<int> M() => Dangerous.Compute;")]
     public async Task InvocationAllocationAndTypeInitializationAreNotAssumedSafe(string member)
     {
         var result = await ResultAsync(member);
@@ -28,9 +34,10 @@ public sealed class ImplicitStaticMethodGroupTests
     {
         System.ArgumentNullException.ThrowIfNull(member);
         const string types = "using SharpProof.Attributes; public static class Dangerous { " +
-            "static Dangerous() { throw new System.Exception(); } public static void Callback() { } } " +
+            "static Dangerous() { throw new System.Exception(); } public static void Callback() { } public static int Compute() => 42; } " +
             "public static class C { static int field; static void Throws() { throw new System.Exception(); } " +
-            "static void Writes() { field++; } ";
+            "static void Writes() { field++; } static int ThrowsInt() => throw new System.Exception(); " +
+            "static int WritesInt() => field++; ";
         using var project = new ShadowTestProject(types + member + " }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

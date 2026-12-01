@@ -14,19 +14,26 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class DelegateInitializerMetadataTests
 {
-    [TestCase(false, false, false, true)]
-    [TestCase(true, false, false, false)]
-    [TestCase(false, true, false, false)]
-    [TestCase(false, false, true, true)]
-    [TestCase(true, false, true, false)]
-    [TestCase(false, true, true, false)]
-    public void MethodGroupRequiresReviewedDelegateMetadata(bool hasInitializer, bool managedConstructor, bool instance, bool admitted)
+    [TestCase(false, false, false, false, true)]
+    [TestCase(true, false, false, false, false)]
+    [TestCase(false, true, false, false, false)]
+    [TestCase(false, false, true, false, true)]
+    [TestCase(true, false, true, false, false)]
+    [TestCase(false, true, true, false, false)]
+    [TestCase(false, false, false, true, true)]
+    [TestCase(true, false, false, true, false)]
+    [TestCase(false, true, false, true, false)]
+    [TestCase(false, false, true, true, true)]
+    [TestCase(true, false, true, true, false)]
+    [TestCase(false, true, true, true, false)]
+    public void MethodGroupRequiresReviewedDelegateMetadata(bool hasInitializer, bool managedConstructor, bool instance, bool generic, bool admitted)
     {
+        var delegateName = generic ? "ExternalDelegate<int>" : "ExternalDelegate";
         var source = instance
-            ? "public sealed class Receiver { public void Callback() { } } public static class Subject { public static ExternalDelegate Target(Receiver receiver) => receiver.Callback; }"
-            : "public static class Subject { static void Callback() { } public static ExternalDelegate Target() => Callback; }";
+            ? $"public sealed class Receiver {{ public void Callback() {{ }} }} public static class Subject {{ public static {delegateName} Target(Receiver receiver) => receiver.Callback; }}"
+            : $"public static class Subject {{ static void Callback() {{ }} public static {delegateName} Target() => Callback; }}";
         var tree = CSharpSyntaxTree.ParseText(source);
-        var reference = MetadataReference.CreateFromImage(CreateImage(hasInitializer, managedConstructor));
+        var reference = MetadataReference.CreateFromImage(CreateImage(hasInitializer, managedConstructor, generic));
         var compilation = CSharpCompilation.Create("subject", [tree], TestMetadataReferences.Platform.Add(reference),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(compilation.GetDiagnostics().Where(static item => item.Severity == DiagnosticSeverity.Error), Is.Empty);
@@ -41,7 +48,7 @@ public sealed class DelegateInitializerMetadataTests
         Assert.That(actual, Is.EqualTo(admitted));
     }
 
-    private static ImmutableArray<byte> CreateImage(bool hasInitializer, bool managedConstructor)
+    private static ImmutableArray<byte> CreateImage(bool hasInitializer, bool managedConstructor, bool generic)
     {
         var metadata = new MetadataBuilder();
         metadata.AddModule(0, metadata.GetOrAddString("DelegateBoundary.dll"), metadata.GetOrAddGuid(Guid.NewGuid()), default, default);
@@ -64,8 +71,10 @@ public sealed class DelegateInitializerMetadataTests
         }
         metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"), default,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
-        metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed, default, metadata.GetOrAddString("ExternalDelegate"), parent,
+        var delegateDefinition = metadata.AddTypeDefinition(TypeAttributes.Public | TypeAttributes.Sealed, default, metadata.GetOrAddString(generic ? "ExternalDelegate`1" : "ExternalDelegate"), parent,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+        if (generic)
+        { metadata.AddGenericParameter(delegateDefinition, GenericParameterAttributes.None, metadata.GetOrAddString("T"), 0); }
         var il = new BlobBuilder();
         il.WriteBytes(ImmutableArray.Create<byte>(0, 0, 0, 0, 6, 0x2a));
         var image = new BlobBuilder();
