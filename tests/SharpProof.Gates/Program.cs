@@ -1,6 +1,7 @@
 using SharpProof.Worker;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using SharpProof.Gates.Audit;
 using SharpProof.Gates.Corpus;
 using SharpProof.Ir;
 using SharpProof.Host;
@@ -85,6 +86,11 @@ internal static class Program
                 Log.Info(LibraryBuild.Summarize(report));
                 return report.Crashed ? 1 : 0;
             }
+            if (command == "oss-audit")
+            {
+                // Optional repository ids from tests/oss-corpus/sources.json; none audits every repository.
+                return await OssAudit.RunAsync(root, args.Skip(1).ToArray(), Log, cancellation.Token).ConfigureAwait(false);
+            }
             if (command is "blocker-census" or "effect-census" or "oss-census")
             {
                 if (args.Length != 1)
@@ -142,7 +148,7 @@ internal static class Program
                 Log.Info("Updated the canonical corpus snapshot.");
                 return 0;
             }
-            Log.Error("Usage: SharpProof.Gates [corpus|corpus-update|blocker-census|effect-census|oss-census|library-build|perf-baseline|perf-self|contract-oracle|exception-oracle|allocation-oracle|purity-oracle|" +
+            Log.Error("Usage: SharpProof.Gates [corpus|corpus-update|blocker-census|effect-census|oss-census|oss-audit [repository-id...]|library-build|perf-baseline|perf-self|contract-oracle|exception-oracle|allocation-oracle|purity-oracle|" +
                 "capability-oracle|effectcontract-oracle] [--limit <method-count> | --source <source-id>]");
             return 2;
         }

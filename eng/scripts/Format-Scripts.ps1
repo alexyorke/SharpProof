@@ -54,6 +54,12 @@ foreach ($relative in $tracked.Split([char]0, [StringSplitOptions]::RemoveEmptyE
         if ($digest -cne $arcadeFiles[$relative]) { throw "Modified Arcade bootstrap file: $relative" }
         continue
     }
+    # A submodule is tracked as a gitlink, so its path is a directory rather than a script.
+    # CI checks submodules out as empty directories, and neither case has files to format.
+    if (Test-Path -LiteralPath (Join-Path $RepositoryRoot $relative) -PathType Container) {
+        continue
+    }
+
     if ([IO.Path]::GetExtension($relative) -in @('.ps1', '.psm1', '.psd1')) {
         $powershellPathBuilder.Add($relative)
         continue

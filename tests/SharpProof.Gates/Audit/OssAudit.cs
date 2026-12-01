@@ -1,0 +1,1053 @@
+using System.Collections.Immutable;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
+using SharpProof.Gates.Corpus;
+using SharpProof.Worker;
+
+namespace SharpProof.Gates.Audit;
+
+// Audits the analyzer against real projects. For each pinned corpus repository,
+// the oss-corpus audit step has compiled its product projects and recorded their
+// compile inputs and resolved references (tests/oss-corpus/build/audit-dump.targets).
+// This gate recompiles those inputs, asks the advisory lowering why each method is
+// not lowered exactly, and reports what the analyzer cannot account for. It
+// publishes no verdict: the output is a backlog of analyzer gaps, ranked by how
+// many methods each gap blocks.
+internal static class OssAudit
+{
+    // Test, benchmark, sample, example, demo and documentation projects are not
+    // product code. A project is excluded when a segment of its path, directory or file
+    // name has one of these words as a dotted component: tests/ by directory, and
+    // Quartz.Tests.AspNetCore or Quartz.Examples.Worker by name. The gate applies this
+    // rule; the audit step copies the inputs of every project it builds.
+    private static readonly Regex NonProductSegment = new(
+        @"(^|\.)(tests?|unittests?|integrationtests?|performancetests?|benchmarks?|samples?|demos?|examples?|docs?)(\.|$)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+
+    // Classification of one method is cancelled after this long and recorded as a
+    // finding. A per-repository timeout would discard a whole repository over a few
+    // methods; the per-method limit keeps every other result.
+    private static readonly TimeSpan MethodTimeLimit = TimeSpan.FromSeconds(10);
+
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
+    private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
+
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+
+    internal static async Task<int> RunAsync(
+        string root, IReadOnlyList<string> sourceIds, RepositoryLogger log, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(sourceIds);
+        ArgumentNullException.ThrowIfNull(log);
+        var manifestPath = Path.Combine(root, "tests", "oss-corpus", "sources.json");
+        var manifest = JsonSerializer.Deserialize<CorpusManifest>(
+            await File.ReadAllTextAsync(manifestPath, cancellationToken).ConfigureAwait(false), ReadOptions)
+            ?? throw new InvalidDataException("tests/oss-corpus/sources.json is empty.");
+        var known = manifest.Sources.Select(static source => source.Id).ToImmutableArray();
+        var selected = sourceIds.Count == 0 ? known : [.. sourceIds];
+        foreach (var id in selected)
+        {
+            if (!known.Contains(id, StringComparer.Ordinal))
+            {
+                throw new ArgumentException($"tests/oss-corpus/sources.json does not list '{id}'.", nameof(sourceIds));
+            }
+        }
+
+        // The container gate runs in a disposable task clone that does not contain the
+        // ignored oss-corpus outputs; the entrypoint exports where they live.
+        var auditRoot = Environment.GetEnvironmentVariable("SHARPPROOF_OSS_AUDIT_INPUT_ROOT")
+            is { Length: > 0 } inputRoot ? inputRoot : Path.Combine(root, "artifacts", "oss-audit");
+        // A missing extraction is an error, not an empty audit. Checking every selected
+        // repository before the report files are opened keeps a partial run from
+        // overwriting the report with zero totals.
+        foreach (var id in selected)
+        {
+            RequireExtraction(id, Path.Combine(auditRoot, id));
+        }
+
+        var reportRoot = Path.Combine(root, "artifacts", "oss-audit-report");
+        _ = Directory.CreateDirectory(reportRoot);
+        var repositories = new List<RepositorySummary>();
+        using (var methods = new StreamWriter(Path.Combine(reportRoot, "methods.jsonl"), append: false, Utf8))
+        {
+            foreach (var id in selected)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var summary = AuditRepository(id, Path.Combine(auditRoot, id), methods, log, cancellationToken);
+                repositories.Add(summary);
+                log.Info($"{id}: {summary.Methods} methods in {summary.Projects} projects, {summary.Exact} exact, " +
+                    $"{summary.Methods - summary.Exact} not exact, {summary.CompileErrors} compile errors.");
+            }
+        }
+
+        var report = new AuditSummary { Repositories = repositories, Total = Aggregate(repositories) };
+        await File.WriteAllTextAsync(Path.Combine(reportRoot, "summary.json"),
+            JsonSerializer.Serialize(report, WriteOptions), Utf8, cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(reportRoot, "summary.md"),
+            RenderMarkdown(report), Utf8, cancellationToken).ConfigureAwait(false);
+        log.Info("Wrote artifacts/oss-audit-report: methods.jsonl, summary.json, summary.md.");
+        return 0;
+    }
+
+    private static void RequireExtraction(string id, string auditDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(auditDirectory);
+        if (!Directory.Exists(Path.Combine(auditDirectory, "projects")) ||
+            !File.Exists(Path.Combine(auditDirectory, "build-status.txt")))
+        {
+            throw new DirectoryNotFoundException(
+                $"No extraction for '{id}' under {auditDirectory}. Run its audit service first: " +
+                $"docker compose -f tests/oss-corpus/builds/{id}/compose.yaml run --rm audit");
+        }
+    }
+
+    private static RepositorySummary AuditRepository(
+        string id, string auditDirectory, StreamWriter methods, RepositoryLogger log, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(auditDirectory);
+        ArgumentNullException.ThrowIfNull(methods);
+        ArgumentNullException.ThrowIfNull(log);
+        var projectsDirectory = Path.Combine(auditDirectory, "projects");
+        var builds = ReadBuildStatus(Path.Combine(auditDirectory, "build-status.txt"));
+        var projects = new List<ProjectSummary>();
+        var unaudited = new List<string>();
+        var skipped = 0;
+        // Projects of one repository reference the same assemblies; each is loaded once.
+        var references = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
+        if (Directory.Exists(projectsDirectory))
+        {
+            foreach (var dumpPath in Directory.GetFiles(projectsDirectory, "*.txt").Order(StringComparer.Ordinal))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var dump = ReadDump(dumpPath);
+                if (!IsProductProject(dump.Project))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                // A language version the audit compiler cannot represent is reported, not
+                // audited under a substituted version.
+                if (!LanguageVersionFacts.TryParse(dump.LanguageVersion, out _))
+                {
+                    unaudited.Add($"{dump.DisplayName}: language version '{dump.LanguageVersion}' is not supported by the audit compiler");
+                    log.Error($"  {id} / {dump.DisplayName}: not audited, language version '{dump.LanguageVersion}' is not supported.");
+                    continue;
+                }
+
+                var project = AuditProject(id, dump, auditDirectory, references, methods, cancellationToken);
+                projects.Add(project);
+                // Progress per project: a repository can take many minutes.
+                log.Info($"  {id} / {project.Name}: {project.Methods} methods, {project.Exact} exact, " +
+                    $"{project.GeneratedSkipped} generated trees skipped, {project.LoadMs / 1000:F1}s load, {project.ClassifyMs / 1000:F1}s classify.");
+            }
+        }
+
+        return new RepositorySummary
+        {
+            Id = id,
+            Projects = projects.Count,
+            SkippedNonProduct = skipped,
+            UnauditedProjects = [.. unaudited],
+            FailedBuilds = builds.Count(static build => build.Status != 0),
+            Methods = projects.Sum(static project => project.Methods),
+            Exact = projects.Sum(static project => project.Exact),
+            CompileErrors = projects.Sum(static project => project.CompileErrors),
+            MissingReferences = projects.Sum(static project => project.MissingReferences),
+            MissingInputs = projects.Sum(static project => project.MissingInputs),
+            NonCallable = Merge(projects.Select(static project => project.NonCallable)),
+            Labels = Merge(projects.Select(static project => project.Labels)),
+            SoleBlockers = Merge(projects.Select(static project => project.SoleBlockers)),
+            ProjectNames = [.. projects.Select(static project => project.Name)],
+            LoadMs = projects.Sum(static project => project.LoadMs),
+            DiagnosticsMs = projects.Sum(static project => project.DiagnosticsMs),
+            ClassifyMs = projects.Sum(static project => project.ClassifyMs),
+            SlowestMs = projects.Select(static project => project.SlowestMs).DefaultIfEmpty(0).Max(),
+            SlowestMethod = projects.OrderByDescending(static project => project.SlowestMs).Select(static project => project.SlowestMethod).FirstOrDefault() ?? string.Empty,
+            GeneratedSkipped = projects.Sum(static project => project.GeneratedSkipped),
+            ErrorCodes = Merge(projects.Select(static project => project.ErrorCodes)),
+            ErrorSamples = [.. projects.SelectMany(static project => project.ErrorSamples).Take(12)],
+        };
+    }
+
+    private static ProjectSummary AuditProject(
+        string id,
+        ProjectDump dump,
+        string auditDirectory,
+        Dictionary<string, MetadataReference> references,
+        StreamWriter methods,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(dump);
+        ArgumentNullException.ThrowIfNull(auditDirectory);
+        ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(methods);
+        var loadClock = Stopwatch.StartNew();
+        var (compilation, missingReferences, missingInputs) = BuildCompilation(auditDirectory, dump, references);
+        var loadMs = loadClock.Elapsed.TotalMilliseconds;
+        var diagnosticsClock = Stopwatch.StartNew();
+        var errors = compilation.GetDiagnostics(cancellationToken)
+            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToImmutableArray();
+        var compileErrors = errors.Length;
+        var errorCodes = errors.GroupBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)
+            .ToImmutableSortedDictionary(static group => group.Key, static group => group.Count(), StringComparer.Ordinal);
+        // Two examples per code, so the report shows what is missing rather than only counts.
+        var errorSamples = errors.GroupBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)
+            .SelectMany(static group => group.Take(2))
+            .Select(static diagnostic => DescribeDiagnostic(diagnostic))
+            .ToImmutableArray();
+        var generatedSkipped = 0;
+        var diagnosticsMs = diagnosticsClock.Elapsed.TotalMilliseconds;
+        var labels = new Dictionary<string, int>(StringComparer.Ordinal);
+        var soleBlockers = new Dictionary<string, int>(StringComparer.Ordinal);
+        var nonCallable = new Dictionary<string, int>(StringComparer.Ordinal);
+        var methodCount = 0;
+        var exactCount = 0;
+        var classifyMs = 0.0;
+        var slowestMs = 0.0;
+        var slowestMethod = string.Empty;
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            // Generated code is not authored code, and generated migrations are half of
+            // the classification time in the first pass; it is counted, not classified.
+            if (IsGenerated(tree))
+            {
+                generatedSkipped++;
+                continue;
+            }
+
+            var treeRoot = tree.GetRoot(cancellationToken);
+            foreach (var node in treeRoot.DescendantNodes())
+            {
+                if (NonCallableKind(node) is { } kind)
+                {
+                    nonCallable[kind] = nonCallable.GetValueOrDefault(kind) + 1;
+                }
+            }
+
+            foreach (var declaration in treeRoot.DescendantNodes().OfType<MethodDeclarationSyntax>())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                methodCount++;
+                var classifyClock = Stopwatch.StartNew();
+                var found = Classify(compilation, declaration, cancellationToken, out var detail);
+                var elapsedMs = classifyClock.Elapsed.TotalMilliseconds;
+                classifyMs += elapsedMs;
+                var methodName = $"{RelativePath(tree.FilePath)}:{declaration.Identifier.ValueText}";
+                if (elapsedMs > slowestMs)
+                {
+                    slowestMs = elapsedMs;
+                    slowestMethod = methodName;
+                }
+
+                var isExact = found is [BlockerCensus.Exact];
+                if (isExact)
+                {
+                    exactCount++;
+                }
+
+                foreach (var label in found)
+                {
+                    labels[label] = labels.GetValueOrDefault(label) + 1;
+                }
+
+                if (found.Length == 1 && !isExact)
+                {
+                    soleBlockers[found[0]] = soleBlockers.GetValueOrDefault(found[0]) + 1;
+                }
+
+                var record = new MethodRecord
+                {
+                    Repository = id,
+                    Project = dump.DisplayName,
+                    File = RelativePath(tree.FilePath),
+                    Line = declaration.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+                    Method = declaration.Identifier.ValueText,
+                    Exact = isExact,
+                    Labels = found,
+                    Milliseconds = Math.Round(elapsedMs, 1, MidpointRounding.AwayFromZero),
+                    Detail = detail,
+                };
+                methods.WriteLine(JsonSerializer.Serialize(record));
+            }
+        }
+
+        return new ProjectSummary
+        {
+            Name = dump.DisplayName,
+            Methods = methodCount,
+            Exact = exactCount,
+            CompileErrors = compileErrors,
+            MissingReferences = missingReferences,
+            MissingInputs = missingInputs,
+            NonCallable = nonCallable.ToImmutableSortedDictionary(StringComparer.Ordinal),
+            Labels = labels.ToImmutableSortedDictionary(StringComparer.Ordinal),
+            SoleBlockers = soleBlockers.ToImmutableSortedDictionary(StringComparer.Ordinal),
+            LoadMs = loadMs,
+            DiagnosticsMs = diagnosticsMs,
+            ClassifyMs = classifyMs,
+            SlowestMs = slowestMs,
+            SlowestMethod = slowestMethod,
+            GeneratedSkipped = generatedSkipped,
+            ErrorCodes = errorCodes,
+            ErrorSamples = errorSamples,
+        };
+    }
+
+    private static string DescribeDiagnostic(Diagnostic diagnostic)
+    {
+        ArgumentNullException.ThrowIfNull(diagnostic);
+        var location = diagnostic.Location.IsInSource
+            ? $"{RelativePath(diagnostic.Location.SourceTree!.FilePath)}:{diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}"
+            : "(no source location)";
+        return $"{diagnostic.Id} {location}: {diagnostic.GetMessage(CultureInfo.InvariantCulture)}";
+    }
+
+    // Generated code: a file the compiler marks as generated, or one the common
+    // generators and EF Core tooling name. The leading comment is checked first.
+    private static bool IsGenerated(SyntaxTree tree)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        var path = tree.FilePath.Replace('\\', '/');
+        if (path.EndsWith(".g.cs", StringComparison.Ordinal) ||
+            path.EndsWith(".Designer.cs", StringComparison.Ordinal) ||
+            path.EndsWith("Snapshot.cs", StringComparison.Ordinal) ||
+            path.Contains("/Migrations/", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var text = tree.GetText();
+        var prefix = text.ToString(new TextSpan(0, Math.Min(400, text.Length)));
+        return prefix.Contains("<auto-generated", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The analyzer's verdict for one method, as the census names it. An exception
+    // is itself an audit finding, so it is recorded as a label rather than aborting.
+    [SuppressMessage(
+        "Design",
+        "CA1031:Do not catch general exception types",
+        Justification = "An analyzer exception on one method is an audit finding; the audit records it and continues.")]
+    private static ImmutableArray<string> Classify(
+        CSharpCompilation compilation, MethodDeclarationSyntax declaration, CancellationToken cancellationToken, out string? detail)
+    {
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(declaration);
+        detail = null;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(MethodTimeLimit);
+        try
+        {
+            return BlockerCensus.Blockers(compilation, declaration, limit.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return [$"AuditTimeout: {MethodTimeLimit.TotalSeconds:F0}s"];
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The first lines of the exception and its frames show where the analyzer failed.
+            var text = exception.ToString();
+            detail = text.Length > 1500 ? text[..1500] : text;
+            return [$"AnalyzerException: {exception.GetType().Name}"];
+        }
+    }
+
+    private static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
+        string auditDirectory, ProjectDump dump, Dictionary<string, MetadataReference> references)
+    {
+        ArgumentNullException.ThrowIfNull(auditDirectory);
+        ArgumentNullException.ThrowIfNull(dump);
+        ArgumentNullException.ThrowIfNull(references);
+        var parseOptions = new CSharpParseOptions(
+            languageVersion: ParseLanguageVersion(dump.LanguageVersion),
+            preprocessorSymbols: dump.Defines)
+            .WithFeatures(dump.Features);
+        // A compile input the copy step did not capture is counted, not silently dropped.
+        var missingInputs = 0;
+        var treeBuilder = ImmutableArray.CreateBuilder<SyntaxTree>();
+        foreach (var path in dump.Compile)
+        {
+            var file = HashedPath(auditDirectory, "files", path);
+            if (!File.Exists(file))
+            {
+                missingInputs++;
+                continue;
+            }
+
+            treeBuilder.Add(CSharpSyntaxTree.ParseText(File.ReadAllText(file), parseOptions, path: path));
+        }
+
+        var missing = 0;
+        var metadata = ImmutableArray.CreateBuilder<MetadataReference>();
+        foreach (var path in dump.References)
+        {
+            var file = HashedPath(auditDirectory, "refs", path);
+            if (!references.TryGetValue(file, out var reference))
+            {
+                if (!File.Exists(file))
+                {
+                    missing++;
+                    continue;
+                }
+
+                reference = MetadataReference.CreateFromFile(file);
+                references[file] = reference;
+            }
+
+            metadata.Add(reference);
+        }
+
+        // The contract binder resolves SharpProof's own attributes from the compilation
+        // and only trusts the build that is running the analyzer, so the audit must
+        // reference that same assembly for the contract API to exist.
+        metadata.Add(ContractAttributesReference(references));
+        // NoWarn lists numbers (1591) while compiler diagnostics are named (CS1591).
+        var suppressed = dump.NoWarn.ToImmutableDictionary(
+            code => code.All(char.IsDigit) ? "CS" + code : code,
+            static _ => ReportDiagnostic.Suppress,
+            StringComparer.Ordinal);
+        var options = new CSharpCompilationOptions(
+            OutputKindOf(dump.OutputType),
+            allowUnsafe: dump.AllowUnsafe,
+            checkOverflow: dump.CheckOverflow,
+            nullableContextOptions: dump.Nullable)
+            .WithSpecificDiagnosticOptions(suppressed);
+        // An executable names its entry point, so the compiler does not have to find a single Main.
+        if (dump.StartupObject.Length > 0)
+        {
+            options = options.WithMainTypeName(dump.StartupObject);
+        }
+        // Friend access is granted by strong-named identity, so the audit compiles under the
+        // project's own assembly name and carries the project's public key. Public signing
+        // needs only the public part of the key and no signing support, which the audit host
+        // (Linux) does not have. The key is copied with the inputs; a key the dump names but
+        // the audit lacks is counted as a missing input rather than compiled unsigned.
+        if (dump.KeyFile.Length > 0)
+        {
+            var keyFile = HashedPath(auditDirectory, "files", dump.KeyFile);
+            if (File.Exists(keyFile))
+            {
+                options = options.WithPublicSign(true).WithCryptoKeyFile(keyFile);
+            }
+            else
+            {
+                missingInputs++;
+            }
+        }
+
+        return (CSharpCompilation.Create(dump.AssemblyName, treeBuilder.ToImmutable(), metadata.ToImmutable(), options), missing, missingInputs);
+    }
+
+    // The analyzer's own contract attributes, loaded once per repository.
+    private static MetadataReference ContractAttributesReference(Dictionary<string, MetadataReference> references)
+    {
+        ArgumentNullException.ThrowIfNull(references);
+        var file = typeof(global::SharpProof.Attributes.Contract).Assembly.Location;
+        if (!references.TryGetValue(file, out var reference))
+        {
+            reference = MetadataReference.CreateFromFile(file);
+            references[file] = reference;
+        }
+
+        return reference;
+    }
+
+    // The language version is recorded as the MSBuild LangVersion value: a number such as
+    // "13" or "7.3", or a keyword such as "latest", "preview" or "default". The compiler's
+    // own parser reads every form MSBuild writes. A value it does not recognize is never
+    // replaced by a default; the caller reports the project as not audited.
+    private static LanguageVersion ParseLanguageVersion(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return LanguageVersionFacts.TryParse(value, out var version)
+            ? version
+            : throw new NotSupportedException($"The audit compiler does not support language version '{value}'.");
+    }
+
+    private static string? NonCallableKind(SyntaxNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return node switch
+        {
+            ConstructorDeclarationSyntax => "constructor",
+            DestructorDeclarationSyntax => "destructor",
+            OperatorDeclarationSyntax => "operator",
+            ConversionOperatorDeclarationSyntax => "conversion",
+            AccessorDeclarationSyntax => "accessor",
+            LocalFunctionStatementSyntax => "local function",
+            LambdaExpressionSyntax => "lambda",
+            AnonymousMethodExpressionSyntax => "anonymous method",
+            _ => null,
+        };
+    }
+
+    private static bool IsProductProject(string projectPath)
+    {
+        ArgumentNullException.ThrowIfNull(projectPath);
+        return !projectPath.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+            .Any(segment => NonProductSegment.IsMatch(segment));
+    }
+
+    private static string HashedPath(string auditDirectory, string folder, string path)
+    {
+        ArgumentNullException.ThrowIfNull(auditDirectory);
+        ArgumentNullException.ThrowIfNull(folder);
+        ArgumentNullException.ThrowIfNull(path);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
+        return Path.Combine(auditDirectory, folder, hash);
+    }
+
+    // The compiler sees the inputs under the build's root; the report names them
+    // relative to the repository's checkout.
+    private static string RelativePath(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        const string prefix = "/work/src/";
+        return path.StartsWith(prefix, StringComparison.Ordinal) ? path[prefix.Length..] : path;
+    }
+
+    internal static ProjectDump ReadDump(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        var dump = new ProjectDump { LanguageVersion = "default" };
+        var defines = string.Empty;
+        var noWarn = string.Empty;
+        var features = string.Empty;
+        var interceptors = string.Empty;
+        var interceptorsPreview = string.Empty;
+        var nullable = string.Empty;
+        var unsafeText = string.Empty;
+        var checkedText = string.Empty;
+        var compile = new List<string>();
+        var references = new List<string>();
+        string? listKey = null;
+        foreach (var line in File.ReadLines(path))
+        {
+            var separator = line.IndexOf('=', StringComparison.Ordinal);
+            if (separator < 0)
+            {
+                // MSBuild writes long NoWarn and DefineConstants lists across several lines, and the
+                // continuation lines carry no key. Join each one to the list it continues.
+                var continuation = line.Trim();
+                if (continuation.Length == 0)
+                {
+                    continue;
+                }
+
+                switch (listKey)
+                {
+                    case "NOWARN":
+                        noWarn += continuation;
+                        break;
+                    case "DEFINES":
+                        defines += continuation;
+                        break;
+                    default:
+                        throw new InvalidDataException($"Audit dump {path} has a line with no key outside a list: {line}");
+                }
+
+                continue;
+            }
+
+            var key = line[..separator];
+            var value = line[(separator + 1)..];
+            listKey = key;
+            switch (key)
+            {
+                case "PROJECT":
+                    dump.Project = value;
+                    break;
+                case "TFM":
+                    dump.TargetFramework = value;
+                    break;
+                case "ASSEMBLY":
+                    dump.AssemblyName = value;
+                    break;
+                case "KEYFILE":
+                    dump.KeyFile = value;
+                    break;
+                case "LANG":
+                    // An empty LangVersion is the compiler's default.
+                    dump.LanguageVersion = value.Length == 0 ? "default" : value;
+                    break;
+                case "NULLABLE":
+                    nullable = value;
+                    break;
+                case "UNSAFE":
+                    unsafeText = value;
+                    break;
+                case "CHECKED":
+                    checkedText = value;
+                    break;
+                case "DEFINES":
+                    defines = value;
+                    break;
+                case "NOWARN":
+                    noWarn = value;
+                    break;
+                case "OUTPUT":
+                    dump.OutputType = value;
+                    break;
+                case "STARTUP":
+                    dump.StartupObject = value;
+                    break;
+                case "FEATURES":
+                    features = value;
+                    break;
+                case "INTERCEPTORS":
+                    interceptors = value;
+                    break;
+                case "INTERCEPTORSPREVIEW":
+                    interceptorsPreview = value;
+                    break;
+                case "COMPILE":
+                    compile.Add(value);
+                    break;
+                case "REF":
+                    references.Add(value);
+                    break;
+            }
+        }
+
+        dump.Defines = [.. defines.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        dump.NoWarn = [.. noWarn.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        dump.Features = ParseFeatures(features, interceptors, interceptorsPreview);
+        dump.AllowUnsafe = string.Equals(unsafeText, "true", StringComparison.OrdinalIgnoreCase);
+        dump.CheckOverflow = string.Equals(checkedText, "true", StringComparison.OrdinalIgnoreCase);
+        dump.Nullable = nullable.Equals("enable", StringComparison.OrdinalIgnoreCase)
+            ? NullableContextOptions.Enable
+            : NullableContextOptions.Disable;
+        dump.Compile = compile;
+        dump.References = references;
+        // Dumps from before the ASSEMBLY line named the compilation after the project file.
+        if (dump.AssemblyName.Length == 0)
+        {
+            dump.AssemblyName = dump.Name;
+        }
+
+        return dump;
+    }
+
+    // Reads MSBuild's Features property, a comma-separated list of key or key=value entries, and
+    // the Interceptors namespace properties, which the SDK passes as their own compiler features.
+    internal static ImmutableArray<KeyValuePair<string, string>> ParseFeatures(
+        string features, string interceptors, string interceptorsPreview)
+    {
+        ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(interceptors);
+        ArgumentNullException.ThrowIfNull(interceptorsPreview);
+        var builder = ImmutableArray.CreateBuilder<KeyValuePair<string, string>>();
+        foreach (var entry in features.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var separator = entry.IndexOf('=', StringComparison.Ordinal);
+            builder.Add(separator < 0
+                ? new KeyValuePair<string, string>(entry, string.Empty)
+                : new KeyValuePair<string, string>(entry[..separator], entry[(separator + 1)..]));
+        }
+
+        // The namespace lists are ';'-separated in the compiler, and the dump writes them with ','
+        // and a leading comma when the property starts with whitespace. Empty entries are dropped.
+        // Generators such as the ASP.NET Core request-delegate generator list their namespaces only as
+        // preview. The compiler still requires them under InterceptorsNamespaces, so both lists feed it.
+        AddNamespaceFeature(builder, "InterceptorsNamespaces", interceptors + "," + interceptorsPreview);
+        AddNamespaceFeature(builder, "InterceptorsPreviewNamespaces", interceptorsPreview);
+
+        return builder.ToImmutable();
+    }
+
+    private static void AddNamespaceFeature(ImmutableArray<KeyValuePair<string, string>>.Builder builder, string feature, string namespaces)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(namespaces);
+        var entries = namespaces.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (entries.Length > 0)
+        {
+            builder.Add(new KeyValuePair<string, string>(feature, string.Join(';', entries)));
+        }
+    }
+
+    // The compilation kind the project builds, so an executable compiles as a console application.
+    private static OutputKind OutputKindOf(string outputType)
+    {
+        ArgumentNullException.ThrowIfNull(outputType);
+        return outputType switch
+        {
+            "Exe" => OutputKind.ConsoleApplication,
+            "WinExe" => OutputKind.WindowsApplication,
+            "Module" => OutputKind.NetModule,
+            _ => OutputKind.DynamicallyLinkedLibrary,
+        };
+    }
+
+    private static ImmutableArray<BuildStatus> ReadBuildStatus(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        return [.. File.ReadLines(path).Select(static line => line.Split('\t'))
+            .Where(static parts => parts.Length == 2)
+            .Select(static parts => new BuildStatus
+            {
+                Target = parts[0],
+                Status = int.Parse(parts[1], CultureInfo.InvariantCulture),
+            })];
+    }
+
+    private static ImmutableSortedDictionary<string, int> Merge(IEnumerable<ImmutableSortedDictionary<string, int>> maps)
+    {
+        ArgumentNullException.ThrowIfNull(maps);
+        return maps.SelectMany(static map => map)
+            .GroupBy(static pair => pair.Key, StringComparer.Ordinal)
+            .ToImmutableSortedDictionary(static group => group.Key, static group => group.Sum(static pair => pair.Value), StringComparer.Ordinal);
+    }
+
+    private static AggregateSummary Aggregate(IReadOnlyList<RepositorySummary> repositories)
+    {
+        ArgumentNullException.ThrowIfNull(repositories);
+        var labels = Merge(repositories.Select(static repository => repository.Labels));
+        var families = labels.GroupBy(static pair => Family(pair.Key), StringComparer.Ordinal)
+            .ToImmutableSortedDictionary(static group => group.Key, static group => group.Sum(static pair => pair.Value), StringComparer.Ordinal);
+        return new AggregateSummary
+        {
+            Projects = repositories.Sum(static repository => repository.Projects),
+            Methods = repositories.Sum(static repository => repository.Methods),
+            Exact = repositories.Sum(static repository => repository.Exact),
+            CompileErrors = repositories.Sum(static repository => repository.CompileErrors),
+            MissingReferences = repositories.Sum(static repository => repository.MissingReferences),
+            MissingInputs = repositories.Sum(static repository => repository.MissingInputs),
+            FailedBuilds = repositories.Sum(static repository => repository.FailedBuilds),
+            Families = families,
+            Labels = labels,
+            SoleBlockers = Merge(repositories.Select(static repository => repository.SoleBlockers)),
+            NonCallable = Merge(repositories.Select(static repository => repository.NonCallable)),
+            GeneratedSkipped = repositories.Sum(static repository => repository.GeneratedSkipped),
+            UnauditedProjects = [.. repositories.SelectMany(static repository => repository.UnauditedProjects)],
+            ErrorCodes = Merge(repositories.Select(static repository => repository.ErrorCodes)),
+        };
+    }
+
+    // Groups a label by its reason family: the text before any colon or parenthesis.
+    // A label that is only a parenthetical, such as "(lowers exactly)", is its own family.
+    internal static string Family(string label)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        if (label.StartsWith('('))
+        {
+            return label;
+        }
+
+        var end = label.IndexOfAny([':', '(']);
+        return (end < 0 ? label : label[..end]).Trim();
+    }
+
+    private static string RenderMarkdown(AuditSummary summary)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+        var builder = new StringBuilder();
+        _ = builder.AppendLine("# OSS audit summary").AppendLine();
+        _ = builder.AppendLine("| Repository | Projects | Methods | Exact | Not exact | Compile errors | Missing refs | Failed builds |");
+        _ = builder.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+        foreach (var repository in summary.Repositories)
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture,
+                $"| {repository.Id} | {repository.Projects} | {repository.Methods} | {repository.Exact} | {repository.Methods - repository.Exact} | {repository.CompileErrors} | {repository.MissingReferences} | {repository.FailedBuilds} |");
+        }
+
+        _ = builder.AppendLine().AppendLine("## Time (seconds)").AppendLine();
+        _ = builder.AppendLine("| Repository | Load | Diagnostics | Classify | Slowest method (s) |");
+        _ = builder.AppendLine("| --- | ---: | ---: | ---: | --- |");
+        foreach (var repository in summary.Repositories)
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture,
+                $"| {repository.Id} | {repository.LoadMs / 1000:F1} | {repository.DiagnosticsMs / 1000:F1} | {repository.ClassifyMs / 1000:F1} | {repository.SlowestMethod} ({repository.SlowestMs / 1000:F2}) |");
+        }
+
+        var total = summary.Total;
+        _ = builder.AppendLine().AppendLine("## Totals").AppendLine();
+        _ = builder.AppendLine(CultureInfo.InvariantCulture,
+            $"Projects {total.Projects}, methods {total.Methods}, exact {total.Exact}, not exact {total.Methods - total.Exact}.");
+        _ = builder.AppendLine().AppendLine("## Reason families (methods, by label)").AppendLine();
+        foreach (var (family, count) in total.Families.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {family}: {count}");
+        }
+
+        _ = builder.AppendLine().AppendLine("## Sole blockers (methods blocked by only this reason)").AppendLine();
+        foreach (var (label, count) in total.SoleBlockers.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal).Take(40))
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {label}: {count}");
+        }
+
+        _ = builder.AppendLine().AppendLine("## Compile errors in the audit's own compilation (by diagnostic)").AppendLine();
+        _ = builder.AppendLine(CultureInfo.InvariantCulture, $"Generated trees skipped (not classified): {total.GeneratedSkipped}.").AppendLine();
+        foreach (var (code, count) in total.ErrorCodes.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal).Take(30))
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {code}: {count}");
+        }
+
+        _ = builder.AppendLine().AppendLine("## Compile errors by repository and code").AppendLine();
+        _ = builder.AppendLine(CultureInfo.InvariantCulture, $"Compile inputs not captured by the copy step (not compiled): {total.MissingInputs}.").AppendLine();
+        foreach (var repository in summary.Repositories.Where(static repository => repository.ErrorCodes.Count > 0))
+        {
+            var codes = string.Join(", ", repository.ErrorCodes
+                .OrderByDescending(static pair => pair.Value)
+                .ThenBy(static pair => pair.Key, StringComparer.Ordinal)
+                .Select(static pair => FormattableString.Invariant($"{pair.Key} {pair.Value}")));
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {repository.Id}: {codes}");
+        }
+
+        _ = builder.AppendLine().AppendLine("## Sample compile errors (first few per repository)").AppendLine();
+        foreach (var repository in summary.Repositories.Where(static repository => repository.ErrorSamples.Length > 0))
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"### {repository.Id}").AppendLine();
+            foreach (var sample in repository.ErrorSamples.Take(4))
+            {
+                _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {sample}");
+            }
+
+            _ = builder.AppendLine();
+        }
+
+        _ = builder.AppendLine().AppendLine("## Projects not audited").AppendLine();
+        if (total.UnauditedProjects.Length == 0)
+        {
+            _ = builder.AppendLine("None.");
+        }
+
+        foreach (var entry in total.UnauditedProjects)
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {entry}");
+        }
+
+        _ = builder.AppendLine().AppendLine("## Declarations the audit does not classify").AppendLine();
+        foreach (var (kind, count) in total.NonCallable.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {kind}: {count}");
+        }
+
+        return builder.ToString();
+    }
+
+    internal sealed class CorpusManifest
+    {
+        public IReadOnlyList<CorpusSource> Sources { get; init; } = [];
+    }
+
+    internal sealed class CorpusSource
+    {
+        public string Id { get; init; } = string.Empty;
+    }
+
+    internal sealed class ProjectDump
+    {
+        public string Project { get; set; } = string.Empty;
+
+        public string Name => Path.GetFileNameWithoutExtension(Project);
+
+        // A multi-targeted project is audited once per framework, so each framework is its own entry.
+        public string DisplayName => TargetFramework.Length == 0 ? Name : $"{Name} [{TargetFramework}]";
+
+        public string TargetFramework { get; set; } = string.Empty;
+
+        // The compiled assembly name. Friend access matches it, so it is not the project file name.
+        public string AssemblyName { get; set; } = string.Empty;
+
+        // The strong-name key the project signs with, when it signs.
+        public string KeyFile { get; set; } = string.Empty;
+
+        public string LanguageVersion { get; set; } = "default";
+
+        public ImmutableArray<string> Defines { get; set; } = [];
+
+        public bool AllowUnsafe { get; set; }
+
+        public bool CheckOverflow { get; set; }
+
+        public NullableContextOptions Nullable { get; set; } = NullableContextOptions.Disable;
+
+        public IReadOnlyList<string> Compile { get; set; } = [];
+
+        public IReadOnlyList<string> References { get; set; } = [];
+
+        // Diagnostic IDs the project suppresses (NoWarn), as MSBuild lists them.
+        public ImmutableArray<string> NoWarn { get; set; } = [];
+
+        // The project's OutputType (Exe, WinExe, Module or Library), as MSBuild names it.
+        public string OutputType { get; set; } = string.Empty;
+
+        // The project's StartupObject: the type whose Main is the entry point, when it names one.
+        public string StartupObject { get; set; } = string.Empty;
+
+        // Compiler features the project passes to the SDK compiler, as key and value pairs.
+        public ImmutableArray<KeyValuePair<string, string>> Features { get; set; } = [];
+    }
+
+    private sealed class BuildStatus
+    {
+        public string Target { get; init; } = string.Empty;
+
+        public int Status { get; init; }
+    }
+
+    private sealed class ProjectSummary
+    {
+        public string Name { get; init; } = string.Empty;
+
+        public int Methods { get; init; }
+
+        public int Exact { get; init; }
+
+        public int CompileErrors { get; init; }
+
+        public int MissingReferences { get; init; }
+
+        public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> Labels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> SoleBlockers { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public double LoadMs { get; init; }
+
+        public double DiagnosticsMs { get; init; }
+
+        public double ClassifyMs { get; init; }
+
+        public double SlowestMs { get; init; }
+
+        public string SlowestMethod { get; init; } = string.Empty;
+
+        public int GeneratedSkipped { get; init; }
+
+        public ImmutableSortedDictionary<string, int> ErrorCodes { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableArray<string> ErrorSamples { get; init; } = [];
+
+        public int MissingInputs { get; init; }
+    }
+
+    private sealed class RepositorySummary
+    {
+        public string Id { get; init; } = string.Empty;
+
+        public int Projects { get; init; }
+
+        public int SkippedNonProduct { get; init; }
+
+        public ImmutableArray<string> UnauditedProjects { get; init; } = [];
+
+        public int FailedBuilds { get; init; }
+
+        public int Methods { get; init; }
+
+        public int Exact { get; init; }
+
+        public int CompileErrors { get; init; }
+
+        public int MissingReferences { get; init; }
+
+        public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> Labels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> SoleBlockers { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableArray<string> ProjectNames { get; init; } = [];
+
+        public double LoadMs { get; init; }
+
+        public double DiagnosticsMs { get; init; }
+
+        public double ClassifyMs { get; init; }
+
+        public double SlowestMs { get; init; }
+
+        public string SlowestMethod { get; init; } = string.Empty;
+
+        public int GeneratedSkipped { get; init; }
+
+        public ImmutableSortedDictionary<string, int> ErrorCodes { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableArray<string> ErrorSamples { get; init; } = [];
+
+        public int MissingInputs { get; init; }
+    }
+
+    private sealed class AggregateSummary
+    {
+        public ImmutableArray<string> UnauditedProjects { get; init; } = [];
+
+        public int Projects { get; init; }
+
+        public int Methods { get; init; }
+
+        public int Exact { get; init; }
+
+        public int CompileErrors { get; init; }
+
+        public int MissingReferences { get; init; }
+
+        public int FailedBuilds { get; init; }
+
+        public ImmutableSortedDictionary<string, int> Families { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> Labels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> SoleBlockers { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public int GeneratedSkipped { get; init; }
+
+        public ImmutableSortedDictionary<string, int> ErrorCodes { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public int MissingInputs { get; init; }
+    }
+
+    private sealed class AuditSummary
+    {
+        public IReadOnlyList<RepositorySummary> Repositories { get; init; } = [];
+
+        public AggregateSummary Total { get; init; } = new();
+    }
+
+    private sealed class MethodRecord
+    {
+        public string Repository { get; init; } = string.Empty;
+
+        public string Project { get; init; } = string.Empty;
+
+        public string File { get; init; } = string.Empty;
+
+        public int Line { get; init; }
+
+        public string Method { get; init; } = string.Empty;
+
+        public bool Exact { get; init; }
+
+        public ImmutableArray<string> Labels { get; init; } = [];
+
+        public double Milliseconds { get; init; }
+
+        public string? Detail { get; init; }
+    }
+}

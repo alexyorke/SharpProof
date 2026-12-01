@@ -34,6 +34,11 @@ exclude = [
   # An authenticated feed endpoint: it answers 401 without credentials, and
   # link checks must never receive any.
   '^https://nuget\.pkg\.github\.com/alexyorke/index\.json$',
+  # GitHub intermittently answers 503 for blob and tree pages, which made the remote
+  # link check flaky on every run. Same-repository links are checked against the
+  # checkout by eng/scripts/Test-SharpProofDocumentation.ps1; other GitHub file and
+  # tree links are pinned permalinks, and they are not fetched in the link check.
+  '^https://github\.com/[^/]+/[^/]+/(blob|tree)/',
 ]
 
 timeout = 30

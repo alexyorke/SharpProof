@@ -599,7 +599,18 @@ internal sealed partial class TotalLoweringContext
         if (Factory.GetTypeInfo(value.Type).Kind == IrTypeKind.Sequence &&
             Factory.GetTypeInfo(type).Kind == IrTypeKind.Reference && type != Factory.ObjectType)
         { value = Factory.Cast(Factory.ObjectType, value); }
-        return value.Type == type ? value : Factory.Cast(type, value);
+        if (value.Type == type)
+        {
+            return value;
+        }
+
+        // A cast the IR does not admit is an abstention, not a crash: the region stays incomplete.
+        if (!Factory.CanCast(type, value))
+        {
+            throw new FrontendLoweringRejectionException(FrontendAbstention.UnsupportedType);
+        }
+
+        return Factory.Cast(type, value);
     }
 
     internal static bool IsArrayInterface(ITypeSymbol? type)

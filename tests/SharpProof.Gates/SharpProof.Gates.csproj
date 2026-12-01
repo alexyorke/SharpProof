@@ -8,12 +8,10 @@
              Link="RepositoryRoot.cs" />
     <Compile Include="..\..\eng\scripts\SharpProof.JsonDefaults.cs"
              Link="SharpProof.JsonDefaults.cs" />
-    <Reference Include="Microsoft.CodeAnalysis"
-               HintPath="$(RoslynTargetsPath)\bincore\Microsoft.CodeAnalysis.dll"
-               Private="true" />
-    <Reference Include="Microsoft.CodeAnalysis.CSharp"
-               HintPath="$(RoslynTargetsPath)\bincore\Microsoft.CodeAnalysis.CSharp.dll"
-               Private="true" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="$(MicrosoftCodeAnalysisAuditVersion)" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="$(MicrosoftCodeAnalysisAuditVersion)" />
+    <!-- Microsoft.CodeAnalysis.Common 5.12 requires this analyzer package at 5.9 or later. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" VersionOverride="$(MicrosoftCodeAnalysisAuditVersion)" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\SharpProof.Analyzer\SharpProof.Analyzer.csproj" />
