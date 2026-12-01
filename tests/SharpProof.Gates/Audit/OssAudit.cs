@@ -40,6 +40,11 @@ internal static class OssAudit
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
+    private const string FrameworkFacadeAlias = "__SharpProofAuditFacade";
+
+    private static readonly Lazy<PortableExecutableReference> FrameworkFacade = new(CreateFrameworkFacade);
+    private static readonly Lazy<PortableExecutableReference> RuntimeFacade = new(CreateRuntimeFacade);
+
     private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
 
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
@@ -419,6 +424,16 @@ internal static class OssAudit
         // and only trusts the build that is running the analyzer, so the audit must
         // reference that same assembly for the contract API to exist.
         metadata.Add(ContractAttributesReference(references));
+        // SharpProof.Attributes targets netstandard2.0. Older .NET Framework
+        // and .NET Standard compilations can need its type forwards resolved
+        // even when their own source never referenced netstandard. Keep the
+        // facade out of the global namespace and use an otherwise unused alias.
+        var frameworkTarget = IsFrameworkTarget(dump.TargetFramework);
+        if ((frameworkTarget || IsEarlyNetStandardTarget(dump.TargetFramework)) && !metadata.Any(IsNetStandardReference))
+        {
+            var facade = frameworkTarget ? FrameworkFacade.Value : RuntimeFacade.Value;
+            metadata.Add(facade.WithAliases([UnusedFrameworkFacadeAlias(treeBuilder, metadata)]));
+        }
         // NoWarn lists numbers (1591) while compiler diagnostics are named (CS1591).
         var suppressed = dump.NoWarn.ToImmutableDictionary(
             code => code.All(char.IsDigit) ? "CS" + code : code,
@@ -454,6 +469,70 @@ internal static class OssAudit
         }
 
         return (CSharpCompilation.Create(dump.AssemblyName, treeBuilder.ToImmutable(), metadata.ToImmutable(), options), missing, missingInputs);
+    }
+
+    internal static bool IsFrameworkTarget(string targetFramework)
+    {
+        ArgumentNullException.ThrowIfNull(targetFramework);
+        if (!targetFramework.StartsWith("net", StringComparison.OrdinalIgnoreCase))
+        { return false; }
+        var digits = targetFramework.AsSpan(3);
+        if (digits.Length is not (2 or 3) || digits[0] is not ('2' or '3' or '4'))
+        { return false; }
+        foreach (var digit in digits)
+        {
+            if (!char.IsAsciiDigit(digit))
+            { return false; }
+        }
+        return true;
+    }
+
+    internal static bool IsEarlyNetStandardTarget(string targetFramework)
+    {
+        ArgumentNullException.ThrowIfNull(targetFramework);
+        const string prefix = "netstandard1.";
+        return targetFramework.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+            targetFramework.Length == prefix.Length + 1 && targetFramework[^1] is >= '0' and <= '6';
+    }
+
+    private static bool IsNetStandardReference(MetadataReference reference)
+    {
+        if (reference is not PortableExecutableReference portable || portable.GetMetadata() is not AssemblyMetadata assembly ||
+            assembly.GetModules() is not { Length: > 0 } modules)
+        { return false; }
+        var reader = modules[0].GetMetadataReader();
+        return reader.IsAssembly && reader.GetString(reader.GetAssemblyDefinition().Name) == "netstandard";
+    }
+
+    private static string UnusedFrameworkFacadeAlias(IEnumerable<SyntaxTree> trees, IEnumerable<MetadataReference> references)
+    {
+        var used = references.SelectMany(static reference => reference.Properties.Aliases).ToHashSet(StringComparer.Ordinal);
+        foreach (var tree in trees)
+        {
+            // Extern aliases occur only at compilation-unit or namespace scope.
+            foreach (var directive in tree.GetRoot().DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                .OfType<ExternAliasDirectiveSyntax>())
+            { used.Add(directive.Identifier.ValueText); }
+        }
+        var candidate = FrameworkFacadeAlias;
+        for (var suffix = 1; used.Contains(candidate); suffix++)
+        { candidate = FrameworkFacadeAlias + suffix.ToString(CultureInfo.InvariantCulture); }
+        return candidate;
+    }
+
+    private static PortableExecutableReference CreateFrameworkFacade()
+    { return CreateFacade("SharpProof.Gates.Audit.NetStandardFacade"); }
+
+    private static PortableExecutableReference CreateRuntimeFacade()
+    { return CreateFacade("SharpProof.Gates.Audit.NetStandardRuntimeFacade"); }
+
+    private static PortableExecutableReference CreateFacade(string resourceName)
+    {
+        using var stream = typeof(OssAudit).Assembly.GetManifestResourceStream(resourceName) ??
+            throw new InvalidOperationException("The audit netstandard facade is missing: " + resourceName);
+        using var image = new MemoryStream();
+        stream.CopyTo(image);
+        return MetadataReference.CreateFromImage(image.ToArray());
     }
 
     // The analyzer's own contract attributes, loaded once per repository.
