@@ -174,13 +174,13 @@ internal static class BlockerCensus
         // input, and the method's own by-reference parameters are admitted.
         // The approximated operations name which operand an abstention
         // recorded at its whole statement stands for.
-        var approximated = new List<SyntaxNode>();
+        var approximated = new List<IOperation>();
         var context = new TotalLoweringContext(new IrFactory(), method, tree => paths[tree])
         {
             AdmitsAsync = true,
             AdmitsOutParameters = true,
             AdmitsReferenceParameters = true,
-            ApproximationObserver = operation => approximated.Add(operation.Syntax)
+            ApproximationObserver = approximated.Add
         };
         context.ModelReceiver();
         var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context, cancellationToken: cancellationToken);
@@ -351,7 +351,7 @@ internal static class BlockerCensus
 
     private static (string Label, IOperation? Site) Describe(
         FrontendProgramAbstention abstention, IrFactory factory, ImmutableDictionary<string, SyntaxTree> trees,
-        List<SyntaxNode> approximated, CSharpCompilation compilation, CancellationToken cancellationToken)
+        List<IOperation> approximated, CSharpCompilation compilation, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(trees);
@@ -366,8 +366,17 @@ internal static class BlockerCensus
         var node = tree.GetRoot(cancellationToken).FindNode(new TextSpan(span.Start, span.Length), getInnermostNodeForTie: true);
         node = Innermost(node, approximated);
         var operation = CompilationModelProvider.GetSemanticModel(compilation, tree).GetOperation(node, cancellationToken);
+        // A compiler-generated foreach conversion can share the declaration's
+        // syntax. GetOperation then returns the declarator instead of the
+        // conversion that actually abstained.
+        if (operation is IVariableDeclaratorOperation &&
+            approximated.FirstOrDefault(candidate => candidate is IConversionOperation &&
+                candidate.Syntax.SyntaxTree == node.SyntaxTree && candidate.Syntax.Span == node.Span) is IConversionOperation conversion)
+        {
+            operation = conversion;
+        }
         // A declaration abstains for its initializer: name what that is.
-        if (operation is IVariableDeclaratorOperation { Initializer.Value: { } initial })
+        else if (operation is IVariableDeclaratorOperation { Initializer.Value: { } initial })
         {
             operation = initial;
         }
@@ -378,11 +387,12 @@ internal static class BlockerCensus
     // The operand that failed is the first approximated node inside the
     // statement that contains no other approximated node; the statement's own
     // node when none is inside it.
-    private static SyntaxNode Innermost(SyntaxNode node, List<SyntaxNode> approximated)
+    private static SyntaxNode Innermost(SyntaxNode node, List<IOperation> approximated)
     {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(approximated);
-        var inside = approximated.Where(candidate => candidate.SyntaxTree == node.SyntaxTree &&
+        var inside = approximated.Select(static operation => operation.Syntax)
+            .Where(candidate => candidate.SyntaxTree == node.SyntaxTree &&
                 node.Span.Contains(candidate.Span) && candidate.Span != node.Span)
             .ToImmutableArray();
         return inside.FirstOrDefault(candidate => !inside.Any(other =>
