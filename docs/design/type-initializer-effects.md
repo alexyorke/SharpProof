@@ -23,11 +23,11 @@ The current label can include other call refusals as well as genuinely effectful
 
 ## Measurement (E5)
 
-A temporary probe recorded actual initializer-related rejections in the source-call session and associated them with census labels by the callee's original symbol. A separate classifier replay checked whether its depth or work limit was observed, and the source-call session recorded its own work limit. It did not record the classifier's first disqualifying construct. Associations are at method and symbol level, not individual call sites. One row can contain both a matched rejection and an unmatched call to the same callee.
+A temporary probe recorded actual initializer-related rejections in the source-call session and associated them with census labels by the callee's original symbol. A separate classifier replay checked whether its depth or work limit was observed, and the source-call session recorded its own work limit. Associations are at method and symbol level, not individual call sites. One row can contain both a matched rejection and an unmatched call to the same callee.
 
 The probe ran over all 50 baseline dumps: 2,572 project entries, 468,975 method entries, 216,649 exact, and 729 audit compilation errors. It had two timeouts, versus one in the baseline; the extra timing-dependent timeout is a limitation when comparing individual rows. The baseline included the uncommitted contract-validator experiment, while this probe used the original strict validator.
 
-| Observation | Any initializer-suffixed label | Static sole blocker | Instance sole blocker |
+| Observation | Suffixed row with an invocation site | Static sole blocker | Instance sole blocker |
 | --- | ---: | ---: | ---: |
 | Method entries | 23,652 | 4,163 | 2,885 |
 | Matched classifier refusal | 16,177 | 4,009 | 2,760 |
@@ -36,10 +36,24 @@ The probe ran over all 50 baseline dumps: 2,572 project entries, 468,975 method 
 
 The columns are method-entry counts, including target-framework entries. Sole blockers are counted after removing the probe suffix and deduplicating labels. The first two observations overlap on 800, 14, and 11 entries respectively; a limit observation does not prove the limit was the only reason for refusal. No source-call-session limit was observed among these rows. A classifier refusal means the classifier returned its conservative `Effectful` result without a limit observed on the replay; it does **not** prove that the initializer has an actual effect. The result also covers unsupported constructs.
 
+A second full run recorded the first structural classifier failure in the replay. It found 23,887 entries with an initializer-suffixed label; 23,652 had a reported invocation site to which the probe could attach a result. The other 235 had no such site, for example an operator label, and are not classified in this split. Method keys and the 216,649 exact entries matched the previous probe; one method changed from a timeout to the work-budget label. The second run had one timeout and the first had two.
+
+| First structural failure | Any observed invocation row | Static sole blocker | Instance sole blocker |
+| --- | ---: | ---: | ---: |
+| Invocation | 5,870 | 779 | 1,828 |
+| Metadata type | 4,415 | 1,256 | 439 |
+| Collection expression | 1,787 | 978 | 46 |
+| Object creation | 983 | 275 | 43 |
+
+These categories overlap when a method has several callees. They name the first failure in the structural classifier, not necessarily the reason its closed-evaluator fallback failed, and they do not establish an actual effect. A metadata-type failure can arise in a dependency of the callee's initializer. Counts cannot be added to obtain unique methods.
+
+A Semantic Kernel sample traced a collection-expression refusal to a `HashSet<string>` initialized from string literals in `Verify`. The structural classifier already has a separate allow-list for callback-free collection initializer syntax; determining whether that proof extends to this collection-expression emission is a specific candidate for further work, not evidence that all collection expressions are safe. Another sample refused a `typeof(...).Namespace` property read, which needs its own framework and runtime proof.
+
 ## Remaining investigation
 
-1. Record the first disqualifying construct in classifier refusals and distinguish actual effects from unsupported constructs. Calls to framework APIs, unadmitted constructors, and static reads are possible groups, not established frequencies.
-2. Decide per group. A group is a fix only if its reason is a construct the initializer model already handles in principle but classifies as `Effectful` by mistake, or a demonstrated budget artifact. A genuinely effectful initializer (I/O, a call that observes or mutates global state) stays refused and is reported as a scope limit.
+1. Inspect representative failures in each large group and the closed evaluator's own refusal. An invocation or property can run arbitrary code; a metadata type can have an unknown initializer; and construction can throw or mutate state. These remain scope limits without a specific proof.
+2. Split collection expressions by their actual target, elements, spread operations, and builder calls. Some array expressions are already supported; a collection builder or spread can run arbitrary code and must not be admitted by a blanket rule.
+3. A group is a fix only if its reason is a construct the initializer model already handles in principle but classifies as `Effectful` by mistake, or a demonstrated budget artifact. A genuinely effectful initializer (I/O, a call that observes or mutates global state) stays refused and is reported as a scope limit.
 
 ## Candidate fixes (after E5)
 
