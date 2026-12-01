@@ -261,6 +261,12 @@ internal static class BlockerCensus
         {
             return "return of " + Kind(method.ReturnType);
         }
+        // An admitted Task<T> lowers the body's T, not the task object. Name
+        // an unsupported async result instead of falling back to callable shape.
+        if (method.IsAsync && TotalLoweringContext.ReturnedType(method) is { } result && !CSharpOperationSemantics.IsValueDomain(result))
+        {
+            return "async result of " + (result.TypeKind == TypeKind.Dynamic ? "dynamic" : Kind(result));
+        }
 
         // An abstract, interface or extern declaration has no body, so there is nothing to lower.
         // The census counts it as a declaration rather than a callable shape the analyzer lacks.
