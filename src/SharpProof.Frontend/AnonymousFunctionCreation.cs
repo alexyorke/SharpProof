@@ -61,6 +61,7 @@ internal static class AnonymousFunctionCreation
         if (model.AnalyzeDataFlow(expression) is not { Succeeded: true } flow)
         { return null; }
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        bool? primaryDelegateSafe = null;
         foreach (var capture in flow.CapturedInside)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -68,6 +69,14 @@ internal static class AnonymousFunctionCreation
             { continue; }
             if (capture is IParameterSymbol { IsThis: true })
             { usesThis = true; continue; }
+            if (capture is IParameterSymbol parameter && IsPrimaryConstructorCapture(parameter, owner, symbol, cancellationToken))
+            {
+                primaryDelegateSafe ??= creation.Type is INamedTypeSymbol type && DelegateConstructionPolicy.HasSafeConstruction(type, cancellationToken);
+                if (primaryDelegateSafe != true)
+                { return null; }
+                usesThis = true;
+                continue;
+            }
             if (capture is not (ILocalSymbol or IParameterSymbol) || !SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner))
             { return null; }
             captured.Add(capture);
@@ -97,6 +106,20 @@ internal static class AnonymousFunctionCreation
             }
         }
         return usesThis || captured.Count != 0;
+    }
+
+    // A primary-constructor parameter used in an instance member is stored
+    // on the class receiver, rather than in this method's local frame.
+    private static bool IsPrimaryConstructorCapture(IParameterSymbol parameter, IMethodSymbol owner, IMethodSymbol function,
+        CancellationToken cancellationToken)
+    {
+        if (owner.IsStatic || function.IsStatic || owner.ContainingType.TypeKind != TypeKind.Class ||
+            parameter.RefKind != RefKind.None || parameter.Type.IsRefLikeType ||
+            parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Constructor } constructor ||
+            !SymbolEqualityComparer.Default.Equals(constructor.ContainingType.OriginalDefinition, owner.ContainingType.OriginalDefinition) ||
+            constructor.DeclaringSyntaxReferences.Length != 1)
+        { return false; }
+        return constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is ClassDeclarationSyntax { ParameterList: not null };
     }
 
     // Whether a method declares variables a closure frame holds: any of its
