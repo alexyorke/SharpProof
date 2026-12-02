@@ -1,0 +1,79 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+using NUnit.Framework;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend.Test;
+
+[TestFixture]
+public sealed class AnonymousPrimaryConstructorTests
+{
+    [TestCase("public class C(object value) { public System.Func<object> Target() => () => value; }")]
+    [TestCase("public class C(int value) { public System.Func<int> Target() => () => { value++; return value; }; }")]
+    [TestCase("public class C(object value) { public System.Func<object> Target(object local) => () => local ?? value; }")]
+    [TestCase("public class C<T>(T value) { public System.Func<T> Target() => () => value; }")]
+    [TestCase("public class C(int value) { public System.Func<System.Threading.Tasks.Task<int>> Target() => async () => { await System.Threading.Tasks.Task.Yield(); return value; }; }")]
+    [TestCase("public class C(int value) { static void Bump(ref int x) { x++; } public System.Action Target() => () => Bump(ref value); }")]
+    [TestCase("public struct Counter { public int Value; public void Bump() { Value++; } } public class C(Counter value) { public System.Action Target() => () => value.Bump(); }")]
+    public void PrimaryConstructorStorageIsAReceiverCapture(string source)
+    {
+        var (compilation, model, method, creation) = Subject(source);
+        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.True);
+        var target = (IMethodSymbol)model.GetDeclaredSymbol(method)!;
+        var context = new TotalLoweringContext(new IrFactory(), target);
+        context.ModelReceiver();
+        var graph = ControlFlowGraph.Create(method, model)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void NameOfPrimaryParameterDoesNotCaptureTheReceiver()
+    {
+        const string source = "public class C(int value) { public System.Func<string> Target() => () => nameof(value); }";
+        var (compilation, _, _, creation) = Subject(source);
+        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.False);
+    }
+
+    [TestCase("public class C(int value) { public System.Action Target() { int local = 0; return () => { value++; local++; }; } }")]
+    [TestCase("public class C(int value) { public int Target() { System.Action action = () => value++; action(); return value; } }")]
+    public void OwnedMutableCapturesAndDirectPrimaryParameterReadsRemainUnsupported(string source)
+    {
+        var (compilation, model, method, _) = Subject(source);
+        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method)!);
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model)!, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("public class C(int value) { public static System.Func<int> Target() => () => value; }")]
+    [TestCase("public struct C(int value) { public System.Func<int> Target() => () => value; }")]
+    [TestCase("public class C(int value) { public class Nested { public System.Func<int> Target() => () => value; } }")]
+    [TestCase("public class C(in int value) { public System.Func<int> Target() => () => value; }")]
+    public void InvalidStaticStructAndForeignCapturesRemainUnsupported(string source)
+    {
+        var (compilation, _, _, creation) = Subject(source);
+        Assert.That(compilation.GetDiagnostics().Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.True);
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
+    private static (CSharpCompilation Compilation, SemanticModel Model, MethodDeclarationSyntax Method, IDelegateCreationOperation Creation) Subject(string source)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
+        var compilation = CSharpCompilation.Create("PrimaryConstructorCapture", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var operation = model.GetOperation(method)!;
+        var creation = operation.Descendants().OfType<IDelegateCreationOperation>().Single();
+        return (compilation, model, method, creation);
+    }
+}
