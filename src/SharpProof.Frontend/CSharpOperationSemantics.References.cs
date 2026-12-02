@@ -62,6 +62,9 @@ internal static partial class CSharpOperationSemantics
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         fits = RepositoryParameterGuard.NotNull(fits, nameof(fits));
         operand = RepositoryParameterGuard.NotNull(operand, nameof(operand));
+        if (factory.GetTypeInfo(type).Kind != IrTypeKind.Reference ||
+            factory.GetTypeInfo(operand.Type).Kind != IrTypeKind.Reference || !factory.CanCast(type, operand))
+        { return Fail(factory, FrontendAbstention.UnsupportedType); }
         var fails = factory.Binary(IrBinaryOperator.AndAlso,
             factory.Binary(IrBinaryOperator.NotEqual, operand, factory.Null(operand.Type)), factory.Unary(IrUnaryOperator.Not, fits));
         return new(factory.Cast(type, operand), [new(IrExceptionKind.InvalidCast, fails)], FrontendSubsetClassification.Exact);

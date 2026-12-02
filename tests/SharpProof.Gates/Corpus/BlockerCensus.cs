@@ -187,7 +187,7 @@ internal static class BlockerCensus
         if (!binding.IsSuccess)
         {
             return (["ContractBinding: " + binding.Failure +
-                (binding.Failure == ContractBindingFailure.UnsupportedTarget && !context.HasScalarSignature ? ": " + SignatureBlocker(method) : "")], []);
+                (binding.Failure == ContractBindingFailure.UnsupportedTarget && !context.HasScalarSignature ? ": " + SignatureBlocker(method, context) : "")], []);
         }
         var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, cancellationToken);
         var lowering = graph == null
@@ -224,9 +224,10 @@ internal static class BlockerCensus
     }
 
     // The first signature feature the lowering context does not admit.
-    private static string SignatureBlocker(IMethodSymbol method)
+    private static string SignatureBlocker(IMethodSymbol method, TotalLoweringContext context)
     {
         ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(context);
         // An admitted async method fails only on what follows.
         if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method))
         {
@@ -239,12 +240,13 @@ internal static class BlockerCensus
         {
             return "ref return";
         }
-        // Scalar, reference and type-parameter by-reference parameters are
-        // admitted in some combinations; name the first that never is.
+        // Scalar, reference, type-parameter and admitted opaque-struct
+        // references are handled elsewhere; name the first refused one.
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None && !CSharpOperationSemantics.IsScalar(parameter.Type) &&
-                !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) && parameter.Type is not ITypeParameterSymbol)
+                !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) && parameter.Type is not ITypeParameterSymbol &&
+                !context.IsCallerStorageReference(parameter))
             {
                 return parameter.RefKind + " parameter of " + Kind(parameter.Type);
             }

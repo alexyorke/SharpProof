@@ -189,6 +189,8 @@ internal static partial class CSharpOperationSemantics
         {
             return Fail(factory, FrontendAbstention.UnsupportedOperationKind);
         }
+        if (!factory.CanCast(target, value))
+        { return Fail(factory, FrontendAbstention.UnsupportedType); }
         var promoted = value.Type == target ? value : factory.Cast(target, value);
         if (kind == UnaryOperatorKind.Plus)
         { return Exact(promoted); }
