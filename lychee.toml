@@ -26,6 +26,14 @@ remap = [
   '^https://lists\.debian\.org/debian-legal/2004/12/msg00295\.html$ https://www.mail-archive.com/debian-legal@lists.debian.org/msg29045.html',
   '^http://llvm\.org/?$ https://llvm.org/',
   '^https://llvm\.org/docs/DeveloperPolicy\.html#legacy$ https://raw.githubusercontent.com/llvm/llvm-project/main/llvm/docs/DeveloperPolicy.md',
+  # These links are checked against the checkout by the documentation gate.
+  # Remap them first so the general GitHub remaps below do not fetch them.
+  '^https://github\.com/alexyorke/SharpProof/(blob|tree)/master/(.*)$ https://sharpproof-local.invalid/$2',
+  # Raw files and the contents API avoid GitHub's flaky HTML blob/tree pages.
+  # The remaps cover immutable commit IDs and the common main/master refs;
+  # other ref forms keep their original URLs. Fragments are not checked here.
+  '^https://github\.com/([^/]+)/([^/]+)/blob/([0-9a-fA-F]{40}|main|master)/([^#?]+)(?:[?#].*)?$ https://raw.githubusercontent.com/$1/$2/$3/$4',
+  '^https://github\.com/([^/]+)/([^/]+)/tree/([0-9a-fA-F]{40}|main|master)/([^#?]+)(?:[?#].*)?$ https://api.github.com/repos/$1/$2/contents/$4?ref=$3',
 ]
 
 # This normative attestation predicate type is a semantic identifier, not a dereferenceable webpage.
@@ -34,11 +42,8 @@ exclude = [
   # An authenticated feed endpoint: it answers 401 without credentials, and
   # link checks must never receive any.
   '^https://nuget\.pkg\.github\.com/alexyorke/index\.json$',
-  # GitHub intermittently answers 503 for blob and tree pages, which made the remote
-  # link check flaky on every run. Same-repository links are checked against the
-  # checkout by eng/scripts/Test-SharpProofDocumentation.ps1; other GitHub file and
-  # tree links are pinned permalinks, and they are not fetched in the link check.
-  '^https://github\.com/[^/]+/[^/]+/(blob|tree)/',
+  # The local documentation check validates these paths and Markdown anchors.
+  '^https://sharpproof-local\.invalid/',
 ]
 
 timeout = 30
