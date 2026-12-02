@@ -364,10 +364,6 @@ internal static partial class CSharpOperationSemantics
             { left = factory.Null(right.Type); }
             if (right is IrNullTerm && left.Type != right.Type)
             { right = factory.Null(left.Type); }
-            // Delegate equality compares invocation lists, not object identity.
-            // A comparison with null still tests the delegate reference itself.
-            if (IsUnmodeledDelegateEquality(binary) && left is not IrNullTerm && right is not IrNullTerm)
-            { return Fail(factory, FrontendAbstention.UnsupportedOperationKind); }
             // `string == string` compares content; operands typed object
             // compare references.
             if (!binary.IsLifted && left is not IrNullTerm && right is not IrNullTerm &&
@@ -394,20 +390,5 @@ internal static partial class CSharpOperationSemantics
                 left, right));
         }
         return null;
-    }
-
-    internal static bool IsUnmodeledDelegateEquality(IBinaryOperation binary)
-    {
-        binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
-        return binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals &&
-            IsDelegateEqualityOperand(binary.LeftOperand.Type) && IsDelegateEqualityOperand(binary.RightOperand.Type) &&
-            binary.LeftOperand.ConstantValue is not { HasValue: true, Value: null } &&
-            binary.RightOperand.ConstantValue is not { HasValue: true, Value: null };
-    }
-
-    private static bool IsDelegateEqualityOperand(ITypeSymbol? type)
-    {
-        return type?.TypeKind == TypeKind.Delegate ||
-            type?.SpecialType is SpecialType.System_Delegate or SpecialType.System_MulticastDelegate;
     }
 }
