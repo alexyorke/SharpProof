@@ -7,6 +7,23 @@
     key, and the language settings. One file per project and target framework, named
     after its full path, goes into AuditOutDir.
   -->
+  <!-- Leave the project's evaluated Compile items alone, including its own
+       exclusions. Only redirect generator output after evaluation, so the
+       audit never sweeps stale or other-framework files from its directory. -->
+  <Target Name="SharpProofAuditPrepareGenerated"
+          BeforeTargets="CoreCompile"
+          Condition="'$(AuditOutDir)' != ''">
+    <PropertyGroup>
+      <_SharpProofGeneratedName>$(MSBuildProjectFullPath.Replace('/', '_'))</_SharpProofGeneratedName>
+      <_SharpProofGeneratedName Condition="'$(TargetFramework)' != ''">$(_SharpProofGeneratedName)__$(TargetFramework)</_SharpProofGeneratedName>
+      <_SharpProofGeneratedInvocation>$([System.Guid]::NewGuid().ToString('N'))</_SharpProofGeneratedInvocation>
+      <CompilerGeneratedFilesOutputPath>$(AuditOutDir)/../generated/$(_SharpProofGeneratedName)__$(_SharpProofGeneratedInvocation)</CompilerGeneratedFilesOutputPath>
+    </PropertyGroup>
+    <!-- A project can be compiled more than once concurrently by a solution.
+         Each invocation needs its own directory, and the compiler expects its
+         output root to exist before it writes generated sources. -->
+    <MakeDir Directories="$(CompilerGeneratedFilesOutputPath)" />
+  </Target>
   <Target Name="SharpProofAuditDump"
           AfterTargets="CoreCompile"
           Condition="'$(AuditOutDir)' != ''">
