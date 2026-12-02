@@ -407,7 +407,7 @@ internal static partial class CSharpOperationSemantics
     // An implicit static method-group conversion may reuse a compiler cache.
     // Keep the source binding nongeneric and the delegate type closed; the
     // caller certifies the source body and its type initialization.
-    internal static bool IsImplicitStaticDelegateCreation(IDelegateCreationOperation creation, Action? spend = null)
+    internal static bool IsImplicitStaticDelegateCreation(IDelegateCreationOperation creation, Action? spend = null, Compilation? compilation = null)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation is
@@ -417,14 +417,15 @@ internal static partial class CSharpOperationSemantics
             Target: IMethodReferenceOperation { Instance: null } target
         } && DelegateConstructionPolicy.HasSafeConstruction(delegateType, default) && !HasOpenType(delegateType) && target.Method.IsStatic && !target.Method.IsExtensionMethod &&
             !target.Method.IsAbstract && !target.Method.IsVirtual && !target.Method.IsExtern &&
-            (target.Method.MethodKind == MethodKind.Ordinary || IsSafeStaticLocalMethod(target.Method, spend)) && target.Method.Arity == 0 &&
+            (target.Method.MethodKind == MethodKind.Ordinary || IsSafeStaticLocalMethod(target.Method, spend, compilation)) && target.Method.Arity == 0 &&
             target.Method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
             !HasGenericContainer(target.Method.ContainingType);
     }
 
     // A static local function has no captured receiver or local frame. Refuse
-    // sibling non-static local functions until their frame placement is known.
-    private static bool IsSafeStaticLocalMethod(IMethodSymbol method, Action? spend)
+    // non-static local functions until their frame placement is known, and
+    // captured lambdas whose storage an unknown caller could mutate.
+    private static bool IsSafeStaticLocalMethod(IMethodSymbol method, Action? spend, Compilation? compilation)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (method is not { MethodKind: MethodKind.LocalFunction, IsStatic: true, Arity: 0, DeclaringSyntaxReferences.Length: 1 } ||
@@ -435,12 +436,53 @@ internal static partial class CSharpOperationSemantics
             declaration.SyntaxTree != root.SyntaxTree)
         { return false; }
         var remaining = 4096;
+        SemanticModel? model = null;
         foreach (var node in root.DescendantNodes())
         {
             spend?.Invoke();
             if (--remaining < 0 || node is Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax local &&
                 !local.Modifiers.Any(static token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
             { return false; }
+            if (node is Microsoft.CodeAnalysis.CSharp.Syntax.AnonymousFunctionExpressionSyntax expression)
+            {
+                if (expression.ContainsDiagnostics || compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
+                { return false; }
+                // Charge repeated nested analyses as well as the outer walk.
+                foreach (var ignored in expression.DescendantNodesAndSelf())
+                {
+                    spend?.Invoke();
+                    if (--remaining < 0)
+                    { return false; }
+                }
+                IAnonymousFunctionOperation? anonymous;
+                try
+                {
+                    model ??= Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
+                    anonymous = model.GetOperation(expression) as IAnonymousFunctionOperation;
+                }
+                catch (ArgumentException)
+                { return false; }
+                catch (InvalidOperationException)
+                { return false; }
+                if (anonymous == null)
+                { return false; }
+                foreach (var operation in anonymous.DescendantsAndSelf())
+                {
+                    spend?.Invoke();
+                    if (--remaining < 0 || operation is IInvalidOperation)
+                    { return false; }
+                }
+                DataFlowAnalysis? flow;
+                try
+                { flow = model.AnalyzeDataFlow(expression); }
+                catch (ArgumentException)
+                { return false; }
+                catch (InvalidOperationException)
+                { return false; }
+                if (flow is not { Succeeded: true } ||
+                    flow.CapturedInside.Any(static capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false }))
+                { return false; }
+            }
         }
         return true;
     }

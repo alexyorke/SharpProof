@@ -25,6 +25,9 @@ public sealed class ImplicitStaticMethodGroupTests
 
     [TestCase("System.Action Target() { static void Callback() { throw new System.Exception(); } return Callback; }")]
     [TestCase("System.Func<int, int> Target() { static int Callback(int value) => value + 1; return Callback; }")]
+    [TestCase("System.Action Target() { System.Action unused = () => System.GC.KeepAlive(1); static void Callback() { } return Callback; }")]
+    [TestCase("System.Action Target() { System.Action unused = static () => { }; static void Callback() { } return Callback; }")]
+    [TestCase("System.Func<int, int> Target() { System.Func<int, int> unused = x => x + 1; static int Callback(int value) => value; return Callback; }")]
     public void StaticLocalMethodGroupLowers(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
@@ -35,6 +38,9 @@ public sealed class ImplicitStaticMethodGroupTests
     [TestCase("System.Action Target(int value) { void Callback() { System.GC.KeepAlive(value); } return Callback; }")]
     [TestCase("System.Action Target() { void Callback() { } return Callback; }")]
     [TestCase("System.Action Target(int value) { void Captures() { System.GC.KeepAlive(value); } static void Callback() { } return Callback; }")]
+    [TestCase("System.Action Target(int value) { System.Action unused = () => System.GC.KeepAlive(value); static void Callback() { } return Callback; }")]
+    [TestCase("int Target(int value, System.Action<System.Action, System.Action> attack) { int x = value; System.Action captured = () => System.GC.KeepAlive(x); static void Callback() { } attack(captured, Callback); return x; }")]
+    [TestCase("object Target(object value, System.Action<System.Action, System.Action> attack) { object x = value; System.Action captured = () => System.GC.KeepAlive(x); static void Callback() { } attack(captured, Callback); return x; }")]
     [TestCase("System.Action Target<T>() { static void Callback() { } return Callback; }")]
     [TestCase("System.Action Target() { static void Callback<T>() { } return Callback<int>; }")]
     public void UnsupportedLocalMethodGroupsRemainExcluded(string member)
@@ -50,6 +56,61 @@ public sealed class ImplicitStaticMethodGroupTests
             "RefCallback Target() { static void Callback(ref int value) { } return Callback; }",
             "public delegate void RefCallback(ref int value);");
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void StaticLocalCanShareOwnerWithReceiverOnlyLambda()
+    {
+        const string source = "public class C { public System.Action Target() { " +
+            "System.Action unused = () => System.GC.KeepAlive(this); static void Callback() { } return Callback; } }";
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var compilation = CSharpCompilation.Create("subject", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static item => item.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var body = compilation.GetSemanticModel(tree).GetOperation(method)!;
+        var creation = body.Descendants().OfType<IDelegateCreationOperation>().Single(static candidate =>
+            candidate.Target is IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction });
+        Assert.That(CSharpOperationSemantics.IsImplicitStaticDelegateCreation(creation, compilation: compilation), Is.True);
+    }
+
+    [TestCase("System.Action nested = () => { void Read() { System.GC.KeepAlive(value); } Read(); };")]
+    [TestCase("if (false) { System.Action nested = () => { void Read() { System.GC.KeepAlive(value); } Read(); }; }")]
+    [TestCase("if (value != value) { System.Action nested = () => { void Read() { System.GC.KeepAlive(value); } Read(); }; }")]
+    [TestCase("void Read() { System.GC.KeepAlive(value); } System.Action nested = () => Read();")]
+    public void StaticLocalRejectsTransitiveAndUnreachableLocalCaptures(string body)
+    {
+        var source = "public static class C { public static System.Action Target(int value) { " + body +
+            " static void Callback() { } return Callback; } }";
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var compilation = CSharpCompilation.Create("subject", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static item => item.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var operation = compilation.GetSemanticModel(tree).GetOperation(method)!;
+        var creation = operation.Descendants().OfType<IDelegateCreationOperation>().Single(static candidate =>
+            candidate.Target is IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction, Method.Name: "Callback" });
+        Assert.That(CSharpOperationSemantics.IsImplicitStaticDelegateCreation(creation, compilation: compilation), Is.False);
+    }
+
+    [TestCase("System.Action invalid = () => ;")]
+    [TestCase("System.Func<int> invalid = () => 1 + ;")]
+    [TestCase("System.Action invalid = () => Missing();")]
+    public void StaticLocalFailsClosedForInvalidLambda(string invalid)
+    {
+        var source = "public static class C { public static System.Action Target() { " + invalid +
+            " static void Callback() { } return Callback; } }";
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var compilation = CSharpCompilation.Create("subject", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Any(static item => item.Severity == DiagnosticSeverity.Error), Is.True);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var operation = compilation.GetSemanticModel(tree).GetOperation(method)!;
+        var creation = operation.Descendants().OfType<IDelegateCreationOperation>().Single(static candidate =>
+            candidate.Target is IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction, Method.Name: "Callback" });
+        bool? admitted = null;
+        Assert.DoesNotThrow((Action)(() => { admitted = CSharpOperationSemantics.IsImplicitStaticDelegateCreation(creation, compilation: compilation); }));
+        Assert.That(admitted, Is.False);
     }
 
     [TestCase("System.Func<int> Target() => Callback; static int Callback() => 1;", "")]

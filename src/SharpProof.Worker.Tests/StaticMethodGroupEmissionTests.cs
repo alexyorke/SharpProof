@@ -9,6 +9,72 @@ public sealed class StaticMethodGroupEmissionTests
 {
     [TestCase(false)]
     [TestCase(true)]
+    public void CallbackCanMutateLambdaCaptureBesideStaticLocal(bool release)
+    {
+        const string source = "public static class Subject { " +
+            "public static int M(int value, System.Action<System.Action, System.Action> attack) { " +
+            "int x = value; System.Action captured = () => System.GC.KeepAlive(x); " +
+            "static void Local() { } attack(captured, Local); return x; } }";
+        var compilation = TestCompilation.CreateExact("StaticLocalCaptureOracle", [("Subject.cs", source)]);
+        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(
+            release ? OptimizationLevel.Release : OptimizationLevel.Debug));
+        using var image = new MemoryStream();
+        Assert.That(compilation.Emit(image).Success, Is.True);
+        image.Position = 0;
+        var runtime = new AssemblyLoadContext("StaticLocalCaptureOracle", isCollectible: true);
+        try
+        {
+            var assembly = runtime.LoadFromStream(image);
+            var method = assembly.GetType("Subject")!.GetMethod("M")!;
+            var call = method.CreateDelegate<Func<int, Action<Action, Action>, int>>();
+            var value = call(5, static (captured, _) =>
+            {
+                var target = captured.Target!;
+                var fields = target.GetType().GetFields(System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                fields.Single(static field => field.FieldType == typeof(int)).SetValue(target, 7);
+            });
+            Assert.That(value, Is.EqualTo(7));
+        }
+        finally { runtime.Unload(); }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void CallbackCanReplaceLambdaReferenceCaptureBesideStaticLocal(bool release)
+    {
+        const string source = "public static class Subject { " +
+            "public static object M(object value, System.Action<System.Action, System.Action> attack) { " +
+            "object x = value; System.Action captured = () => System.GC.KeepAlive(x); " +
+            "static void Local() { } attack(captured, Local); return x; } }";
+        var compilation = TestCompilation.CreateExact("StaticLocalReferenceCaptureOracle", [("Subject.cs", source)]);
+        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(
+            release ? OptimizationLevel.Release : OptimizationLevel.Debug));
+        using var image = new MemoryStream();
+        Assert.That(compilation.Emit(image).Success, Is.True);
+        image.Position = 0;
+        var runtime = new AssemblyLoadContext("StaticLocalReferenceCaptureOracle", isCollectible: true);
+        try
+        {
+            var assembly = runtime.LoadFromStream(image);
+            var method = assembly.GetType("Subject")!.GetMethod("M")!;
+            var call = method.CreateDelegate<Func<object, Action<Action, Action>, object>>();
+            var original = new object();
+            var replacement = new object();
+            var value = call(original, (captured, _) =>
+            {
+                var target = captured.Target!;
+                var fields = target.GetType().GetFields(System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                fields.Single(static field => field.FieldType == typeof(object)).SetValue(target, replacement);
+            });
+            Assert.That(value, Is.SameAs(replacement));
+        }
+        finally { runtime.Unload(); }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
     public void StaticLocalBindingDoesNotRunTheBody(bool release)
     {
         const string source = "public static class Tracker { public static int Calls; } " +
