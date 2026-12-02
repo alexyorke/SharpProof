@@ -779,16 +779,21 @@ internal static class OssAudit
     }
 
     // The compilation kind the project builds, so an executable compiles as a console application.
-    private static OutputKind OutputKindOf(string outputType)
+    internal static OutputKind OutputKindOf(string outputType)
     {
         ArgumentNullException.ThrowIfNull(outputType);
-        return outputType switch
+        if (outputType.Equals("Exe", StringComparison.OrdinalIgnoreCase))
         {
-            "Exe" => OutputKind.ConsoleApplication,
-            "WinExe" => OutputKind.WindowsApplication,
-            "Module" => OutputKind.NetModule,
-            _ => OutputKind.DynamicallyLinkedLibrary,
-        };
+            return OutputKind.ConsoleApplication;
+        }
+
+        if (outputType.Equals("WinExe", StringComparison.OrdinalIgnoreCase))
+        {
+            return OutputKind.WindowsApplication;
+        }
+
+        return outputType.Equals("Module", StringComparison.OrdinalIgnoreCase)
+            ? OutputKind.NetModule : OutputKind.DynamicallyLinkedLibrary;
     }
 
     private static ImmutableArray<BuildStatus> ReadBuildStatus(string path)
