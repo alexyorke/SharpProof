@@ -12,7 +12,21 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="$(MicrosoftCodeAnalysisAuditVersion)" />
     <!-- Microsoft.CodeAnalysis.Common 5.12 requires this analyzer package at 5.9 or later. -->
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" VersionOverride="$(MicrosoftCodeAnalysisAuditVersion)" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" PrivateAssets="all" GeneratePathProperty="true" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(PkgMicrosoft_NETFramework_ReferenceAssemblies_net472)/build/.NETFramework/v4.7.2/Facades/netstandard.dll"
+                      LogicalName="SharpProof.Gates.Audit.NetStandardFacade" />
+  </ItemGroup>
+  <!-- Reuse this project's SDK targeting-pack facade. It forwards netstandard
+       types to System.Runtime and does not add another package dependency. -->
+  <Target Name="EmbedAuditRuntimeFacade" AfterTargets="ResolveReferences">
+    <ItemGroup>
+      <_SharpProofRuntimeFacade Include="@(ReferencePath)" Condition="'%(ReferencePath.Filename)' == 'netstandard' and '%(ReferencePath.Extension)' == '.dll' and '%(ReferencePath.FrameworkReferenceName)' == 'Microsoft.NETCore.App' and '%(ReferencePath.NuGetPackageId)' == 'Microsoft.NETCore.App.Ref'" />
+      <EmbeddedResource Include="@(_SharpProofRuntimeFacade)" LogicalName="SharpProof.Gates.Audit.NetStandardRuntimeFacade" />
+    </ItemGroup>
+    <Error Condition="'@(_SharpProofRuntimeFacade->Count())' != '1'" Text="Exactly one SDK netstandard reference facade must be resolved." />
+  </Target>
   <ItemGroup>
     <ProjectReference Include="..\..\src\SharpProof.Analyzer\SharpProof.Analyzer.csproj" />
     <ProjectReference Include="..\..\src\SharpProof.Attributes\SharpProof.Attributes.csproj" />
