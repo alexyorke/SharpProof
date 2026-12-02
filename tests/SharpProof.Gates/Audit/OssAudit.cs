@@ -323,13 +323,14 @@ internal static class OssAudit
         return $"{diagnostic.Id} {location}: {diagnostic.GetMessage(CultureInfo.InvariantCulture)}";
     }
 
-    // Generated code: a file the compiler marks as generated, or one the common
-    // generators and EF Core tooling name. The leading comment is checked first.
-    private static bool IsGenerated(SyntaxTree tree)
+    // Generated code: audit-captured generator output, files the compiler marks
+    // as generated, or files named by common generators and EF Core tooling.
+    internal static bool IsGenerated(SyntaxTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
         var path = tree.FilePath.Replace('\\', '/');
-        if (path.EndsWith(".g.cs", StringComparison.Ordinal) ||
+        if (path.StartsWith("/audit-out/generated/", StringComparison.Ordinal) ||
+            path.EndsWith(".g.cs", StringComparison.Ordinal) ||
             path.EndsWith(".Designer.cs", StringComparison.Ordinal) ||
             path.EndsWith("Snapshot.cs", StringComparison.Ordinal) ||
             path.Contains("/Migrations/", StringComparison.Ordinal))
