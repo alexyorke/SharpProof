@@ -82,8 +82,10 @@ public sealed class BlockerCensusTests
     [TestCase("public static async void M() { await System.Threading.Tasks.Task.Yield(); }", "ContractBinding: UnsupportedTarget: async void")]
     [TestCase("public static async System.Collections.Generic.IAsyncEnumerable<int> M() { yield return 1; }", "ContractBinding: UnsupportedTarget: async iterator")]
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
-    [TestCase("public static void M(ref System.DateTime d) { }", "ContractBinding: UnsupportedTarget: Ref parameter of System_DateTime")]
-    [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "ContractBinding: UnsupportedTarget: Ref parameter of System_DateTime")]
+    [TestCase("public static void M(ref System.DateTime d) { }", "(lowers exactly)")]
+    [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
+    [TestCase("public static void M(in System.DateTime d) { }", "ContractBinding: UnsupportedTarget: In parameter of System_DateTime")]
+    [TestCase("public static void M(ref System.DateTime admitted, in decimal refused) { }", "ContractBinding: UnsupportedTarget: In parameter of System_Decimal")]
     [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
     // A call whose argument does not lower is charged to that argument, not
     // to the call its statement records.
