@@ -40,6 +40,11 @@ internal static class OssAudit
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
+    private const string FrameworkFacadeAlias = "__SharpProofAuditFacade";
+
+    private static readonly Lazy<PortableExecutableReference> FrameworkFacade = new(CreateFrameworkFacade);
+    private static readonly Lazy<PortableExecutableReference> RuntimeFacade = new(CreateRuntimeFacade);
+
     private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
 
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
@@ -368,7 +373,7 @@ internal static class OssAudit
         }
     }
 
-    private static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
+    internal static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
         string auditDirectory, ProjectDump dump, Dictionary<string, MetadataReference> references)
     {
         ArgumentNullException.ThrowIfNull(auditDirectory);
@@ -395,8 +400,9 @@ internal static class OssAudit
 
         var missing = 0;
         var metadata = ImmutableArray.CreateBuilder<MetadataReference>();
-        foreach (var path in dump.References)
+        for (var index = 0; index < dump.References.Count; index++)
         {
+            var path = dump.References[index];
             var file = HashedPath(auditDirectory, "refs", path);
             if (!references.TryGetValue(file, out var reference))
             {
@@ -410,13 +416,24 @@ internal static class OssAudit
                 references[file] = reference;
             }
 
-            metadata.Add(reference);
+            var aliases = dump.ReferenceAliases.Count == 0 ? [] : dump.ReferenceAliases[index];
+            metadata.Add(aliases.IsDefaultOrEmpty ? reference : reference.WithAliases(aliases));
         }
 
         // The contract binder resolves SharpProof's own attributes from the compilation
         // and only trusts the build that is running the analyzer, so the audit must
         // reference that same assembly for the contract API to exist.
         metadata.Add(ContractAttributesReference(references));
+        // SharpProof.Attributes targets netstandard2.0. Older .NET Framework
+        // and .NET Standard compilations can need its type forwards resolved
+        // even when their own source never referenced netstandard. Keep the
+        // facade out of the global namespace and use an otherwise unused alias.
+        var frameworkTarget = IsFrameworkTarget(dump.TargetFramework);
+        if ((frameworkTarget || IsEarlyNetStandardTarget(dump.TargetFramework)) && !metadata.Any(IsNetStandardReference))
+        {
+            var facade = frameworkTarget ? FrameworkFacade.Value : RuntimeFacade.Value;
+            metadata.Add(facade.WithAliases([UnusedFrameworkFacadeAlias(treeBuilder, metadata)]));
+        }
         // NoWarn lists numbers (1591) while compiler diagnostics are named (CS1591).
         var suppressed = dump.NoWarn.ToImmutableDictionary(
             code => code.All(char.IsDigit) ? "CS" + code : code,
@@ -452,6 +469,70 @@ internal static class OssAudit
         }
 
         return (CSharpCompilation.Create(dump.AssemblyName, treeBuilder.ToImmutable(), metadata.ToImmutable(), options), missing, missingInputs);
+    }
+
+    internal static bool IsFrameworkTarget(string targetFramework)
+    {
+        ArgumentNullException.ThrowIfNull(targetFramework);
+        if (!targetFramework.StartsWith("net", StringComparison.OrdinalIgnoreCase))
+        { return false; }
+        var digits = targetFramework.AsSpan(3);
+        if (digits.Length is not (2 or 3) || digits[0] is not ('2' or '3' or '4'))
+        { return false; }
+        foreach (var digit in digits)
+        {
+            if (!char.IsAsciiDigit(digit))
+            { return false; }
+        }
+        return true;
+    }
+
+    internal static bool IsEarlyNetStandardTarget(string targetFramework)
+    {
+        ArgumentNullException.ThrowIfNull(targetFramework);
+        const string prefix = "netstandard1.";
+        return targetFramework.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+            targetFramework.Length == prefix.Length + 1 && targetFramework[^1] is >= '0' and <= '6';
+    }
+
+    private static bool IsNetStandardReference(MetadataReference reference)
+    {
+        if (reference is not PortableExecutableReference portable || portable.GetMetadata() is not AssemblyMetadata assembly ||
+            assembly.GetModules() is not { Length: > 0 } modules)
+        { return false; }
+        var reader = modules[0].GetMetadataReader();
+        return reader.IsAssembly && reader.GetString(reader.GetAssemblyDefinition().Name) == "netstandard";
+    }
+
+    private static string UnusedFrameworkFacadeAlias(IEnumerable<SyntaxTree> trees, IEnumerable<MetadataReference> references)
+    {
+        var used = references.SelectMany(static reference => reference.Properties.Aliases).ToHashSet(StringComparer.Ordinal);
+        foreach (var tree in trees)
+        {
+            // Extern aliases occur only at compilation-unit or namespace scope.
+            foreach (var directive in tree.GetRoot().DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                .OfType<ExternAliasDirectiveSyntax>())
+            { used.Add(directive.Identifier.ValueText); }
+        }
+        var candidate = FrameworkFacadeAlias;
+        for (var suffix = 1; used.Contains(candidate); suffix++)
+        { candidate = FrameworkFacadeAlias + suffix.ToString(CultureInfo.InvariantCulture); }
+        return candidate;
+    }
+
+    private static PortableExecutableReference CreateFrameworkFacade()
+    { return CreateFacade("SharpProof.Gates.Audit.NetStandardFacade"); }
+
+    private static PortableExecutableReference CreateRuntimeFacade()
+    { return CreateFacade("SharpProof.Gates.Audit.NetStandardRuntimeFacade"); }
+
+    private static PortableExecutableReference CreateFacade(string resourceName)
+    {
+        using var stream = typeof(OssAudit).Assembly.GetManifestResourceStream(resourceName) ??
+            throw new InvalidOperationException("The audit netstandard facade is missing: " + resourceName);
+        using var image = new MemoryStream();
+        stream.CopyTo(image);
+        return MetadataReference.CreateFromImage(image.ToArray());
     }
 
     // The analyzer's own contract attributes, loaded once per repository.
@@ -536,6 +617,8 @@ internal static class OssAudit
         var checkedText = string.Empty;
         var compile = new List<string>();
         var references = new List<string>();
+        var referenceAliases = new List<ImmutableArray<string>>();
+        var hasReferenceAliases = false;
         string? listKey = null;
         foreach (var line in File.ReadLines(path))
         {
@@ -622,6 +705,14 @@ internal static class OssAudit
                 case "REF":
                     references.Add(value);
                     break;
+                case "REFERENCEALIASES":
+                    if (value != "1" || hasReferenceAliases)
+                    { throw new InvalidDataException($"Audit dump {path} has an invalid reference-alias marker."); }
+                    hasReferenceAliases = true;
+                    break;
+                case "REFALIAS":
+                    referenceAliases.Add([.. value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]);
+                    break;
             }
         }
 
@@ -634,7 +725,11 @@ internal static class OssAudit
             ? NullableContextOptions.Enable
             : NullableContextOptions.Disable;
         dump.Compile = compile;
+        if ((!hasReferenceAliases && referenceAliases.Count != 0) ||
+            (hasReferenceAliases && referenceAliases.Count != references.Count))
+        { throw new InvalidDataException($"Audit dump {path} has an incomplete reference-alias list."); }
         dump.References = references;
+        dump.ReferenceAliases = referenceAliases;
         // Dumps from before the ASSEMBLY line named the compilation after the project file.
         if (dump.AssemblyName.Length == 0)
         {
@@ -892,6 +987,9 @@ internal static class OssAudit
         public IReadOnlyList<string> Compile { get; set; } = [];
 
         public IReadOnlyList<string> References { get; set; } = [];
+
+        // Entries line up with References; an empty list means an older dump.
+        public IReadOnlyList<ImmutableArray<string>> ReferenceAliases { get; set; } = [];
 
         // Diagnostic IDs the project suppresses (NoWarn), as MSBuild lists them.
         public ImmutableArray<string> NoWarn { get; set; } = [];

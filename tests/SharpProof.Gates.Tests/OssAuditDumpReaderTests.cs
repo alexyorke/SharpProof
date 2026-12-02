@@ -1,6 +1,10 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.Gates.Audit;
 
@@ -98,5 +102,84 @@ public sealed class OssAuditDumpReaderTests
         ]);
 
         Assert.Throws<InvalidDataException>((Action)(() => OssAudit.ReadDump(path)));
+    }
+
+    [Test]
+    public void ReferenceAliasesAreAlignedWithTheirReferences()
+    {
+        using var directory = new TempDirectory("oss-dump-aliases-");
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllLines(path,
+        [
+            "REFERENCEALIASES=1",
+            "REF=/first.dll",
+            "REF=/second.dll",
+            "REFALIAS=first,global",
+            "REFALIAS=",
+        ]);
+
+        var dump = OssAudit.ReadDump(path);
+        Assert.That(dump.References, Has.Count.EqualTo(2));
+        Assert.That(dump.ReferenceAliases[0], Is.EqualTo(ImmutableArray.Create("first", "global")));
+        Assert.That(dump.ReferenceAliases[1], Is.Empty);
+    }
+
+    [TestCase("REFERENCEALIASES=1\nREF=/first.dll\n")]
+    [TestCase("REF=/first.dll\nREFALIAS=alias\n")]
+    [TestCase("REFERENCEALIASES=1\nREFERENCEALIASES=1\n")]
+    public void IncompleteOrAmbiguousReferenceAliasesFailClosed(string text)
+    {
+        using var directory = new TempDirectory("oss-dump-aliases-");
+        var path = Path.Combine(directory.FullName, "project.txt");
+        File.WriteAllText(path, text);
+        Assert.Throws<InvalidDataException>((Action)(() => OssAudit.ReadDump(path)));
+    }
+
+    [Test]
+    public void CompilationUsesAliasesWithoutChangingCachedReferences()
+    {
+        using var directory = new TempDirectory("oss-reference-aliases-");
+        var core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+        var fixture = CSharpCompilation.Create("AliasFixture",
+            [CSharpSyntaxTree.ParseText("namespace AliasFixture { public class Widget { } }")],
+            [core], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var image = new MemoryStream();
+        var emitted = fixture.Emit(image);
+        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
+
+        const string sourcePath = "/fixture/Client.cs";
+        const string corePath = "/fixture/Core.dll";
+        const string aliasPath = "/fixture/Alias.dll";
+        WriteHashed("files", sourcePath, Encoding.UTF8.GetBytes(
+            "extern alias pkg; public class Client { public pkg::AliasFixture.Widget Value; }"));
+        WriteHashed("refs", corePath, File.ReadAllBytes(typeof(object).Assembly.Location));
+        WriteHashed("refs", aliasPath, image.ToArray());
+        var dump = new OssAudit.ProjectDump
+        {
+            AssemblyName = "AliasConsumer",
+            Compile = [sourcePath],
+            References = [corePath, aliasPath],
+            ReferenceAliases = [[], ["pkg"]],
+        };
+        var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
+        var aliased = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        Assert.That(aliased.MissingReferences, Is.Zero);
+        Assert.That(aliased.MissingInputs, Is.Zero);
+        Assert.That(aliased.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        // A later old-format dump uses global references, even when the
+        // aliased reference was first in the shared path cache.
+        WriteHashed("files", sourcePath, Encoding.UTF8.GetBytes("public class Client { public AliasFixture.Widget Value; }"));
+        dump.ReferenceAliases = [];
+        var global = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        Assert.That(global.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        void WriteHashed(string folder, string logicalPath, byte[] bytes)
+        {
+            var target = Path.Combine(directory.FullName, folder);
+            Directory.CreateDirectory(target);
+            var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
+            File.WriteAllBytes(Path.Combine(target, name), bytes);
+        }
     }
 }
