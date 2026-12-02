@@ -301,16 +301,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             widening.Conversion.IsReference)
         {
             var operand = LowerBodyValue(widening.Operand, block, depth + 1);
-            return operand.Classification.IsExact
-                ? new(_factory.Cast(_factory.ObjectType, operand.Value), operand.Continuation, operand.Classification)
-                : Approximate(operation, operand.Continuation, operand.Classification.Abstention);
+            return !operand.Classification.IsExact
+                ? Approximate(operation, operand.Continuation, operand.Classification.Abstention)
+                : !_factory.CanCast(_factory.ObjectType, operand.Value)
+                    ? Approximate(operation, operand.Continuation, FrontendAbstention.UnsupportedType)
+                    : new(_factory.Cast(_factory.ObjectType, operand.Value), operand.Continuation, operand.Classification);
         }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && CSharpOperationSemantics.ReferenceUpcast(operation) is { } upcast)
         {
             var operand = LowerBodyValue(upcast.Operand, block, depth + 1);
-            return operand.Classification.IsExact
-                ? new(_factory.Cast(_context.Type(upcast.Type), operand.Value), operand.Continuation, operand.Classification)
-                : Approximate(operation, operand.Continuation, operand.Classification.Abstention);
+            if (!operand.Classification.IsExact)
+            { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
+            var type = _context.Type(upcast.Type);
+            return !_factory.CanCast(type, operand.Value)
+                ? Approximate(operation, operand.Continuation, FrontendAbstention.UnsupportedType)
+                : new(_factory.Cast(type, operand.Value), operand.Continuation, operand.Classification);
         }
         if (depth < 256 && CSharpOperationSemantics.ReferenceDowncast(operation) is { } downcast)
         {

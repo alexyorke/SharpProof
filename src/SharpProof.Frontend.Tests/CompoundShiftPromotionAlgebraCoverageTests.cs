@@ -49,6 +49,16 @@ public sealed class CompoundShiftPromotionAlgebraCoverageTests
         Assert.That(new IrInterpreter(factory).Evaluate(rule.Value).Value!.Boolean, Is.False);
     }
 
+    [Test]
+    public void ABooleanShiftOperandAbstainsBeforePromotion()
+    {
+        var factory = new IrFactory();
+        var rule = CSharpOperationSemantics.PromoteCompoundShift(factory, BinaryOperatorKind.LeftShift,
+            factory.Boolean(true), factory.Integer(1));
+        Assert.That(rule.Classification.IsExact, Is.False);
+        Assert.That(rule.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedMutation));
+    }
+
     [TestCase("sbyte Target(sbyte value, int count) { value <<= count; return value; }", (sbyte)64, 1, -128L)]
     [TestCase("int Target(int value, int count) { value <<= count; return value; }", 1, -1, int.MinValue)]
     [TestCase("long Target(long value, int count) { value <<= count; return value; }", 1L, 65, 2L)]

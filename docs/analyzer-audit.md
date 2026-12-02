@@ -119,14 +119,16 @@ Not yet covered: direct `factory.Cast` calls elsewhere in the frontend bypass `B
 
 729 compile errors come from the audit's own compilation. The SDK build of the same projects succeeds: every target in the corpus build exited 0. Per repository: MessagePack 492, Spectre.Console 189, Refit 40, Elsa-core 8. Orleans, QuartzNet, eShop, Ocelot, ArchiSteamFarm, AutoMapper, QuestPDF and the two clean-architecture samples now have none. The Phase 2 dump changes removed CS9137 entirely and cut CS8805 from 63 to 8.
 
+A follow-up isolated MessagePack extraction captured reference aliases from MSBuild. Replaying those aliases removed all 492 audit compile errors across the same 26 project entries and 7,655 methods, including all 310 CS0234 and 86 CS0430 errors. The full-corpus table above remains the seventh-pass baseline; other repositories have not yet been re-extracted and measured with this change.
+
 SKEXP0080 (542 errors in the fifth pass) is gone. Seven semantic-kernel dumps write `NOWARN` across several lines, and the reader used to drop the continuation lines, so the suppressions were lost. The reader now joins them. The dump writer still emits the list across lines, which Phase 2 fixes. CS0281 (8,919 in the third pass) does not appear, so the signing fix in A9 holds across the corpus. CS8652 no longer appears either: Polly's 186 errors were C# 15 syntax that the old compiler rejected.
 
 The codes that remain:
 
 | Code | Errors | Cause |
 | --- | ---: | --- |
-| CS0234 | 310 | Missing namespace members, all in MessagePack. Not yet investigated. |
-| CS0430 | 86 | Not yet investigated. |
+| CS0234 | 310 | All in MessagePack; removed in the reference-alias follow-up. |
+| CS0430 | 86 | All in MessagePack; removed in the reference-alias follow-up. |
 | CS0029 | 75 | Implicit conversion not allowed. Not yet investigated. |
 | CS8805 | 8 | "Top-level statements must be an executable". A7 fixed most of these; eight remain. Not yet investigated. |
 | CS0103 | 57 | Missing names. Not yet investigated. |
@@ -177,7 +179,9 @@ Each item is named by its sole-blocker label. The counts for G3 to G11 are from 
 
 #### G11: contract API unavailable
 
-`ContractBinding: ContractApiUnavailable` blocks 18,306 methods on its own (third pass: 2,215). The audit references the analyzer's attributes assembly, so the cause is still unexplained. Next step: check which repositories and target frameworks produce this label. Most of the affected projects are on legacy targets.
+`ContractBinding: ContractApiUnavailable` blocked 18,306 methods on its own in the seventh pass (third pass: 2,215). In an instrumented Newtonsoft.Json run, identity and payload checks passed, but the conditional attribute on contract methods could not be resolved in the .NET Framework compilations. The framework's `ConditionalAttribute` did not match the unresolved forwarded type, and its constructor argument was unavailable to Roslyn.
+
+The audit supplies the pinned .NET Framework reference facade under a private alias for legacy framework targets that do not already reference an assembly named `netstandard`. The production identity, symbol, and constructor-argument checks are unchanged. On the same Newtonsoft.Json dump, `ContractApiUnavailable` fell from 7,601 entries to zero and exact entries rose from 5,267 to 10,124 out of 16,227; both runs had zero audit compile errors. The revised run had zero analyzer exceptions. This is a one-repository result, not a corpus-wide measurement.
 
 #### G12: declarations the audit does not classify
 
@@ -228,6 +232,7 @@ Still open:
 - **A7 Compile each project with its output kind (done).** The dump records `OUTPUT` and `STARTUP`, and an executable compiles as a console application. CS8805 fell from 63 to 8.
 - **A8 Capture compiler features (done).** The dump records `FEATURES` and the interceptor namespace lists. CS9137 fell from 185 to 0.
 - **A12 Capture analyzer config.** `.editorconfig` and global config files are not captured or loaded. Lower priority now that the SKEXP0080 cause is fixed.
+- **A13 Capture reference aliases (done).** Dumps record aliases alongside references; old dumps remain readable and incomplete new alias lists are rejected.
 
 ## Next steps
 
