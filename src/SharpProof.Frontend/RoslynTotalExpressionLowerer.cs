@@ -607,7 +607,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             SourceOperator(operation, sourceUnary, [unaryOperator.Operand], block, depth) is { } sourceUnaryCall)
         { return sourceUnaryCall; }
         if (depth < 256 && operation is IBinaryOperation { OperatorMethod: { } operatorMethod, IsLifted: false } userOperator &&
-            !CSharpOperationSemantics.IsUnmodeledDelegateEquality(userOperator) &&
             MetadataOperatorCall(userOperator, operatorMethod, block, depth) is { } operatorCall)
         { return operatorCall; }
         var rejected = Reject(operation, depth);
