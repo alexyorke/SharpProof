@@ -9,6 +9,33 @@ public sealed class StaticMethodGroupEmissionTests
 {
     [TestCase(false)]
     [TestCase(true)]
+    public void StaticLocalBindingDoesNotRunTheBody(bool release)
+    {
+        const string source = "public static class Tracker { public static int Calls; } " +
+            "public static class Subject { public static System.Action Make() { " +
+            "static void Local() { Tracker.Calls++; } return Local; } }";
+        var compilation = TestCompilation.CreateExact("StaticLocalMethodGroupOracle", [("Subject.cs", source)]);
+        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(
+            release ? OptimizationLevel.Release : OptimizationLevel.Debug));
+        using var image = new MemoryStream();
+        Assert.That(compilation.Emit(image).Success, Is.True);
+        image.Position = 0;
+        var runtime = new AssemblyLoadContext("StaticLocalMethodGroupOracle", isCollectible: true);
+        try
+        {
+            var assembly = runtime.LoadFromStream(image);
+            var calls = assembly.GetType("Tracker")!.GetField("Calls")!;
+            var make = assembly.GetType("Subject")!.GetMethod("Make")!;
+            var value = (Action)make.Invoke(null, null)!;
+            Assert.That(calls.GetValue(null), Is.EqualTo(0));
+            value();
+            Assert.That(calls.GetValue(null), Is.EqualTo(1));
+        }
+        finally { runtime.Unload(); }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task ConversionDoesNotInvokeTheTargetInEitherCompilerConfiguration(bool release)
     {
         const string source = "public static class Tracker { public static int Calls; public static int Initializations; } " +

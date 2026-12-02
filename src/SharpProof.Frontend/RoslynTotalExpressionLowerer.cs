@@ -291,7 +291,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default) is { } captures)
         { return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block); }
         if (depth < 256 && operation is IDelegateCreationOperation staticMethodCreation &&
-            CSharpOperationSemantics.IsImplicitStaticDelegateCreation(staticMethodCreation) &&
+            CSharpOperationSemantics.IsImplicitStaticDelegateCreation(staticMethodCreation, Spend) &&
             DelegateBinding?.Invoke(((IMethodReferenceOperation)staticMethodCreation.Target).Method) == true)
         { return LowerPossiblyCachedDelegate(operation, staticMethodCreation, "method-group", block); }
         if (depth < 256 && operation is IDelegateCreationOperation instanceMethodCreation &&

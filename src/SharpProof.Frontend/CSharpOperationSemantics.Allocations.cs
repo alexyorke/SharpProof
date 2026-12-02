@@ -407,7 +407,7 @@ internal static partial class CSharpOperationSemantics
     // An implicit static method-group conversion may reuse a compiler cache.
     // Keep the source binding nongeneric and the delegate type closed; the
     // caller certifies the source body and its type initialization.
-    internal static bool IsImplicitStaticDelegateCreation(IDelegateCreationOperation creation)
+    internal static bool IsImplicitStaticDelegateCreation(IDelegateCreationOperation creation, Action? spend = null)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation is
@@ -417,9 +417,32 @@ internal static partial class CSharpOperationSemantics
             Target: IMethodReferenceOperation { Instance: null } target
         } && DelegateConstructionPolicy.HasSafeConstruction(delegateType, default) && !HasOpenType(delegateType) && target.Method.IsStatic && !target.Method.IsExtensionMethod &&
             !target.Method.IsAbstract && !target.Method.IsVirtual && !target.Method.IsExtern &&
-            target.Method.MethodKind == MethodKind.Ordinary && target.Method.Arity == 0 &&
+            (target.Method.MethodKind == MethodKind.Ordinary || IsSafeStaticLocalMethod(target.Method, spend)) && target.Method.Arity == 0 &&
             target.Method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
             !HasGenericContainer(target.Method.ContainingType);
+    }
+
+    // A static local function has no captured receiver or local frame. Refuse
+    // sibling non-static local functions until their frame placement is known.
+    private static bool IsSafeStaticLocalMethod(IMethodSymbol method, Action? spend)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        if (method is not { MethodKind: MethodKind.LocalFunction, IsStatic: true, Arity: 0, DeclaringSyntaxReferences.Length: 1 } ||
+            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+            method.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary, Arity: 0, IsAsync: false, DeclaringSyntaxReferences.Length: 1 } owner ||
+            method.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax declaration ||
+            owner.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax root ||
+            declaration.SyntaxTree != root.SyntaxTree)
+        { return false; }
+        var remaining = 4096;
+        foreach (var node in root.DescendantNodes())
+        {
+            spend?.Invoke();
+            if (--remaining < 0 || node is Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax local &&
+                !local.Modifiers.Any(static token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
+            { return false; }
+        }
+        return true;
     }
 
     internal static bool IsImplicitInstanceDelegateCreation(IDelegateCreationOperation creation)

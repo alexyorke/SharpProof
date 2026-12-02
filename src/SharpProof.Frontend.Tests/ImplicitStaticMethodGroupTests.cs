@@ -23,6 +23,35 @@ public sealed class ImplicitStaticMethodGroupTests
         Assert.That(instructions.OfType<IrHavocInstruction>().Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.True);
     }
 
+    [TestCase("System.Action Target() { static void Callback() { throw new System.Exception(); } return Callback; }")]
+    [TestCase("System.Func<int, int> Target() { static int Callback(int value) => value + 1; return Callback; }")]
+    public void StaticLocalMethodGroupLowers(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase("System.Action Target(int value) { void Callback() { System.GC.KeepAlive(value); } return Callback; }")]
+    [TestCase("System.Action Target() { void Callback() { } return Callback; }")]
+    [TestCase("System.Action Target(int value) { void Captures() { System.GC.KeepAlive(value); } static void Callback() { } return Callback; }")]
+    [TestCase("System.Action Target<T>() { static void Callback() { } return Callback; }")]
+    [TestCase("System.Action Target() { static void Callback<T>() { } return Callback<int>; }")]
+    public void UnsupportedLocalMethodGroupsRemainExcluded(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [Test]
+    public void StaticLocalByReferenceSignatureRemainsExcluded()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "RefCallback Target() { static void Callback(ref int value) { } return Callback; }",
+            "public delegate void RefCallback(ref int value);");
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase("System.Func<int> Target() => Callback; static int Callback() => 1;", "")]
     [TestCase("System.Action<int> Target() => Callback; static void Callback(int value) { }", "")]
     [TestCase("Outer<int>.Callback<string> Target() => Callback; static int Callback(int value) => value;",

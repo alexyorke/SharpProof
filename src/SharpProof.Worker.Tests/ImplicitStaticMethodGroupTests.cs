@@ -30,6 +30,24 @@ public sealed class ImplicitStaticMethodGroupTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("[DoesNotThrow] public static System.Action M() { static void Local() { throw new System.Exception(); } return Local; }")]
+    [TestCase("[EnforcePure] public static System.Action M() { static void Local() { field++; } return Local; }")]
+    public async Task StaticLocalConversionDoesNotRunItsBody(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow] public static void M() { static void Local() { throw new System.Exception(); } System.Action callback = Local; callback(); }")]
+    [TestCase("[EnforcePure] public static void M() { static void Local() { field++; } System.Action callback = Local; callback(); }")]
+    [TestCase("[ZeroAllocations] public static System.Action M() { static void Local() { } return Local; }")]
+    [TestCase("[ZeroAllocations] public static System.Action M(int value) { System.Action unused = () => System.GC.KeepAlive(value); static void Local() { } return Local; }")]
+    public async Task StaticLocalInvocationAndAllocationRemainUnknown(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
