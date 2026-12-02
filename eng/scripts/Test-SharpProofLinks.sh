@@ -54,3 +54,18 @@ for target in absent.md target.md#absent target.html#absent; do
     exit 1
   fi
 done
+
+# The broad GitHub exclusion previously hid external file and directory links.
+# Verify the remaps and the same-repository exception without a network request.
+cat > "$fixture_root/github.md" << 'EOF'
+[file](https://github.com/example/project/blob/0123456789012345678901234567890123456789/missing.cs#L1)
+[directory](https://github.com/example/project/tree/0123456789012345678901234567890123456789/missing)
+[local](https://github.com/alexyorke/SharpProof/blob/master/README.md)
+EOF
+mapped=$(lychee --config lychee.toml --dump "$fixture_root/github.md")
+printf '%s\n' "$mapped" | grep -Fxq 'https://raw.githubusercontent.com/example/project/0123456789012345678901234567890123456789/missing.cs'
+printf '%s\n' "$mapped" | grep -Fxq 'https://api.github.com/repos/example/project/contents/missing?ref=0123456789012345678901234567890123456789'
+if printf '%s\n' "$mapped" | grep -q 'sharpproof-local\.invalid'; then
+  echo 'Same-repository links must be checked locally, not fetched by lychee.' >&2
+  exit 1
+fi
