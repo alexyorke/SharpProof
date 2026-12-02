@@ -9,6 +9,8 @@ on:
   push:
     branches: [master]
   pull_request:
+  # Scan the temporary commit when an eligible repository uses a merge queue.
+  merge_group:
   schedule:
     - cron: "23 5 * * 1"
 

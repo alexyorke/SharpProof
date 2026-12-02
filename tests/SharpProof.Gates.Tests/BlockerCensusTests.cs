@@ -82,6 +82,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static async void M() { await System.Threading.Tasks.Task.Yield(); }", "ContractBinding: UnsupportedTarget: async void")]
     [TestCase("public static async System.Collections.Generic.IAsyncEnumerable<int> M() { yield return 1; }", "ContractBinding: UnsupportedTarget: async iterator")]
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
+    [TestCase("public static async System.Threading.Tasks.Task<dynamic> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of dynamic")]
+    [TestCase("public static async System.Threading.Tasks.Task<int[][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of array")]
     [TestCase("public static void M(ref System.DateTime d) { }", "(lowers exactly)")]
     [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
     [TestCase("public static void M(in System.DateTime d) { }", "ContractBinding: UnsupportedTarget: In parameter of System_DateTime")]
