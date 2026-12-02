@@ -79,6 +79,83 @@ internal sealed class RootParameterClosurePlanTests
         Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
     }
 
+    [Test]
+    public void PreludeNestedFunctionCannotHideAnAdditionalRootFrameCache()
+    {
+        var (compilation, method) = Compile("Func<int>", "int value",
+            "{Func<Func<int>> first=()=>{static void Local(){} Local();return()=>value;};return()=>value;}");
+        Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
+    [Test]
+    public void PreludeQueryCannotHideADelegateThatSharesTheRootFrame()
+    {
+        var (compilation, method) = Compile("Func<int>", "int value",
+            "{var query=from item in new[]{1} select value+item;return()=>value;}", imports: "using System.Linq;");
+        Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
+    [Test]
+    public void QueryInsideTheReturnedFunctionCannotHideNestedFrameUsers()
+    {
+        var (compilation, method) = Compile("Action", "int value",
+            "=>()=>GC.KeepAlive(from item in new[]{1} select value+item);", imports: "using System.Linq;");
+        Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
+    [Test]
+    public void PreludeDynamicRefCallCannotExposeCapturedStorage()
+    {
+        var (compilation, method) = Compile("Action", "object value",
+            "{dynamic receiver=null;object ignored=receiver.Call(ref value);return()=>GC.KeepAlive(value);}");
+        Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
+    [Test]
+    public void PreludeRefExtensionCannotExposeCapturedStorage()
+    {
+        var (compilation, method) = Compile("Action", "int value",
+            "{bool ignored=value.Touch();return()=>GC.KeepAlive(value);}",
+            "static bool Touch(this ref int value) { value=7; return true; }");
+        Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
+    [Test]
+    public void PreludeRefCallCannotMutateAnOwnedCapture()
+    {
+        var (compilation, method) = Compile("Action", "int value",
+            "{bool unused=Change(ref value);return()=>GC.KeepAlive(value);}",
+            "static bool Change(ref int value) { value=9; return true; }");
+        Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
+    [Test]
+    public void PreludeInCallCannotRetainAnAliasOfAnOwnedCapture()
+    {
+        var (compilation, method) = Compile("Action", "object value",
+            "{bool unused=Inspect(in value);return()=>GC.KeepAlive(value);}",
+            "static bool Inspect(in object value) { return true; }");
+        Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
+    [Test]
+    public void PreludeLocalMethodGroupCannotExposeTheRootFrame()
+    {
+        var (compilation, method) = Compile("Action", "int value",
+            "{void Local()=>GC.KeepAlive(value);Action first=Local;return()=>GC.KeepAlive(value);}");
+        Assert.That(RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken), Is.Null);
+    }
+
+    [Test]
+    public void InitializedObjectCaptureCanRemainInAnImmediateReturnPlan()
+    {
+        var (compilation, method) = Compile("Action", "int value",
+            "{object local=new object();return()=>GC.KeepAlive(local);}");
+        var plan = RootParameterClosurePlan.TryCreate(method, compilation, TestContext.CurrentContext.CancellationToken);
+        Assert.That(plan, Is.Not.Null);
+        Assert.That(plan!.Fields.Single(), Is.EqualTo(ResourceStorageKind.Reference));
+    }
+
     [TestCase("statements")]
     [TestCase("locals")]
     [TestCase("locals-at-limit")]

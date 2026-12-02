@@ -5,6 +5,32 @@ namespace SharpProof.Worker.Test;
 
 internal sealed partial class NativeResourceContractTests
 {
+    [TestCase(4, 88)]
+    [TestCase(4, 96)]
+    [TestCase(4, 160)]
+    [TestCase(6, 88)]
+    [TestCase(6, 96)]
+    public async Task PreludeDelegateWithHiddenFrameCacheDoesNotCertifyResourceBound(int metric, int limit)
+    {
+        var source = "using SharpProof.Attributes; public static class C { " +
+            $"[ResourceUpperBound((ResourceMetric){metric},{limit})] public static System.Func<int> Target(int n) {{ " +
+            "System.Func<System.Func<int>> first=()=>{static void Local(){} Local();return()=>n;}; return()=>n; } }";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+    }
+
+    [TestCase(4)]
+    [TestCase(6)]
+    public async Task OpaquePreludeCallDoesNotCertifyResourceBound(int metric)
+    {
+        var source = "using SharpProof.Attributes; public static class C { " +
+            $"[ResourceUpperBound((ResourceMetric){metric},1024)] public static System.Func<int> Target(int n, System.Func<int> hook) {{ " +
+            "int unused=hook(); return()=>n; } }";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+    }
     [TestCase(false, 4)]
     [TestCase(false, 5)]
     [TestCase(false, 6)]

@@ -103,15 +103,15 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
-    // The invocation is an unknown call, but no lambda here writes `x`, so the
-    // method's own variable keeps its value.
+    // The invocation is an unknown call and can reflect into the shared frame,
+    // even when the lambda body itself only reads the captured variable.
     [TestCase("public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n); int x = n; System.Func<int> f = () => x; f(); return x; }")]
     [TestCase("public static int M(int n) { Contract.Ensures(Contract.Result<int>() == n + 1); int x = n; System.Func<int> f = () => x; x = n + 1; f(); return x; }")]
-    public async Task ReadOnlyCapturesKeepTheirValues(string member)
+    public async Task ReadOnlyCapturesCanChangeAcrossUnknownCalls(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync("public static class C { " + Statics + member + " }");
-        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     // An invocation the method cannot see may run a function that changes a

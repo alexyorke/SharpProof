@@ -21,6 +21,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<IInvocationOperation, TotalParameterState, GuardedExpression?>? Intrinsic { get; init; }
     internal Func<IrExceptionKind, OperationId, IrBlockId>? ExceptionTarget { get; init; }
     internal Action? Spend { get; init; }
+    internal TotalSourceCallSession? Calls { get; init; }
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? SourceCall { get; init; }
     // Whether a type's initializer can run with no effect a body can observe.
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
@@ -286,10 +287,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsCoreExceptionCreation(exceptionCreation))
         { return LowerExceptionCreation(operation, exceptionCreation, block, depth); }
         if (depth < 256 && operation is IDelegateCreationOperation capturedDelegate && RootClosure?.Matches(capturedDelegate) == true)
-        { return RootClosureFrame is { } frame ? AllocateCapturedDelegate(operation, frame, block) : AllocateValue(operation, block); }
+        {
+            // The root plan permits no earlier delegate-creating prelude, so
+            // its frame is first exposed by this immediately returned value.
+            if (_context.OwnerCapturedStorage(Spend, Calls).IsDefault)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            return RootClosureFrame is { } frame ? AllocateCapturedDelegate(operation, frame, block) : AllocateValue(operation, block);
+        }
         if (depth < 256 && operation is IDelegateCreationOperation lambdaCreation &&
-            AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default) is { } captures)
-        { return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block); }
+            AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default, out var newShape) is { } captures)
+        {
+            var storage = _context.OwnerCapturedStorage(Spend, Calls);
+            if (storage.IsDefault || !AdmitsCapturedStorage(storage) &&
+                (newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(lambdaCreation, _context.Target, Spend, default)))
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block);
+        }
         if (depth < 256 && operation is IDelegateCreationOperation delegateCreation &&
             CSharpOperationSemantics.IsExplicitDelegateCreation(delegateCreation))
         { return LowerExplicitDelegateCreation(operation, delegateCreation, block, depth); }
@@ -698,6 +711,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             default:
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
         }
+    }
+
+    // Reflection can replace reference-valued frame fields while specialized
+    // collection and call facts still describe the old value. Until those
+    // facts are invalidated together, only scalar owner cells are admitted.
+    private static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
+    {
+        return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(
+            symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type));
     }
 
     // Evaluates value here: a later element store must not change it.

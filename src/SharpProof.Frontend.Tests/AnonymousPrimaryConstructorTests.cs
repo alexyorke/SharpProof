@@ -13,7 +13,6 @@ public sealed class AnonymousPrimaryConstructorTests
 {
     [TestCase("public class C(object value) { public System.Func<object> Target() => () => value; }")]
     [TestCase("public class C(int value) { public System.Func<int> Target() => () => { value++; return value; }; }")]
-    [TestCase("public class C(object value) { public System.Func<object> Target(object local) => () => local ?? value; }")]
     [TestCase("public class C<T>(T value) { public System.Func<T> Target() => () => value; }")]
     [TestCase("public class C(int value) { public System.Func<System.Threading.Tasks.Task<int>> Target() => async () => { await System.Threading.Tasks.Task.Yield(); return value; }; }")]
     [TestCase("public class C(int value) { static void Bump(ref int x) { x++; } public System.Action Target() => () => Bump(ref value); }")]
@@ -43,6 +42,7 @@ public sealed class AnonymousPrimaryConstructorTests
 
     [TestCase("public class C(int value) { public System.Action Target() { int local = 0; return () => { value++; local++; }; } }")]
     [TestCase("public class C(int value) { public int Target() { System.Action action = () => value++; action(); return value; } }")]
+    [TestCase("public class C(object value) { public System.Func<object> Target(object local) => () => local ?? value; }")]
     public void OwnedMutableCapturesAndDirectPrimaryParameterReadsRemainUnsupported(string source)
     {
         var (compilation, model, method, _) = Subject(source);

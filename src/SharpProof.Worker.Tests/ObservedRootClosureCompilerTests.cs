@@ -14,6 +14,28 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class ObservedRootClosureCompilerTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public void NestedPreludeDelegateAddsRootFrameCache(bool release)
+    {
+        const string source = "public static class Subject { public static System.Func<int> Target(int n) { " +
+            "System.Func<System.Func<int>> first=()=>{static void Local(){} Local();return()=>n;}; return()=>n; } }";
+        var compilation = TestCompilation.Create("PreludeClosureFrame", [("Subject.cs", source)]);
+        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug));
+        using var image = new MemoryStream();
+        Assert.That(compilation.Emit(image).Success, Is.True);
+        image.Position = 0;
+        var runtime = new AssemblyLoadContext("PreludeClosureFrame", isCollectible: true);
+        try
+        {
+            var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
+            var result = (Delegate)method.Invoke(null, [7])!;
+            var fields = result.Target!.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            Assert.That(fields.Count(static field => field.FieldType == typeof(int)), Is.EqualTo(1));
+            Assert.That(fields.Count(static field => field.FieldType == typeof(Func<int>)), Is.EqualTo(1));
+        }
+        finally { runtime.Unload(); }
+    }
     [TestCase(false, "return")]
     [TestCase(true, "return")]
     [TestCase(false, "zero-loop")]
