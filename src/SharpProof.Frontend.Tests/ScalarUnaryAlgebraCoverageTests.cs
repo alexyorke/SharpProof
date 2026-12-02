@@ -74,6 +74,16 @@ public sealed class ScalarUnaryAlgebraCoverageTests
         Assert.That(new IrInterpreter(factory).Evaluate(rule.Value).Value!.Boolean, Is.False);
     }
 
+    [Test]
+    public void AnIncompatibleUnaryResultTypeAbstainsInsteadOfThrowing()
+    {
+        var factory = new IrFactory();
+        var rule = CSharpOperationSemantics.ApplyUnaryScalar(factory, UnaryOperatorKind.Plus, false,
+            factory.Integer(17), factory.BooleanType);
+        Assert.That(rule.Classification.IsExact, Is.False);
+        Assert.That(rule.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
+    }
+
     [TestCase("bool Target(bool value) => !value;", true)]
     [TestCase("int Target(sbyte value) => +value;", (sbyte)17)]
     [TestCase("int Target(int value) => ~value;", 17)]

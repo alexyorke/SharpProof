@@ -102,6 +102,14 @@ internal static partial class CSharpOperationSemantics
     private static readonly byte[] MicrosoftToken = [0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a];
     private static readonly byte[] NetStandardToken = [0xcc, 0x7b, 0x13, 0xff, 0xcd, 0x2d, 0xdd, 0x51];
 
+    internal static bool HasIntegerComparisonOperands(IrFactory factory, IrTerm left, IrTerm right)
+    {
+        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
+        left = RepositoryParameterGuard.NotNull(left, nameof(left));
+        right = RepositoryParameterGuard.NotNull(right, nameof(right));
+        return left.Type == right.Type && factory.GetTypeInfo(left.Type).Kind == IrTypeKind.Integer;
+    }
+
     internal static IrTerm IntegerComparison(IrFactory factory, IrTerm left, IrTerm right)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
