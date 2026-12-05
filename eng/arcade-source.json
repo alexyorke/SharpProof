@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/dotnet/arcade",
-  "commit": "af06b6542e20317201343daf700cc22af1627684",
-  "sdkVersion": "9.0.0-beta.26569.4",
+  "commit": "6ec8059e3a226c36ed555c6e7df48b2f44669c58",
+  "sdkVersion": "9.0.0-beta.26574.5",
   "commonFiles": [
     {
       "path": "eng/common/BuildConfiguration/build-configuration.json",
