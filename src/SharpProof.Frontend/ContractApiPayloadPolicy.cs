@@ -73,6 +73,37 @@ internal sealed class ContractApiPayloadPolicy
     }
 
     /// <summary>
+    /// Returns the metadata of the module that the payload check accepted, so a caller
+    /// reads the same bytes it authenticated. Null unless exactly one reference maps to the
+    /// assembly and it has a single module.
+    /// </summary>
+    internal static MetadataReader? TryGetTrustedMetadataReader(
+        Compilation compilation, IAssemblySymbol assembly)
+    {
+        assembly = RepositoryParameterGuard.NotNull(assembly, nameof(assembly));
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+        PortableExecutableReference? match = null;
+        var count = 0;
+        foreach (var reference in compilation.References)
+        {
+            if (reference is PortableExecutableReference portable &&
+                SymbolEqualityComparer.Default.Equals(
+                    assembly,
+                    compilation.GetAssemblyOrModuleSymbol(reference)))
+            {
+                match = portable;
+                count++;
+            }
+        }
+
+        return count == 1 &&
+            match!.GetMetadata() is AssemblyMetadata metadata &&
+            metadata.GetModules() is { Length: 1 } modules
+                ? modules[0].GetMetadataReader()
+                : null;
+    }
+
+    /// <summary>
     /// Distinguishes a payload that does not match from a payload that could not
     /// be read at all. Both disable contract analysis, but only the second is an
     /// environment fault the user can act on, and reporting it is the difference

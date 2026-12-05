@@ -41,7 +41,11 @@ internal sealed class ContractApiIdentityResolver
                 ContractApiMetadata.Contract) &&
             HasTrustedAttributesPayload(
                 candidate!.ContainingAssembly, out unreadableReason)
-                ? new ContractApiShapeValidator(_conditionalAttribute, _metadataNames).TryResolve(candidate!)
+                ? new ContractApiShapeValidator(
+                    _conditionalAttribute,
+                    _metadataNames,
+                    ContractApiPayloadPolicy.TryGetTrustedMetadataReader(compilation, candidate!.ContainingAssembly))
+                    .TryResolve(candidate!)
                 : null;
         UnreadableContractApiReason = unreadableReason;
         Contract = shape is not null
