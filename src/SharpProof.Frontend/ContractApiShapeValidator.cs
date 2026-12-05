@@ -1,15 +1,24 @@
+using System.Reflection.Metadata;
+
 namespace SharpProof.Frontend;
 
 internal sealed class ContractApiShapeValidator
 {
     private readonly INamedTypeSymbol? _conditionalAttribute;
     private readonly ContractApiMetadataNameMatcher _metadataNames;
+    private readonly MetadataReader? _contractMetadata;
 
-    internal ContractApiShapeValidator(INamedTypeSymbol? conditionalAttribute, ContractApiMetadataNameMatcher metadataNames)
+    // contractMetadata is the authenticated metadata of the attributes assembly, or null when it
+    // could not be read. Only an unbound ConditionalAttribute depends on it.
+    internal ContractApiShapeValidator(
+        INamedTypeSymbol? conditionalAttribute,
+        ContractApiMetadataNameMatcher metadataNames,
+        MetadataReader? contractMetadata)
     {
         metadataNames = RepositoryParameterGuard.NotNull(metadataNames, nameof(metadataNames));
         _conditionalAttribute = conditionalAttribute;
         _metadataNames = metadataNames;
+        _contractMetadata = contractMetadata;
     }
 
     // ValueAtReturn is optional, so a contract API that predates it still
@@ -95,11 +104,30 @@ internal sealed class ContractApiShapeValidator
             attribute ??= candidate;
         }
 
-        return count == 1 &&
-            SymbolEqualityComparer.Default.Equals(
-                attribute!.AttributeClass?.OriginalDefinition,
+        var attributeClass = attribute?.AttributeClass;
+        if (count != 1 || attributeClass is null)
+        {
+            return false;
+        }
+
+        if (attributeClass.TypeKind == TypeKind.Error)
+        {
+            // A .NET Framework compilation cannot bind the forwarded ConditionalAttribute, so Roslyn
+            // gives it no constructor arguments. The authenticated metadata of the attributes assembly
+            // supplies the symbol, and the reader accepts only a core System.Diagnostics attribute.
+            return _contractMetadata is { } metadata &&
+                ContractApiConditionalMetadata.TryReadSingleConditionalSymbol(
+                    metadata,
+                    ContractApiMetadata.Contract,
+                    method.Name,
+                    out var symbol) &&
+                symbol == ContractApiCatalog.ConditionalSymbol;
+        }
+
+        return SymbolEqualityComparer.Default.Equals(
+                attributeClass.OriginalDefinition,
                 _conditionalAttribute.OriginalDefinition) &&
-            attribute.ConstructorArguments.Length == 1 &&
+            attribute!.ConstructorArguments.Length == 1 &&
             attribute.ConstructorArguments[0] is
             {
                 Kind: TypedConstantKind.Primitive,
