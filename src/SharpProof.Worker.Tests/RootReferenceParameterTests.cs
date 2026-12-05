@@ -13,6 +13,7 @@ public sealed class RootReferenceParameterTests
 {
     private const string Types = """
         using SharpProof.Attributes;
+        public struct Opaque<T> { public int Field; }
         public static class S
         {
             public static int F;
@@ -20,6 +21,7 @@ public sealed class RootReferenceParameterTests
             public static int Split(ref int a, ref int b) { a = 0; b = 1; return 1 / (a - 1); }
             public static bool TryHalf(int x, out int half) { half = x / 2; return x % 2 == 0; }
             public static void Set(ref int x, int value) { x = value; }
+            public static void SetOpaque(ref Opaque<int> x, Opaque<int> value) { x = value; }
             public static void ZeroThenStore(ref int x) { x = 0; F = 5; }
             public static void Twice(ref int x) { Bump(ref x); Bump(ref x); }
             public static void Through(ref int x) { ZeroThenStore(ref x); }
@@ -40,6 +42,10 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static bool M<T>(T x, bool ok, out T v) where T : class { if (ok) { v = x; return true; } v = null; return false; }")]
     [TestCase("[DoesNotThrow] public static bool M<T>(T x, out T v) { v = x; return true; }")]
     [TestCase("[ZeroAllocations] public static void M<T>(ref T a, ref T b) { var t = a; a = b; b = t; }")]
+    [TestCase("[DoesNotThrow] public static Opaque<int> M(ref Opaque<int> x) => x;")]
+    [TestCase("[DoesNotThrow] public static void M(ref Opaque<int> x, Opaque<int> y) { x = y; }")]
+    [TestCase("[DoesNotThrow] public static void M(out Opaque<int> x, Opaque<int> y) { x = y; }")]
+    [TestCase("[DoesNotThrow] public static void M(ref Opaque<int> x, Opaque<int> y) { S.SetOpaque(ref x, y); }")]
     // The parameter keeps its own store, even if it is an element of the array.
     [TestCase("[DoesNotThrow] public static int M(ref int x, int[] a) { x = 0; return a != null && a.Length > 0 ? a[x] : 0; }")]
     // A source callee shares the parameter itself: its stores are the
@@ -66,6 +72,11 @@ public sealed class RootReferenceParameterTests
     [TestCase("public static int M(ref int a, ref int b) { Contract.Ensures(Contract.Result<int>() == 1); a = 1; b = 2; return a; }")]
     [TestCase("[EnforcePure] public static void M(out int x) { x = 7; }")]
     [TestCase("[EnforcePure] public static void M<T>(out T x) { x = default; }")]
+    // A by-reference opaque struct can be caller state, and another
+    // by-reference parameter can name a field inside that same struct.
+    [TestCase("[EnforcePure] public static void M(ref Opaque<int> x, Opaque<int> y) { x = y; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref Opaque<int> x, ref int field, Opaque<int> replacement) { field = 1; x = replacement; return 1 / field; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref Opaque<int> x, ref int field, Opaque<int> replacement) { field = 1; S.SetOpaque(ref x, replacement); return 1 / field; }")]
     // A root's by-reference parameter is not forwarded to a copy-backed
     // callee: M(ref v, ref v) makes a and b one variable, and a is 1.
     [TestCase("[DoesNotThrow] public static int M(ref int x, ref int y) { return S.Split(ref x, ref y); }")]
