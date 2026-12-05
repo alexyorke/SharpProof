@@ -1883,9 +1883,9 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 Microsoft.DotNet.Arcade.Sdk and eng/common bootstrapper scripts
-Version: 9.0.0-beta.26569.4
-Source: https://github.com/dotnet/arcade/tree/af06b6542e20317201343daf700cc22af1627684
-License: MIT (https://github.com/dotnet/arcade/blob/af06b6542e20317201343daf700cc22af1627684/LICENSE.TXT)
+Version: 9.0.0-beta.26574.5
+Source: https://github.com/dotnet/arcade/tree/6ec8059e3a226c36ed555c6e7df48b2f44669c58
+License: MIT (https://github.com/dotnet/arcade/blob/6ec8059e3a226c36ed555c6e7df48b2f44669c58/LICENSE.TXT)
 
 Repository test corpus sources (not redistributed in any package)
 
