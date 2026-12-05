@@ -2,7 +2,7 @@
 
 The audit runs SharpProof's advisory lowering over the product code of the pinned open-source corpus in [tests/oss-corpus](../tests/oss-corpus/README.md). It reports what the analyzer cannot account for, so the next analyzer work can be ranked by evidence. It publishes no verdict. An `exact` method is one the lowering covers completely; it is not a proof that the method meets any contract.
 
-**Status:** seventh pass, after the Phase 1 and Phase 2 fixes (commit `7171c5066`). All 50 repositories were classified in one gate run: 2,572 project entries and 468,975 methods, of which 216,649 (46.2%) lower exactly. Compile errors are 729, down from 969 in the sixth pass and 16,805 in the third. Analyzer exceptions are 0. The counts for G3 to G11, G13 and G15 are from the sixth pass and have not been regenerated since. G12, G14, G16, G17 and G18 are still from the third pass.
+**Status:** seventh-pass baseline rerun on 2026-11-30, after the Phase 1 and Phase 2 fixes. All 50 repositories were classified in one gate run: 2,572 project entries and 468,975 methods, of which 216,649 (46.2%) lower exactly. Compile errors are 729, down from 969 in the sixth pass and 16,805 in the third. Analyzer exceptions are 0. This baseline included the pre-existing uncommitted conditional-attribute experiment; it did not include the follow-up fixes described below. Counts explicitly marked as third-pass figures remain historical.
 
 ## Run it
 
@@ -51,6 +51,30 @@ A label is either `(lowers exactly)` or the reason the lowering abstained. The l
 
 The 24 exceptions of the fifth pass are gone. Bogus and Lean had the same `IrFactory.Cast` crash, and it now abstains instead. The fix is described under [G1](#g1-analyzer-exceptions-done-in-phase-1). The one time limit reached is in nopCommerce and was cancelled at 10 seconds.
 
+### Earlier combined follow-up measurement
+
+A separate full-corpus run combined the proposed opaque-struct by-reference change, reference-alias dump/reader change, and audit-only .NET Framework facade. It used the re-extracted MessagePack dump and the original production contract validator. The other 49 repositories used their existing dumps, which do not contain the new alias metadata; the baseline instead included the pre-existing uncommitted conditional-attribute experiment. These differences prevent attributing every change to a single fix.
+
+Both runs covered the same 2,572 project entries and 468,975 method entries. Exact entries rose from 216,649 to 226,974 (48.4%): matching entries individually found 10,325 gains, no losses, and no additions or removals. Sole `ContractApiUnavailable` entries fell from 18,306 to 1,949: 1,446 in Hangfire and 503 in Bogus, all on .NET Standard 1.3 targets. Extending the .NET Framework facade to Bogus on that target left all 503 unavailable entries unchanged. A later proposal uses the SDK targeting-pack facade, which forwards to `System.Runtime`, for .NET Standard 1.0 through 1.6. In separate replays against a clean pre-extension baseline, unavailable entries fell from 503 to zero in Bogus and from 1,446 to zero in Hangfire; exact entries rose from 734 to 978 and from 2,538 to 3,329 respectively, with no exact losses or audit compile errors. The expanded combined run below includes that extension without isolating it. Audit compilation errors fell from 729 to 237 because MessagePack went from 492 to zero; Spectre.Console (189), Refit (40), and Elsa-core (8) retained their old dumps. There were zero missing inputs, missing references, unaudited projects, or analyzer exceptions, and one timeout.
+
+This earlier follow-up does not include the later method-group, lambda, cast-guard, or async-label proposals. A separate generated-input change removed all 189 Spectre.Console compilation errors and 20 stale generated-method entries; a Refit re-extraction removed its 40 errors without changing its 8,122 method entries or 3,052 exact entries. These re-extractions are not part of the earlier combined run. A separate case-insensitive output-kind fix removed Elsa-core's eight CS8805 errors on its existing dump, with all 46,566 method entries and 20,427 exact entries unchanged.
+
+### Expanded combined follow-up measurement
+
+A later full-corpus run combined the by-reference, reference-alias, legacy and early .NET Standard facade, method-group, lambda, frontend cast, census-label, generated-input, output-kind, and literal string-set initializer proposals. It used the re-extracted MessagePack, Refit, and Spectre.Console dumps; the remaining repositories used their existing dumps. The baseline included the prior uncommitted conditional-attribute experiment, while this run used the strict production validator. These combined results cannot attribute every change to one proposal.
+
+The run covered 2,572 project entries and 468,955 method entries, with 229,833 exact (49.0%). Compared entry by entry with the baseline's 468,975 methods and 216,649 exact, 13,206 matched entries gained exactness and six lost it. The corrected Spectre.Console extraction removed 20 stale generated entries, 16 of them exact; no entries were added and there were no duplicate keys. The six losses were two Semantic Kernel target-framework variants that reached the lowering work limit, three Spectre.Console variants after re-extraction, and one Garnet entry that exhausted the lowering work budget. Audit compilation errors fell from 729 to zero, and the 18,306 sole `ContractApiUnavailable` entries fell to zero. There were no missing inputs or references, unaudited projects, or analyzer exceptions; the same one method timed out in both runs.
+
+### Final combined delegate measurement
+
+The final integrated replay adds the closed generic method-group and primary-constructor lambda increments, including the hardened delegate-construction policy, to the expanded proposal above. The same 2,572 projects and 468,955 method entries produced 230,794 exact entries (49.2%). Against the preceding combined proposal, matching entries found 962 gains and one loss, with no added, removed, or duplicate keys. The loss was ILSpy's `AnalyzeContextMenuEntry.Analyze`, which exhausted the lowering work budget and also reproduced in a separate project replay. Against the intermediate combined run that already included the closed-generic increment, the final replay gained 107 exact entries and lost none: 100 gains were in Elsa-core, four in Orleans, two in DiscordChatExporter, and one in eShop.
+
+Against the original baseline, the final replay gained 14,168 matched exact entries and lost seven. The losses are two Semantic Kernel variants, the ILSpy and Garnet work-budget cases, and three Spectre.Console variants after re-extraction. The corrected Spectre.Console inputs also removed 20 stale generated entries, 16 previously exact; no keys were added or duplicated. The original baseline included the pre-existing validator experiment, whereas the combined replay used the strict production validator and corrected MessagePack, Refit, and Spectre.Console inputs, so these changes cannot all be attributed to delegate lowering. The final run had zero audit compilation errors, missing inputs or references, failed builds, unaudited projects, analyzer exceptions, or sole `ContractApiUnavailable` entries. One nopCommerce method reached its time limit, the same method as in the baseline.
+
+### Solver-work check
+
+The separate performance gate verifies 451 selected corpus callables; it is not the 50-repository lowering audit above. A local run of the combined proposal measured 163,497,630 solver-work units, exactly matching the fresh master run for the same callables. Their individual work counts matched too. That total is 12.9% above the unchanged 144,795,843 reference and within its 25% limit.
+
 ### Reason families
 
 Counts are methods; one method can have several labels.
@@ -60,13 +84,13 @@ Counts are methods; one method can have several labels.
 | `UnsupportedOperationKind` | 219,193 |
 | `ContractBinding` | 84,713 |
 | `UnsupportedType` | 15,332 |
-| `(lowering work budget exhausted)` | 8,759 |
+| `(lowering work budget exhausted)` | 8,757 |
 | `UnsupportedControlFlow` | 5,693 |
 | `UnsupportedStatement` | 2,848 |
 | `InvalidOperation` | 1,358 |
 | `UnsupportedMutation` | 962 |
 | `ConversionMayChangeValue` | 549 |
-| `UnsupportedInvocationShape` | 443 |
+| `UnsupportedInvocationShape` | 453 |
 | `UserDefinedOperator` | 212 |
 | `AuditTimeout` | 1 |
 
@@ -76,10 +100,10 @@ A sole blocker is the only reason a method does not lower exactly. Fixing it wou
 
 | Sole blocker | Methods |
 | --- | ---: |
-| `ContractBinding: UnsupportedTarget: declaration has no body` | 47,588 |
+| `ContractBinding: UnsupportedTarget: declaration has no body` | 47,568 |
 | `ContractBinding: ContractApiUnavailable` | 18,306 |
 | `ContractBinding: UnsupportedTarget: Ref parameter of struct` | 8,872 |
-| `(lowering work budget exhausted)` | 8,759 |
+| `(lowering work budget exhausted)` | 8,757 |
 | `UnsupportedOperationKind: field source class static` | 6,599 |
 | `UnsupportedOperationKind: MethodReference` | 5,417 |
 | `UnsupportedControlFlow` | 4,687 |
@@ -94,7 +118,7 @@ A sole blocker is the only reason a method does not lower exactly. Fixing it wou
 
 ## Where the time goes
 
-This pass spent about 27 minutes loading projects, about 2 minutes on diagnostics, and about 47 minutes classifying (sums over repositories). The first pass classified in about 86 minutes, mostly in generated migrations and model snapshots, which are now skipped. The slowest repositories are Elsa-core (332 s to classify), MassTransit (205 s), ABP (181 s) and semantic-kernel (178 s).
+This rerun spent about 27 minutes loading projects, about 2 minutes on diagnostics, and about 47 minutes classifying (sums over repositories). The first pass classified in about 86 minutes, mostly in generated migrations and model snapshots, which are now skipped. The slowest repositories in this rerun were Elsa-core (344 s to classify), MassTransit (203 s), ABP (176 s) and MudBlazor (166 s).
 
 Two consequences for the audit tool:
 
@@ -111,9 +135,11 @@ Priorities: **P0** blocks trust in the numbers or is a crash. **P1** is the larg
 
 The 24 methods that threw `ArgumentException` in the fifth pass all came from one path: `TotalLoweringContext.BridgeValue` called `IrFactory.Cast` on a cast the IR does not admit. `IrFactory.CanCast` now reports admission with the same guards as `Cast`, and `BridgeValue` abstains with `UnsupportedType` when it is not admitted, so the region stays incomplete instead of crashing. `Cast` still throws, which the IR invariant tests pin.
 
+A temporary diagnostic replay found capture failures matching the earlier crash in the suspected Bogus and Lean projects. In Bogus's `net6.0` project, ten method entries reached an inlined getter containing `randomizer ?? (Random = new Randomizer())`; the assignment's C# value was reference-typed while the lowered capture value was Boolean. Four Lean entries reached an inlined `AddSecurity` body containing `fillForward ??= UniverseSettings.FillForward`, where a nullable-Boolean capture likewise needed reference storage but had a Boolean IR value. The probe deliberately threw at the incompatible capture to record its syntax, so its classifications are not a replacement baseline. The guarded lowering may fall back at an inlined call, allowing the outer method to remain exact.
+
 The other message from the third pass, "An implemented interface requires certified nominal views.", no longer occurs. The cause of that change has not been investigated.
 
-Not yet covered: direct `factory.Cast` calls elsewhere in the frontend bypass `BridgeValue`. None of them threw in the corpus, but each needs the same check before it can be trusted.
+A proposed direct-cast audit records the type preconditions for the other frontend calls and adds guards for incompatible unary promotion, reference conversions, integer comparison operands, and non-integer compound-shift promotion. These guards were not part of the baseline rerun.
 
 #### G2: the audit cannot compile many projects
 
@@ -137,9 +163,11 @@ The codes that remain:
 | CS0117 | 36 | Member not found. Not yet investigated. |
 | Others | 59 | CS0534 (15), CS0121 (10), CS0019 (9), CS1061 (6), CS0759 (5), CS0115 (5), CS0111 (5), CS7036 (3), CS0122 (1). |
 
-Methods in projects with compile errors are still classified, so their labels can reflect the missing code. Every repository with compile errors should be treated as suspect until A7 and A8 land, and MessagePack and Spectre.Console most of all.
+Methods in projects with compile errors are still classified, so their labels can reflect the missing code. Treat results for repositories with remaining compile errors as suspect, especially MessagePack and Spectre.Console. A7 and A8 have landed but did not eliminate every diagnostic.
 
-Next step: fix A7 and A8, rerun the affected repositories one at a time, and confirm the error counts fall before trusting the labels for them.
+The follow-up measurements below explain the errors in the four affected repositories; a fresh full-corpus extraction is still needed to establish the overall result with all fixes together.
+
+An isolated follow-up re-extracted MessagePack with reference aliases recorded and rebuilt its audit compilations with those aliases. The SDK build succeeded, and its audit compile errors fell from 492 to 0: the earlier 310 CS0234, 86 CS0430, 52 CS0103 and 44 CS0246 errors all disappeared. Both runs classified 7,655 method entries in 26 project entries. This is a MessagePack-only comparison; the corpus-wide totals above still describe the seventh pass.
 
 ### P1: coverage gaps in authored code
 
@@ -147,35 +175,49 @@ Each item is named by its sole-blocker label. The counts for G3 to G11 are from 
 
 #### G3: contract binding does not admit many callable shapes
 
-`ContractBinding: UnsupportedTarget: declaration has no body` covers 47,588 methods on its own (third pass: 22,994, under the label "callable shape"). Every sampled row in masstransit, abp, elsa-core and orleans is an abstract, interface or extern declaration with no body, so there is nothing to lower. The label was a scope artifact, not a lowering gap, and it is now named as such. These methods stay in the denominator, as decided, so the exact rate is unchanged by this relabel. No further lowering work is needed for them.
+`ContractBinding: UnsupportedTarget: declaration has no body` covers 47,568 method entries on its own (third pass: 22,994, under the label "callable shape"). These entries stay in the denominator, as decided. The rerun also retained 20 entries under the generic `callable shape` fallback: two target-framework entries for Jackett's async `Task<dynamic>` method and 18 for three ABP async methods returning jagged arrays across six target frameworks. They have bodies; their async result types are outside the current value domain and need a more precise census label. The earlier 47,588 figure combined these two groups.
+
+A proposed census change labels those 20 entries as `async result of dynamic` (2) or `async result of array` (18). A Jackett and ABP rerun kept all 41,080 method entries and all 23,797 exact entries; only those 20 labels changed. The baseline included the pre-existing conditional-attribute experiment, while the follow-up used the original validator.
 
 #### G4: by-reference struct parameters
 
 `Ref parameter of struct` blocks 8,872 methods on its own (third pass: 3,878). `In` and `Out` parameters of struct type were the same family in the third pass, at 848 and 739 methods. Together with the combinations the binder does not admit (547), they are the next target for by-reference lowering.
 
+A proposed implementation admits writable references to unmodeled opaque structs; modeled structs and nullable values, `in` references, and ref returns remain outside that change. An isolated Newtonsoft.Json comparison found no change in the 5,267 exact entries, although 60 inexact entries received later blocker labels. See the [design](design/by-ref-struct-parameters.md). The combined full-corpus runs above do not isolate the by-reference change from the other proposals.
+
 #### G5: static fields of source classes
 
-`UnsupportedOperationKind: field source class static` blocks 6,599 methods (third pass: 3,525). The analyzer reads these fields only in the narrow cases its type-initialization model admits. Coordinate with the owner of type-initializer effects before changing this (see `tests/SharpProof.Gates/Corpus/coverage-gaps.md`).
+`UnsupportedOperationKind: field source class static` blocks 6,599 methods (third pass: 3,525). The analyzer reads these fields only in the narrow cases its type-initialization model admits. Ownership has been coordinated; the [type-initializer design](design/type-initializer-effects.md) records the reason split and limits of the measurement.
 
 #### G6: calls into type initializers
 
-`call source class static [type-initializer]` blocks 4,163 methods (third pass: 2,201), and `call source class instance [type-initializer]` blocks 2,885 (third pass: 2,218). These are calls whose callee's type initializer the analyzer does not model. The same coordination applies.
+`call source class static [type-initializer]` blocks 4,163 methods (third pass: 2,201), and `call source class instance [type-initializer]` blocks 2,885 (third pass: 2,218). The suffix records that the callee's type has initializer syntax; it does not establish that initialization caused the call refusal. A temporary full-corpus probe associated actual initializer-classifier refusals with 4,009 of the static rows and 2,760 of the instance rows, but the classifier combines real effects with unsupported constructs. Limits were observed on five static rows. Associations are by callee symbol, not exact call site, and some rows also contain unmatched calls. A later replay grouped the first structural failures, including invocations and collection expressions, but did not establish why the closed-evaluator fallback failed. See the [measurement](design/type-initializer-effects.md#measurement-e5); effectful initializers stay refused.
+
+A proposed narrow `HashSet<string>` collection-expression admission gained 981 exact entries and lost two in a 35,758-entry Semantic Kernel replay against an unmodified strict-validator baseline. The losses were traced to source-call work exhaustion; see the type-initializer design for the limits of that result.
 
 #### G7: method groups
 
-`UnsupportedOperationKind: MethodReference` blocks 5,417 methods (third pass: 2,425). A method group converted to a delegate is not lowered.
+`UnsupportedOperationKind: MethodReference` blocks 5,417 methods (third pass: 2,425). Explicit construction from certain method groups is already modeled; other conversions remain unsupported. A temporary Jellyfin trace found delegate-creation operations around instance method groups in `NamingOptions.Compile` and `ApplicationHost`. These examples do not estimate frequencies. The proposed method-group design separates static, instance, cached, and captured-target behavior.
+
+A draft increment models selected static and non-virtual instance method groups with unknown delegate identity and possible allocation. In a matched Jellyfin run with extension methods excluded, 13 of 6,160 entries became exact and none lost exactness. A strict-baseline replay of Garnet's `Tsavorite.core [net10.0]` project found no gains and one loss among 2,990 entries: `CircularDiskReadBuffer.OnBeginRecord` exhausted its lowering work budget. A trace observed the newly admitted `ReadFromDeviceCallback` method group in its expanded call chain. A recovery prototype restored this entry but lost a different one in that project, so it is not included. The baseline corpus table does not include that increment.
+
+A further increment admits selected static methods converted to closed constructed generic delegate types. Against the earlier method-group draft, matched Polly and Jellyfin runs gained 176 and three exact entries respectively, with no losses; Garnet's 2,990-entry project had no classification changes. All three comparisons retained the same entry keys and had zero audit compilation errors. An intermediate combined 50-repository run gained 855 exact entries and lost one relative to the earlier combined proposal. The loss, ILSpy's `AnalyzeContextMenuEntry.Analyze`, exhausted its lowering work budget; it also reproduced in a 1,950-entry ILSpy project replay against the final integrated code, which gained four exact entries and lost that one. Its expanded helper contains a newly admitted method-group conversion, but the replay alone does not establish that conversion as the sole cause.
 
 #### G8: interpolated strings
 
-`UnsupportedOperationKind: InterpolatedString of System_String` blocks 4,062 methods (third pass: 2,256). Memory notes say interpolated strings over `string`, `char`, `bool` and integer holes lower, so this is probably the string-typed hole or a format-specifier case. Next step: confirm which holes block it.
+`UnsupportedOperationKind: InterpolatedString of System_String` blocks 4,062 methods (third pass: 2,256). A temporary Elsa-core probe captured one example at the concatenation guard for zero or more than four operands and another at the interpolation-parts or enclosing-concatenation guard. These are sampled stacks, not a frequency breakdown; the separate evaluation-order guard remains in place.
 
 #### G9: lambdas and anonymous functions
 
-`UnsupportedOperationKind: AnonymousFunction` blocks 2,444 methods on its own (third pass: 1,768). The audit does not classify the lambdas it counts; see [G12](#g12-declarations-the-audit-does-not-classify).
+`UnsupportedOperationKind: AnonymousFunction` blocks 2,444 methods on its own (third pass: 1,768). Some delegate conversions already lower; the proposed anonymous-function design describes the remaining shared-capture and frame-placement requirements. The audit does not classify the lambdas it counts as separate entry points; see [G12](#g12-declarations-the-audit-does-not-classify).
+
+Sampled Jellyfin methods with this sole label include `IQueryable` expression trees, which construct library objects rather than delegates. Another, `ContainsMusic`, passes a lambda to `Parallel.ForEach` that mutates a captured counter through `Interlocked.Increment`. A trace recorded flow-anonymous-function and delegate-creation operations at these examples respectively. These are examples, not a frequency breakdown; they require different models, and the method-level label does not identify every lambda's contribution.
+
+A later draft admits selected lambdas that read a class primary-constructor value parameter from an instance member, using the existing receiver-capture model. Against the earlier lambda draft, a full Elsa-core replay retained all 46,566 entry keys and gained 100 exact entries with no losses. Both sides had eight audit compilation errors from the old extraction; those errors were removed separately by the output-kind correction. The admission rejects unsupported capture shapes and checks the delegate's construction metadata; the combined measurement also includes other proposed changes.
 
 #### G10: parameter references of class and interface type
 
-`ParameterReference of class` blocks 3,007 methods (third pass: 1,962), and `ParameterReference of interface` blocks 4,139 (third pass: 1,769). These reads of reference-typed parameters are the most basic operation, so the family probably hides a narrower cause. Next step: check the admitted parameter kinds.
+`ParameterReference of class` blocks 3,007 methods (third pass: 1,962), and `ParameterReference of interface` blocks 4,139 (third pass: 1,769). In a temporary Elsa-core probe, sampled rejected reads included C# primary-constructor parameters used in ordinary methods or property getters. The parameter belonged to a constructor, not the lowered method, and the sampled syntax was not inside a lambda or local function. This is sample evidence, not a corpus-wide proportion; such reads need a model of the compiler-generated storage rather than an ordinary method-parameter binding.
 
 #### G11: contract API unavailable
 
@@ -185,31 +227,32 @@ The audit supplies the pinned .NET Framework reference facade under a private al
 
 #### G12: declarations the audit does not classify
 
-These are counted but not classified, because the audit only enters method declarations. The counts are from the third pass:
+These declaration entries are counted but not classified, because the audit only enters method declarations. Counts include each target framework:
 
 | Kind | Declarations |
 | --- | ---: |
-| Accessors (property, indexer, event) | 177,903 |
-| Lambdas | 104,033 |
-| Constructors | 31,997 |
-| Local functions | 3,560 |
-| Operators | 2,644 |
-| Conversions | 672 |
-| Destructors | 63 |
-| Anonymous methods | 34 |
+| Accessors (property, indexer, event) | 344,853 |
+| Lambdas | 142,866 |
+| Constructors | 66,962 |
+| Local functions | 7,381 |
+| Operators | 3,247 |
+| Conversions | 1,674 |
+| Destructors | 223 |
+| Anonymous methods | 35 |
 
 Whether SharpProof should verify these is a design question, not a bug. Constructors and accessors have clear contract targets; lambdas usually do not. Decide that first, and only then add entry points.
 
 ### P2: smaller or needs investigation first
 
-The counts below are from the third pass.
+The counts below are from the baseline rerun unless another pass is named.
 
-- **G13 control flow:** `UnsupportedControlFlow` blocks 4,687 methods on its own in this pass (third pass: 2,775). Most are ref/out calls in the same type, plus interpolated strings.
-- **G14 statements:** `UnsupportedStatement` blocks 2,312 methods on its own. Iterators are one cause, and async iterators add 425 more.
-- **G15 work budget:** `(lowering work budget exhausted)` blocks 8,759 methods on its own in this pass (third pass: 5,045). Their share of the time is bounded, so the budget is working as designed. Whether the budget should be larger is a separate decision.
-- **G16 default values:** `UnsupportedType: DefaultValue of struct` blocks 944 methods.
-- **G17 `InvalidOperation`:** 3,368 methods carried this family, with `Invalid of class` the largest (406 methods on its own). The meaning of the label is not yet investigated.
-- **G18 tuples and anonymous objects:** `Tuple of struct` (861) and `AnonymousObjectCreation of class` (848) block about 1,700 methods on their own.
+- **G13 control flow:** `UnsupportedControlFlow` blocks 4,687 methods on its own in this pass (third pass: 2,775). A Jellyfin sample propagated this reason through a reference conversion around a source call with an `out` argument; the captured stack does not establish the original refusal. The bare label needs a further split, and the interpolation evaluation-order guard remains intentional.
+- **G14 statements:** `UnsupportedStatement` blocks 2,165 methods on its own. Async iterators are separately labeled on 1,199 entries.
+- **G15 work budget:** `(lowering work budget exhausted)` blocks 8,757 methods on its own in this rerun (third pass: 5,045). Their share of the time is bounded, so the budget is working as designed. Whether the budget should be larger is a separate decision.
+- **G16 default values:** `UnsupportedType: DefaultValue of struct` blocks 726 methods on its own.
+- **G17 `InvalidOperation`:** 1,358 methods carried this family. `field source class` is the largest label (680 entries, including 198 sole blockers). The cause needs investigation.
+- **G18 tuples and anonymous objects:** `Tuple of struct` (1,518) and `AnonymousObjectCreation of class` (1,385) are sole blockers for 2,903 method entries together.
+- **G19 creation and declarations:** `new source class` and `VariableDeclarator` are sole blockers for 2,264 and 2,358 entries respectively. A temporary Jellyfin stack probe sampled refused creation of a source struct and a source class at the general operation-admission guard. It also found that some `VariableDeclarator` labels correspond to implicit conversions in `foreach` loops: Roslyn's declarator and the failed conversion share a syntax span. A proposed census correction retains the observed conversion in that case; on Jellyfin it changed labels on 93 of 6,160 entries while leaving all exact classifications unchanged. These examples do not estimate corpus-wide frequencies.
 
 ## Audit tool work
 
@@ -221,6 +264,8 @@ Done:
 - **A4 Report compile-error codes.** The histogram is in the summary, and the summary now also breaks compile errors down by repository.
 - **A5 Progress per project.** The gate logs each project as it finishes.
 - **A6 Capture `NoWarn`.** The dump writes `NOWARN` and `DEFINES` as single lines, and the reader joins any continuation line onto its list. SKEXP0080 is suppressed (542 errors to 0).
+- **A7 Compile each project with its output kind.** The dump records `OUTPUT` and `STARTUP`, and an executable compiles as a console application. CS8805 fell from 63 to 8.
+- **A8 Capture compiler features.** The dump records `FEATURES` and the interceptor namespace lists. CS9137 fell from 185 to 0.
 - **A9 Match the strong-name key for friend assemblies.** Done and verified across the corpus. The dump records the assembly name and key file, and the gate compiles with the project's public key. CS0281 no longer appears, and CS0122 appears once.
 - **A10 Audit projects that use C# 15.** Done. The gate loads Roslyn 5.12.0 (`MicrosoftCodeAnalysisAuditVersion` in `eng/Versions.props`), the release the corpus SDK ships. The product analyzers keep 4.14.0.
 - **A11 Count missing compile inputs.** A compile input the copy step did not capture is counted in `MissingInputs` and reported, not dropped silently. The reader also rejects a dump line that has no key and is not part of a list, so a future dump problem fails the audit instead of disappearing.
@@ -229,14 +274,12 @@ Done:
 
 Still open:
 
-- **A7 Compile each project with its output kind (done).** The dump records `OUTPUT` and `STARTUP`, and an executable compiles as a console application. CS8805 fell from 63 to 8.
-- **A8 Capture compiler features (done).** The dump records `FEATURES` and the interceptor namespace lists. CS9137 fell from 185 to 0.
 - **A12 Capture analyzer config.** `.editorconfig` and global config files are not captured or loaded. Lower priority now that the SKEXP0080 cause is fixed.
 - **A13 Capture reference aliases (done).** Dumps record aliases alongside references; old dumps remain readable and incomplete new alias lists are rejected.
 
 ## Next steps
 
-1. Investigate the remaining 729 compile errors, starting with MessagePack's 310 CS0234 errors, since they make its labels suspect.
-2. Phase 3 (census experiments): record the failing condition for callable shape (G3), ContractApiUnavailable (G11), and ParameterReference (G10) on a sample of methods, before changing any lowering code.
-3. Phase 4 (coverage fixes): one PR per shape, starting with the largest evidence-backed gap. Type-initializer and static-field items (G5 and G6) wait for coordination with the other session.
+1. Review the separate generated-input and output-kind fixes, then re-extract the remaining repositories before claiming a new full-corpus error total.
+2. Investigate individual initializer-classifier refusal groups and the closed evaluator's fallback before proposing further admissions. The suffix is a syntax heuristic, and the Elsa-core abstention and parameter samples are not corpus-wide frequencies.
+3. Review the separate proposed coverage fixes with their soundness designs and tests. Keep effectful initializers refused until their behavior is modeled.
 4. Decide the scope question in G12 before adding any new entry points.
