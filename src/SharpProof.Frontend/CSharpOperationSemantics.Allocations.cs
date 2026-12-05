@@ -404,14 +404,157 @@ internal static partial class CSharpOperationSemantics
                 target is { Instance.Type.IsReferenceType: true, Method: { IsStatic: false, IsVirtual: false, IsOverride: false, IsAbstract: false } });
     }
 
-    internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrTerm? mayCheckNull = null)
+    // An implicit static method-group conversion may reuse a compiler cache.
+    // Keep the source binding nongeneric and the delegate type closed; the
+    // caller certifies the source body and its type initialization.
+    internal static bool IsImplicitStaticDelegateCreation(IDelegateCreationOperation creation, Action? spend = null, Compilation? compilation = null)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is
+        {
+            IsImplicit: true,
+            Type: INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType,
+            Target: IMethodReferenceOperation { Instance: null } target
+        } && DelegateConstructionPolicy.HasSafeConstruction(delegateType, default) && !HasOpenType(delegateType) && target.Method.IsStatic && !target.Method.IsExtensionMethod &&
+            !target.Method.IsAbstract && !target.Method.IsVirtual && !target.Method.IsExtern &&
+            (target.Method.MethodKind == MethodKind.Ordinary || IsSafeStaticLocalMethod(target.Method, spend, compilation)) && target.Method.Arity == 0 &&
+            target.Method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
+            !HasGenericContainer(target.Method.ContainingType);
+    }
+
+    // A static local function has no captured receiver or local frame. Refuse
+    // non-static local functions until their frame placement is known, and
+    // captured lambdas whose storage an unknown caller could mutate.
+    private static bool IsSafeStaticLocalMethod(IMethodSymbol method, Action? spend, Compilation? compilation)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        if (method is not { MethodKind: MethodKind.LocalFunction, IsStatic: true, Arity: 0, DeclaringSyntaxReferences.Length: 1 } ||
+            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+            method.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary, Arity: 0, IsAsync: false, DeclaringSyntaxReferences.Length: 1 } owner ||
+            method.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax declaration ||
+            owner.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax root ||
+            declaration.SyntaxTree != root.SyntaxTree)
+        { return false; }
+        var remaining = 4096;
+        SemanticModel? model = null;
+        foreach (var node in root.DescendantNodes())
+        {
+            spend?.Invoke();
+            if (--remaining < 0 || node is Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax local &&
+                !local.Modifiers.Any(static token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
+            { return false; }
+            if (node is Microsoft.CodeAnalysis.CSharp.Syntax.AnonymousFunctionExpressionSyntax expression)
+            {
+                if (expression.ContainsDiagnostics || compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
+                { return false; }
+                // Charge repeated nested analyses as well as the outer walk.
+                foreach (var ignored in expression.DescendantNodesAndSelf())
+                {
+                    spend?.Invoke();
+                    if (--remaining < 0)
+                    { return false; }
+                }
+                IAnonymousFunctionOperation? anonymous;
+                try
+                {
+                    model ??= Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
+                    anonymous = model.GetOperation(expression) as IAnonymousFunctionOperation;
+                }
+                catch (ArgumentException)
+                { return false; }
+                catch (InvalidOperationException)
+                { return false; }
+                if (anonymous == null)
+                { return false; }
+                foreach (var operation in anonymous.DescendantsAndSelf())
+                {
+                    spend?.Invoke();
+                    if (--remaining < 0 || operation is IInvalidOperation)
+                    { return false; }
+                }
+                DataFlowAnalysis? flow;
+                try
+                { flow = model.AnalyzeDataFlow(expression); }
+                catch (ArgumentException)
+                { return false; }
+                catch (InvalidOperationException)
+                { return false; }
+                if (flow is not { Succeeded: true } ||
+                    flow.CapturedInside.Any(static capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false }))
+                { return false; }
+            }
+        }
+        return true;
+    }
+
+    internal static bool IsImplicitInstanceDelegateCreation(IDelegateCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is
+        {
+            IsImplicit: true,
+            Type: INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType,
+            Target: IMethodReferenceOperation { Instance.Type.IsReferenceType: true } target
+        } && DelegateConstructionPolicy.HasSafeConstruction(delegateType, default) && !HasOpenType(delegateType) && !target.Method.IsStatic && !target.Method.IsExtensionMethod && !target.Method.IsAbstract &&
+            !target.Method.IsVirtual && !target.Method.IsOverride && !target.Method.IsExtern &&
+            target.Method.MethodKind == MethodKind.Ordinary && target.Method.Arity == 0 &&
+            target.Method.ReducedFrom == null && target.Method.ContainingType.TypeKind == TypeKind.Class &&
+            !HasGenericContainer(target.Method.ContainingType) &&
+            !target.Method.ReturnsByRef && !target.Method.ReturnsByRefReadonly &&
+            target.Method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
+    }
+
+    // Virtual method lookup can use the receiver's runtime implementation.
+    // The caller separately accounts for interface-dispatch callbacks.
+    internal static bool IsImplicitVirtualDelegateCreation(IDelegateCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is
+        {
+            IsImplicit: true,
+            Type: INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType,
+            Target: IMethodReferenceOperation { IsVirtual: true, Instance.Type.IsReferenceType: true } target
+        } && DelegateConstructionPolicy.HasSafeConstruction(delegateType, default) && !HasOpenType(delegateType) &&
+            !HasOpenType(target.Instance!.Type!) &&
+            !target.Method.IsStatic && !target.Method.IsExtensionMethod && !target.Method.IsExtern &&
+            target.Method.MethodKind == MethodKind.Ordinary && target.Method.Arity == 0 &&
+            target.Method.ReducedFrom == null && !IsBaseAccess(target.Instance) &&
+            target.Method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Interface &&
+            !HasGenericContainer(target.Method.ContainingType) &&
+            !target.Method.ReturnsByRef && !target.Method.ReturnsByRefReadonly &&
+            target.Method.Parameters.All(static parameter => parameter.RefKind == RefKind.None);
+    }
+
+    private static bool HasOpenType(ITypeSymbol type)
+    {
+        return type switch
+        {
+            ITypeParameterSymbol => true,
+            IArrayTypeSymbol array => HasOpenType(array.ElementType),
+            INamedTypeSymbol named => named.IsUnboundGenericType || named.TypeArguments.Any(HasOpenType) ||
+                named.ContainingType != null && HasOpenType(named.ContainingType),
+            _ => false
+        };
+    }
+
+    private static bool HasGenericContainer(INamedTypeSymbol type)
+    {
+        for (var current = type; current != null; current = current.ContainingType)
+        {
+            if (current.IsGenericType)
+            { return true; }
+        }
+        return false;
+    }
+
+    internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrTerm? mayCheckNull = null, bool virtualDispatch = false)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
         var isNull = factory.Binary(IrBinaryOperator.Equal, receiver, factory.Null(receiver.Type));
         var fails = mayCheckNull == null ? isNull : factory.Binary(IrBinaryOperator.AndAlso, isNull, mayCheckNull);
         return new(receiver,
-            [new(IrExceptionKind.Argument, fails)],
+            [new(virtualDispatch ? IrExceptionKind.NullReference : IrExceptionKind.Argument, fails)],
             FrontendSubsetClassification.Exact);
     }
 

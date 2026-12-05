@@ -157,6 +157,40 @@ internal sealed partial class RoslynTotalExpressionLowerer
             : AllocateValue(operation, block);
     }
 
+    // Evaluate the receiver once. An unused conversion may be erased, so a
+    // non-escaping value retains both the null-check and erasure paths.
+    private TotalBodyValue LowerImplicitInstanceDelegateCreation(IOperation operation, IDelegateCreationOperation creation, IrBlockId block, int depth, bool virtualDispatch)
+    {
+        var instance = ((IMethodReferenceOperation)creation.Target).Instance!;
+        var receiver = LowerBodyValue(instance, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
+        IrTerm? mayCheckNull = null;
+        if (!CSharpOperationSemantics.DelegateValueEscapesDirectly(creation))
+        {
+            var choice = _context.Temporary(_factory.BooleanType);
+            _builder!.Havoc(receiver.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, choice);
+            mayCheckNull = _factory.Variable(choice);
+        }
+        var receiverCheck = CSharpOperationSemantics.DelegateReceiver(_factory, receiver.Value, mayCheckNull, virtualDispatch);
+        block = ApplyRule(operation, receiverCheck, receiver.Continuation).Continuation;
+        if (virtualDispatch && ((IMethodReferenceOperation)creation.Target).Method.ContainingType.TypeKind == TypeKind.Interface)
+        { block = InterfaceDelegateBinding(operation, receiver.Value, block); }
+        return LowerPossiblyCachedDelegate(operation, creation, "instance-method-group", block);
+    }
+
+    private IrBlockId InterfaceDelegateBinding(IOperation operation, IrTerm receiver, IrBlockId block)
+    {
+        var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, "interface-method-group-binding");
+        var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
+            "opaque-call:interface-method-group-binding", _factory.BooleanType, true, receiver.Type);
+        _builder!.CallSnapshot(block, site, null, member, null, [receiver]);
+        var throws = _context.Temporary(_factory.BooleanType);
+        _builder.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
+        return ApplyRule(operation, new TotalScalarRule(_factory.Boolean(false),
+            [new(IrExceptionKind.Unknown, _factory.Variable(throws))], FrontendSubsetClassification.Exact), block).Continuation;
+    }
+
     // A lambda or anonymous method converted to a delegate. Its body does not
     // run. A capturing one allocates a new delegate each time; a
     // non-capturing one reads the compiler's cached delegate, allocated by
@@ -167,11 +201,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         if (captures && !CSharpOperationSemantics.DelegateValueIsErased(creation, _context.Compilation))
         { return AllocateValue(operation, block); }
-        var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, "anonymous-function");
+        return LowerPossiblyCachedDelegate(operation, creation, "anonymous-function", block);
+    }
+
+    // A cached delegate can be reused, newly allocated, or omitted when its
+    // value is unused. Do not infer its identity or a definite allocation.
+    private TotalBodyValue LowerPossiblyCachedDelegate(IOperation operation, IDelegateCreationOperation creation, string description, IrBlockId block)
+    {
+        var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, description);
         if (!ShadowCallSkeleton)
         {
             var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-                "opaque-call:anonymous-function", _factory.BooleanType, true);
+                "opaque-call:" + description, _factory.BooleanType, true);
             _builder!.Call(block, site, null, member, null);
         }
         var value = _context.Temporary(_context.Type(creation.Type));
