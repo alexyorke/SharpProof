@@ -414,6 +414,18 @@ internal sealed partial class NativeResourceContractTests
         Assert.That(result.ResourceBound.ObservedLowerBound, Is.Null);
     }
 
+    [TestCase(4)]
+    [TestCase(6)]
+    public async Task StaticLocalFunctionDoesNotHideClosureResources(int metric)
+    {
+        var source = "using SharpProof.Attributes; public static class C { " +
+            $"[ResourceUpperBound((ResourceMetric){metric},0)] public static System.Func<int> Target() {{ " +
+            "static int Size(int[] values) => values.Length; var values = new int[4]; return () => Size(values); } }";
+        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
+        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.ResourceBound?.UnknownReason);
+    }
+
     [TestCase("int captured=n; return () => captured;", 88)]
     [TestCase("int[] captured=new int[1]; return () => captured.Length;", 120)]
     [TestCase("Box captured=new Box(); return () => captured.Read();", 112)]
