@@ -7,18 +7,22 @@ internal sealed class ContractApiShapeValidator
     private readonly INamedTypeSymbol? _conditionalAttribute;
     private readonly ContractApiMetadataNameMatcher _metadataNames;
     private readonly MetadataReader? _contractMetadata;
+    private readonly ImmutableHashSet<string>? _referencedAssemblyNames;
 
     // contractMetadata is the authenticated metadata of the attributes assembly, or null when it
-    // could not be read. Only an unbound ConditionalAttribute depends on it.
+    // could not be read. referencedAssemblyNames is the set of assemblies the compilation references,
+    // or null to disable the metadata fallback. Only an unbound ConditionalAttribute depends on either.
     internal ContractApiShapeValidator(
         INamedTypeSymbol? conditionalAttribute,
         ContractApiMetadataNameMatcher metadataNames,
-        MetadataReader? contractMetadata)
+        MetadataReader? contractMetadata,
+        ImmutableHashSet<string>? referencedAssemblyNames = null)
     {
         metadataNames = RepositoryParameterGuard.NotNull(metadataNames, nameof(metadataNames));
         _conditionalAttribute = conditionalAttribute;
         _metadataNames = metadataNames;
         _contractMetadata = contractMetadata;
+        _referencedAssemblyNames = referencedAssemblyNames;
     }
 
     // ValueAtReturn is optional, so a contract API that predates it still
@@ -112,14 +116,17 @@ internal sealed class ContractApiShapeValidator
 
         if (attributeClass.TypeKind == TypeKind.Error)
         {
-            // A .NET Framework compilation cannot bind the forwarded ConditionalAttribute, so Roslyn
+            // The compilation cannot bind the attribute through the core assembly it names, so Roslyn
             // gives it no constructor arguments. The authenticated metadata of the attributes assembly
-            // supplies the symbol, and the reader accepts only a core System.Diagnostics attribute.
+            // supplies the symbol only when the compilation references that core assembly. Without the
+            // reference the attribute cannot be bound at all, so the metadata must not stand in for it.
             return _contractMetadata is { } metadata &&
+                _referencedAssemblyNames is { } referencedAssemblyNames &&
                 ContractApiConditionalMetadata.TryReadSingleConditionalSymbol(
                     metadata,
                     ContractApiMetadata.Contract,
                     method.Name,
+                    referencedAssemblyNames,
                     out var symbol) &&
                 symbol == ContractApiCatalog.ConditionalSymbol;
         }
