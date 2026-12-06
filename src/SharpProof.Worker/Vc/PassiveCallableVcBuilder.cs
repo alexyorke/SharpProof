@@ -35,6 +35,10 @@ internal sealed class PassiveCallableVcBuilder
     private sealed record Heap(ImmutableArray<(IrTerm Reach, IrTerm? Target, IrTerm? Index, IrMemberId? Field, IrTerm? Value, bool ElementsOnly, IrBlockId Block, IrTerm? Length)> Stores)
     {
         public ImmutableArray<(IrTerm Reach, IrTerm? Target, IrTerm? Index, IrMemberId? Field, IrTerm? Value, bool ElementsOnly, IrBlockId Block, IrTerm? Length)> Stores { get; init; } = Stores.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Stores)) : Stores;
+        // Opaque writes that may change string content or length, recorded apart from
+        // Stores: a store with no target also invalidates every field and element read,
+        // which is broader than the string rule and changes unrelated verdicts.
+        public ImmutableArray<(IrTerm Reach, IrBlockId Block)> StringWrites { get; init; } = ImmutableArray<(IrTerm Reach, IrBlockId Block)>.Empty;
     }
     private readonly PassiveCallableCandidate _candidate;
     private readonly IrFactory _factory;
@@ -534,11 +538,11 @@ internal sealed class PassiveCallableVcBuilder
                             havoc.Origin is not (IrHavocOrigin.Input or IrHavocOrigin.Approximation))
                         { return null; }
                         // The result of an opaque call that may write memory is a
-                        // Variables havoc, so its writes must be recorded here as
-                        // they are for a call instruction. A delegate may mutate any
-                        // field or non-interned string the body has read.
+                        // Variables havoc. A delegate may mutate a non-interned string
+                        // the body has read, so later string reads must not reuse values
+                        // read before this call.
                         if (havoc.Origin == IrHavocOrigin.Approximation && WritesMemory(havoc.Operation))
-                        { _heap = _heap with { Stores = _heap.Stores.Add((reach, null, null, null, null, false, blockId, null)) }; }
+                        { _heap = _heap with { StringWrites = _heap.StringWrites.Add((reach, blockId)) }; }
                         if (havoc.Origin == IrHavocOrigin.Approximation && ReadsState(havoc.Operation))
                         {
                             _reads.Add(reach);
@@ -778,12 +782,18 @@ internal sealed class PassiveCallableVcBuilder
             { read = _factory.Length(rewritten(length.Value)); }
             else
             { return null; }
-            Spend(heap.Stores.Length);
+            Spend(heap.Stores.Length + heap.StringWrites.Length);
             foreach (var store in heap.Stores)
             {
                 if ((readAncestors & (BigInteger.One << store.Block.Value)).IsZero || store.Target != null)
                 { continue; }
                 read = _factory.Conditional(store.Reach, Fresh(original.Type), read);
+            }
+            foreach (var write in heap.StringWrites)
+            {
+                if ((readAncestors & (BigInteger.One << write.Block.Value)).IsZero)
+                { continue; }
+                read = _factory.Conditional(write.Reach, Fresh(original.Type), read);
             }
             return read;
         }
