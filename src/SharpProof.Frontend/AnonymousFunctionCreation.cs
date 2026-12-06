@@ -57,8 +57,6 @@ internal static class AnonymousFunctionCreation
             OperatorDeclarationSyntax op => (SyntaxNode?)op.Body ?? op.ExpressionBody?.Expression,
             ConversionOperatorDeclarationSyntax conversion => (SyntaxNode?)conversion.Body ?? conversion.ExpressionBody?.Expression,
             AccessorDeclarationSyntax accessor => (SyntaxNode?)accessor.Body ?? accessor.ExpressionBody?.Expression,
-            IndexerDeclarationSyntax indexer => indexer.ExpressionBody?.Expression,
-            PropertyDeclarationSyntax property => property.ExpressionBody?.Expression,
             ArrowExpressionClauseSyntax arrow => arrow.Expression,
             _ => null
         };
