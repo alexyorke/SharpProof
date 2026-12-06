@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
@@ -144,10 +145,29 @@ public sealed class PlainStringMutationProbeTests
             var input = new string('a', 4);
             Assert.That(string.IsInterned(input), Is.Not.SameAs(input));
             Action<string> mutation = attack switch { "span" => MutateSpan, "character" => MutateCharacter, _ => MutateLength };
-            var returned = call(input, mutation);
+            // A changed _stringLength leaves the object's size wrong for the collector's heap walk. Keep the collector
+            // out of that window with a no-GC region, record what the caller observes, and restore the original length
+            // before the region ends, so the heap is consistent before any collection (including runtime.Unload) runs.
+            var lengthWindow = attack == "length" && GC.TryStartNoGCRegion(1 << 20);
+            string returned;
+            int observedLength;
+            string observedText;
+            try
+            {
+                returned = call(input, mutation);
+                observedLength = returned.Length;
+                observedText = new string(returned.AsSpan());
+            }
+            finally
+            {
+                if (attack == "length")
+                { SetStringLength(input, 4); }
+                if (lengthWindow && GCSettings.LatencyMode == GCLatencyMode.NoGCRegion)
+                { GC.EndNoGCRegion(); }
+            }
             Assert.That(returned, Is.SameAs(input));
-            Assert.That(returned.Length, Is.EqualTo(attack == "length" ? 1 : 4));
-            Assert.That(returned, Is.EqualTo(attack == "length" ? "a" : "Xaaa"));
+            Assert.That(observedLength, Is.EqualTo(attack == "length" ? 1 : 4));
+            Assert.That(observedText, Is.EqualTo(attack == "length" ? "a" : "Xaaa"));
         }
         finally { runtime.Unload(); }
     }
@@ -165,7 +185,12 @@ public sealed class PlainStringMutationProbeTests
 
     private static void MutateLength(string value)
     {
-        typeof(string).GetField("_stringLength", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, 1);
+        SetStringLength(value, 1);
+    }
+
+    private static void SetStringLength(string value, int length)
+    {
+        typeof(string).GetField("_stringLength", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, length);
     }
 
     private static void MutateExternalString()
