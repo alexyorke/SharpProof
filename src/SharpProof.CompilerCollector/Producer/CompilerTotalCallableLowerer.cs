@@ -153,6 +153,10 @@ internal static class CompilerTotalCallableLowerer
             }
         }
         var program = lowering.Program;
+        // The artifact admits MaximumInstructions instructions in total, not only blocks.
+        // A body it cannot hold abstains here; otherwise the codec rejects the whole manifest.
+        if (program.Blocks.Sum(block => block.Instructions.Length) > CompilerArtifactLimits.MaximumInstructions)
+        { return null; }
         var isBodyAbstraction = false;
         if (!lowering.IsExact || lowering.Program.Blocks.Length > CompilerArtifactLimits.MaximumInstructions)
         {
