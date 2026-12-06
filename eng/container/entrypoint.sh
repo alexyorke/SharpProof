@@ -98,9 +98,12 @@ requires_git_source() {
 }
 
 assert_clean_exact_commit_source() {
-  if ! git -C "${repo_root}" diff --quiet --ignore-submodules=none -- ||
+  # "dirty" still reports a submodule whose commit differs from the superproject's pinned commit,
+  # but it does not inspect a submodule's working tree, so it needs no submodule git metadata for
+  # that part. Working-tree edits inside a submodule are therefore not checked by this guard.
+  if ! git -C "${repo_root}" diff --quiet --ignore-submodules=dirty -- ||
     ! git -C "${repo_root}" diff --cached --quiet \
-      --ignore-submodules=none HEAD --; then
+      --ignore-submodules=dirty HEAD --; then
     echo "SharpProof ${command_name} requires clean exact-commit source; tracked index or working-tree changes were found." >&2
     exit 2
   fi

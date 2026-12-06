@@ -13,9 +13,9 @@ namespace SharpProof.Frontend;
 /// <remarks>
 /// The reader accepts exactly one attribute on the method whose constructor is
 /// <c>System.Diagnostics.ConditionalAttribute(string)</c>, referenced from a core
-/// library. Any other ConditionalAttribute, an overload of the method, or an unexpected
-/// blob shape is rejected. Callers must pass a reader for an assembly whose payload has
-/// already been authenticated.
+/// library that the caller's compilation also references. Any other ConditionalAttribute,
+/// an overload of the method, or an unexpected blob shape is rejected. Callers must pass a
+/// reader for an assembly whose payload has already been authenticated.
 /// </remarks>
 internal static class ContractApiConditionalMetadata
 {
@@ -31,13 +31,35 @@ internal static class ContractApiConditionalMetadata
             "System.Private.CoreLib",
             "System.Diagnostics.Debug");
 
+    /// <summary>
+    /// Identities of the assemblies a compilation references. The metadata fallback accepts a
+    /// ConditionalAttribute only from one of these, so an attribute that the compilation cannot
+    /// reach through any reference is never supplied from metadata.
+    /// </summary>
+    internal static ImmutableHashSet<string> ReferencedAssemblyNames(Compilation compilation)
+    {
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+        var names = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        foreach (var reference in compilation.References)
+        {
+            if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
+            {
+                names.Add(assembly.Identity.Name);
+            }
+        }
+
+        return names.ToImmutable();
+    }
+
     internal static bool TryReadSingleConditionalSymbol(
         MetadataReader reader,
         string containingTypeMetadataName,
         string methodName,
+        ImmutableHashSet<string> referencedAssemblyNames,
         out string? symbol)
     {
         symbol = null;
+        referencedAssemblyNames = RepositoryParameterGuard.NotNull(referencedAssemblyNames, nameof(referencedAssemblyNames));
         if (!TryFindSingleMethod(reader, containingTypeMetadataName, methodName, out var method))
         {
             return false;
@@ -45,7 +67,7 @@ internal static class ContractApiConditionalMetadata
 
         try
         {
-            return TryReadSingleStringConditional(reader, method, out symbol);
+            return TryReadSingleStringConditional(reader, method, referencedAssemblyNames, out symbol);
         }
         catch (BadImageFormatException)
         {
@@ -57,6 +79,7 @@ internal static class ContractApiConditionalMetadata
     private static bool TryReadSingleStringConditional(
         MetadataReader reader,
         MethodDefinition method,
+        ImmutableHashSet<string> referencedAssemblyNames,
         out string? symbol)
     {
         symbol = null;
@@ -82,6 +105,7 @@ internal static class ContractApiConditionalMetadata
             conditional is not { } attributeValue ||
             conditionalAssembly is null ||
             !CoreAssemblyNames.Contains(conditionalAssembly) ||
+            !referencedAssemblyNames.Contains(conditionalAssembly) ||
             !IsSingleStringConstructor(reader, attributeValue.Constructor))
         {
             return false;
