@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
 using SharpProof.Attributes;
-using SharpProof.CompilerArtifact;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
@@ -62,13 +62,13 @@ public sealed class GenericAttributeBindingLongFuzzPilotTests
 
                 var discovery = new ClaimManifestBuilder(compilation).Build();
                 var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
-                    discovery, WorkerBudgets.DefaultMaximumExpressionDepth, CancellationToken.None);
+                    discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken);
                 var manifestClaims = artifact.Manifest.Claims.Where(claim =>
                     claim.CallableId.Contains("Target", StringComparison.Ordinal)).ToArray();
                 Assert.That(manifestClaims, Has.Length.EqualTo(1), caseId + " attribute binding\n" + source);
                 using var project = new ShadowTestProject(artifact);
                 using var worker = SharpProofWorker.Create(project.Request.Budgets);
-                var response = await worker.VerifyAsync(project.Request, project.Snapshot, CancellationToken.None);
+                var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
                 Assert.That(response.Errors, Is.Empty, caseId + " Worker errors\n" + source);
                 Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True, caseId + " Worker protocol");
                 var result = response.ClaimResults.Single(claim => claim.ClaimId == manifestClaims[0].ClaimId);
@@ -80,6 +80,7 @@ public sealed class GenericAttributeBindingLongFuzzPilotTests
         }
 
         var output = Path.Combine(TestRepository.FindRoot(), "artifacts", "generics-binding-pilot.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
         await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new
         {
             Baseline = "dbe2f7ad1a6c33320a7d534217f52485372f46db",
