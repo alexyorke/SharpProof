@@ -7,6 +7,6 @@
 - Minimal native-worker regression: src/SharpProof.Worker.Tests/NightlyAllocationRegressionTests.cs (ported from SharpProof.Worker.Test/ on the current layout). The prepared Total body is effects-complete; its ZeroAllocations claim ID appears in both ValidEffectClaimIds and Entry.ClaimIds.
 - Source: [ZeroAllocations] Target(int[]? values) { Contract.Requires(true || values != null); throw new ArgumentException("m"); }
 - Exact baseline command from this worktree: $env:COMPOSE_PROJECT_NAME='nightly-allocation-repro'; docker compose run --rm tooling test -Target SharpProof.Worker.Test -TestFilter 'FullyQualifiedName~NightlyAllocationRegressionTests'
-- Baseline native outcome: short-circuit Requires case Proven/None, expected Refuted. The paired no-Requires and Requires(true) cases Refuted. This is the same SP-ENTRY-SHORTCIRCUIT-001 root cause owned by the throw triage agent.
+- Baseline native outcome: short-circuit Requires case Proven/None, expected Refuted. The paired no-Requires and Requires(true) cases Refuted. This is the same `SP-ENTRY-SHORTCIRCUIT-001` root cause owned by the throw triage agent.
 - Current-layout command after porting to origin/master: docker compose run --rm tooling test -Target src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj -TestFilter 'FullyQualifiedName~NightlyAllocationRegressionTests'
 - No production edit or PR in this worktree.
