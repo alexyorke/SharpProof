@@ -1,0 +1,5 @@
+ M src/SharpProof.Frontend/AnonymousFunctionCreation.cs
+ M src/SharpProof.Frontend/RootParameterClosurePlan.cs
+ M src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+ M src/SharpProof.Frontend/RoslynTotalProgramLowerer.ReferenceInputs.cs
+ M src/SharpProof.Frontend/TotalLoweringContext.cs

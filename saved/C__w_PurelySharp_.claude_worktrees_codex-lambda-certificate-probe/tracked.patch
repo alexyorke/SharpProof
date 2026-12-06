@@ -1,0 +1,332 @@
+diff --git a/src/SharpProof.Frontend/AnonymousFunctionCreation.cs b/src/SharpProof.Frontend/AnonymousFunctionCreation.cs
+index dfce3c02c..d401bacfb 100644
+--- a/src/SharpProof.Frontend/AnonymousFunctionCreation.cs
++++ b/src/SharpProof.Frontend/AnonymousFunctionCreation.cs
+@@ -22,11 +22,70 @@ internal static class AnonymousFunctionCreation
+ {
+     private const int MaximumWork = 4096;
+ 
++    // Collect every owner-local slot any nested function may place in a
++    // shared frame. Even an unreachable sibling can share a frame with a
++    // converted delegate and expose its fields through Delegate.Target.
++    // Default means that complete capture analysis was not possible.
++    internal static ImmutableArray<ISymbol> OwnerCapturedStorage(IMethodSymbol owner, Compilation? compilation, Action spend,
++        CancellationToken cancellationToken)
++    {
++        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
++        spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
++        if (compilation == null || owner.DeclaringSyntaxReferences.Length != 1 ||
++            !compilation.ContainsSyntaxTree(owner.DeclaringSyntaxReferences[0].SyntaxTree))
++        { return default; }
++        var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
++        var model = CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
++        var captures = ImmutableArray.CreateBuilder<ISymbol>();
++        var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
++        var remaining = MaximumWork;
++        foreach (var node in declaration.DescendantNodes())
++        {
++            cancellationToken.ThrowIfCancellationRequested();
++            spend();
++            if (--remaining < 0)
++            { return default; }
++            DataFlowAnalysis? flow;
++            try
++            {
++                flow = node switch
++                {
++                    AnonymousFunctionExpressionSyntax anonymous => model.AnalyzeDataFlow(anonymous),
++                    LocalFunctionStatementSyntax local => model.AnalyzeDataFlow(local),
++                    _ => null
++                };
++            }
++            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
++            { return default; }
++            if (node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
++            { continue; }
++            if (flow is not { Succeeded: true })
++            { return default; }
++            foreach (var capture in flow.CapturedInside)
++            {
++                cancellationToken.ThrowIfCancellationRequested();
++                spend();
++                if (capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
++                    capture.ContainingSymbol is IMethodSymbol containing &&
++                    SymbolEqualityComparer.Default.Equals(containing.OriginalDefinition, owner.OriginalDefinition) && seen.Add(capture))
++                { captures.Add(capture); }
++            }
++        }
++        return captures.ToImmutable();
++    }
++
+     // Null when the creation is not admitted; otherwise whether the delegate
+     // captures (a fresh delegate each time) or not (a compiler-cached one).
+     internal static bool? Captures(IDelegateCreationOperation creation, Compilation? compilation, CancellationToken cancellationToken)
+     {
+         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
++        return Captures(creation, compilation, cancellationToken, out _);
++    }
++
++    internal static bool? Captures(IDelegateCreationOperation creation, Compilation? compilation, CancellationToken cancellationToken, out bool newShape)
++    {
++        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
++        newShape = false;
+         var (symbol, syntax) = creation.Target switch
+         {
+             IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
+@@ -55,6 +114,10 @@ internal static class AnonymousFunctionCreation
+                 operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction, TargetMethod.IsStatic: false } ||
+                 operation is IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction, Method.IsStatic: false })
+             { return null; }
++            if (operation is ILocalFunctionOperation { Symbol.IsStatic: true } or
++                IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction, TargetMethod.IsStatic: true } or
++                IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction, Method.IsStatic: true })
++            { newShape = true; }
+             if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+             { usesThis = true; }
+         }
+@@ -74,6 +137,7 @@ internal static class AnonymousFunctionCreation
+                 primaryDelegateSafe ??= creation.Type is INamedTypeSymbol type && DelegateConstructionPolicy.HasSafeConstruction(type, cancellationToken);
+                 if (primaryDelegateSafe != true)
+                 { return null; }
++                newShape = true;
+                 usesThis = true;
+                 continue;
+             }
+@@ -128,20 +192,47 @@ internal static class AnonymousFunctionCreation
+     // whether or not the function is ever converted. A call the compiler
+     // omits, such as one to a [Conditional] method, is removed before
+     // closures are formed, so its lambdas hold no frame.
+-    internal static IOperation? FrameCapture(IOperation body, IMethodSymbol owner, Func<IOperation, bool>? elided, CancellationToken cancellationToken)
++    internal static IOperation? FrameCapture(IOperation body, IMethodSymbol owner, Func<IOperation, bool>? elided, CancellationToken cancellationToken,
++        Action? spend = null, bool includeAnonymous = true)
+     {
+         body = RepositoryParameterGuard.NotNull(body, nameof(body));
+         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
+         if (body.SemanticModel is not { } model)
+         { return null; }
+-        foreach (var expression in body.Syntax.DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>())
++        var remaining = MaximumWork;
++        foreach (var node in body.Syntax.DescendantNodes())
+         {
+             cancellationToken.ThrowIfCancellationRequested();
++            if (node is LocalFunctionStatementSyntax local &&
++                !local.Modifiers.Any(static token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
++            {
++                if (IsElided(local))
++                { continue; }
++                foreach (var child in local.DescendantNodesAndSelf())
++                {
++                    cancellationToken.ThrowIfCancellationRequested();
++                    spend?.Invoke();
++                    if (--remaining < 0)
++                    { return model.GetOperation(local, cancellationToken) ?? body; }
++                }
++                DataFlowAnalysis? localFlow;
++                try
++                { localFlow = model.AnalyzeDataFlow(local); }
++                catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
++                { return model.GetOperation(local, cancellationToken) ?? body; }
++                if (localFlow is not { Succeeded: true } ||
++                    localFlow.CapturedInside.Any(capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
++                        SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner.OriginalDefinition)))
++                { return model.GetOperation(local, cancellationToken) ?? body; }
++            }
++            if (!includeAnonymous || node is not AnonymousFunctionExpressionSyntax expression)
++            { continue; }
++            spend?.Invoke();
++            if (--remaining < 0)
++            { return body; }
+             var function = model.GetOperation(expression, cancellationToken);
+             // A function inside an omitted call, at any depth, is removed with it.
+-            if (expression.AncestorsAndSelf().OfType<AnonymousFunctionExpressionSyntax>().Any(enclosing =>
+-                    model.GetOperation(enclosing, cancellationToken)?.Parent is IDelegateCreationOperation creation &&
+-                    elided?.Invoke(creation) == true))
++            if (IsElided(expression))
+             { continue; }
+             // A failed analysis is taken to capture.
+             if (model.AnalyzeDataFlow(expression) is not { Succeeded: true } flow ||
+@@ -150,6 +241,13 @@ internal static class AnonymousFunctionCreation
+             { return function ?? body; }
+         }
+         return null;
++
++        bool IsElided(SyntaxNode syntax)
++        {
++            return syntax.AncestorsAndSelf().OfType<AnonymousFunctionExpressionSyntax>().Any(enclosing =>
++                model.GetOperation(enclosing, cancellationToken)?.Parent is IDelegateCreationOperation creation &&
++                elided?.Invoke(creation) == true);
++        }
+     }
+ 
+     private static bool IsAdmittedOwner(IMethodSymbol owner)
+diff --git a/src/SharpProof.Frontend/RootParameterClosurePlan.cs b/src/SharpProof.Frontend/RootParameterClosurePlan.cs
+index 21d40c5f9..448b36b4b 100644
+--- a/src/SharpProof.Frontend/RootParameterClosurePlan.cs
++++ b/src/SharpProof.Frontend/RootParameterClosurePlan.cs
+@@ -78,7 +78,9 @@ internal sealed class RootParameterClosurePlan
+         foreach (var operation in anonymous.Body.Descendants())
+         {
+             cancellationToken.ThrowIfCancellationRequested();
+-            if (--remaining < 0 || operation is ILocalFunctionOperation or IInstanceReferenceOperation)
++            if (--remaining < 0 || operation is ILocalFunctionOperation or IInstanceReferenceOperation ||
++                operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction } ||
++                operation is IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction })
+             { return null; }
+             if (operation is IAnonymousFunctionOperation nested)
+             {
+diff --git a/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs b/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+index 07012ee9e..5fe3d3b77 100644
+--- a/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
++++ b/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+@@ -286,10 +286,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext
+             CSharpOperationSemantics.IsCoreExceptionCreation(exceptionCreation))
+         { return LowerExceptionCreation(operation, exceptionCreation, block, depth); }
+         if (depth < 256 && operation is IDelegateCreationOperation capturedDelegate && RootClosure?.Matches(capturedDelegate) == true)
+-        { return RootClosureFrame is { } frame ? AllocateCapturedDelegate(operation, frame, block) : AllocateValue(operation, block); }
++        {
++            if (_context.OwnerCapturedStorage(Spend).IsDefault)
++            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
++            return RootClosureFrame is { } frame ? AllocateCapturedDelegate(operation, frame, block) : AllocateValue(operation, block);
++        }
+         if (depth < 256 && operation is IDelegateCreationOperation lambdaCreation &&
+-            AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default) is { } captures)
+-        { return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block); }
++            AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default, out var newShape) is { } captures)
++        {
++            var storage = _context.OwnerCapturedStorage(Spend);
++            if (storage.IsDefault || newShape && storage.Any(static symbol => !CSharpOperationSemantics.IsScalar(
++                symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)))
++            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
++            return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block);
++        }
+         if (depth < 256 && operation is IDelegateCreationOperation delegateCreation &&
+             CSharpOperationSemantics.IsExplicitDelegateCreation(delegateCreation))
+         { return LowerExplicitDelegateCreation(operation, delegateCreation, block, depth); }
+diff --git a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
+index b0d4f694f..4afd3ad29 100644
+--- a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
++++ b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
+@@ -839,6 +839,14 @@ internal sealed partial class RoslynTotalProgramLowerer
+                     ImportExplicitThrowTypes(composed);
+                     return ContinueSourceException(callerRegion, callerFilter, kind, operation, unwind);
+                 }));
++            foreach (var binding in callee.Variables)
++            {
++                SpendRegion();
++                if (callee.HasCapturedScalarStorage(binding.Symbol))
++                { _sharedCapturedCells.Add(binding.Variable); }
++            }
++            foreach (var capturedCell in composed._sharedCapturedCells)
++            { SpendRegion(); _sharedCapturedCells.Add(capturedCell); }
+             foreach (var obligation in composed._callPreconditions)
+             { _callPreconditions.AddUnique(obligation.Key, obligation.Value); }
+             foreach (var parameter in callee.Parameters)
+diff --git a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.ReferenceInputs.cs b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.ReferenceInputs.cs
+index 50bdc55fe..6d7d90055 100644
+--- a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.ReferenceInputs.cs
++++ b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.ReferenceInputs.cs
+@@ -16,10 +16,12 @@ internal sealed partial class RoslynTotalProgramLowerer
+             _context.Target.MethodKind != MethodKind.Constructor &&
+             CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType)
+             ? [self.Current] : [];
++        var captured = _context.Variables.Where(binding => _context.HasCapturedScalarStorage(binding.Symbol))
++            .Select(binding => binding.Variable).Concat(_sharedCapturedCells).ToImmutableArray();
+         var references = _context.Parameters.Where(binding => binding.Parameter.RefKind is RefKind.Ref or RefKind.In &&
+                 !(_context.WritesBackReferences && binding.Parameter.RefKind == RefKind.Ref) ||
+                 _context.IsWritableRootReference(binding.Parameter))
+-            .Select(binding => binding.Current).Concat(receiver).Distinct()
++            .Select(binding => binding.Current).Concat(receiver).Concat(captured).Distinct()
+             .OrderBy(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value)).ToImmutableArray();
+         if (references.IsEmpty)
+         { return program; }
+@@ -49,6 +51,11 @@ internal sealed partial class RoslynTotalProgramLowerer
+                     continue;
+                 }
+                 var mayWrite = instruction is IrWriteInstruction { Region: not IrWriteRegion.Local } ||
++                    instruction is IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
++                    instruction is IrHavocInstruction effect &&
++                    _context.Factory.GetOperationInfo(effect.Operation).Description is { } description &&
++                    _context.Factory.GetString(description).StartsWith("opaque-call:", StringComparison.Ordinal) &&
++                    (IrOpaqueCallSite.Effects(_context.Factory, effect.Operation) & IrOpaqueCallEffects.Writes) != 0 ||
+                     instruction is IrCallInstruction call &&
+                     (IrOpaqueCallSite.Effects(_context.Factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0;
+                 if (!mayWrite)
+@@ -60,7 +67,7 @@ internal sealed partial class RoslynTotalProgramLowerer
+                 // call began, which holds no storage of the caller's.
+                 next = Forget(program, instructions, instruction.Operation,
+                     instruction is IrWriteInstruction write && !IrWriteSites.IsObservable(_context.Factory, write)
+-                        ? references.Except(receiver) : references, next);
++                        ? references.Except(receiver).Except(captured) : references, next);
+             }
+             blocks.Add(new(block.Id, block.Name, instructions.ToImmutable()));
+         }
+diff --git a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
+index 242170394..d5d6799f2 100644
+--- a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
++++ b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
+@@ -19,6 +19,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
+     private readonly Func<IMethodSymbol, bool>? _preserveSourceCall = preserveSourceCall;
+     private readonly ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Builder _preservedSourceCalls = ImmutableDictionary.CreateBuilder<IrCallInstruction, IMethodSymbol>();
+     private readonly ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Builder _callPreconditions = ImmutableDictionary.CreateBuilder<IrAssignInstruction, TotalCallPrecondition>();
++    private readonly HashSet<IrVarId> _sharedCapturedCells = [];
+     private SourceCallFrame? _frame;
+     private OperationId? _regionStructural;
+     private IrBlockId _ordinaryExceptionalExit;
+@@ -191,8 +192,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
+             DelegateBinding = _calls == null ? null : _calls.CanBindDelegate,
+             ExceptionTarget = _frame == null ? null : (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (_frame.Search(kind, site, static target => target.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(target)) : (target)))
+         };
+-        if (closure == null)
+-        { EmitClosureFrame(entry, graph.OriginalOperation); }
++        EmitClosureFrame(entry, graph.OriginalOperation, includeAnonymous: closure == null);
+         if (graph.OriginalOperation.Language != LanguageNames.VisualBasic)
+         { _builder.Goto(entry, structural, _blocks[graph.Blocks[0]]); }
+         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
+@@ -276,12 +276,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
+     // The compiler allocates a closure frame where the scope of a captured
+     // variable begins, also on paths that never create the delegate. A frame
+     // the root closure plan does not place is a possible allocation at entry.
+-    private void EmitClosureFrame(IrBlockId entry, IOperation body)
++    private void EmitClosureFrame(IrBlockId entry, IOperation body, bool includeAnonymous = true)
+     {
+         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
+         var emission = _emission;
+         if (_preserveSourceCall != null || AnonymousFunctionCreation.FrameCapture(body, _context.Target,
+-            emission == null ? null : operation => emission.IsElided(operation), _cancellationToken) is not { } function)
++            emission == null ? null : operation => emission.IsElided(operation), _cancellationToken, SpendRegion, includeAnonymous) is not { } function)
+         { return; }
+         var member = _context.Factory.GetOrCreateMember(_context.Factory.CreateIdentity(), _context.Factory.ObjectType,
+             "opaque-call:closure-frame", _context.Factory.BooleanType, true);
+diff --git a/src/SharpProof.Frontend/TotalLoweringContext.cs b/src/SharpProof.Frontend/TotalLoweringContext.cs
+index c14562cc7..6253fce92 100644
+--- a/src/SharpProof.Frontend/TotalLoweringContext.cs
++++ b/src/SharpProof.Frontend/TotalLoweringContext.cs
+@@ -406,6 +406,28 @@ internal sealed partial class TotalLoweringContext
+     // parameters shares the owner frame's variables for them.
+     internal TotalLoweringContext? CaptureOwner { get; set; }
+ 
++    private bool _ownerCapturedStorageComputed;
++    private ImmutableArray<ISymbol> _ownerCapturedStorage;
++
++    internal ImmutableArray<ISymbol> OwnerCapturedStorage(Action? spend)
++    {
++        if (!_ownerCapturedStorageComputed)
++        {
++            _ownerCapturedStorage = AnonymousFunctionCreation.OwnerCapturedStorage(Target, Compilation, spend ?? (static () => { }), default);
++            _ownerCapturedStorageComputed = true;
++        }
++        return _ownerCapturedStorage;
++    }
++
++    internal bool HasCapturedScalarStorage(ISymbol symbol)
++    {
++        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
++        var type = symbol switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, _ => null };
++        return CSharpOperationSemantics.IsScalar(type) &&
++            (!_ownerCapturedStorage.IsDefault && _ownerCapturedStorage.Contains(symbol, SymbolEqualityComparer.Default) ||
++                CaptureOwner?.HasCapturedScalarStorage(symbol) == true);
++    }
++
+     internal bool OwnsParameter(IParameterSymbol parameter)
+     { parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter)); return Parameters.Any(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)); }
+ 

@@ -1,0 +1,2 @@
+ M src/SharpProof.Frontend/AnonymousFunctionCreation.cs
+ M src/SharpProof.Frontend/RootParameterClosurePlan.cs

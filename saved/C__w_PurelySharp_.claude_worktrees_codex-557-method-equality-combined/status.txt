@@ -1,0 +1,7 @@
+A  src/SharpProof.Frontend.Tests/DelegateEqualityAdmissionTests.cs
+M  src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+M  src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+A  src/SharpProof.Worker.Tests/DelegateEqualityContractTests.cs
+A  src/SharpProof.Worker.Tests/DelegateEqualityRuntimeTests.cs
+M  src/SharpProof.Worker.Tests/GenericDelegateParameterCallTests.cs
+?? src/SharpProof.Worker.Tests/MethodGroupDelegateEqualityReviewTests.cs

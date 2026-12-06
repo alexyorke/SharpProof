@@ -1,0 +1,4 @@
+ M src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+?? docs/design/delegate-variance-review.md
+?? src/SharpProof.Frontend.Tests/DelegateVarianceReviewTests.cs
+?? src/SharpProof.Worker.Tests/DelegateVarianceReviewTests.cs

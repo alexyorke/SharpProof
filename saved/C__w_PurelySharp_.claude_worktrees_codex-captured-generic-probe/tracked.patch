@@ -1,0 +1,790 @@
+diff --git a/docs/design/method-group-delegates.md b/docs/design/method-group-delegates.md
+index 1c9fa2204..c192c3071 100644
+--- a/docs/design/method-group-delegates.md
++++ b/docs/design/method-group-delegates.md
+@@ -42,6 +42,36 @@ Interface dispatch has an additional effect boundary. A valid object can impleme
+ 
+ Debug and release tests cover interface and override dispatch, a sealed override, null and side-effecting receivers, an unused conversion, invocation effects, and resource bounds. Worker tests also cover the dynamic interface callback's possible exception and state write. Roslyn marks a `base` method group as virtual even though its binding is not virtual; it is explicitly excluded, as are reduced extension methods, struct receivers, open receiver types, and unsupported generic or by-reference shapes. One receiver type-initialization probe was inconclusive because obtaining the uninitialized receiver already ran its initializer. A separate debug/release probe on the tested runtime did not run a lazy receiver initializer during virtual binding; it ran when a static field was accessed. That observation does not establish behavior on every runtime. The selected method's declaring type must still pass the existing initialization policy.
+ 
++### Static local function method-group investigation
++
++A `static` local function cannot capture enclosing locals, parameters, or the receiver under the [C# local-function rules](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/statements). Its method-group conversion does not run its body. A candidate increment can treat an implicit conversion to a safe, closed delegate as an unknown delegate reference with possible allocation, retaining the existing opaque invocation path. It must not infer cached identity or a delegate-to-frame edge.
++
++This experiment is limited to a source-declared static, non-generic local function with no by-reference signature, directly owned by a non-generic, non-async ordinary method of a non-generic source type. The delegate construction and containing-type initialization checks remain mandatory. Refuse the conversion if the owner's syntax contains a non-static local function: an independently allocated or shared capture frame would otherwise need its own placement and alias model. Bound the syntax scan and charge it to the existing lowering work budget. Existing anonymous-function checks remain in force. Capturing, nested-owner, generic, by-reference, and unverified cases remain outside this increment.
++
++Before admission, inspect debug and release emitted behavior and test that the local body does not run during conversion, that invoking the delegate still has unknown effects and exceptions, and that unmodeled capture frames cannot yield an allocation or value proof. Compare identical corpus inputs before and after, including any exactness losses.
++
++### Captured local-function investigation
++
++A non-static local function can share captured variables with its owner and other nested functions. Roslyn represents its method group with an implicit containing-type instance even when the source owner is static; that instance must not be treated as the source receiver or lowered as an ordinary instance-method receiver. In a debug and release emitted-code probe on the tested runtime, a frame for a captured parameter was allocated even when the branch converting the local function to a delegate was not taken. The frame therefore cannot be accounted for solely at the conversion site.
++
++The proposed model scans the owner's local-function declarations before lowering its body. When a local function captures one of the owner's locals or non-receiver parameters, record a possible opaque allocation at entry, including when the conversion is unreachable or erased. A failed capture analysis must be conservative. This allocation has no certified size, identity, or ownership edge; it must prevent a zero-allocation or quantitative resource proof based on an omitted frame, including frames created in loops. A dedicated root closure certificate must not bypass a separately possible local-function frame. The scan must be bounded and its additional work accounted for by the existing lowering budget.
++
++For a conversion whose target is a source local function, retain the existing safe delegate-construction and type-initialization checks. Its body does not run on conversion, and its synthetic receiver must not be evaluated as source code. Model the resulting delegate as an unknown reference with possible allocation, with no certified delegate-to-frame edge; invocation remains an opaque call with unknown effects and exceptions. Use semantic capture analysis to identify enclosing bindings. A delegate can expose its compiler-generated target to an unknown caller, including through reflection, so even a read-only local-function body does not make a captured variable immutable. Approximating it once at conversion is insufficient: a later branch can establish a value before a callback changes the frame. Instead, identify captured scalar and delegate-parameter bindings and extend the existing whole-program reference-invalidation pass: after any potentially writing call or write, including inlined calls and exceptional paths, assign a fresh approximation to each current captured binding. Entry and pre-state snapshots remain the original inputs, and postconditions see the forgotten current value. Source assignments to a captured binding remain modeled as writes to its current cell, so an assignment after a callback can establish a new value. By-reference uses, other nested functions in the owner, and calls or references to local functions inside the target remain outside this increment until their alias and transitive effects are established. String captures are excluded: an opaque callback can mutate the referenced string's contents in place, which forgetting only the captured slot does not model. Other reference captures, receiver captures, generic contexts, and ref-like or unsupported by-reference shapes need additional provenance and alias checks; no source ownership or identity is inferred from the compiler-generated frame.
++
++Validation must include mutation and aliasing counterexamples, calls that mutate captured references, untaken and repeated conversions, debug/release emitted behavior, resource bounds, and a matched corpus comparison that reports losses as well as gains. The runtime probe establishes behavior on the tested runtime only; conservative admission cannot depend on that one observation being universal.
++
++A generic owning method can use the same model when the local target itself is nongeneric, its containing type is nongeneric, and the delegate type is closed. Different method instantiations may produce different compiler-generated methods or cached delegates; their identities and targets remain unknown and their construction remains a possible allocation. No type parameter may be used as an admitted captured storage type in this increment, and the existing delegate-metadata and containing-type initialization checks still apply. This experiment remains quarantined until the separate shared-frame and string-alias boundaries are resolved.
++
++#### Captured delegate parameters and open delegate types
++
++An experiment extends the captured-cell invalidation model to an ordinary by-value delegate parameter. The captured value is a reference, but the frame contains a mutable slot: reflection or another callback can replace that reference, including with null, after any unknown writing operation. The current slot must therefore be forgotten just like a captured scalar; the entry and old values remain unchanged. No delegate target, non-null value, alias, concrete runtime type, fresh object, or ownership edge is inferred. A null captured delegate does not throw during conversion; invoking the new delegate may execute the captured target and remains an opaque, potentially writing and throwing call. This relies on the separate shared-frame invalidation fix for lambdas and must not be published ahead of that fix.
++
++The experimental open-delegate case is restricted to an implicit conversion of a source, non-static, nongeneric local function directly owned by a non-async static generic method in a nongeneric source type. It must capture exactly one ordinary by-value delegate parameter of that owner. Every free type parameter appearing in the target delegate type must be a reference-constrained type parameter of that same owner. Unknown, invalid, pointer, function-pointer, ref-like, foreign-owner, and unconstrained types are refused. The local-function body cannot contain or invoke nested local functions, and the owner cannot contain another local function or lambda. The delegate's original definition must pass the existing safe-construction check; the source binding and containing-type initializer checks remain unchanged. The additional structural scan is bounded and charged to the existing work budget.
++
++An open constructed delegate is still an unknown reference rather than a runtime type certificate. Rebinding a closed source call must preserve the existing symbol-identity specialization and reference representation, while a still-open argument stays open. Neither distinct generic parameters nor different delegate spellings establish that references are disjoint. Compiler-proven variance conversions preserve the original reference, and a variant delegate element in a covariant array still requires its existing runtime store-compatibility check. Delegate invocation-list equality is not reference equality. Unsafe source initializers, delegate metadata, by-reference arguments, captured locals of delegate type, additional nested functions, arbitrary captured objects, and general open generic containers remain unsupported.
++
++A direct call to a mutating captured local function is a separate operation from conversion to a delegate. It remains unsupported when its body cannot be expanded. Treating it as an opaque call would also need to preserve any source-call precondition obligations, argument evaluation, exception paths, and captured-storage invalidation; the delegate model does not silently drop those obligations.
++
+ ## Validation
+ 
+ - Inspect representative emitted IL for explicit and implicit static and instance conversions in the configurations the analyzer models, including discarded values and repeated evaluations.
+diff --git a/src/SharpProof.Frontend.Tests/ImplicitStaticMethodGroupTests.cs b/src/SharpProof.Frontend.Tests/ImplicitStaticMethodGroupTests.cs
+index 296252834..f77aea035 100644
+--- a/src/SharpProof.Frontend.Tests/ImplicitStaticMethodGroupTests.cs
++++ b/src/SharpProof.Frontend.Tests/ImplicitStaticMethodGroupTests.cs
+@@ -23,6 +23,33 @@ public sealed class ImplicitStaticMethodGroupTests
+         Assert.That(instructions.OfType<IrHavocInstruction>().Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.True);
+     }
+ 
++    [TestCase("System.Action Target() { static void Callback() { throw new System.Exception(); } return Callback; }")]
++    [TestCase("System.Func<int, int> Target() { static int Callback(int value) => value + 1; return Callback; }")]
++    public void StaticLocalMethodGroupLowers(string member)
++    {
++        using var subject = TypedProgramSubject.Create(member);
++        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
++        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
++    }
++
++    [TestCase("System.Action Target(int value) { void Captures() { System.GC.KeepAlive(value); } static void Callback() { } return Callback; }")]
++    [TestCase("System.Action Target<T>() { static void Callback() { } return Callback; }")]
++    [TestCase("System.Action Target() { static void Callback<T>() { } return Callback<int>; }")]
++    public void UnsupportedLocalMethodGroupsRemainExcluded(string member)
++    {
++        using var subject = TypedProgramSubject.Create(member);
++        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
++    }
++
++    [Test]
++    public void StaticLocalByReferenceSignatureRemainsExcluded()
++    {
++        using var subject = TypedProgramSubject.Create(
++            "RefCallback Target() { static void Callback(ref int value) { } return Callback; }",
++            "public delegate void RefCallback(ref int value);");
++        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
++    }
++
+     [TestCase("System.Func<int> Target() => Callback; static int Callback() => 1;", "")]
+     [TestCase("System.Action<int> Target() => Callback; static void Callback(int value) { }", "")]
+     [TestCase("Outer<int>.Callback<string> Target() => Callback; static int Callback(int value) => value;",
+diff --git a/src/SharpProof.Frontend/AnonymousFunctionCreation.cs b/src/SharpProof.Frontend/AnonymousFunctionCreation.cs
+index 99a43ade1..8e96312cf 100644
+--- a/src/SharpProof.Frontend/AnonymousFunctionCreation.cs
++++ b/src/SharpProof.Frontend/AnonymousFunctionCreation.cs
+@@ -97,18 +97,154 @@ internal static class AnonymousFunctionCreation
+         return usesThis || captured.Count != 0;
+     }
+ 
+-    // Whether a method declares variables a closure frame holds: any of its
+-    // anonymous functions captures one of its own locals or parameters.
++    internal static bool IsSupportedLocalCapture(ITypeSymbol? type)
++    { return CSharpOperationSemantics.IsScalar(type) || type?.SpecialType == SpecialType.System_String || type?.TypeKind == TypeKind.Delegate; }
++
++    // A local-function delegate can expose its compiler frame to an unknown
++    // caller. Admit scalar and delegate-parameter captures while strings,
++    // by-reference uses, and other nested functions remain excluded; calls
++    // invalidate the admitted bindings.
++    internal static ImmutableArray<ISymbol>? LocalFunctionCaptures(IDelegateCreationOperation creation, Compilation? compilation,
++        Action? spend, CancellationToken cancellationToken)
++    {
++        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
++        if (!CSharpOperationSemantics.IsImplicitLocalDelegateCreation(creation, spend, out var open) || compilation == null ||
++            creation.Target is not IMethodReferenceOperation reference ||
++            reference.Method.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary, IsAsync: false, DeclaringSyntaxReferences.Length: 1 } owner ||
++            reference.Method.DeclaringSyntaxReferences.Length != 1 ||
++            reference.Method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not LocalFunctionStatementSyntax declaration ||
++            owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not MethodDeclarationSyntax root ||
++            declaration.SyntaxTree != root.SyntaxTree || !compilation.ContainsSyntaxTree(root.SyntaxTree))
++        { return null; }
++        var model = CompilationModelProvider.GetSemanticModel(compilation, root.SyntaxTree);
++        if (model.GetOperation(declaration, cancellationToken) is not ILocalFunctionOperation function ||
++            model.GetOperation(root, cancellationToken) is not { } body)
++        { return null; }
++        var remaining = MaximumWork;
++        foreach (var operation in function.Descendants())
++        {
++            cancellationToken.ThrowIfCancellationRequested();
++            spend?.Invoke();
++            if (--remaining < 0 || operation is ILocalFunctionOperation or IAnonymousFunctionOperation ||
++                operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction } ||
++                operation is IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction })
++            { return null; }
++        }
++        DataFlowAnalysis? flow;
++        try
++        { flow = model.AnalyzeDataFlow(declaration); }
++        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
++        { return null; }
++        if (flow is not { Succeeded: true })
++        { return null; }
++        var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
++        var ordered = ImmutableArray.CreateBuilder<ISymbol>();
++        foreach (var capture in flow.CapturedInside)
++        {
++            cancellationToken.ThrowIfCancellationRequested();
++            if (capture is not (ILocalSymbol or IParameterSymbol) ||
++                capture is IParameterSymbol { IsThis: true } ||
++                !SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner) ||
++                capture is ILocalSymbol { RefKind: not RefKind.None } or IParameterSymbol { RefKind: not RefKind.None } ||
++                capture is ILocalSymbol { Type.TypeKind: TypeKind.Delegate } ||
++                capture is ILocalSymbol { Type.SpecialType: SpecialType.System_String } or
++                    IParameterSymbol { Type.SpecialType: SpecialType.System_String } ||
++                !IsSupportedLocalCapture(capture is ILocalSymbol local ? local.Type : ((IParameterSymbol)capture).Type))
++            { return null; }
++            if (capture is IParameterSymbol { Type: INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType } &&
++                !CSharpOperationSemantics.LocalDelegateTypeIsSupported(delegateType, reference.Method, spend, out _))
++            { return null; }
++            if (captured.Add(capture))
++            { ordered.Add(capture); }
++        }
++        if (open && (ordered.Count != 1 || ordered[0] is not IParameterSymbol { Type.TypeKind: TypeKind.Delegate }))
++        { return null; }
++        foreach (var operation in body.Descendants())
++        {
++            cancellationToken.ThrowIfCancellationRequested();
++            spend?.Invoke();
++            if (--remaining < 0 || operation is IAnonymousFunctionOperation ||
++                operation is ILocalFunctionOperation nested && !SymbolEqualityComparer.Default.Equals(nested.Symbol, reference.Method))
++            { return null; }
++            var variable = operation switch
++            {
++                ILocalReferenceOperation local => (ISymbol)local.Local,
++                IParameterReferenceOperation parameter => parameter.Parameter,
++                _ => null
++            };
++            if (variable != null && captured.Contains(variable) &&
++                IsByReferenceCaptureUse(operation))
++            { return null; }
++        }
++        return ordered.ToImmutable();
++    }
++
++    private static bool IsByReferenceCaptureUse(IOperation operation)
++    {
++        return operation.Syntax.Parent is RefExpressionSyntax ||
++            operation.Parent is IArgumentOperation argument && argument.Parameter?.RefKind != RefKind.None ||
++            operation.Parent is IAddressOfOperation or ISimpleAssignmentOperation { IsRef: true } ||
++            operation.Parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } } ||
++            operation.Parent is IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicIndexerAccessOperation;
++    }
++
++    // Whether a method declares variables a closure frame holds: an anonymous
++    // or local function captures one of its own locals or parameters.
+     // The compiler allocates that frame where the variable's scope begins,
+     // whether or not the function is ever converted. A call the compiler
+     // omits, such as one to a [Conditional] method, is removed before
+     // closures are formed, so its lambdas hold no frame.
+-    internal static IOperation? FrameCapture(IOperation body, IMethodSymbol owner, Func<IOperation, bool>? elided, CancellationToken cancellationToken)
++    internal static IOperation? FrameCapture(IOperation body, IMethodSymbol owner, ImmutableArray<IMethodSymbol> localFunctions,
++        Func<IOperation, bool>? elided, CancellationToken cancellationToken,
++        Action? spend = null, bool includeAnonymous = true, Action<ISymbol>? markCapture = null, Action? markAll = null)
+     {
+         body = RepositoryParameterGuard.NotNull(body, nameof(body));
+         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
++        RepositoryParameterGuard.RequireInitialized(localFunctions.IsDefault, nameof(localFunctions), "Array must be initialized.");
+         if (body.SemanticModel is not { } model)
+-        { return null; }
++        {
++            if (localFunctions.IsEmpty)
++            { return null; }
++            markAll?.Invoke();
++            return body;
++        }
++        var remaining = MaximumWork;
++        IOperation? frame = null;
++        foreach (var method in localFunctions)
++        {
++            cancellationToken.ThrowIfCancellationRequested();
++            spend?.Invoke();
++            if (--remaining < 0 || method.DeclaringSyntaxReferences.Length != 1 ||
++                method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not LocalFunctionStatementSyntax local ||
++                local.SyntaxTree != body.Syntax.SyntaxTree)
++            { markAll?.Invoke(); return body; }
++            if (method.IsStatic)
++            { continue; }
++            var localFunction = model.GetOperation(local, cancellationToken);
++            foreach (var child in local.DescendantNodesAndSelf())
++            {
++                cancellationToken.ThrowIfCancellationRequested();
++                spend?.Invoke();
++                if (--remaining < 0)
++                { markAll?.Invoke(); return localFunction ?? body; }
++            }
++            DataFlowAnalysis? localFlow;
++            try
++            { localFlow = model.AnalyzeDataFlow(local); }
++            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
++            { markAll?.Invoke(); return localFunction ?? body; }
++            if (localFlow is not { Succeeded: true })
++            { markAll?.Invoke(); return localFunction ?? body; }
++            foreach (var capture in localFlow.CapturedInside)
++            {
++                spend?.Invoke();
++                if (capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
++                    SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner.OriginalDefinition))
++                { markCapture?.Invoke(capture); frame ??= localFunction ?? body; }
++            }
++        }
++        if (!includeAnonymous)
++        { return frame; }
+         foreach (var expression in body.Syntax.DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>())
+         {
+             cancellationToken.ThrowIfCancellationRequested();
+@@ -122,9 +258,9 @@ internal static class AnonymousFunctionCreation
+             if (model.AnalyzeDataFlow(expression) is not { Succeeded: true } flow ||
+                 flow.CapturedInside.Any(capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
+                     SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner.OriginalDefinition)))
+-            { return function ?? body; }
++            { return frame ?? function ?? body; }
+         }
+-        return null;
++        return frame;
+     }
+ 
+     private static bool IsAdmittedOwner(IMethodSymbol owner)
+diff --git a/src/SharpProof.Frontend/CSharpOperationSemantics.Allocations.cs b/src/SharpProof.Frontend/CSharpOperationSemantics.Allocations.cs
+index 5ad05418c..2c8f60fa6 100644
+--- a/src/SharpProof.Frontend/CSharpOperationSemantics.Allocations.cs
++++ b/src/SharpProof.Frontend/CSharpOperationSemantics.Allocations.cs
+@@ -407,7 +407,7 @@ internal static partial class CSharpOperationSemantics
+     // An implicit static method-group conversion may reuse a compiler cache.
+     // Keep the source binding nongeneric and the delegate type closed; the
+     // caller certifies the source body and its type initialization.
+-    internal static bool IsImplicitStaticDelegateCreation(IDelegateCreationOperation creation)
++    internal static bool IsImplicitStaticDelegateCreation(IDelegateCreationOperation creation, Action? spend = null, Compilation? compilation = null)
+     {
+         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+         return creation is
+@@ -417,11 +417,117 @@ internal static partial class CSharpOperationSemantics
+             Target: IMethodReferenceOperation { Instance: null } target
+         } && DelegateConstructionPolicy.HasSafeConstruction(delegateType, default) && !HasOpenType(delegateType) && target.Method.IsStatic && !target.Method.IsExtensionMethod &&
+             !target.Method.IsAbstract && !target.Method.IsVirtual && !target.Method.IsExtern &&
+-            target.Method.MethodKind == MethodKind.Ordinary && target.Method.Arity == 0 &&
++            (target.Method.MethodKind == MethodKind.Ordinary || IsSafeStaticLocalMethod(target.Method, spend, compilation)) && target.Method.Arity == 0 &&
+             target.Method.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
+             !HasGenericContainer(target.Method.ContainingType);
+     }
+ 
++    // A static local function has no captured receiver or local frame. Refuse
++    // non-static local functions until their frame placement is known, and
++    // captured lambdas whose storage an unknown caller could mutate.
++    private static bool IsSafeStaticLocalMethod(IMethodSymbol method, Action? spend, Compilation? compilation)
++    {
++        method = RepositoryParameterGuard.NotNull(method, nameof(method));
++        if (method is not { MethodKind: MethodKind.LocalFunction, IsStatic: true, Arity: 0, DeclaringSyntaxReferences.Length: 1 } ||
++            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
++            method.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary, Arity: 0, IsAsync: false, DeclaringSyntaxReferences.Length: 1 } owner ||
++            method.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax declaration ||
++            owner.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax root ||
++            declaration.SyntaxTree != root.SyntaxTree)
++        { return false; }
++        var remaining = 4096;
++        SemanticModel? model = null;
++        foreach (var node in root.DescendantNodes())
++        {
++            spend?.Invoke();
++            if (--remaining < 0 || node is Microsoft.CodeAnalysis.CSharp.Syntax.LocalFunctionStatementSyntax local &&
++                !local.Modifiers.Any(static token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
++            { return false; }
++            if (node is Microsoft.CodeAnalysis.CSharp.Syntax.AnonymousFunctionExpressionSyntax expression)
++            {
++                if (compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
++                { return false; }
++                // Charge repeated nested analyses as well as the outer walk.
++                foreach (var ignored in expression.DescendantNodesAndSelf())
++                {
++                    spend?.Invoke();
++                    if (--remaining < 0)
++                    { return false; }
++                }
++                model ??= Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
++                if (model.AnalyzeDataFlow(expression) is not { Succeeded: true } flow ||
++                    flow.CapturedInside.Any(static capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false }))
++                { return false; }
++            }
++        }
++        return true;
++    }
++
++    internal static bool IsImplicitLocalDelegateCreation(IDelegateCreationOperation creation, Action? spend, out bool open)
++    {
++        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
++        open = false;
++        if (creation is not
++            {
++                IsImplicit: true,
++                Type: INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType,
++                Target: IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction, Method.IsStatic: false } target
++            } || target.Instance is not (null or IInstanceReferenceOperation { IsImplicit: true, ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }) ||
++            !DelegateConstructionPolicy.HasSafeConstruction(delegateType, default) ||
++            target.Method.Arity != 0 || target.Method.IsExtern || target.Method.ReturnsByRef || target.Method.ReturnsByRefReadonly ||
++            target.Method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
++            target.Method.ContainingType.TypeKind is not (TypeKind.Class or TypeKind.Struct) || HasGenericContainer(target.Method.ContainingType))
++        { return false; }
++        return LocalDelegateTypeIsSupported(delegateType, target.Method, spend, out open);
++    }
++
++    // Open delegate arguments are accepted only when every free parameter is
++    // reference-constrained and belongs to the directly enclosing static method.
++    internal static bool LocalDelegateTypeIsSupported(INamedTypeSymbol type, IMethodSymbol target, Action? spend, out bool open)
++    {
++        type = RepositoryParameterGuard.NotNull(type, nameof(type));
++        target = RepositoryParameterGuard.NotNull(target, nameof(target));
++        var remaining = 4096;
++        var foundOpen = false;
++        var unsupportedInOpen = false;
++        var owner = target.ContainingSymbol as IMethodSymbol;
++        bool Visit(ITypeSymbol current, int depth)
++        {
++            spend?.Invoke();
++            if (--remaining < 0 || depth > 64)
++            { return false; }
++            if (current is ITypeParameterSymbol parameter)
++            {
++                foundOpen = true;
++                return owner is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsGenericMethod: true, IsAsync: false } &&
++                    parameter.TypeParameterKind == TypeParameterKind.Method && parameter.HasReferenceTypeConstraint &&
++                    parameter.ContainingSymbol is IMethodSymbol declaring &&
++                    SymbolEqualityComparer.Default.Equals(declaring.OriginalDefinition, owner.OriginalDefinition);
++            }
++            if (current is IArrayTypeSymbol array)
++            { return Visit(array.ElementType, depth + 1); }
++            if (current is INamedTypeSymbol named)
++            {
++                if (named.IsUnboundGenericType)
++                { return false; }
++                unsupportedInOpen |= named.TypeKind == TypeKind.Error || named.IsRefLikeType;
++                if (named.ContainingType != null && !Visit(named.ContainingType, depth + 1))
++                { return false; }
++                foreach (var argument in named.TypeArguments)
++                {
++                    if (!Visit(argument, depth + 1))
++                    { return false; }
++                }
++                return true;
++            }
++            unsupportedInOpen = true;
++            return true;
++        }
++        var supported = Visit(type, 0);
++        open = foundOpen;
++        return supported && (!foundOpen || !unsupportedInOpen);
++    }
++
+     internal static bool IsImplicitInstanceDelegateCreation(IDelegateCreationOperation creation)
+     {
+         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+diff --git a/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs b/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+index 307db4260..f445f8119 100644
+--- a/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
++++ b/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+@@ -355,6 +355,10 @@ internal static partial class CSharpOperationSemantics
+         if (operation is IBinaryOperation binary && operands.Length == 2 &&
+             factory.GetTypeInfo(operands[0].Type).Kind is IrTypeKind.Reference or IrTypeKind.Sequence or IrTypeKind.String)
+         {
++            // Delegate equality compares invocation lists, not object identity.
++            // Only a compiler-known null operand makes these tests equivalent.
++            if (IsDelegateValueEquality(binary))
++            { return Fail(factory, FrontendAbstention.UnsupportedOperationKind); }
+             var left = operands[0];
+             var right = operands[1];
+             if (left is IrNullTerm && left.Type != right.Type)
+@@ -388,4 +392,19 @@ internal static partial class CSharpOperationSemantics
+         }
+         return null;
+     }
++
++    internal static bool IsDelegateValueEquality(IBinaryOperation operation)
++    {
++        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
++        return operation.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals &&
++            IsDelegateEqualityType(operation.LeftOperand.Type) && IsDelegateEqualityType(operation.RightOperand.Type) &&
++            operation.LeftOperand.ConstantValue is not { HasValue: true, Value: null } &&
++            operation.RightOperand.ConstantValue is not { HasValue: true, Value: null };
++    }
++
++    private static bool IsDelegateEqualityType(ITypeSymbol? type)
++    {
++        return type?.TypeKind == TypeKind.Delegate ||
++            type?.SpecialType is SpecialType.System_Delegate or SpecialType.System_MulticastDelegate;
++    }
+ }
+diff --git a/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs b/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+index 3871ba5a2..e4b4e0c11 100644
+--- a/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
++++ b/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+@@ -291,9 +291,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext
+             AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default) is { } captures)
+         { return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block); }
+         if (depth < 256 && operation is IDelegateCreationOperation staticMethodCreation &&
+-            CSharpOperationSemantics.IsImplicitStaticDelegateCreation(staticMethodCreation) &&
++            CSharpOperationSemantics.IsImplicitStaticDelegateCreation(staticMethodCreation, Spend, _context.Compilation) &&
+             DelegateBinding?.Invoke(((IMethodReferenceOperation)staticMethodCreation.Target).Method) == true)
+         { return LowerPossiblyCachedDelegate(operation, staticMethodCreation, "method-group", block); }
++        if (depth < 256 && operation is IDelegateCreationOperation localMethodCreation &&
++            AnonymousFunctionCreation.LocalFunctionCaptures(localMethodCreation, _context.Compilation, Spend, default) is not null &&
++            DelegateBinding?.Invoke(((IMethodReferenceOperation)localMethodCreation.Target).Method) == true)
++        { return LowerPossiblyCachedDelegate(operation, localMethodCreation, "local-method-group", block); }
+         if (depth < 256 && operation is IDelegateCreationOperation instanceMethodCreation &&
+             CSharpOperationSemantics.IsImplicitInstanceDelegateCreation(instanceMethodCreation) &&
+             DelegateBinding?.Invoke(((IMethodReferenceOperation)instanceMethodCreation.Target).Method) == true)
+@@ -602,6 +606,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext
+         if (depth < 256 && operation is IImplicitIndexerReferenceOperation stringLast &&
+             CSharpOperationSemantics.IsLastStringIndex(stringLast))
+         { return LastStringIndex(stringLast, block, depth); }
++        if (operation is IBinaryOperation delegateEquality && CSharpOperationSemantics.IsDelegateValueEquality(delegateEquality))
++        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+         if (depth < 256 && SourceOperator != null && operation is IBinaryOperation
+             {
+                 OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary, IsLifted: false,
+diff --git a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
+index b0d4f694f..74bf03071 100644
+--- a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
++++ b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
+@@ -839,6 +839,14 @@ internal sealed partial class RoslynTotalProgramLowerer
+                     ImportExplicitThrowTypes(composed);
+                     return ContinueSourceException(callerRegion, callerFilter, kind, operation, unwind);
+                 }));
++            foreach (var binding in callee.Variables)
++            {
++                SpendRegion();
++                if (callee.IsUnstableCapture(binding.Symbol))
++                { _sharedCapturedCells.Add(binding.Variable); }
++            }
++            foreach (var capturedCell in composed._sharedCapturedCells)
++            { SpendRegion(); _sharedCapturedCells.Add(capturedCell); }
+             foreach (var obligation in composed._callPreconditions)
+             { _callPreconditions.AddUnique(obligation.Key, obligation.Value); }
+             foreach (var parameter in callee.Parameters)
+diff --git a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.ReferenceInputs.cs b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.ReferenceInputs.cs
+index 50bdc55fe..fdeb4da60 100644
+--- a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.ReferenceInputs.cs
++++ b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.ReferenceInputs.cs
+@@ -16,10 +16,12 @@ internal sealed partial class RoslynTotalProgramLowerer
+             _context.Target.MethodKind != MethodKind.Constructor &&
+             CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType)
+             ? [self.Current] : [];
++        var captured = _context.Variables.Where(binding => _context.IsUnstableCapture(binding.Symbol))
++            .Select(binding => binding.Variable).Concat(_sharedCapturedCells);
+         var references = _context.Parameters.Where(binding => binding.Parameter.RefKind is RefKind.Ref or RefKind.In &&
+                 !(_context.WritesBackReferences && binding.Parameter.RefKind == RefKind.Ref) ||
+                 _context.IsWritableRootReference(binding.Parameter))
+-            .Select(binding => binding.Current).Concat(receiver).Distinct()
++            .Select(binding => binding.Current).Concat(receiver).Concat(captured).Distinct()
+             .OrderBy(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value)).ToImmutableArray();
+         if (references.IsEmpty)
+         { return program; }
+@@ -49,13 +51,19 @@ internal sealed partial class RoslynTotalProgramLowerer
+                     continue;
+                 }
+                 var mayWrite = instruction is IrWriteInstruction { Region: not IrWriteRegion.Local } ||
++                    instruction is IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
++                    instruction is IrHavocInstruction effect &&
++                    _context.Factory.GetOperationInfo(effect.Operation).Description is { } description &&
++                    _context.Factory.GetString(description).StartsWith("opaque-call:", StringComparison.Ordinal) &&
++                    (IrOpaqueCallSite.Effects(_context.Factory, effect.Operation) & IrOpaqueCallEffects.Writes) != 0 ||
+                     instruction is IrCallInstruction call &&
+                     (IrOpaqueCallSite.Effects(_context.Factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0;
+                 if (!mayWrite)
+                 { continue; }
+-                // The caller may have passed a field or element by reference.
+-                // Preserve entry snapshots, but a write may change its current
+-                // cell even when no assignment names the parameter itself.
++                // A write may change caller storage or a captured scalar in a
++                // compiler frame. Preserve entry and pre-state snapshots while
++                // forgetting the current cell even when no source assignment
++                // names it. This also covers calls in inlined source bodies.
+                 // A fresh store writes an object this body built after the
+                 // call began, which holds no storage of the caller's.
+                 next = Forget(program, instructions, instruction.Operation,
+diff --git a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Regions.cs b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Regions.cs
+index 9b14cd774..2544a76ca 100644
+--- a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Regions.cs
++++ b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Regions.cs
+@@ -133,7 +133,7 @@ internal sealed partial class RoslynTotalProgramLowerer
+             ExceptionTarget = (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (EnclosingRegionFilter(_regionSource.EnclosingRegion) is { } filter
+                 ? filter.Rejected : RegionExceptionTarget(_regionSource.EnclosingRegion, Token(kind, site)))
+         };
+-        EmitClosureFrame(entry, graph.OriginalOperation);
++        EmitClosureFrame(entry, graph);
+         _builder.Goto(entry, structural, _blocks[graph.Blocks[0]]);
+         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
+         var localInitialization = _regionLocals.Count == 0 ? default : RegionLocalInitialization();
+diff --git a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
+index 242170394..ee17aa2d2 100644
+--- a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
++++ b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
+@@ -19,6 +19,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
+     private readonly Func<IMethodSymbol, bool>? _preserveSourceCall = preserveSourceCall;
+     private readonly ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Builder _preservedSourceCalls = ImmutableDictionary.CreateBuilder<IrCallInstruction, IMethodSymbol>();
+     private readonly ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Builder _callPreconditions = ImmutableDictionary.CreateBuilder<IrAssignInstruction, TotalCallPrecondition>();
++    private readonly HashSet<IrVarId> _sharedCapturedCells = [];
+     private SourceCallFrame? _frame;
+     private OperationId? _regionStructural;
+     private IrBlockId _ordinaryExceptionalExit;
+@@ -191,8 +192,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
+             DelegateBinding = _calls == null ? null : _calls.CanBindDelegate,
+             ExceptionTarget = _frame == null ? null : (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (_frame.Search(kind, site, static target => target.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(target)) : (target)))
+         };
+-        if (closure == null)
+-        { EmitClosureFrame(entry, graph.OriginalOperation); }
++        EmitClosureFrame(entry, graph, includeAnonymous: closure == null);
+         if (graph.OriginalOperation.Language != LanguageNames.VisualBasic)
+         { _builder.Goto(entry, structural, _blocks[graph.Blocks[0]]); }
+         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
+@@ -276,12 +276,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
+     // The compiler allocates a closure frame where the scope of a captured
+     // variable begins, also on paths that never create the delegate. A frame
+     // the root closure plan does not place is a possible allocation at entry.
+-    private void EmitClosureFrame(IrBlockId entry, IOperation body)
++    private void EmitClosureFrame(IrBlockId entry, ControlFlowGraph graph, bool includeAnonymous = true)
+     {
+         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
++        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
++        var body = graph.OriginalOperation;
+         var emission = _emission;
+-        if (_preserveSourceCall != null || AnonymousFunctionCreation.FrameCapture(body, _context.Target,
+-            emission == null ? null : operation => emission.IsElided(operation), _cancellationToken) is not { } function)
++        var function = AnonymousFunctionCreation.FrameCapture(body, _context.Target, graph.LocalFunctions,
++            emission == null ? null : operation => emission.IsElided(operation), _cancellationToken, SpendRegion, includeAnonymous,
++            _context.MarkUnstableCapture, _context.MarkAllSupportedCapturesUnstable);
++        if (_preserveSourceCall != null || function == null)
+         { return; }
+         var member = _context.Factory.GetOrCreateMember(_context.Factory.CreateIdentity(), _context.Factory.ObjectType,
+             "opaque-call:closure-frame", _context.Factory.BooleanType, true);
+diff --git a/src/SharpProof.Frontend/TotalLoweringContext.cs b/src/SharpProof.Frontend/TotalLoweringContext.cs
+index c14562cc7..d0b9d8ec5 100644
+--- a/src/SharpProof.Frontend/TotalLoweringContext.cs
++++ b/src/SharpProof.Frontend/TotalLoweringContext.cs
+@@ -406,6 +406,23 @@ internal sealed partial class TotalLoweringContext
+     // parameters shares the owner frame's variables for them.
+     internal TotalLoweringContext? CaptureOwner { get; set; }
+ 
++    private readonly HashSet<ISymbol> _unstableCaptures = new(SymbolEqualityComparer.Default);
++    private bool _allSupportedCapturesUnstable;
++
++    internal void MarkUnstableCapture(ISymbol symbol)
++    { _unstableCaptures.Add(RepositoryParameterGuard.NotNull(symbol, nameof(symbol))); }
++
++    internal void MarkAllSupportedCapturesUnstable()
++    { _allSupportedCapturesUnstable = true; }
++
++    internal bool IsUnstableCapture(ISymbol symbol)
++    {
++        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
++        var type = symbol switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, _ => null };
++        return AnonymousFunctionCreation.IsSupportedLocalCapture(type) &&
++            (_allSupportedCapturesUnstable || _unstableCaptures.Contains(symbol) || CaptureOwner?.IsUnstableCapture(symbol) == true);
++    }
++
+     internal bool OwnsParameter(IParameterSymbol parameter)
+     { parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter)); return Parameters.Any(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)); }
+ 
+diff --git a/src/SharpProof.Worker.Tests/ImplicitStaticMethodGroupTests.cs b/src/SharpProof.Worker.Tests/ImplicitStaticMethodGroupTests.cs
+index 6cb133fde..b588a0db6 100644
+--- a/src/SharpProof.Worker.Tests/ImplicitStaticMethodGroupTests.cs
++++ b/src/SharpProof.Worker.Tests/ImplicitStaticMethodGroupTests.cs
+@@ -30,6 +30,24 @@ public sealed class ImplicitStaticMethodGroupTests
+         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+     }
+ 
++    [TestCase("[DoesNotThrow] public static System.Action M() { static void Local() { throw new System.Exception(); } return Local; }")]
++    [TestCase("[EnforcePure] public static System.Action M() { static void Local() { field++; } return Local; }")]
++    public async Task StaticLocalConversionDoesNotRunItsBody(string member)
++    {
++        var result = await ResultAsync(member);
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    [TestCase("[DoesNotThrow] public static void M() { static void Local() { throw new System.Exception(); } System.Action callback = Local; callback(); }")]
++    [TestCase("[EnforcePure] public static void M() { static void Local() { field++; } System.Action callback = Local; callback(); }")]
++    [TestCase("[ZeroAllocations] public static System.Action M() { static void Local() { } return Local; }")]
++    [TestCase("[ZeroAllocations] public static System.Action M(int value) { System.Action unused = () => System.GC.KeepAlive(value); static void Local() { } return Local; }")]
++    public async Task StaticLocalInvocationAndAllocationRemainUnknown(string member)
++    {
++        var result = await ResultAsync(member);
++        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
+     private static async Task<WorkerClaimResult> ResultAsync(string member)
+     {
+         System.ArgumentNullException.ThrowIfNull(member);
+diff --git a/src/SharpProof.Worker.Tests/NativeResourceClosureTests.cs b/src/SharpProof.Worker.Tests/NativeResourceClosureTests.cs
+index 5abcd1bd0..8f259065c 100644
+--- a/src/SharpProof.Worker.Tests/NativeResourceClosureTests.cs
++++ b/src/SharpProof.Worker.Tests/NativeResourceClosureTests.cs
+@@ -5,6 +5,48 @@ namespace SharpProof.Worker.Test;
+ 
+ internal sealed partial class NativeResourceContractTests
+ {
++    [TestCase(4)]
++    [TestCase(6)]
++    public async Task OpenGenericCapturedDelegateDoesNotCertifyFrameOwnership(int metric)
++    {
++        var source = "using SharpProof.Attributes; public static class C { " +
++            $"[ResourceUpperBound((ResourceMetric){metric},1024)] public static System.Func<T> Target<T>(System.Func<T> value) where T : class " +
++            "{ T Local() => value(); return Local; } }";
++        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
++        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(),
++            TestContext.CurrentContext.CancellationToken)).Single();
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
++        Assert.That(result.ResourceBound!.InferredUpperBound, Is.Null);
++    }
++
++    [TestCase(4)]
++    [TestCase(6)]
++    public async Task GenericCapturedLocalDoesNotCertifyFrameOwnership(int metric)
++    {
++        var source = "using SharpProof.Attributes; public static class C { " +
++            $"[ResourceUpperBound((ResourceMetric){metric},1024)] public static System.Func<int> Target<T>(int n) " +
++            "{ int Local() => n; return Local; } }";
++        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
++        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(),
++            TestContext.CurrentContext.CancellationToken)).Single();
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
++        Assert.That(result.ResourceBound!.InferredUpperBound, Is.Null);
++    }
++
++    [TestCase(4)]
++    [TestCase(6)]
++    public async Task CapturedLocalMethodGroupDoesNotCertifyFrameOwnership(int metric)
++    {
++        var source = "using SharpProof.Attributes; public static class C { " +
++            $"[ResourceUpperBound((ResourceMetric){metric},1024)] public static System.Func<int> Target(int n) " +
++            "{ int Local() => n; return Local; } }";
++        var target = Read(CreateArtifact(source, reviewedRuntime: true, x64: true));
++        var result = (await NativeEffectClaims.VerifyAsync(target, CallableEntryFeasibility.Feasible, new WorkerBudgets(),
++            TestContext.CurrentContext.CancellationToken)).Single();
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
++        Assert.That(result.ResourceBound!.InferredUpperBound, Is.Null);
++    }
++
+     [TestCase(false, 4)]
+     [TestCase(false, 5)]
+     [TestCase(false, 6)]
+diff --git a/src/SharpProof.Worker.Tests/StaticMethodGroupEmissionTests.cs b/src/SharpProof.Worker.Tests/StaticMethodGroupEmissionTests.cs
+index e5bccffa2..b0498dd80 100644
+--- a/src/SharpProof.Worker.Tests/StaticMethodGroupEmissionTests.cs
++++ b/src/SharpProof.Worker.Tests/StaticMethodGroupEmissionTests.cs
+@@ -7,6 +7,111 @@ namespace SharpProof.Worker.Test;
+ [TestFixture]
+ public sealed class StaticMethodGroupEmissionTests
+ {
++    [TestCase(false)]
++    [TestCase(true)]
++    public void GenericOwnersExposeCapturedCellsForBothConstructedMethods(bool release)
++    {
++        const string source = "public static class Subject { public static int M<T>() { int value = 5; " +
++            "int Local() => value; System.Func<int> callback = Local; Tamper(callback); return value; } " +
++            "static void Tamper(System.Delegate callback) { foreach (var f in callback.Target!.GetType().GetFields(" +
++            "System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)) " +
++            "{ if (f.FieldType == typeof(int)) f.SetValue(callback.Target, 7); } } }";
++        var compilation = TestCompilation.CreateExact("GenericCapturedLocalReflectionOracle", [("Subject.cs", source)]);
++        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(
++            release ? OptimizationLevel.Release : OptimizationLevel.Debug));
++        using var image = new MemoryStream();
++        Assert.That(compilation.Emit(image).Success, Is.True);
++        image.Position = 0;
++        var runtime = new AssemblyLoadContext("GenericCapturedLocalReflectionOracle", isCollectible: true);
++        try
++        {
++            var assembly = runtime.LoadFromStream(image);
++            var method = assembly.GetType("Subject")!.GetMethod("M")!;
++            var intCall = method.MakeGenericMethod(typeof(int)).CreateDelegate<Func<int>>();
++            var stringCall = method.MakeGenericMethod(typeof(string)).CreateDelegate<Func<int>>();
++            Assert.That(intCall(), Is.EqualTo(7));
++            Assert.That(stringCall(), Is.EqualTo(7));
++        }
++        finally { runtime.Unload(); }
++    }
++
++    [TestCase(false)]
++    [TestCase(true)]
++    public void UnknownCallerCanReplaceCapturedStringWithNull(bool release)
++    {
++        const string source = "public static class Subject { public static bool M() { string value = \"safe\"; " +
++            "int Local() => value.Length; System.Func<int> callback = Local; Tamper(callback); return value == null; } " +
++            "static void Tamper(System.Delegate callback) { foreach (var f in callback.Target!.GetType().GetFields(" +
++            "System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)) " +
++            "{ if (f.FieldType == typeof(string)) f.SetValue(callback.Target, null); } } }";
++        var compilation = TestCompilation.CreateExact("CapturedStringReflectionOracle", [("Subject.cs", source)]);
++        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(
++            release ? OptimizationLevel.Release : OptimizationLevel.Debug));
++        using var image = new MemoryStream();
++        Assert.That(compilation.Emit(image).Success, Is.True);
++        image.Position = 0;
++        var runtime = new AssemblyLoadContext("CapturedStringReflectionOracle", isCollectible: true);
++        try
++        {
++            var assembly = runtime.LoadFromStream(image);
++            var call = assembly.GetType("Subject")!.GetMethod("M")!.CreateDelegate<Func<bool>>();
++            Assert.That(call(), Is.True);
++        }
++        finally { runtime.Unload(); }
++    }
++
++    [TestCase(false)]
++    [TestCase(true)]
++    public void UnknownCallerCanReflectivelyChangeCapturedLocal(bool release)
++    {
++        const string source = "public static class Subject { public static int M() { int value = 5; " +
++            "int Local() => value; System.Func<int> callback = Local; Tamper(callback); return value; } " +
++            "static void Tamper(System.Delegate callback) { foreach (var f in callback.Target!.GetType().GetFields(" +
++            "System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)) " +
++            "{ if (f.FieldType == typeof(int)) f.SetValue(callback.Target, 7); } } }";
++        var compilation = TestCompilation.CreateExact("CapturedLocalReflectionOracle", [("Subject.cs", source)]);
++        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(
++            release ? OptimizationLevel.Release : OptimizationLevel.Debug));
++        using var image = new MemoryStream();
++        Assert.That(compilation.Emit(image).Success, Is.True);
++        image.Position = 0;
++        var runtime = new AssemblyLoadContext("CapturedLocalReflectionOracle", isCollectible: true);
++        try
++        {
++            var assembly = runtime.LoadFromStream(image);
++            var call = assembly.GetType("Subject")!.GetMethod("M")!.CreateDelegate<Func<int>>();
++            Assert.That(call(), Is.EqualTo(7));
++        }
++        finally { runtime.Unload(); }
++    }
++
++    [TestCase(false)]
++    [TestCase(true)]
++    public void StaticLocalBindingDoesNotRunTheBody(bool release)
++    {
++        const string source = "public static class Tracker { public static int Calls; } " +
++            "public static class Subject { public static System.Action Make() { " +
++            "static void Local() { Tracker.Calls++; } return Local; } }";
++        var compilation = TestCompilation.CreateExact("StaticLocalMethodGroupOracle", [("Subject.cs", source)]);
++        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(
++            release ? OptimizationLevel.Release : OptimizationLevel.Debug));
++        using var image = new MemoryStream();
++        Assert.That(compilation.Emit(image).Success, Is.True);
++        image.Position = 0;
++        var runtime = new AssemblyLoadContext("StaticLocalMethodGroupOracle", isCollectible: true);
++        try
++        {
++            var assembly = runtime.LoadFromStream(image);
++            var calls = assembly.GetType("Tracker")!.GetField("Calls")!;
++            var make = assembly.GetType("Subject")!.GetMethod("Make")!;
++            var value = (Action)make.Invoke(null, null)!;
++            Assert.That(calls.GetValue(null), Is.EqualTo(0));
++            value();
++            Assert.That(calls.GetValue(null), Is.EqualTo(1));
++        }
++        finally { runtime.Unload(); }
++    }
++
+     [TestCase(false)]
+     [TestCase(true)]
+     public async Task ConversionDoesNotInvokeTheTargetInEitherCompilerConfiguration(bool release)

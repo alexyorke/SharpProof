@@ -1,0 +1,22 @@
+ M docs/design/method-group-delegates.md
+ M src/SharpProof.Frontend.Tests/ImplicitStaticMethodGroupTests.cs
+ M src/SharpProof.Frontend/AnonymousFunctionCreation.cs
+ M src/SharpProof.Frontend/CSharpOperationSemantics.Allocations.cs
+ M src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+ M src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+ M src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
+ M src/SharpProof.Frontend/RoslynTotalProgramLowerer.ReferenceInputs.cs
+ M src/SharpProof.Frontend/RoslynTotalProgramLowerer.Regions.cs
+ M src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
+ M src/SharpProof.Frontend/TotalLoweringContext.cs
+ M src/SharpProof.Worker.Tests/ImplicitStaticMethodGroupTests.cs
+ M src/SharpProof.Worker.Tests/NativeResourceClosureTests.cs
+ M src/SharpProof.Worker.Tests/StaticMethodGroupEmissionTests.cs
+?? src/SharpProof.Frontend.Tests/CapturedLocalMethodGroupTests.cs
+?? src/SharpProof.Frontend.Tests/DelegateVarianceReviewTests.cs
+?? src/SharpProof.Frontend.Tests/GenericCapturedLocalMethodGroupTests.cs
+?? src/SharpProof.Frontend.Tests/IndependentGenericCaptureReviewTests.cs
+?? src/SharpProof.Worker.Tests/CapturedLocalMethodGroupTests.cs
+?? src/SharpProof.Worker.Tests/DelegateVarianceReviewTests.cs
+?? src/SharpProof.Worker.Tests/GenericCapturedLocalMethodGroupTests.cs
+?? src/SharpProof.Worker.Tests/IndependentGenericCaptureReviewTests.cs

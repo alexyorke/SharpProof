@@ -1,0 +1,2 @@
+ M src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+ M src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs

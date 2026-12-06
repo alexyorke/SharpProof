@@ -1,0 +1,17 @@
+ M docs/analyzer-audit.md
+ M docs/design/by-ref-struct-parameters.md
+ M docs/design/type-initializer-effects.md
+ M src/SharpProof.Frontend/TotalLoweringContext.cs
+ M src/SharpProof.Worker.Tests/RootReferenceParameterTests.cs
+ M tests/SharpProof.Gates.Tests/BlockerCensusTests.cs
+ M tests/SharpProof.Gates.Tests/OssAuditDumpReaderTests.cs
+ M tests/SharpProof.Gates/Audit/OssAudit.cs
+ M tests/SharpProof.Gates/Corpus/BlockerCensus.cs
+ M tests/oss-corpus/build/audit-dump.targets
+ M tests/oss-corpus/repos/cap
+ M tests/oss-corpus/repos/fluentvalidation
+?? audit-summary-2.txt
+?? docs/design/anonymous-function-delegates.md
+?? docs/design/frontend-cast-audit.md
+?? docs/design/method-group-delegates.md
+?? src/SharpProof.Frontend.Tests/OpaqueStructReferenceTests.cs

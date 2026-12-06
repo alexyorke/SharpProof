@@ -1,0 +1,4 @@
+?? src/SharpProof.Worker.Tests/MethodGroupDelegateEqualityReviewTests.cs
+?? src/SharpProof.Worker.Tests/MethodGroupInterfaceCaptureReviewTests.cs
+?? src/SharpProof.Worker.Tests/MethodGroupSiblingCaptureReviewTests.cs
+?? src/SharpProof.Worker.Tests/MethodGroupStringAliasReviewTests.cs

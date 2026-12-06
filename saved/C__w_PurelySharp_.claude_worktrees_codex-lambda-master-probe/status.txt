@@ -1,0 +1,6 @@
+?? src/SharpProof.Worker.Tests/AnonymousFunctionListProvenanceTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousFunctionReflectionReferenceTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousFunctionStringCaptureTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousPrimaryStringAliasTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousStaticLocalStringAliasTests.cs
+?? src/SharpProof.Worker.Tests/StringReflectionMutationProbeTests.cs

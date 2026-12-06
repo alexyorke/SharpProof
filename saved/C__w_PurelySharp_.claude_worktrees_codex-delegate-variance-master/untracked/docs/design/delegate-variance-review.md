@@ -1,0 +1,11 @@
+# Implicit delegate variance conversions
+
+**Status:** independent investigation; not part of a published change.
+
+The C# compiler may bind an implicit reference conversion between two constructed delegate types through covariance or contravariance. Such a conversion reuses the same reference; it does not construct or invoke a delegate and cannot make a null reference non-null. The existing reference-upcast path excludes delegate targets, so these conversions currently abstain.
+
+An experimental extension may admit only `IConversionOperation` nodes whose compiler-bound conversion is implicit and a reference conversion, with no user-defined operator and with both source and target statically known delegate types. Evaluate the operand exactly once, preserve its existing continuation and effects, and bridge the reference to the target IR type. Do not infer fresh allocation, non-nullness, delegate target, invocation effects, runtime type, or disjointness. Explicit reference casts can throw and are outside this increment; dynamic, boxing, user-defined conversions, type-parameter operands, and non-delegate targets retain their existing handling.
+
+Runtime array covariance remains a separate constraint. A view typed as an array of a variant delegate can refer to an array whose actual element type is narrower. A store of a non-null value must retain the existing possible array-store exception, even when the value itself was widened by this conversion. Delegate equality continues to compare invocation lists and must not become reference identity. A model-based reference-equality counterexample using two different variant delegate views may still be inconclusive when replay cannot certify their runtime compatibility.
+
+Validation requires covariance and contravariance controls, an open method type parameter with a reference constraint, identity and null preservation, side-effecting operands, explicit-cast and user-conversion exclusions, delegate equality, and a runtime array-store counterexample paired with an analyzer check. Compare current master and a separate copy of the quarantined captured-delegate experiment. This narrow conversion must not be used to publish the captured-delegate work before its shared-frame and general soundness boundaries are resolved.
