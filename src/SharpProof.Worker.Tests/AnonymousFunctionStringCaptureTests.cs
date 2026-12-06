@@ -30,25 +30,25 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    // The callback can mutate the string object that x refers to before the owner rewrites x, and the rewrite replaces
+    // only the reference. Literal comparisons are not exempt from the string rule (docs/analysis-limits.md).
     [Test]
-    public async Task OwnerWriteAfterCallbackRestoresStringFact()
+    public async Task OwnerWriteAfterCallbackDoesNotProveTheWrittenContent()
     {
         const string body = "Contract.Ensures(Contract.Result<string>() == \"after\"); string x=\"before\"; " +
             "System.Action callback=()=>{static void Local(){} Local(); System.GC.KeepAlive(x);}; hook(callback); x=\"after\"; return x;";
         var result = await ResultAsync(body);
-        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task PrimaryConstructorAndStringCaptureShareTheSameSoundnessBoundary(bool restore)
+    [Test]
+    public async Task PrimaryConstructorAndStringCaptureShareTheSameSoundnessBoundary()
     {
         var source = "using SharpProof.Attributes; public sealed class C(int value) { public string M(string n, System.Action<System.Action> hook) { " +
             "Contract.Ensures(Contract.Result<string>() == \"before\"); string x=\"before\"; " +
-            "System.Action callback=()=>{System.GC.KeepAlive(value);System.GC.KeepAlive(x);}; hook(callback); " +
-            (restore ? "x=\"before\"; " : "") + "return x; } }";
+            "System.Action callback=()=>{System.GC.KeepAlive(value);System.GC.KeepAlive(x);}; hook(callback); return x; } }";
         var result = await ResultForSourceAsync(source);
-        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(restore), result.Reason.ToString());
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     // Contract.Old(n) on a string names the entry reference. The caller-supplied hook can mutate that object's
@@ -62,13 +62,15 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    // The copy and x share one string object, and the callback can mutate that object, so the copy's contents are not
+    // stable across the call even though the owner never rewrites either variable.
     [Test]
-    public async Task CopiedStringValueRemainsStableWhenTheCapturedCellChanges()
+    public async Task CopiedStringValueIsNotStableAcrossACallbackThatCanMutateIt()
     {
         const string body = "Contract.Ensures(Contract.Result<string>() == \"before\"); string x=\"before\"; string copy=x; " +
             "System.Action callback=()=>{static void Local(){} Local(); System.GC.KeepAlive(x);}; hook(callback); return copy;";
         var result = await ResultAsync(body);
-        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase(false)]
@@ -123,34 +125,29 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task GenericSourceSpecializationDoesNotPreserveAReplacedString(bool restore)
+    [Test]
+    public async Task GenericSourceSpecializationDoesNotPreserveAReplacedString()
     {
         var source = "using SharpProof.Attributes; public static class C { public static string M(string n, System.Action<System.Action> hook) { " +
             "Contract.Ensures(Contract.Result<string>() == \"before\"); return Helper<int>(hook); } " +
             "static string Helper<T>(System.Action<System.Action> hook) { string x=\"before\"; " +
-            "System.Action callback=()=>{static void Local(){} Local(); System.GC.KeepAlive(x);}; hook(callback); " +
-            (restore ? "x=\"before\"; " : "") + "return x; } }";
+            "System.Action callback=()=>{static void Local(){} Local(); System.GC.KeepAlive(x);}; hook(callback); return x; } }";
         var result = await ResultForSourceAsync(source);
-        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(restore), result.Reason.ToString());
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase(false, false)]
-    [TestCase(false, true)]
-    [TestCase(true, false)]
-    [TestCase(true, true)]
-    public async Task SharedFilterFramesInvalidateStringCells(bool nested, bool restore)
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task SharedFilterFramesInvalidateStringCells(bool nested)
     {
         var source = "using SharpProof.Attributes; public static class C { public static string M(string n, System.Action<System.Action> hook) { " +
             "Contract.Ensures(Contract.Result<string>() == \"before\"); try { return " + (nested ? "Middle(hook)" : "Helper(hook)") +
             "; } catch (System.Exception) when (n!=null) { return \"before\"; } } " +
             (nested ? "static string Middle(System.Action<System.Action> hook)=>Helper(hook); " : "") +
             "static string Helper(System.Action<System.Action> hook) { string x=\"before\"; " +
-            "System.Action callback=()=>{static void Local(){} Local();System.GC.KeepAlive(x);}; hook(callback); " +
-            (restore ? "x=\"before\"; " : "") + "return x; } }";
+            "System.Action callback=()=>{static void Local(){} Local();System.GC.KeepAlive(x);}; hook(callback); return x; } }";
         var result = await ResultForSourceAsync(source);
-        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(restore), result.Reason.ToString());
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     [TestCase(false, false)]
