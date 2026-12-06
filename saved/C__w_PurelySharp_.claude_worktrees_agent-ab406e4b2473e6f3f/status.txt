@@ -1,0 +1,6 @@
+ M src/SharpProof.Frontend/FrontendSubset.cs
+ M src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+ M src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
+ M src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
+ M src/SharpProof.Frontend/TotalSourceCallSession.cs
+ M tests/SharpProof.Gates/Corpus/BlockerCensus.cs

@@ -1,0 +1,179 @@
+diff --git a/src/SharpProof.Ir/IrFactory.cs b/src/SharpProof.Ir/IrFactory.cs
+index 37a696237..401a32e30 100644
+--- a/src/SharpProof.Ir/IrFactory.cs
++++ b/src/SharpProof.Ir/IrFactory.cs
+@@ -1085,11 +1085,6 @@ internal sealed class IrFactory
+                 "Length requires a string or sequence value.", nameof(value));
+             }
+ 
+-            if (value is IrStringTerm text)
+-            {
+-                return Integer(GetStringCore(text.Value).Length);
+-            }
+-
+             return Intern(
+                 new StructuralKey(IrTermKind.Length, IntegerType.Value,
+                     first: value.Id.Value),
+diff --git a/src/SharpProof.Ir/IrSubstitution.cs b/src/SharpProof.Ir/IrSubstitution.cs
+index 218b36c5a..bf8df7a52 100644
+--- a/src/SharpProof.Ir/IrSubstitution.cs
++++ b/src/SharpProof.Ir/IrSubstitution.cs
+@@ -191,7 +191,9 @@ internal static class IrSubstitution
+         var result = IrTraversal.FoldBottomUp(
+             root,
+             memo,
+-            (term, _, rewritten) => rewritten is null ? throw new System.ArgumentNullException(nameof(rewritten)) : term is null ? throw new System.ArgumentNullException(nameof(term)) : ((read != null && term is IrSequenceAccessTerm or IrOpaqueTerm
++            (term, _, rewritten) => rewritten is null ? throw new System.ArgumentNullException(nameof(rewritten)) : term is null ? throw new System.ArgumentNullException(nameof(term)) : ((read != null &&
++                (term is IrSequenceAccessTerm or IrOpaqueTerm || term is IrLengthTerm { Value.Type: var type } && type == factory.StringType ||
++                    term is IrBinaryTerm { Operator: IrBinaryOperator.StringEquals })
+                 ? read(term, child => rewritten[child.Id]) : null) ?? RewriteNode(factory, term, rewritten)),
+             term =>
+             {
+diff --git a/src/SharpProof.Ir/IrTermServices.cs b/src/SharpProof.Ir/IrTermServices.cs
+index 3119aa64c..d07dbf871 100644
+--- a/src/SharpProof.Ir/IrTermServices.cs
++++ b/src/SharpProof.Ir/IrTermServices.cs
+@@ -175,21 +175,14 @@ internal static class IrTermServices
+                 rightInteger.Value);
+         }
+ 
++        // A runtime string observation is not a compile-time constant. The
++        // object behind a literal can have changed before this call or after
++        // an opaque call, even though the literal's reference is unchanged.
+         if (@operator == IrBinaryOperator.StringEquals &&
+-            left is IrStringTerm or IrNullTerm && right is IrStringTerm or IrNullTerm)
++            (left is IrNullTerm || right is IrNullTerm))
+         {
+-            return factory.Boolean(left is IrStringTerm leftText && right is IrStringTerm rightText
+-                ? leftText.Value == rightText.Value
+-                : left is IrNullTerm && right is IrNullTerm);
+-        }
+-
+-        if (left is IrStringTerm leftString &&
+-            right is IrStringTerm rightString &&
+-            @operator == IrBinaryOperator.StringConcat)
+-        {
+-            return factory.String(
+-                factory.GetString(leftString.Value) +
+-                factory.GetString(rightString.Value));
++            return left is IrNullTerm && right is IrNullTerm ? factory.Boolean(true)
++                : left is IrStringTerm || right is IrStringTerm ? factory.Boolean(false) : null;
+         }
+ 
+         return null;
+@@ -263,7 +256,7 @@ internal static class IrTermServices
+         if (left is IrStringTerm leftString &&
+             right is IrStringTerm rightString)
+         {
+-            return leftString.Value == rightString.Value;
++            return leftString.Value == rightString.Value ? true : null;
+         }
+ 
+         if (left is IrNullTerm && right is IrNullTerm)
+diff --git a/src/SharpProof.Worker/Vc/PassiveCallableVcBuilder.cs b/src/SharpProof.Worker/Vc/PassiveCallableVcBuilder.cs
+index 7d765222d..f9cc99165 100644
+--- a/src/SharpProof.Worker/Vc/PassiveCallableVcBuilder.cs
++++ b/src/SharpProof.Worker/Vc/PassiveCallableVcBuilder.cs
+@@ -79,6 +79,10 @@ internal sealed class PassiveCallableVcBuilder
+     private readonly ImmutableArray<(IrTerm Predicate, OperationId Site)>.Builder _exceptionFacts = ImmutableArray.CreateBuilder<(IrTerm Predicate, OperationId Site)>();
+     private readonly ImmutableDictionary<IrVarId, IrVarId>.Builder _oldInputs = ImmutableDictionary.CreateBuilder<IrVarId, IrVarId>();
+     private readonly ImmutableDictionary<IrVarId, IrVarId>.Builder _inputBindings = ImmutableDictionary.CreateBuilder<IrVarId, IrVarId>();
++    // The reference itself remains stable; these synthetic fields represent
++    // the content and length observed at a particular heap version. Members
++    // are shared by all references at that version, so aliases agree.
++    private readonly Dictionary<(int Version, IrTypeId Type), IrMemberId> _stringObservationMembers = [];
+     private int _fresh;
+     private bool _hasStringConcat;
+     private Heap _heap = new([]);
+@@ -185,15 +189,14 @@ internal sealed class PassiveCallableVcBuilder
+         var program = _program;
+         _hasStringConcat = _candidate.Requires.Concat(_candidate.Ensures)
+             .Any(clause => HasStringConcat(clause.Value) || HasStringConcat(clause.Safe)) ||
+-            program.Blocks.SelectMany(block => block.Instructions).Any(instruction =>
+-                HasStringConcat(instruction switch
+-                {
+-                    IrAssignInstruction assign => assign.Value,
+-                    IrBranchInstruction branch => branch.Condition,
+-                    IrAssumeInstruction assume => assume.Condition,
+-                    IrReturnInstruction returned => returned.Value,
+-                    _ => null
+-                }));
++            program.Blocks.SelectMany(block => block.Instructions)
++                .Any(instruction => IrInstructionFacts.ReadTerms(instruction).Any(HasStringConcat));
++        // A concatenation can either allocate or return an operand. Until its
++        // creation-time contents and identity have a heap snapshot, do not
++        // reuse the timeless concatenation encoding in a callable proof.
++        if (_hasStringConcat || program.Blocks.SelectMany(block => block.Instructions)
++            .OfType<IrAllocationInstruction>().Any(allocation => allocation.AllocatedType == _factory.StringType))
++        { return null; }
+         var stringAllocationSites = program.Blocks.SelectMany(block => block.Instructions)
+             .OfType<IrAllocationInstruction>().Where(allocation => allocation.AllocatedType == _factory.StringType)
+             .Select(allocation => allocation.Operation).ToImmutableHashSet();
+@@ -625,10 +628,14 @@ internal sealed class PassiveCallableVcBuilder
+             }
+         }
+         var entryAssumptions = ImmutableArray.CreateBuilder<Assumption>();
++        _activeBlock = program.Entry;
+         foreach (var clause in _candidate.Requires)
+         {
+             Spend();
+-            var assumption = new Assumption(_factory, And(clause.Safe, clause.Value), new LoweredJustification(clause.Operation));
++            if (!TryRewrite(clause.Safe, initial, out var safe, heap: new([])) ||
++                !TryRewrite(clause.Value, initial, out var value, heap: new([])))
++            { return null; }
++            var assumption = new Assumption(_factory, And(safe, value), new LoweredJustification(clause.Operation));
+             _labels.AddUnique(assumption.Justification, "requires:" + entryAssumptions.Count.ToString(CultureInfo.InvariantCulture));
+             entryAssumptions.Add(assumption);
+         }
+@@ -760,6 +767,18 @@ internal sealed class PassiveCallableVcBuilder
+         }
+         IrTerm? Read(IrTerm original, Func<IrTerm, IrTerm> rewritten)
+         {
++            if (original is IrLengthTerm length && length.Value.Type == _factory.StringType)
++            { return StringObservation(rewritten(length.Value), _factory.IntegerType, Snapshot(length.Value, rewritten)); }
++            if (original is IrBinaryTerm { Operator: IrBinaryOperator.StringEquals } comparison)
++            {
++                var left = rewritten(comparison.Left);
++                var right = rewritten(comparison.Right);
++                var leftNull = Equal(left, _factory.Null(_factory.StringType));
++                var rightNull = Equal(right, _factory.Null(_factory.StringType));
++                var leftContent = StringObservation(left, _factory.ObjectType, Snapshot(comparison.Left, rewritten));
++                var rightContent = StringObservation(right, _factory.ObjectType, Snapshot(comparison.Right, rewritten));
++                return _factory.Conditional(leftNull, rightNull, And(Not(rightNull), Equal(leftContent, rightContent)));
++            }
+             if (original is IrSequenceAccessTerm access)
+             { return ElementRead(access, rewritten(access.Sequence), rewritten(access.Index), Snapshot(access.Sequence, rewritten)); }
+             if (!IrFieldSites.IsFieldRead(_factory, original))
+@@ -835,6 +854,32 @@ internal sealed class PassiveCallableVcBuilder
+             }
+             return snapshot is IrBooleanTerm { Value: false } ? read : _factory.Conditional(snapshot, entry, read);
+         }
++        IrTerm StringObservation(IrTerm owner, IrTypeId type, IrTerm snapshot)
++        {
++            IrTerm Cell(int version)
++            {
++                if (!_stringObservationMembers.TryGetValue((version, type), out var member))
++                {
++                    member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.StringType,
++                        IrFieldSites.Prefix + "string-observation", type, false);
++                    _stringObservationMembers.Add((version, type), member);
++                }
++                return _factory.PureOpaque(member, owner);
++            }
++            var entry = Cell(0);
++            if (snapshot is IrBooleanTerm { Value: true })
++            { return entry; }
++            var result = entry;
++            for (var index = 0; index < heap.Stores.Length; index++)
++            {
++                Spend();
++                var store = heap.Stores[index];
++                if (store.Target == null && !store.ElementsOnly &&
++                    !(readAncestors & (BigInteger.One << store.Block.Value)).IsZero)
++                { result = _factory.Conditional(store.Reach, Cell(index + 1), result); }
++            }
++            return snapshot is IrBooleanTerm { Value: false } ? result : _factory.Conditional(snapshot, entry, result);
++        }
+         IrTerm ElementRead(IrSequenceAccessTerm original, IrTerm sequence, IrTerm index, IrTerm snapshot)
+         {
+             Spend(heap.Stores.Length);

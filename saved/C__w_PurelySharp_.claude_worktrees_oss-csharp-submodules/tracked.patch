@@ -1,0 +1,706 @@
+diff --git a/docs/analyzer-audit.md b/docs/analyzer-audit.md
+index 5574461db..c53db12e6 100644
+--- a/docs/analyzer-audit.md
++++ b/docs/analyzer-audit.md
+@@ -2,7 +2,7 @@
+ 
+ The audit runs SharpProof's advisory lowering over the product code of the pinned open-source corpus in [tests/oss-corpus](../tests/oss-corpus/README.md). It reports what the analyzer cannot account for, so the next analyzer work can be ranked by evidence. It publishes no verdict. An `exact` method is one the lowering covers completely; it is not a proof that the method meets any contract.
+ 
+-**Status:** seventh pass, after the Phase 1 and Phase 2 fixes (commit `7171c5066`). All 50 repositories were classified in one gate run: 2,572 project entries and 468,975 methods, of which 216,649 (46.2%) lower exactly. Compile errors are 729, down from 969 in the sixth pass and 16,805 in the third. Analyzer exceptions are 0. The counts for G3 to G11, G13 and G15 are from the sixth pass and have not been regenerated since. G12, G14, G16, G17 and G18 are still from the third pass.
++**Status:** seventh-pass baseline rerun on 2026-11-30, after the Phase 1 and Phase 2 fixes. All 50 repositories were classified in one gate run: 2,572 project entries and 468,975 methods, of which 216,649 (46.2%) lower exactly. Compile errors are 729, down from 969 in the sixth pass and 16,805 in the third. Analyzer exceptions are 0. This baseline included the pre-existing uncommitted conditional-attribute experiment; it did not include the follow-up fixes described below. Counts explicitly marked as third-pass figures remain historical.
+ 
+ ## Run it
+ 
+@@ -51,6 +51,24 @@ A label is either `(lowers exactly)` or the reason the lowering abstained. The l
+ 
+ The 24 exceptions of the fifth pass are gone. Bogus and Lean had the same `IrFactory.Cast` crash, and it now abstains instead. The fix is described under [G1](#g1-analyzer-exceptions-done-in-phase-1). The one time limit reached is in nopCommerce and was cancelled at 10 seconds.
+ 
++### Earlier combined follow-up measurement
++
++A separate full-corpus run combined the proposed opaque-struct by-reference change, reference-alias dump/reader change, and audit-only .NET Framework facade. It used the re-extracted MessagePack dump and the original production contract validator. The other 49 repositories used their existing dumps, which do not contain the new alias metadata; the baseline instead included the pre-existing uncommitted conditional-attribute experiment. These differences prevent attributing every change to a single fix.
++
++Both runs covered the same 2,572 project entries and 468,975 method entries. Exact entries rose from 216,649 to 226,974 (48.4%): matching entries individually found 10,325 gains, no losses, and no additions or removals. Sole `ContractApiUnavailable` entries fell from 18,306 to 1,949: 1,446 in Hangfire and 503 in Bogus, all on .NET Standard 1.3 targets. Extending the .NET Framework facade to Bogus on that target left all 503 unavailable entries unchanged. A later proposal uses the SDK targeting-pack facade, which forwards to `System.Runtime`, for .NET Standard 1.0 through 1.6. In separate replays against a clean pre-extension baseline, unavailable entries fell from 503 to zero in Bogus and from 1,446 to zero in Hangfire; exact entries rose from 734 to 978 and from 2,538 to 3,329 respectively, with no exact losses or audit compile errors. The expanded combined run below includes that extension without isolating it. Audit compilation errors fell from 729 to 237 because MessagePack went from 492 to zero; Spectre.Console (189), Refit (40), and Elsa-core (8) retained their old dumps. There were zero missing inputs, missing references, unaudited projects, or analyzer exceptions, and one timeout.
++
++This earlier follow-up does not include the later method-group, lambda, cast-guard, or async-label proposals. A separate generated-input change removed all 189 Spectre.Console compilation errors and 20 stale generated-method entries; a Refit re-extraction removed its 40 errors without changing its 8,122 method entries or 3,052 exact entries. These re-extractions are not part of the earlier combined run. A separate case-insensitive output-kind fix removed Elsa-core's eight CS8805 errors on its existing dump, with all 46,566 method entries and 20,427 exact entries unchanged.
++
++### Expanded combined follow-up measurement
++
++A later full-corpus run combined the by-reference, reference-alias, legacy and early .NET Standard facade, method-group, lambda, frontend cast, census-label, generated-input, output-kind, and literal string-set initializer proposals. It used the re-extracted MessagePack, Refit, and Spectre.Console dumps; the remaining repositories used their existing dumps. The baseline included the prior uncommitted conditional-attribute experiment, while this run used the strict production validator. These combined results cannot attribute every change to one proposal.
++
++The run covered 2,572 project entries and 468,955 method entries, with 229,833 exact (49.0%). Compared entry by entry with the baseline's 468,975 methods and 216,649 exact, 13,206 matched entries gained exactness and six lost it. The corrected Spectre.Console extraction removed 20 stale generated entries, 16 of them exact; no entries were added and there were no duplicate keys. The six losses were two Semantic Kernel target-framework variants that reached the lowering work limit, three Spectre.Console variants after re-extraction, and one Garnet entry that exhausted the lowering work budget. Audit compilation errors fell from 729 to zero, and the 18,306 sole `ContractApiUnavailable` entries fell to zero. There were no missing inputs or references, unaudited projects, or analyzer exceptions; the same one method timed out in both runs.
++
++### Solver-work check
++
++The separate performance gate verifies 451 selected corpus callables; it is not the 50-repository lowering audit above. A local run of the combined proposal measured 163,497,630 solver-work units, exactly matching the fresh master run for the same callables. Their individual work counts matched too. That total is 12.9% above the unchanged 144,795,843 reference and within its 25% limit.
++
+ ### Reason families
+ 
+ Counts are methods; one method can have several labels.
+@@ -60,13 +78,13 @@ Counts are methods; one method can have several labels.
+ | `UnsupportedOperationKind` | 219,193 |
+ | `ContractBinding` | 84,713 |
+ | `UnsupportedType` | 15,332 |
+-| `(lowering work budget exhausted)` | 8,759 |
++| `(lowering work budget exhausted)` | 8,757 |
+ | `UnsupportedControlFlow` | 5,693 |
+ | `UnsupportedStatement` | 2,848 |
+ | `InvalidOperation` | 1,358 |
+ | `UnsupportedMutation` | 962 |
+ | `ConversionMayChangeValue` | 549 |
+-| `UnsupportedInvocationShape` | 443 |
++| `UnsupportedInvocationShape` | 453 |
+ | `UserDefinedOperator` | 212 |
+ | `AuditTimeout` | 1 |
+ 
+@@ -76,10 +94,10 @@ A sole blocker is the only reason a method does not lower exactly. Fixing it wou
+ 
+ | Sole blocker | Methods |
+ | --- | ---: |
+-| `ContractBinding: UnsupportedTarget: declaration has no body` | 47,588 |
++| `ContractBinding: UnsupportedTarget: declaration has no body` | 47,568 |
+ | `ContractBinding: ContractApiUnavailable` | 18,306 |
+ | `ContractBinding: UnsupportedTarget: Ref parameter of struct` | 8,872 |
+-| `(lowering work budget exhausted)` | 8,759 |
++| `(lowering work budget exhausted)` | 8,757 |
+ | `UnsupportedOperationKind: field source class static` | 6,599 |
+ | `UnsupportedOperationKind: MethodReference` | 5,417 |
+ | `UnsupportedControlFlow` | 4,687 |
+@@ -94,7 +112,7 @@ A sole blocker is the only reason a method does not lower exactly. Fixing it wou
+ 
+ ## Where the time goes
+ 
+-This pass spent about 27 minutes loading projects, about 2 minutes on diagnostics, and about 47 minutes classifying (sums over repositories). The first pass classified in about 86 minutes, mostly in generated migrations and model snapshots, which are now skipped. The slowest repositories are Elsa-core (332 s to classify), MassTransit (205 s), ABP (181 s) and semantic-kernel (178 s).
++This rerun spent about 27 minutes loading projects, about 2 minutes on diagnostics, and about 47 minutes classifying (sums over repositories). The first pass classified in about 86 minutes, mostly in generated migrations and model snapshots, which are now skipped. The slowest repositories in this rerun were Elsa-core (344 s to classify), MassTransit (203 s), ABP (176 s) and MudBlazor (166 s).
+ 
+ Two consequences for the audit tool:
+ 
+@@ -113,20 +131,20 @@ The 24 methods that threw `ArgumentException` in the fifth pass all came from on
+ 
+ The other message from the third pass, "An implemented interface requires certified nominal views.", no longer occurs. The cause of that change has not been investigated.
+ 
+-Not yet covered: direct `factory.Cast` calls elsewhere in the frontend bypass `BridgeValue`. None of them threw in the corpus, but each needs the same check before it can be trusted.
++The follow-up [direct-cast audit](design/frontend-cast-audit.md) records the type preconditions for the other frontend calls. It also adds guards for incompatible unary promotion, reference conversions, integer comparison operands, and non-integer compound-shift promotion. These guards were not part of the baseline rerun.
+ 
+ #### G2: the audit cannot compile many projects
+ 
+ 729 compile errors come from the audit's own compilation. The SDK build of the same projects succeeds: every target in the corpus build exited 0. Per repository: MessagePack 492, Spectre.Console 189, Refit 40, Elsa-core 8. Orleans, QuartzNet, eShop, Ocelot, ArchiSteamFarm, AutoMapper, QuestPDF and the two clean-architecture samples now have none. The Phase 2 dump changes removed CS9137 entirely and cut CS8805 from 63 to 8.
+ 
+-SKEXP0080 (542 errors in the fifth pass) is gone. Seven semantic-kernel dumps write `NOWARN` across several lines, and the reader used to drop the continuation lines, so the suppressions were lost. The reader now joins them. The dump writer still emits the list across lines, which Phase 2 fixes. CS0281 (8,919 in the third pass) does not appear, so the signing fix in A9 holds across the corpus. CS8652 no longer appears either: Polly's 186 errors were C# 15 syntax that the old compiler rejected.
++SKEXP0080 (542 errors in the fifth pass) is gone. Seven older semantic-kernel dumps wrote `NOWARN` across several lines, and the reader used to drop the continuation lines, so the suppressions were lost. The reader now joins those lines, and the dump writer emits the list on one line. CS0281 (8,919 in the third pass) does not appear, so the signing fix in A9 holds across the corpus. CS8652 no longer appears either: Polly's 186 errors were C# 15 syntax that the old compiler rejected.
+ 
+ The codes that remain:
+ 
+ | Code | Errors | Cause |
+ | --- | ---: | --- |
+-| CS0234 | 310 | Missing namespace members, all in MessagePack. Not yet investigated. |
+-| CS0430 | 86 | Not yet investigated. |
++| CS0234 | 310 | All in MessagePack. Sampled errors in `sandbox/PerfBenchmarkDotNet` follow unresolved `newmsgpack` aliases; the dump does not record reference aliases. The samples do not establish the cause of every error. |
++| CS0430 | 86 | Sampled errors in the same MessagePack project report missing `newmsgpack` and `oldmsgpack` extern aliases. |
+ | CS0029 | 75 | Implicit conversion not allowed. Not yet investigated. |
+ | CS8805 | 8 | "Top-level statements must be an executable". A7 fixed most of these; eight remain. Not yet investigated. |
+ | CS0103 | 57 | Missing names. Not yet investigated. |
+@@ -135,9 +153,11 @@ The codes that remain:
+ | CS0117 | 36 | Member not found. Not yet investigated. |
+ | Others | 59 | CS0534 (15), CS0121 (10), CS0019 (9), CS1061 (6), CS0759 (5), CS0115 (5), CS0111 (5), CS7036 (3), CS0122 (1). |
+ 
+-Methods in projects with compile errors are still classified, so their labels can reflect the missing code. Every repository with compile errors should be treated as suspect until A7 and A8 land, and MessagePack and Spectre.Console most of all.
++Methods in projects with compile errors are still classified, so their labels can reflect the missing code. Treat results for repositories with remaining compile errors as suspect, especially MessagePack and Spectre.Console. A7 and A8 have landed but did not eliminate every diagnostic.
++
++The follow-up measurements below explain the errors in the four affected repositories; a fresh full-corpus extraction is still needed to establish the overall result with all fixes together.
+ 
+-Next step: fix A7 and A8, rerun the affected repositories one at a time, and confirm the error counts fall before trusting the labels for them.
++An isolated follow-up re-extracted MessagePack with reference aliases recorded and rebuilt its audit compilations with those aliases. The SDK build succeeded, and its audit compile errors fell from 492 to 0: the earlier 310 CS0234, 86 CS0430, 52 CS0103 and 44 CS0246 errors all disappeared. Both runs classified 7,655 method entries in 26 project entries. This is a MessagePack-only comparison; the corpus-wide totals above still describe the seventh pass.
+ 
+ ### P1: coverage gaps in authored code
+ 
+@@ -145,67 +165,80 @@ Each item is named by its sole-blocker label. The counts for G3 to G11 are from
+ 
+ #### G3: contract binding does not admit many callable shapes
+ 
+-`ContractBinding: UnsupportedTarget: declaration has no body` covers 47,588 methods on its own (third pass: 22,994, under the label "callable shape"). Every sampled row in masstransit, abp, elsa-core and orleans is an abstract, interface or extern declaration with no body, so there is nothing to lower. The label was a scope artifact, not a lowering gap, and it is now named as such. These methods stay in the denominator, as decided, so the exact rate is unchanged by this relabel. No further lowering work is needed for them.
++`ContractBinding: UnsupportedTarget: declaration has no body` covers 47,568 method entries on its own (third pass: 22,994, under the label "callable shape"). These entries stay in the denominator, as decided. The rerun also retained 20 entries under the generic `callable shape` fallback: two target-framework entries for Jackett's async `Task<dynamic>` method and 18 for three ABP async methods returning jagged arrays across six target frameworks. They have bodies; their async result types are outside the current value domain and need a more precise census label. The earlier 47,588 figure combined these two groups.
++
++A follow-up census change labels those 20 entries as `async result of dynamic` (2) or `async result of array` (18). A Jackett and ABP rerun kept all 41,080 method entries and all 23,797 exact entries; only those 20 labels changed. The baseline included the pre-existing conditional-attribute experiment, while the follow-up used the original validator.
+ 
+ #### G4: by-reference struct parameters
+ 
+ `Ref parameter of struct` blocks 8,872 methods on its own (third pass: 3,878). `In` and `Out` parameters of struct type were the same family in the third pass, at 848 and 739 methods. Together with the combinations the binder does not admit (547), they are the next target for by-reference lowering.
+ 
++The approved implementation admits writable references to unmodeled opaque structs; modeled structs and nullable values, `in` references, and ref returns remain outside that change. An isolated Newtonsoft.Json comparison found no change in the 5,267 exact entries, although 60 inexact entries received later blocker labels. See the [design and measurement](design/by-ref-struct-parameters.md#initial-measurement). The combined full-corpus runs above do not isolate the by-reference change from the other proposals.
++
+ #### G5: static fields of source classes
+ 
+-`UnsupportedOperationKind: field source class static` blocks 6,599 methods (third pass: 3,525). The analyzer reads these fields only in the narrow cases its type-initialization model admits. Coordinate with the owner of type-initializer effects before changing this (see `tests/SharpProof.Gates/Corpus/coverage-gaps.md`).
++`UnsupportedOperationKind: field source class static` blocks 6,599 methods (third pass: 3,525). The analyzer reads these fields only in the narrow cases its type-initialization model admits. Ownership has been coordinated; the [type-initializer design](design/type-initializer-effects.md) records the reason split and limits of the measurement.
+ 
+ #### G6: calls into type initializers
+ 
+-`call source class static [type-initializer]` blocks 4,163 methods (third pass: 2,201), and `call source class instance [type-initializer]` blocks 2,885 (third pass: 2,218). These are calls whose callee's type initializer the analyzer does not model. The same coordination applies.
++`call source class static [type-initializer]` blocks 4,163 methods (third pass: 2,201), and `call source class instance [type-initializer]` blocks 2,885 (third pass: 2,218). The suffix records that the callee's type has initializer syntax; it does not establish that initialization caused the call refusal. A temporary full-corpus probe associated actual initializer-classifier refusals with 4,009 of the static rows and 2,760 of the instance rows, but the classifier combines real effects with unsupported constructs. Limits were observed on five static rows. Associations are by callee symbol, not exact call site, and some rows also contain unmatched calls. A later replay grouped the first structural failures, including invocations and collection expressions, but did not establish why the closed-evaluator fallback failed. See the [measurement](design/type-initializer-effects.md#measurement-e5); effectful initializers stay refused.
++
++A proposed narrow `HashSet<string>` collection-expression admission gained 981 exact entries and lost two in a 35,758-entry Semantic Kernel replay against an unmodified strict-validator baseline. The losses were traced to source-call work exhaustion; see the type-initializer design for the limits of that result.
+ 
+ #### G7: method groups
+ 
+-`UnsupportedOperationKind: MethodReference` blocks 5,417 methods (third pass: 2,425). A method group converted to a delegate is not lowered.
++`UnsupportedOperationKind: MethodReference` blocks 5,417 methods (third pass: 2,425). Explicit construction from certain method groups is already modeled; other conversions remain unsupported. A temporary Jellyfin trace found delegate-creation operations around instance method groups in `NamingOptions.Compile` and `ApplicationHost`. These examples do not estimate frequencies. The [method-group design](design/method-group-delegates.md) separates static, instance, cached, and captured-target behavior.
++
++A draft increment models selected static and non-virtual instance method groups with unknown delegate identity and possible allocation. In a matched Jellyfin run with extension methods excluded, 13 of 6,160 entries became exact and none lost exactness. A strict-baseline replay of Garnet's `Tsavorite.core [net10.0]` project found no gains and one loss among 2,990 entries: `CircularDiskReadBuffer.OnBeginRecord` exhausted its lowering work budget. A trace observed the newly admitted `ReadFromDeviceCallback` method group in its expanded call chain. A recovery prototype restored this entry but lost a different one in that project, so it is not included. The baseline corpus table does not include that increment.
+ 
+ #### G8: interpolated strings
+ 
+-`UnsupportedOperationKind: InterpolatedString of System_String` blocks 4,062 methods (third pass: 2,256). Memory notes say interpolated strings over `string`, `char`, `bool` and integer holes lower, so this is probably the string-typed hole or a format-specifier case. Next step: confirm which holes block it.
++`UnsupportedOperationKind: InterpolatedString of System_String` blocks 4,062 methods (third pass: 2,256). A temporary Elsa-core probe captured one example at the concatenation guard for zero or more than four operands and another at the interpolation-parts or enclosing-concatenation guard. These are sampled stacks, not a frequency breakdown; the separate evaluation-order guard remains in place.
+ 
+ #### G9: lambdas and anonymous functions
+ 
+-`UnsupportedOperationKind: AnonymousFunction` blocks 2,444 methods on its own (third pass: 1,768). The audit does not classify the lambdas it counts; see [G12](#g12-declarations-the-audit-does-not-classify).
++`UnsupportedOperationKind: AnonymousFunction` blocks 2,444 methods on its own (third pass: 1,768). Some delegate conversions already lower; the [anonymous-function design](design/anonymous-function-delegates.md) describes the remaining shared-capture and frame-placement requirements. The audit does not classify the lambdas it counts as separate entry points; see [G12](#g12-declarations-the-audit-does-not-classify).
++
++Sampled Jellyfin methods with this sole label include `IQueryable` expression trees, which construct library objects rather than delegates. Another, `ContainsMusic`, passes a lambda to `Parallel.ForEach` that mutates a captured counter through `Interlocked.Increment`. A trace recorded flow-anonymous-function and delegate-creation operations at these examples respectively. These are examples, not a frequency breakdown; they require different models, and the method-level label does not identify every lambda's contribution.
+ 
+ #### G10: parameter references of class and interface type
+ 
+-`ParameterReference of class` blocks 3,007 methods (third pass: 1,962), and `ParameterReference of interface` blocks 4,139 (third pass: 1,769). These reads of reference-typed parameters are the most basic operation, so the family probably hides a narrower cause. Next step: check the admitted parameter kinds.
++`ParameterReference of class` blocks 3,007 methods (third pass: 1,962), and `ParameterReference of interface` blocks 4,139 (third pass: 1,769). In a temporary Elsa-core probe, sampled rejected reads included C# primary-constructor parameters used in ordinary methods or property getters. The parameter belonged to a constructor, not the lowered method, and the sampled syntax was not inside a lambda or local function. This is sample evidence, not a corpus-wide proportion; such reads need a model of the compiler-generated storage rather than an ordinary method-parameter binding.
+ 
+ #### G11: contract API unavailable
+ 
+-`ContractBinding: ContractApiUnavailable` blocks 18,306 methods on its own (third pass: 2,215). The audit references the analyzer's attributes assembly, so the cause is still unexplained. Next step: check which repositories and target frameworks produce this label. Most of the affected projects are on legacy targets.
++`ContractBinding: ContractApiUnavailable` blocked 18,306 methods on its own in the seventh pass (third pass: 2,215). In an instrumented Newtonsoft.Json run, identity and payload checks passed, but the conditional attribute on contract methods could not be resolved in the .NET Framework compilations. The framework's `ConditionalAttribute` did not match the unresolved forwarded type, and its constructor argument was unavailable to Roslyn.
++
++An isolated audit-only change supplies a reference facade under an unused private alias for older targets that do not already reference an assembly named `netstandard`: the pinned .NET Framework facade for framework targets, and the SDK targeting-pack facade for .NET Standard 1.0 through 1.6. The production identity, symbol, and constructor-argument checks are unchanged. On the same Newtonsoft.Json dump, `ContractApiUnavailable` fell from 7,601 entries to zero and exact entries rose from 5,267 to 10,124 out of 16,227; both runs had zero audit compile errors. The revised run had zero analyzer exceptions. This isolated comparison covers one repository; the combined full-corpus run is reported above.
+ 
+ #### G12: declarations the audit does not classify
+ 
+-These are counted but not classified, because the audit only enters method declarations. The counts are from the third pass:
++These declaration entries are counted but not classified, because the audit only enters method declarations. Counts include each target framework:
+ 
+ | Kind | Declarations |
+ | --- | ---: |
+-| Accessors (property, indexer, event) | 177,903 |
+-| Lambdas | 104,033 |
+-| Constructors | 31,997 |
+-| Local functions | 3,560 |
+-| Operators | 2,644 |
+-| Conversions | 672 |
+-| Destructors | 63 |
+-| Anonymous methods | 34 |
++| Accessors (property, indexer, event) | 344,853 |
++| Lambdas | 142,866 |
++| Constructors | 66,962 |
++| Local functions | 7,381 |
++| Operators | 3,247 |
++| Conversions | 1,674 |
++| Destructors | 223 |
++| Anonymous methods | 35 |
+ 
+ Whether SharpProof should verify these is a design question, not a bug. Constructors and accessors have clear contract targets; lambdas usually do not. Decide that first, and only then add entry points.
+ 
+ ### P2: smaller or needs investigation first
+ 
+-The counts below are from the third pass.
++The counts below are from the baseline rerun unless another pass is named.
+ 
+-- **G13 control flow:** `UnsupportedControlFlow` blocks 4,687 methods on its own in this pass (third pass: 2,775). Most are ref/out calls in the same type, plus interpolated strings.
+-- **G14 statements:** `UnsupportedStatement` blocks 2,312 methods on its own. Iterators are one cause, and async iterators add 425 more.
+-- **G15 work budget:** `(lowering work budget exhausted)` blocks 8,759 methods on its own in this pass (third pass: 5,045). Their share of the time is bounded, so the budget is working as designed. Whether the budget should be larger is a separate decision.
+-- **G16 default values:** `UnsupportedType: DefaultValue of struct` blocks 944 methods.
+-- **G17 `InvalidOperation`:** 3,368 methods carried this family, with `Invalid of class` the largest (406 methods on its own). The meaning of the label is not yet investigated.
+-- **G18 tuples and anonymous objects:** `Tuple of struct` (861) and `AnonymousObjectCreation of class` (848) block about 1,700 methods on their own.
++- **G13 control flow:** `UnsupportedControlFlow` blocks 4,687 methods on its own in this pass (third pass: 2,775). A Jellyfin sample propagated this reason through a reference conversion around a source call with an `out` argument; the captured stack does not establish the original refusal. The bare label needs a further split, and the interpolation evaluation-order guard remains intentional.
++- **G14 statements:** `UnsupportedStatement` blocks 2,165 methods on its own. Async iterators are separately labeled on 1,199 entries.
++- **G15 work budget:** `(lowering work budget exhausted)` blocks 8,757 methods on its own in this rerun (third pass: 5,045). Their share of the time is bounded, so the budget is working as designed. Whether the budget should be larger is a separate decision.
++- **G16 default values:** `UnsupportedType: DefaultValue of struct` blocks 726 methods on its own.
++- **G17 `InvalidOperation`:** 1,358 methods carried this family. `field source class` is the largest label (680 entries, including 198 sole blockers). The cause needs investigation.
++- **G18 tuples and anonymous objects:** `Tuple of struct` (1,518) and `AnonymousObjectCreation of class` (1,385) are sole blockers for 2,903 method entries together.
++- **G19 creation and declarations:** `new source class` and `VariableDeclarator` are sole blockers for 2,264 and 2,358 entries respectively. A temporary Jellyfin stack probe sampled refused creation of a source struct and a source class at the general operation-admission guard. It also found that some `VariableDeclarator` labels correspond to implicit conversions in `foreach` loops: Roslyn's declarator and the failed conversion share a syntax span. A proposed census correction retains the observed conversion in that case; on Jellyfin it changed labels on 93 of 6,160 entries while leaving all exact classifications unchanged. These examples do not estimate corpus-wide frequencies.
+ 
+ ## Audit tool work
+ 
+@@ -217,21 +250,22 @@ Done:
+ - **A4 Report compile-error codes.** The histogram is in the summary, and the summary now also breaks compile errors down by repository.
+ - **A5 Progress per project.** The gate logs each project as it finishes.
+ - **A6 Capture `NoWarn`.** The dump writes `NOWARN` and `DEFINES` as single lines, and the reader joins any continuation line onto its list. SKEXP0080 is suppressed (542 errors to 0).
++- **A7 Compile each project with its output kind.** The dump records `OUTPUT` and `STARTUP`, and an executable compiles as a console application. CS8805 fell from 63 to 8.
++- **A8 Capture compiler features.** The dump records `FEATURES` and the interceptor namespace lists. CS9137 fell from 185 to 0.
+ - **A9 Match the strong-name key for friend assemblies.** Done and verified across the corpus. The dump records the assembly name and key file, and the gate compiles with the project's public key. CS0281 no longer appears, and CS0122 appears once.
+ - **A10 Audit projects that use C# 15.** Done. The gate loads Roslyn 5.12.0 (`MicrosoftCodeAnalysisAuditVersion` in `eng/Versions.props`), the release the corpus SDK ships. The product analyzers keep 4.14.0.
+ - **A11 Count missing compile inputs.** A compile input the copy step did not capture is counted in `MissingInputs` and reported, not dropped silently. The reader also rejects a dump line that has no key and is not part of a list, so a future dump problem fails the audit instead of disappearing.
++- **A13 Capture reference aliases.** The dump records one alias list per reference, and the gate applies it to that reference without mutating the shared reference cache. Older dumps remain readable. MessagePack's isolated re-extraction eliminated its 492 audit compile errors; other repositories need re-extraction before this can be measured corpus-wide.
+ - **Report encoding.** The report is written without a byte-order mark.
+ - **Sequential extraction.** Run one repository at a time. See [Run it](#run-it).
+ 
+ Still open:
+ 
+-- **A7 Compile each project with its output kind (done).** The dump records `OUTPUT` and `STARTUP`, and an executable compiles as a console application. CS8805 fell from 63 to 8.
+-- **A8 Capture compiler features (done).** The dump records `FEATURES` and the interceptor namespace lists. CS9137 fell from 185 to 0.
+ - **A12 Capture analyzer config.** `.editorconfig` and global config files are not captured or loaded. Lower priority now that the SKEXP0080 cause is fixed.
+ 
+ ## Next steps
+ 
+-1. Investigate the remaining 729 compile errors, starting with MessagePack's 310 CS0234 errors, since they make its labels suspect.
+-2. Phase 3 (census experiments): record the failing condition for callable shape (G3), ContractApiUnavailable (G11), and ParameterReference (G10) on a sample of methods, before changing any lowering code.
+-3. Phase 4 (coverage fixes): one PR per shape, starting with the largest evidence-backed gap. Type-initializer and static-field items (G5 and G6) wait for coordination with the other session.
++1. Review the separate generated-input and output-kind fixes, then re-extract the remaining repositories before claiming a new full-corpus error total.
++2. Investigate individual initializer-classifier refusal groups and the closed evaluator's fallback before proposing further admissions. The suffix is a syntax heuristic, and the Elsa-core abstention and parameter samples are not corpus-wide frequencies.
++3. Review the separate proposed coverage fixes with their soundness designs and tests. Keep effectful initializers refused until their behavior is modeled.
+ 4. Decide the scope question in G12 before adding any new entry points.
+diff --git a/docs/design/by-ref-struct-parameters.md b/docs/design/by-ref-struct-parameters.md
+index 7b0de4b4e..83db8bf7f 100644
+--- a/docs/design/by-ref-struct-parameters.md
++++ b/docs/design/by-ref-struct-parameters.md
+@@ -1,6 +1,6 @@
+ # By-reference struct parameters
+ 
+-**Status:** design, not implemented. Owner: analyzer audit (Phase 4 item 3 in the audit plan).
++**Status:** implemented; full-corpus measurement pending. Owner: analyzer audit (Phase 4 item 3 in the audit plan). The user approved implementation on 2026-11-30.
+ 
+ ## Problem
+ 
+@@ -16,15 +16,15 @@ The audit labels 8,872 methods as `ContractBinding: UnsupportedTarget: Ref param
+ 
+ Treat a `ref`/`out` parameter of an opaque struct type exactly as the existing type-parameter case:
+ 
+-1. Extend `IsWritableRootReference` to accept `CSharpOperationSemantics.IsOpaqueDomain(parameter.Type)`, next to the type-parameter branch.
+-2. Extend the `HasScalarSignature` by-reference clause so a `ref`/`out` opaque-struct parameter is admitted under the same conditions as a type-parameter one.
++1. Extend `IsWritableRootReference` to accept a struct for which `CSharpOperationSemantics.IsOpaqueDomain(parameter.Type)` is true, `IsModeledStruct(parameter.Type)` is false, and `ModeledNullableUnderlying(parameter.Type)` is null, next to the type-parameter branch. `IsOpaqueDomain` alone also includes modeled source structs and modeled nullable values, whose contents the IR can read; they need separate aliasing arguments and remain refused here.
++2. `HasScalarSignature` already admits the result through `IsCallerStorageReference`, so no broader signature change is needed.
+ 3. Leave field reads through the reference unmodeled. `IsSupportedFieldRead` already refuses a field of a non-modeled struct, so a read through the parameter abstains.
+ 
+ Soundness argument. A store through the reference is a write the caller can observe. The existing machinery already handles that for scalar and type-parameter references: a store counts as an argument write, forgets memory, and the final program pass forgets every other by-reference parameter. An opaque struct value has no internal structure the IR reads, so a whole-value store is an opaque store, and a field write through the reference cannot be modeled (it abstains). No new effect is introduced; the proposal only admits a shape the same machinery already covers for type parameters.
+ 
+ ## Not in scope
+ 
+-- `in` parameters of struct type (848 in the third pass) need the read-only path, which is a separate question about defensive copies.
++- Modeled structs, modeled nullable values, and `in` parameters of struct type (848 in the third pass) need separate aliasing or read-only arguments.
+ - Reference returns (`ref` return) stay refused: `ref return` is its own label.
+ - Inlined frames keep their current rules. `WritesBackReferences` and `ShareReference` are unchanged.
+ 
+@@ -34,6 +34,10 @@ Soundness argument. A store through the reference is a write the caller can obse
+ - Census: the `Ref parameter of struct` label should drop, and the new exact methods should be spot-checked against the corpus (Newtonsoft and Orleans first).
+ - Gate rerun over the 50 dumps. The denominator is unchanged, so the exact rate should rise by no more than the admitted methods.
+ 
+-## Decision needed before implementing
++## Initial measurement
++
++An isolated run of the revised implementation over the existing Newtonsoft.Json dump classified the same 16,227 method entries as the prior one-repository run: both had 5,267 exact entries and no compile errors. Sixty entries remained inexact but received different labels after the signature was admitted; no entry changed exactness. The earlier run included the uncommitted conditional-attribute experiment, while the revised run used the original validator. `ContractApiUnavailable` stayed at 7,601. This is one repository, not a full-corpus measurement.
++
++## Deferred decision
+ 
+ Whether an opaque struct behaves like a type parameter for a *return* of the reference. This design keeps returns refused, so no decision is needed now; it is recorded so it is not decided by accident later.
+diff --git a/docs/design/type-initializer-effects.md b/docs/design/type-initializer-effects.md
+index e8958514e..fd00e1fc0 100644
+--- a/docs/design/type-initializer-effects.md
++++ b/docs/design/type-initializer-effects.md
+@@ -6,8 +6,8 @@
+ 
+ Two sole-blocker families in the audit's current pass:
+ 
+-- `UnsupportedOperationKind: call source class static [type-initializer]` (4,163) and `... instance [type-initializer]` (2,885): a call into a type whose static initializer the analyzer does not admit.
+-- `UnsupportedOperationKind: field source class static` (6,599): a static field read of a type whose initializer runs first.
++- `UnsupportedOperationKind: call source class static [type-initializer]` (4,163) and `... instance [type-initializer]` (2,885): a refused call into a type with initializer syntax. The suffix alone does not identify the cause of the refusal.
++- `UnsupportedOperationKind: field source class static` (6,599): a refused static field read; the label alone does not identify why it was refused.
+ 
+ ## What the code already does
+ 
+@@ -15,21 +15,49 @@ Two sole-blocker families in the audit's current pass:
+ - `TotalSourceCallSession.HasNoTypeInitialization` (lines 723-749) already admits a callee whose type is `None` or `FreshValues`, and it records allocation through `_allocatingInitialization`. So a call to a `FreshValues` type is not refused at the call site.
+ - `CSharpOperationSemantics.IsSupportedFieldRead` (`CSharpOperationSemantics.Fields.cs`, lines 216-222) admits a static read only when the containing type has no explicit static constructor. `IsStaticFieldReadAfterInitialization` covers the read of a type with an initializer, and it needs the caller to admit that initializer.
+ 
+-Consequence: a remaining `[type-initializer]` label means one of two things. Either the initializer classified as `Effectful`, or the work budget (`Spend()`) ran out. The label does not say which, and the census cannot tell them apart today.
++The census adds `[type-initializer]` when `HasTypeInitializer` finds initializer syntax on the callee's type; it does not observe the reason the source-call session declined the call. A `None` or `FreshValues` initializer can therefore have this suffix when some other call restriction caused the refusal. The initializer classifier also returns `Effectful` for work exhaustion, so that result alone does not distinguish a real effect from an analysis limit. Both distinctions require instrumentation at the actual decision points.
+ 
+ ## Why this matters before any code
+ 
+-The current label lumps together genuinely effectful initializers, which must stay refused, and initializers the classifier could not evaluate, which might be admissible with a better model. Only the second group is a fix. Changing classification without knowing the split risks admitting an effectful initializer, which would be unsound.
++The current label can include other call refusals as well as genuinely effectful initializers and initializers the classifier could not evaluate. Classifier limitations may be fixable; actual effects must stay refused. Changing classification without identifying the cause risks admitting an effectful initializer, which would be unsound.
+ 
+-## Measurement plan (E5)
++## Measurement (E5)
+ 
+-1. Add a census-only record of the `InitializationEffect` result and its first reason (the first disqualifying construct the classifier found) for every type a `[type-initializer]` label names. Record budget exhaustion separately.
+-2. Run the gate over the corpus and group the reasons. Expected groups: calls to framework APIs outside the admitted set; object construction through unadmitted constructors; reads of statics of effectful types; budget exhaustion.
+-3. Decide per group. A group is a fix only if its reason is a construct the initializer model already handles in principle but classifies as `Effectful` by mistake, or a budget artifact. A group that is genuinely effectful (I/O, a call that observes or mutates global state) stays refused and is reported as a scope limit.
++A temporary probe recorded actual initializer-related rejections in the source-call session and associated them with census labels by the callee's original symbol. A separate classifier replay checked whether its depth or work limit was observed, and the source-call session recorded its own work limit. Associations are at method and symbol level, not individual call sites. One row can contain both a matched rejection and an unmatched call to the same callee.
++
++The probe ran over all 50 baseline dumps: 2,572 project entries, 468,975 method entries, 216,649 exact, and 729 audit compilation errors. It had two timeouts, versus one in the baseline; the extra timing-dependent timeout is a limitation when comparing individual rows. The baseline included the uncommitted contract-validator experiment, while this probe used the original strict validator.
++
++| Observation | Suffixed row with an invocation site | Static sole blocker | Instance sole blocker |
++| --- | ---: | ---: | ---: |
++| Method entries | 23,652 | 4,163 | 2,885 |
++| Matched classifier refusal | 16,177 | 4,009 | 2,760 |
++| No matched initializer rejection | 8,267 | 163 | 136 |
++| Classifier limit observed | 8 | 5 | 0 |
++
++The columns are method-entry counts, including target-framework entries. Sole blockers are counted after removing the probe suffix and deduplicating labels. The first two observations overlap on 800, 14, and 11 entries respectively; a limit observation does not prove the limit was the only reason for refusal. No source-call-session limit was observed among these rows. A classifier refusal means the classifier returned its conservative `Effectful` result without a limit observed on the replay; it does **not** prove that the initializer has an actual effect. The result also covers unsupported constructs.
++
++A second full run recorded the first structural classifier failure in the replay. It found 23,887 entries with an initializer-suffixed label; 23,652 had a reported invocation site to which the probe could attach a result. The other 235 had no such site, for example an operator label, and are not classified in this split. Method keys and the 216,649 exact entries matched the previous probe; one method changed from a timeout to the work-budget label. The second run had one timeout and the first had two.
++
++| First structural failure | Any observed invocation row | Static sole blocker | Instance sole blocker |
++| --- | ---: | ---: | ---: |
++| Invocation | 5,870 | 779 | 1,828 |
++| Metadata type | 4,415 | 1,256 | 439 |
++| Collection expression | 1,787 | 978 | 46 |
++| Object creation | 983 | 275 | 43 |
++
++These categories overlap when a method has several callees. They name the first failure in the structural classifier, not necessarily the reason its closed-evaluator fallback failed, and they do not establish an actual effect. A metadata-type failure can arise in a dependency of the callee's initializer. Counts cannot be added to obtain unique methods.
++
++A Semantic Kernel sample traced a collection-expression refusal to a `HashSet<string>` initialized from string literals in `Verify`. A separate narrow proposal checks the bound framework construction, literal elements and capacity method before admitting that form; it does not admit arbitrary collection expressions. A strict-baseline comparison of the same 35,758 Semantic Kernel entries found 981 exact gains and two losses, with no audit compilation errors or changed keys. The losses were variants of `ToChatMessageContent`: an unsupported helper expansion consumes work needed for a later call. A prototype recovery change did not remove the losses. Another sample refused a `typeof(...).Namespace` property read, which needs its own framework and runtime proof.
++
++## Remaining investigation
++
++1. Inspect representative failures in each large group and the closed evaluator's own refusal. An invocation or property can run arbitrary code; a metadata type can have an unknown initializer; and construction can throw or mutate state. These remain scope limits without a specific proof.
++2. Split collection expressions by their actual target, elements, spread operations, and builder calls. Some array expressions are already supported; a collection builder or spread can run arbitrary code and must not be admitted by a blanket rule.
++3. A group is a fix only if its reason is a construct the initializer model already handles in principle but classifies as `Effectful` by mistake, or a demonstrated budget artifact. A genuinely effectful initializer (I/O, a call that observes or mutates global state) stays refused and is reported as a scope limit.
+ 
+ ## Candidate fixes (after E5)
+ 
+-- **Budget:** if most `[type-initializer]` rows are budget exhaustion, raise or restructure the budget. The budget is a documented analysis limit, so this needs a stated reason.
++- **Budget:** the probe observed a classifier limit on eight suffixed entries, not most of them. Investigate those cases before proposing a budget change; a limit observation does not prove it was the sole cause.
+ - **Admission gaps:** if the dominant reason is a framework call the initializer model could admit (with an explicit allow-list entry and a test), add it to `IsCallbackFreeCollectionCreation` or `FrameworkInitializerValue`.
+ - **Static reads:** `IsStaticFieldReadAfterInitialization` can admit a read once the initializer is admitted at the caller, so the field-read rows follow the same classification. No separate model is needed.
+ 
+diff --git a/src/SharpProof.Frontend/TotalLoweringContext.cs b/src/SharpProof.Frontend/TotalLoweringContext.cs
+index acd2d9c1e..c14562cc7 100644
+--- a/src/SharpProof.Frontend/TotalLoweringContext.cs
++++ b/src/SharpProof.Frontend/TotalLoweringContext.cs
+@@ -295,7 +295,7 @@ internal sealed partial class TotalLoweringContext
+     internal bool AdmitsOutParameters { get; set; }
+ 
+     // The root callable of a claim admits writable ref and out parameters of
+-    // a scalar, reference or type-parameter type. Each is the caller's storage, which may be
++    // a scalar, reference, type-parameter or unmodeled struct type. Each is the caller's storage, which may be
+     // a field, an element, or the same variable as another such parameter.
+     // A store to one is a write the caller can see, so it counts as an
+     // argument write and forgets memory; the final program pass then forgets
+@@ -311,10 +311,14 @@ internal sealed partial class TotalLoweringContext
+         return AdmitsReferenceParameters && !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
+             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target) &&
+             (CSharpOperationSemantics.IsScalar(parameter.Type) || CSharpOperationSemantics.IsReferenceDomain(parameter.Type) ||
+-                // A type-parameter value is opaque. A call on it through the
+-                // reference is an unknown call, which already forgets memory
+-                // and every by-reference parameter.
+-                parameter.Type is ITypeParameterSymbol);
++                // Type parameters and unmodeled structs are opaque. A call
++                // on them through the reference is an unknown call, which
++                // already forgets memory and every by-reference parameter.
++                parameter.Type is ITypeParameterSymbol ||
++                parameter.Type.TypeKind == TypeKind.Struct &&
++                    CSharpOperationSemantics.IsOpaqueDomain(parameter.Type) &&
++                    !CSharpOperationSemantics.IsModeledStruct(parameter.Type) &&
++                    CSharpOperationSemantics.ModeledNullableUnderlying(parameter.Type) == null);
+     }
+ 
+     // An inlined frame whose caller passes each ref or out argument as one of
+diff --git a/src/SharpProof.Worker.Tests/RootReferenceParameterTests.cs b/src/SharpProof.Worker.Tests/RootReferenceParameterTests.cs
+index ea8c34bf0..eae7bf7b8 100644
+--- a/src/SharpProof.Worker.Tests/RootReferenceParameterTests.cs
++++ b/src/SharpProof.Worker.Tests/RootReferenceParameterTests.cs
+@@ -13,6 +13,7 @@ public sealed class RootReferenceParameterTests
+ {
+     private const string Types = """
+         using SharpProof.Attributes;
++        public struct Opaque<T> { public int Field; }
+         public static class S
+         {
+             public static int F;
+@@ -20,6 +21,7 @@ public sealed class RootReferenceParameterTests
+             public static int Split(ref int a, ref int b) { a = 0; b = 1; return 1 / (a - 1); }
+             public static bool TryHalf(int x, out int half) { half = x / 2; return x % 2 == 0; }
+             public static void Set(ref int x, int value) { x = value; }
++            public static void SetOpaque(ref Opaque<int> x, Opaque<int> value) { x = value; }
+             public static void ZeroThenStore(ref int x) { x = 0; F = 5; }
+             public static void Twice(ref int x) { Bump(ref x); Bump(ref x); }
+             public static void Through(ref int x) { ZeroThenStore(ref x); }
+@@ -40,6 +42,10 @@ public sealed class RootReferenceParameterTests
+     [TestCase("[DoesNotThrow] public static bool M<T>(T x, bool ok, out T v) where T : class { if (ok) { v = x; return true; } v = null; return false; }")]
+     [TestCase("[DoesNotThrow] public static bool M<T>(T x, out T v) { v = x; return true; }")]
+     [TestCase("[ZeroAllocations] public static void M<T>(ref T a, ref T b) { var t = a; a = b; b = t; }")]
++    [TestCase("[DoesNotThrow] public static Opaque<int> M(ref Opaque<int> x) => x;")]
++    [TestCase("[DoesNotThrow] public static void M(ref Opaque<int> x, Opaque<int> y) { x = y; }")]
++    [TestCase("[DoesNotThrow] public static void M(out Opaque<int> x, Opaque<int> y) { x = y; }")]
++    [TestCase("[DoesNotThrow] public static void M(ref Opaque<int> x, Opaque<int> y) { S.SetOpaque(ref x, y); }")]
+     // The parameter keeps its own store, even if it is an element of the array.
+     [TestCase("[DoesNotThrow] public static int M(ref int x, int[] a) { x = 0; return a != null && a.Length > 0 ? a[x] : 0; }")]
+     // A source callee shares the parameter itself: its stores are the
+@@ -66,6 +72,11 @@ public sealed class RootReferenceParameterTests
+     [TestCase("public static int M(ref int a, ref int b) { Contract.Ensures(Contract.Result<int>() == 1); a = 1; b = 2; return a; }")]
+     [TestCase("[EnforcePure] public static void M(out int x) { x = 7; }")]
+     [TestCase("[EnforcePure] public static void M<T>(out T x) { x = default; }")]
++    // A by-reference opaque struct can be caller state, and another
++    // by-reference parameter can name a field inside that same struct.
++    [TestCase("[EnforcePure] public static void M(ref Opaque<int> x, Opaque<int> y) { x = y; }")]
++    [TestCase("[DoesNotThrow] public static int M(ref Opaque<int> x, ref int field, Opaque<int> replacement) { field = 1; x = replacement; return 1 / field; }")]
++    [TestCase("[DoesNotThrow] public static int M(ref Opaque<int> x, ref int field, Opaque<int> replacement) { field = 1; S.SetOpaque(ref x, replacement); return 1 / field; }")]
+     // A root's by-reference parameter is not forwarded to a copy-backed
+     // callee: M(ref v, ref v) makes a and b one variable, and a is 1.
+     [TestCase("[DoesNotThrow] public static int M(ref int x, ref int y) { return S.Split(ref x, ref y); }")]
+diff --git a/tests/SharpProof.Gates.Tests/BlockerCensusTests.cs b/tests/SharpProof.Gates.Tests/BlockerCensusTests.cs
+index 678d40ec3..37ba8014c 100644
+--- a/tests/SharpProof.Gates.Tests/BlockerCensusTests.cs
++++ b/tests/SharpProof.Gates.Tests/BlockerCensusTests.cs
+@@ -82,8 +82,10 @@ public sealed class BlockerCensusTests
+     [TestCase("public static async void M() { await System.Threading.Tasks.Task.Yield(); }", "ContractBinding: UnsupportedTarget: async void")]
+     [TestCase("public static async System.Collections.Generic.IAsyncEnumerable<int> M() { yield return 1; }", "ContractBinding: UnsupportedTarget: async iterator")]
+     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
+-    [TestCase("public static void M(ref System.DateTime d) { }", "ContractBinding: UnsupportedTarget: Ref parameter of System_DateTime")]
+-    [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "ContractBinding: UnsupportedTarget: Ref parameter of System_DateTime")]
++    [TestCase("public static void M(ref System.DateTime d) { }", "(lowers exactly)")]
++    [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
++    [TestCase("public static void M(in System.DateTime d) { }", "ContractBinding: UnsupportedTarget: In parameter of System_DateTime")]
++    [TestCase("public static void M(ref System.DateTime admitted, in decimal refused) { }", "ContractBinding: UnsupportedTarget: In parameter of System_Decimal")]
+     [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
+     // A call whose argument does not lower is charged to that argument, not
+     // to the call its statement records.
+diff --git a/tests/SharpProof.Gates.Tests/OssAuditDumpReaderTests.cs b/tests/SharpProof.Gates.Tests/OssAuditDumpReaderTests.cs
+index 012557ca0..1ce75b170 100644
+--- a/tests/SharpProof.Gates.Tests/OssAuditDumpReaderTests.cs
++++ b/tests/SharpProof.Gates.Tests/OssAuditDumpReaderTests.cs
+@@ -1,5 +1,10 @@
+ using System.Collections.Generic;
++using System.Collections.Immutable;
+ using System.IO;
++using System.Security.Cryptography;
++using System.Text;
++using Microsoft.CodeAnalysis;
++using Microsoft.CodeAnalysis.CSharp;
+ using NUnit.Framework;
+ using SharpProof.Gates.Audit;
+ 
+@@ -88,4 +93,83 @@ public sealed class OssAuditDumpReaderTests
+ 
+         Assert.Throws<InvalidDataException>((Action)(() => OssAudit.ReadDump(path)));
+     }
++
++    [Test]
++    public void ReferenceAliasesAreAlignedWithTheirReferences()
++    {
++        using var directory = new TempDirectory("oss-dump-aliases-");
++        var path = Path.Combine(directory.FullName, "project.txt");
++        File.WriteAllLines(path,
++        [
++            "REFERENCEALIASES=1",
++            "REF=/first.dll",
++            "REF=/second.dll",
++            "REFALIAS=first,global",
++            "REFALIAS=",
++        ]);
++
++        var dump = OssAudit.ReadDump(path);
++        Assert.That(dump.References, Has.Count.EqualTo(2));
++        Assert.That(dump.ReferenceAliases[0], Is.EqualTo(ImmutableArray.Create("first", "global")));
++        Assert.That(dump.ReferenceAliases[1], Is.Empty);
++    }
++
++    [TestCase("REFERENCEALIASES=1\nREF=/first.dll\n")]
++    [TestCase("REF=/first.dll\nREFALIAS=alias\n")]
++    [TestCase("REFERENCEALIASES=1\nREFERENCEALIASES=1\n")]
++    public void IncompleteOrAmbiguousReferenceAliasesFailClosed(string text)
++    {
++        using var directory = new TempDirectory("oss-dump-aliases-");
++        var path = Path.Combine(directory.FullName, "project.txt");
++        File.WriteAllText(path, text);
++        Assert.Throws<InvalidDataException>((Action)(() => OssAudit.ReadDump(path)));
++    }
++
++    [Test]
++    public void CompilationUsesAliasesWithoutChangingCachedReferences()
++    {
++        using var directory = new TempDirectory("oss-reference-aliases-");
++        var core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
++        var fixture = CSharpCompilation.Create("AliasFixture",
++            [CSharpSyntaxTree.ParseText("namespace AliasFixture { public class Widget { } }")],
++            [core], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
++        using var image = new MemoryStream();
++        var emitted = fixture.Emit(image);
++        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine, emitted.Diagnostics));
++
++        const string sourcePath = "/fixture/Client.cs";
++        const string corePath = "/fixture/Core.dll";
++        const string aliasPath = "/fixture/Alias.dll";
++        WriteHashed("files", sourcePath, Encoding.UTF8.GetBytes(
++            "extern alias pkg; public class Client { public pkg::AliasFixture.Widget Value; }"));
++        WriteHashed("refs", corePath, File.ReadAllBytes(typeof(object).Assembly.Location));
++        WriteHashed("refs", aliasPath, image.ToArray());
++        var dump = new OssAudit.ProjectDump
++        {
++            AssemblyName = "AliasConsumer",
++            Compile = [sourcePath],
++            References = [corePath, aliasPath],
++            ReferenceAliases = [[], ["pkg"]],
++        };
++        var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
++        var aliased = OssAudit.BuildCompilation(directory.FullName, dump, cache);
++        Assert.That(aliased.MissingReferences, Is.Zero);
++        Assert.That(aliased.MissingInputs, Is.Zero);
++        Assert.That(aliased.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
++
++        // A later old-format dump uses global references, even when the
++        // aliased reference was first in the shared path cache.
++        WriteHashed("files", sourcePath, Encoding.UTF8.GetBytes("public class Client { public AliasFixture.Widget Value; }"));
++        dump.ReferenceAliases = [];
++        var global = OssAudit.BuildCompilation(directory.FullName, dump, cache);
++        Assert.That(global.Compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
++
++        void WriteHashed(string folder, string logicalPath, byte[] bytes)
++        {
++            var target = Path.Combine(directory.FullName, folder);
++            Directory.CreateDirectory(target);
++            var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
++            File.WriteAllBytes(Path.Combine(target, name), bytes);
++        }
++    }
+ }
+diff --git a/tests/SharpProof.Gates/Audit/OssAudit.cs b/tests/SharpProof.Gates/Audit/OssAudit.cs
+index b8bdbca59..e23e87261 100644
+--- a/tests/SharpProof.Gates/Audit/OssAudit.cs
++++ b/tests/SharpProof.Gates/Audit/OssAudit.cs
+@@ -368,7 +368,7 @@ internal static class OssAudit
+         }
+     }
+ 
+-    private static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
++    internal static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
+         string auditDirectory, ProjectDump dump, Dictionary<string, MetadataReference> references)
+     {
+         ArgumentNullException.ThrowIfNull(auditDirectory);
+@@ -395,8 +395,9 @@ internal static class OssAudit
+ 
+         var missing = 0;
+         var metadata = ImmutableArray.CreateBuilder<MetadataReference>();
+-        foreach (var path in dump.References)
++        for (var index = 0; index < dump.References.Count; index++)
+         {
++            var path = dump.References[index];
+             var file = HashedPath(auditDirectory, "refs", path);
+             if (!references.TryGetValue(file, out var reference))
+             {
+@@ -410,7 +411,8 @@ internal static class OssAudit
+                 references[file] = reference;
+             }
+ 
+-            metadata.Add(reference);
++            var aliases = dump.ReferenceAliases.Count == 0 ? [] : dump.ReferenceAliases[index];
++            metadata.Add(aliases.IsDefaultOrEmpty ? reference : reference.WithAliases(aliases));
+         }
+ 
+         // The contract binder resolves SharpProof's own attributes from the compilation
+@@ -536,6 +538,8 @@ internal static class OssAudit
+         var checkedText = string.Empty;
+         var compile = new List<string>();
+         var references = new List<string>();
++        var referenceAliases = new List<ImmutableArray<string>>();
++        var hasReferenceAliases = false;
+         string? listKey = null;
+         foreach (var line in File.ReadLines(path))
+         {
+@@ -622,6 +626,14 @@ internal static class OssAudit
+                 case "REF":
+                     references.Add(value);
+                     break;
++                case "REFERENCEALIASES":
++                    if (value != "1" || hasReferenceAliases)
++                    { throw new InvalidDataException($"Audit dump {path} has an invalid reference-alias marker."); }
++                    hasReferenceAliases = true;
++                    break;
++                case "REFALIAS":
++                    referenceAliases.Add([.. value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]);
++                    break;
+             }
+         }
+ 
+@@ -634,7 +646,11 @@ internal static class OssAudit
+             ? NullableContextOptions.Enable
+             : NullableContextOptions.Disable;
+         dump.Compile = compile;
++        if ((!hasReferenceAliases && referenceAliases.Count != 0) ||
++            (hasReferenceAliases && referenceAliases.Count != references.Count))
++        { throw new InvalidDataException($"Audit dump {path} has an incomplete reference-alias list."); }
+         dump.References = references;
++        dump.ReferenceAliases = referenceAliases;
+         // Dumps from before the ASSEMBLY line named the compilation after the project file.
+         if (dump.AssemblyName.Length == 0)
+         {
+@@ -888,6 +904,9 @@ internal static class OssAudit
+ 
+         public IReadOnlyList<string> References { get; set; } = [];
+ 
++        // Entries line up with References; an empty list means an older dump.
++        public IReadOnlyList<ImmutableArray<string>> ReferenceAliases { get; set; } = [];
++
+         // Diagnostic IDs the project suppresses (NoWarn), as MSBuild lists them.
+         public ImmutableArray<string> NoWarn { get; set; } = [];
+ 
+diff --git a/tests/SharpProof.Gates/Corpus/BlockerCensus.cs b/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
+index d2e3caf6b..9b604bf62 100644
+--- a/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
++++ b/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
+@@ -187,7 +187,7 @@ internal static class BlockerCensus
+         if (!binding.IsSuccess)
+         {
+             return (["ContractBinding: " + binding.Failure +
+-                (binding.Failure == ContractBindingFailure.UnsupportedTarget && !context.HasScalarSignature ? ": " + SignatureBlocker(method) : "")], []);
++                (binding.Failure == ContractBindingFailure.UnsupportedTarget && !context.HasScalarSignature ? ": " + SignatureBlocker(method, context) : "")], []);
+         }
+         var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, cancellationToken);
+         var lowering = graph == null
+@@ -224,9 +224,10 @@ internal static class BlockerCensus
+     }
+ 
+     // The first signature feature the lowering context does not admit.
+-    private static string SignatureBlocker(IMethodSymbol method)
++    private static string SignatureBlocker(IMethodSymbol method, TotalLoweringContext context)
+     {
+         ArgumentNullException.ThrowIfNull(method);
++        ArgumentNullException.ThrowIfNull(context);
+         // An admitted async method fails only on what follows.
+         if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method))
+         {
+@@ -239,12 +240,13 @@ internal static class BlockerCensus
+         {
+             return "ref return";
+         }
+-        // Scalar, reference and type-parameter by-reference parameters are
+-        // admitted in some combinations; name the first that never is.
++        // Scalar, reference, type-parameter and admitted opaque-struct
++        // references are handled elsewhere; name the first refused one.
+         foreach (var parameter in method.Parameters)
+         {
+             if (parameter.RefKind != RefKind.None && !CSharpOperationSemantics.IsScalar(parameter.Type) &&
+-                !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) && parameter.Type is not ITypeParameterSymbol)
++                !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) && parameter.Type is not ITypeParameterSymbol &&
++                !context.IsCallerStorageReference(parameter))
+             {
+                 return parameter.RefKind + " parameter of " + Kind(parameter.Type);
+             }
+diff --git a/tests/oss-corpus/build/audit-dump.targets b/tests/oss-corpus/build/audit-dump.targets
+index f217afe7f..67fa2c1ef 100644
+--- a/tests/oss-corpus/build/audit-dump.targets
++++ b/tests/oss-corpus/build/audit-dump.targets
+@@ -30,9 +30,12 @@
+     <ItemGroup>
+       <_SharpProofGeneratedFile Include="$(CompilerGeneratedFilesOutputPath)/**/*.cs"
+                                 Condition="'$(CompilerGeneratedFilesOutputPath)' != ''" />
++      <_SharpProofAuditReference Include="@(ReferencePath)">
++        <SharpProofAliases>$([System.Text.RegularExpressions.Regex]::Replace('%(ReferencePath.Aliases)', '[\s;]+', ','))</SharpProofAliases>
++      </_SharpProofAuditReference>
+     </ItemGroup>
+     <WriteLinesToFile File="$(_SharpProofAuditFile)"
+                       Overwrite="true"
+-                      Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);ASSEMBLY=$(AssemblyName);KEYFILE=$(_SharpProofKeyFile);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(_SharpProofDefines);NOWARN=$(_SharpProofNoWarn);OUTPUT=$(OutputType);STARTUP=$(StartupObject);FEATURES=$(_SharpProofFeatures);INTERCEPTORS=$(_SharpProofInterceptors);INTERCEPTORSPREVIEW=$(_SharpProofInterceptorsPreview);@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(ReferencePath->'REF=%(FullPath)')" />
++                      Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);ASSEMBLY=$(AssemblyName);KEYFILE=$(_SharpProofKeyFile);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(_SharpProofDefines);NOWARN=$(_SharpProofNoWarn);OUTPUT=$(OutputType);STARTUP=$(StartupObject);FEATURES=$(_SharpProofFeatures);INTERCEPTORS=$(_SharpProofInterceptors);INTERCEPTORSPREVIEW=$(_SharpProofInterceptorsPreview);REFERENCEALIASES=1;@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(_SharpProofAuditReference->'REF=%(FullPath)');@(_SharpProofAuditReference->'REFALIAS=%(SharpProofAliases)')" />
+   </Target>
+ </Project>
+diff --git a/tests/oss-corpus/repos/cap b/tests/oss-corpus/repos/cap
+--- a/tests/oss-corpus/repos/cap
++++ b/tests/oss-corpus/repos/cap
+@@ -1 +1 @@
+-Subproject commit a4f8cd3605a5a2bdc8fd044c51785c4dee4dbf8c
++Subproject commit a4f8cd3605a5a2bdc8fd044c51785c4dee4dbf8c-dirty
+diff --git a/tests/oss-corpus/repos/fluentvalidation b/tests/oss-corpus/repos/fluentvalidation
+--- a/tests/oss-corpus/repos/fluentvalidation
++++ b/tests/oss-corpus/repos/fluentvalidation
+@@ -1 +1 @@
+-Subproject commit 5903fa65863ec66dabf10646b9c09b33130a03e8
++Subproject commit 5903fa65863ec66dabf10646b9c09b33130a03e8-dirty

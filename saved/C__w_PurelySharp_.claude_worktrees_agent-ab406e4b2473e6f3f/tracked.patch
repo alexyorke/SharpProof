@@ -1,0 +1,421 @@
+diff --git a/src/SharpProof.Frontend/FrontendSubset.cs b/src/SharpProof.Frontend/FrontendSubset.cs
+index 3b3606776..ee52387d9 100644
+--- a/src/SharpProof.Frontend/FrontendSubset.cs
++++ b/src/SharpProof.Frontend/FrontendSubset.cs
+@@ -1,3 +1,4 @@
++#pragma warning disable IDE0055, RS0030, IDE0022, IDE0046, IDE0057, IDE0045, CA1305, IDE0011, IDE0021, SPINT001, CA1307, CA1310, IDE0008, IDE0007
+ namespace SharpProof.Frontend;
+ 
+ internal enum FrontendSubsetDecision
+@@ -110,10 +111,44 @@ internal readonly struct FrontendSubsetClassification
+ 
+     public static FrontendSubsetClassification Abstain(FrontendAbstention reason)
+     {
++        AbstainProbe.Note(reason.ToString());
+         return new(FrontendSubsetDecision.ClosedAbstention, reason);
+     }
+ }
+ 
++internal static class AbstainProbe
++{
++    [ThreadStatic] internal static bool On;
++    [ThreadStatic] internal static string? Op;
++    [ThreadStatic] private static List<string>? _log;
++    internal static List<string> Log => _log ??= new();
++    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Origins = new(StringComparer.Ordinal);
++    internal static void Note(string what)
++    {
++        if (!On) { return; }
++        var trace = new System.Diagnostics.StackTrace(2, true);
++        var frames = new List<string>();
++        foreach (var frame in trace.GetFrames())
++        {
++            var m = frame.GetMethod();
++            var t = m?.DeclaringType;
++            while (t?.DeclaringType != null && t.Name.Contains('<')) { t = t.DeclaringType; }
++            if (t?.Namespace != "SharpProof.Frontend") { continue; }
++            var name = m!.Name;
++            frames.Add(t.Name + "." + name + ":" + frame.GetFileLineNumber());
++            if (frames.Count == 7) { break; }
++        }
++        Log.Add(what + (Op != null ? " {" + Op + "}" : "") + " @ " + string.Join(" < ", frames));
++        Op = null;
++    }
++    internal static void Record(Microsoft.CodeAnalysis.IOperation operation, int mark)
++    {
++        if (!On) { return; }
++        var key = operation.Syntax.SyntaxTree.FilePath + ":" + operation.Syntax.SpanStart + ":" + operation.Syntax.Span.Length;
++        Origins.TryAdd(key, string.Join(" || ", Log.Skip(mark)));
++    }
++}
++
+ internal readonly struct FrontendVariableBinding(ISymbol symbol, IrVarId variable)
+ {
+     public ISymbol Symbol
+diff --git a/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs b/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+index 9a9bf6877..3d1233869 100644
+--- a/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
++++ b/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+@@ -1,3 +1,4 @@
++#pragma warning disable IDE0055, RS0030, IDE0022, IDE0046, IDE0057, IDE0045, CA1305, IDE0011, IDE0021, SPINT001, CA1307, CA1310, IDE0008, IDE0007
+ namespace SharpProof.Frontend;
+ 
+ internal readonly struct TotalBodyValue(IrTerm value, IrBlockId continuation,
+@@ -2173,6 +2174,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext
+     }
+     private TotalBodyValue Approximate(IOperation operation, IrBlockId block, FrontendAbstention reason)
+     {
++        if (AbstainProbe.On) { AbstainProbe.Op = operation.Kind + "/" + operation.Type?.TypeKind + " " + operation.Type?.ToDisplayString() + (operation is IInvocationOperation probeCall ? " call " + probeCall.TargetMethod.ToDisplayString() : "") + " `" + new string(operation.Syntax.ToString().Select(static ch => char.IsWhiteSpace(ch) ? ' ' : ch).Take(70).ToArray()) + "`"; }
+         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+         var target = _context.Temporary(_context.Type(operation.Type));
+         _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
+diff --git a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
+index a13dc5973..abcb0dc1d 100644
+--- a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
++++ b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
+@@ -1,3 +1,4 @@
++#pragma warning disable IDE0055, RS0030, IDE0022, IDE0046, IDE0057, IDE0045, CA1305, IDE0011, SPINT001, CA1307, CA1310, IDE0008, IDE0007, IDE0021
+ using SharpProof.Frontend.Host;
+ 
+ namespace SharpProof.Frontend;
+@@ -618,9 +619,10 @@ internal sealed partial class RoslynTotalProgramLowerer
+         IrVarId? liveReceiver = null;
+         IrVarId? writeBack = null;
+         var copiesReceiver = false;
++        TotalSourceCallSession.LastRefusal = null;
+         if (constructedReceiver == null &&
+             !TryStructReceiver(method, instance, references, out liveReceiver, out writeBack, out copiesReceiver))
+-        { return null; }
++        { AbstainProbe.Note("NULL struct receiver"); TotalSourceCallSession.CallRefusals.TryAdd(TotalSourceCallSession.Key(invocation.Syntax), "struct receiver"); return null; }
+         // An unknown call could change the variable a mutating call is on,
+         // so only an expanded body may write it back.
+         if (_calls == null || opaqueConstructor && references != null ||
+@@ -630,7 +632,7 @@ internal sealed partial class RoslynTotalProgramLowerer
+             (opaqueConstructor || !(_expressions.AllowOpaqueCalls && references == null && writeBack == null &&
+                 _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
+                     constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget))))
+-        { return null; }
++        { AbstainProbe.Note("NULL prepare"); TotalSourceCallSession.CallRefusals.TryAdd(TotalSourceCallSession.Key(invocation.Syntax), _calls == null ? "no session" : opaqueConstructor && references != null ? "opaque constructor with by-ref" : TotalSourceCallSession.LastRefusal ?? "(prepare refused, no reason)"); return null; }
+         var callee = frame!;
+         callee.CopiesReceiver = copiesReceiver;
+         var site = _context.Site(invocation);
+diff --git a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
+index a22ce4adf..64df42939 100644
+--- a/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
++++ b/src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
+@@ -1,3 +1,4 @@
++#pragma warning disable IDE0055, RS0030, IDE0022, IDE0046, IDE0057, IDE0045, CA1305, IDE0011, IDE0021, SPINT001, CA1307, CA1310, IDE0008, IDE0007
+ namespace SharpProof.Frontend;
+ 
+ // Candidate scalar CFG. The bounded region route is separate from the
+@@ -511,9 +512,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
+                 return block;
+             case IFlowCaptureOperation capture:
+                 {
++                    var mark = AbstainProbe.On ? AbstainProbe.Log.Count : 0;
+                     var value = _expressions.LowerReceiverValue(capture.Value, block, 0);
+                     if (!value.Classification.IsExact)
+-                    { _abstentions.Add(new(_context.Site(capture.Value), value.Classification.Abstention)); }
++                    { _abstentions.Add(new(_context.Site(capture.Value), value.Classification.Abstention)); AbstainProbe.Record(capture.Value, mark); }
+                     _context.RecordConcatenationOperands(capture.Id, value.ConcatenationOperands);
+                     _builder.Assign(value.Continuation, _context.Site(operation), _context.Capture(capture.Id, capture.Value.Type), Bridge(value.Value, _context.Factory.GetVariableInfo(_context.Capture(capture.Id, capture.Value.Type)).Type));
+                     return value.Continuation;
+@@ -538,10 +540,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
+     private TotalBodyValue Value(IOperation operation, IrBlockId block)
+     {
+         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
++        var mark = AbstainProbe.On ? AbstainProbe.Log.Count : 0;
+         var value = _expressions.LowerBodyValue(operation, block);
+         if (!value.Classification.IsExact)
+         {
+             _abstentions.Add(new(_context.Site(operation), value.Classification.Abstention));
++            AbstainProbe.Record(operation, mark);
+         }
+         return value;
+     }
+diff --git a/src/SharpProof.Frontend/TotalSourceCallSession.cs b/src/SharpProof.Frontend/TotalSourceCallSession.cs
+index 228e0dc92..d31c1c485 100644
+--- a/src/SharpProof.Frontend/TotalSourceCallSession.cs
++++ b/src/SharpProof.Frontend/TotalSourceCallSession.cs
+@@ -1,3 +1,4 @@
++#pragma warning disable IDE0055, RS0030, IDE0022, IDE0046, IDE0057, IDE0045, CA1305, IDE0011, IDE0021, SPINT001, CA1307, CA1310, IDE0008, IDE0007, IDE0021
+ using Microsoft.CodeAnalysis.CSharp;
+ using Microsoft.CodeAnalysis.CSharp.Syntax;
+ using SharpProof.Frontend.Host;
+@@ -279,6 +280,16 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+     // of that result; an iterator with preconditions is not admitted.
+     // constructorInitializers is set only by a caller that explicitly lowers
+     // instance initializers.
++    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> CallRefusals = new(StringComparer.Ordinal);
++    [ThreadStatic] internal static string? LastRefusal;
++    private static bool Refuse(bool contractOnly, string why)
++    {
++        if (!contractOnly) { LastRefusal = why; }
++        AbstainProbe.Note("REFUSE" + (contractOnly ? "(contract) " : " ") + why);
++        return false;
++    }
++    internal static string Key(SyntaxNode node) => node.SyntaxTree.FilePath + ":" + node.SpanStart + ":" + node.Span.Length;
++
+     internal bool TryPrepare(TotalLoweringContext caller, IMethodSymbol method, IOperation? instance,
+         ImmutableArray<IArgumentOperation> arguments, out TotalLoweringContext? frame, out ControlFlowGraph? graph,
+         bool assigned = false, bool contractOnly = false, bool constructorInitializers = false, ImmutableArray<IOperation> operands = default,
+@@ -292,12 +303,12 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+         // takes them positionally and has no optional or params parameters.
+         if (!operands.IsDefault && (method.MethodKind != MethodKind.UserDefinedOperator || !arguments.IsEmpty || assigned ||
+             operands.Length != method.Parameters.Length || operands.Any(static operand => operand is null)))
+-        { frame = null; graph = null; return false; }
++        { frame = null; graph = null; return Refuse(contractOnly, "L295 operands"); }
+         var argumentCount = operands.IsDefault ? arguments.Length : operands.Length;
+         frame = null;
+         graph = null;
+         if (!Spend(method.Parameters.Length + 1))
+-        { return false; }
++        { return Refuse(contractOnly, "L300 if (!Spend(method.Parameters.Length + 1))"); }
+         // Scalar, reference and opaque specialization belongs to a supported collection
+         // boundary. Other generic source calls retain their existing scalar domain.
+         // Most attempts are rejected before any type is specialized, so the
+@@ -313,6 +324,54 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+         }
+         var valueReturnSpecialization = method.OriginalDefinition.ReturnType is ITypeParameterSymbol &&
+             KnownSourceValue(method.ReturnType) != null;
++
++        string GiantReason()
++        {
++            if (!contractOnly && IsActive(method)) { return "recursive (active)"; }
++            if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor or
++                MethodKind.LocalFunction) && !(method.MethodKind == MethodKind.UserDefinedOperator && !operands.IsDefault)) { return "method kind " + method.MethodKind; }
++            if (assigned != (method.MethodKind == MethodKind.PropertySet)) { return "assigned mismatch"; }
++            if (method.MethodKind == MethodKind.Constructor
++                ? instance != null || !CSharpOperationSemantics.IsDirectObjectConstructor(method, constructorInitializers, cancellationToken) &&
++                    !(contractOnly && method.ContainingType.TypeKind == TypeKind.Class)
++                : method.MethodKind == MethodKind.LocalFunction ? instance != null : method.IsStatic != (instance == null)) { return "constructor shape or static/instance mismatch"; }
++            if (instance != null && (instance.Type?.IsReferenceType != true || !method.ContainingType.IsReferenceType) &&
++                !(CSharpOperationSemantics.IsModeledStruct(method.ContainingType) &&
++                    SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType)))
++            { return "receiver not reference or modeled struct: " + instance.Type?.TypeKind + "/" + method.ContainingType.TypeKind; }
++            if (!exactTarget && (method.IsVirtual || method.IsOverride)) { return "virtual or override, no exact target"; }
++            if (method.IsAbstract) { return "abstract"; }
++            if (method.IsAsync) { return "async"; }
++            if (method.IsExtern) { return "extern"; }
++            if (method.ReducedFrom != null) { return "reduced extension"; }
++            if (method.ReturnsByRef || method.ReturnsByRefReadonly) { return "ref return"; }
++            if (method.PartialDefinitionPart != null || method.PartialImplementationPart != null) { return "partial"; }
++            for (var ordinal = 0; ordinal < method.Parameters.Length; ordinal++)
++            {
++                var parameter = method.Parameters[ordinal];
++                var declared = method.OriginalDefinition.Parameters[ordinal].Type;
++                if (!CSharpOperationSemantics.SharesValueDomain(parameter.Type, declared) &&
++                    (assigned && ordinal == method.Parameters.Length - 1 ||
++                     declared is not IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
++                     (declared is not ITypeParameterSymbol || KnownSourceValue(parameter.Type) == null)))
++                { return "generic parameter not specialized: " + (declared is ITypeParameterSymbol ? "T" : declared.TypeKind.ToString()) + " <- " + parameter.Type.TypeKind; }
++            }
++            if (!CSharpOperationSemantics.SharesValueDomain(method.ReturnType, method.OriginalDefinition.ReturnType) && !valueReturnSpecialization)
++            { return "generic return not specialized"; }
++            foreach (var parameter in method.Parameters)
++            {
++                if (parameter.RefKind != RefKind.None && !(referenceArguments && parameter.RefKind is RefKind.Ref or RefKind.Out))
++                { return "by-ref parameter " + parameter.RefKind + (referenceArguments ? "" : " (arguments not writable locals)"); }
++                if (parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true }) { return "params collection"; }
++                if (!CSharpOperationSemantics.IsValueDomain(parameter.Type))
++                { return "parameter type outside value domain: " + parameter.Type.TypeKind + " " + parameter.Type.Name; }
++            }
++            if (!method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType))
++            { return "return type outside value domain: " + method.ReturnType.TypeKind + " " + method.ReturnType.Name; }
++            if (!SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly)) { return "other assembly"; }
++            if (method.DeclaringSyntaxReferences.Length != 1) { return "declaring syntax count " + method.DeclaringSyntaxReferences.Length; }
++            return "argument count";
++        }
+         if (!contractOnly && IsActive(method) ||
+             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor or
+                 MethodKind.LocalFunction) && !(method.MethodKind == MethodKind.UserDefinedOperator && !operands.IsDefault) ||
+@@ -348,7 +407,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+             !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
+             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
+             method.DeclaringSyntaxReferences.Length != 1 || argumentCount + (assigned ? 1 : 0) != method.Parameters.Length)
+-        { return false; }
++        { return Refuse(contractOnly, GiantReason()); }
+         var ordinals = ImmutableHashSet.CreateBuilder<int>();
+         foreach (var argument in arguments)
+         {
+@@ -360,11 +419,11 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+                 argument.ArgumentKind == ArgumentKind.ParamArray && !parameter.IsParams ||
+                 argument.ArgumentKind == ArgumentKind.DefaultValue &&
+                     (!parameter.HasExplicitDefaultValue || !argument.Value.ConstantValue.HasValue))
+-            { return false; }
++            { return Refuse(contractOnly, "L363 (!parameter.HasExplicitDefaultValue || !argument.Value.Const"); }
+             if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
+                 (parameter.Type is not IArrayTypeSymbol { IsSZArray: true } constructed ||
+                  caller.ConcreteArray(argument.Value) is not { } array || caller.Type(constructed.ElementType) != caller.Type(array.ElementType)))
+-            { return false; }
++            { return Refuse(contractOnly, "L367 caller.ConcreteArray(argument.Value) is not { } array || cal"); }
+ 
+         }
+         var reference = method.DeclaringSyntaxReferences[0];
+@@ -377,7 +436,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+                 AccessorDeclarationSyntax { ExpressionBody: not null } or
+                 ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax or IndexerDeclarationSyntax } or
+                 LocalFunctionStatementSyntax))
+-        { return false; }
++        { return Refuse(contractOnly, "L380 LocalFunctionStatementSyntax))"); }
+         // A local function runs from its arguments alone when it captures
+         // nothing. Called from its owner's own frame, it may also read the
+         // owner's locals and parameters, which it then shares; its graph is
+@@ -396,13 +455,13 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+                 readsOwner = localGraph != null;
+             }
+             if (localGraph == null)
+-            { return false; }
++            { return Refuse(contractOnly, "L399 if (localGraph == null)"); }
+         }
+         var iterator = false;
+         if (_iterators.TryGetValue(method.OriginalDefinition, out iterator))
+         {
+             if (!Spend())
+-            { return false; }
++            { return Refuse(contractOnly, "L405 if (!Spend())"); }
+         }
+         else
+         {
+@@ -410,7 +469,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+                 node is not (LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)))
+             {
+                 if (!Spend())
+-                { return false; }
++                { return Refuse(contractOnly, "L413 if (!Spend())"); }
+                 if (node is YieldStatementSyntax)
+                 { iterator = true; break; }
+             }
+@@ -418,7 +477,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+         }
+         if (contractOnly && !IsActive(method) && !iterator &&
+             !(method.MethodKind == MethodKind.Constructor && !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken)))
+-        { return false; }
++        { return Refuse(contractOnly, "L421 !(method.MethodKind == MethodKind.Constructor && !CSharpOper"); }
+         // A callee declared in the caller's own type runs under the initializer
+         // the caller's frame already answers for: its body is as if written in
+         // the caller, so the root's entry classification, or this check on an
+@@ -428,7 +487,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+         if (!SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType) &&
+                 !HasNoTypeInitialization(method.ContainingType) ||
+             !Spend(method.Parameters.Length * 3 + 1))
+-        { return false; }
++        { return Refuse(contractOnly, !SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType) && !HasNoTypeInitialization(method.ContainingType) ? "L429 callee type initializer not known effect-free: " + method.ContainingType.Name : "L431 budget Spend(params*3+1)"); }
+         // Source operations bind to declaration symbols. Reconcile parameter and
+         // result storage from validated arguments before binding contracts or bodies.
+         frame = caller.CreateFrame(method.OriginalDefinition);
+@@ -438,7 +497,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+         // A constructed symbol supplies exact scalar/reference type arguments even when no
+         // value parameter mentions them. Preserve each declaration's own symbols.
+         if (!Spend(method.TypeArguments.Length))
+-        { frame = null; return false; }
++        { frame = null; return Refuse(contractOnly, "L441 if (!Spend(method.TypeArguments.Length))"); }
+         for (var ordinal = 0; ordinal < method.TypeArguments.Length; ordinal++)
+         {
+             if (KnownSourceValue(method.TypeArguments[ordinal]) is { } scalar)
+@@ -448,7 +507,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+         {
+             frame.SpecializeSourceReferenceType(owner.OriginalDefinition, caller.SpecializeSourceType(owner)!);
+             if (!Spend(owner.TypeArguments.Length + 1))
+-            { frame = null; return false; }
++            { frame = null; return Refuse(contractOnly, "L451 if (!Spend(owner.TypeArguments.Length + 1))"); }
+             for (var ordinal = 0; ordinal < owner.TypeArguments.Length; ordinal++)
+             {
+                 if (KnownSourceValue(owner.TypeArguments[ordinal]) is { } scalar)
+@@ -477,7 +536,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+                     .GetOperation(declaration, cancellationToken)?.DescendantsAndSelf().ToImmutableArray() ?? [];
+             }
+             catch (ArgumentException)
+-            { frame = null; return false; }
++            { frame = null; return Refuse(contractOnly, "L480 catch (ArgumentException)"); }
+         }
+         foreach (var argument in receiverArguments)
+         {
+@@ -530,11 +589,11 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+         if (instance != null || constructorInitializers && method.MethodKind == MethodKind.Constructor)
+         { frame.ModelReceiver(); }
+         if (prepareCallee == null || !prepareCallee(frame))
+-        { frame = null; return false; }
++        { frame = null; return Refuse(contractOnly, "L533 if (prepareCallee == null || !prepareCallee(frame))"); }
+         // An iterator checks its preconditions only once enumerated, so a
+         // call cannot be checked against them.
+         if (iterator && !frame.SourceCallPreconditions.IsEmpty)
+-        { frame = null; return false; }
++        { frame = null; return Refuse(contractOnly, "L537 if (iterator && !frame.SourceCallPreconditions.IsEmpty)"); }
+         if (contractOnly)
+         { return true; }
+         cancellationToken.ThrowIfCancellationRequested();
+@@ -543,7 +602,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
+         try
+         { graph = ControlFlowGraph.Create(declaration, CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree), cancellationToken); }
+         catch (ArgumentException)
+-        { frame = null; return false; }
++        { frame = null; return Refuse(contractOnly, "L546 catch (ArgumentException)"); }
++        if (graph == null) { Refuse(contractOnly, "no control flow graph"); }
+         return graph != null;
+     }
+ 
+diff --git a/tests/SharpProof.Gates/Corpus/BlockerCensus.cs b/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
+index aa3abb40f..45432b911 100644
+--- a/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
++++ b/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
+@@ -1,3 +1,4 @@
++#pragma warning disable IDE0055, RS0030, IDE0022, IDE0046, IDE0057, IDE0045, CA1305, IDE0011, SPINT001, CA1307, CA1310, IDE0008, IDE0007, IDE0021
+ using System.Collections.Immutable;
+ using System.Globalization;
+ using System.Text;
+@@ -30,6 +31,9 @@ internal static class BlockerCensus
+ 
+     // effects: tabulate the purity-relevant effect sites of the bodies that
+     // lower exactly, instead of the constructs that keep bodies from lowering.
++    internal static readonly System.Collections.Concurrent.ConcurrentQueue<string> ProbeDetailsQueue = new();
++    private static class ProbeDetails { internal static void Add(string s) => ProbeDetailsQueue.Enqueue(s); }
++    [ThreadStatic] private static string? ProbeSource;
+     internal static string Run(OpenSourceCorpusDocument document, CancellationToken cancellationToken, bool effects = false)
+     {
+         ArgumentNullException.ThrowIfNull(document);
+@@ -40,6 +44,7 @@ internal static class BlockerCensus
+         var roots = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
+         for (var index = 0; index < sources.Length; index++)
+         {
++            ProbeSource = sources[index];
+             var whole = NativeEffectOracleGate.ExpandToWholeSource(document, sources[index], cancellationToken);
+             foreach (var batch in whole.Methods.Chunk(250))
+             {
+@@ -76,7 +81,8 @@ internal static class BlockerCensus
+                 }
+             }
+         }
+-        return Render(sources, totals, any, sole, effects) + (effects ? "" : RenderRoots(sources, roots));
++        return Render(sources, totals, any, sole, effects) + (effects ? "" : RenderRoots(sources, roots)) +
++            "\n\n# CALLPROBE DETAILS\n" + string.Join("\n", ProbeDetailsQueue.Select(static line => "CP\t" + line)) + "\n";
+     }
+ 
+     // The distinct effect sites that can keep an exactly lowered body from
+@@ -310,7 +316,25 @@ internal static class BlockerCensus
+         {
+             // Every distinct callee behind the one label: the cause is shared,
+             // or the method stands for several.
+-            var causes = callees.Select(callee => CalleeCause(compilation, callee, memo, active, cancellationToken))
++            var causes = sites.OfType<IInvocationOperation>().Select(call =>
++                {
++                    var c = CalleeCause(compilation, call.TargetMethod.OriginalDefinition, memo, active, cancellationToken);
++                    if (c == "(callee lowers exactly; the call is refused)")
++                    {
++                        var key = SharpProof.Frontend.TotalSourceCallSession.Key(call.Syntax);
++                        SharpProof.Frontend.AbstainProbe.Log.Clear();
++                        SharpProof.Frontend.AbstainProbe.Origins.Clear();
++                        SharpProof.Frontend.AbstainProbe.On = true;
++                        try { _ = Analyze(compilation, declaration, cancellationToken); }
++                        finally { SharpProof.Frontend.AbstainProbe.On = false; }
++                        var origin = SharpProof.Frontend.AbstainProbe.Origins.TryGetValue(key, out var o) ? o : "(no origin)";
++                        var rec = SharpProof.Frontend.TotalSourceCallSession.CallRefusals.TryGetValue(key, out var why) ? why : null;
++                        ProbeDetails.Add(ProbeSource + "\t" + OpenSourceCorpusRunner.CorpusMethodId(declaration) + "\t" +
++                            call.TargetMethod.ToDisplayString() + "\t" + labels[0] + "\t" + (rec ?? "-") + "\t" + call.Syntax.ToString().Replace('\n', ' ').Replace('\r', ' ').Replace('\t', ' ')[..Math.Min(160, call.Syntax.ToString().Length)] + "\t" + origin);
++                        c += " :: " + (rec ?? "(no refusal recorded)");
++                    }
++                    return c;
++                })
+                 .Distinct(StringComparer.Ordinal).ToImmutableArray();
+             cause = causes.Length == 1 ? causes[0] : "(several root causes)";
+         }

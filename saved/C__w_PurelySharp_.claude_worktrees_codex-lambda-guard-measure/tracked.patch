@@ -1,0 +1,81 @@
+diff --git a/src/SharpProof.Frontend/AnonymousFunctionCreation.cs b/src/SharpProof.Frontend/AnonymousFunctionCreation.cs
+index dfce3c02c..ae6ae054c 100644
+--- a/src/SharpProof.Frontend/AnonymousFunctionCreation.cs
++++ b/src/SharpProof.Frontend/AnonymousFunctionCreation.cs
+@@ -42,6 +42,7 @@ internal static class AnonymousFunctionCreation
+         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
+         var remaining = MaximumWork;
+         var usesThis = false;
++        var usesStaticLocal = false;
+         if (model.GetOperation(expression, cancellationToken) is not { } function)
+         { return null; }
+         foreach (var operation in function.Descendants())
+@@ -55,6 +56,10 @@ internal static class AnonymousFunctionCreation
+                 operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction, TargetMethod.IsStatic: false } ||
+                 operation is IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction, Method.IsStatic: false })
+             { return null; }
++            if (operation is ILocalFunctionOperation { Symbol.IsStatic: true } or
++                IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction, TargetMethod.IsStatic: true } or
++                IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction, Method.IsStatic: true })
++            { usesStaticLocal = true; }
+             if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+             { usesThis = true; }
+         }
+@@ -85,6 +90,13 @@ internal static class AnonymousFunctionCreation
+         // it would publish that object unseen.
+         if (usesThis && owner.MethodKind == MethodKind.Constructor)
+         { return null; }
++        // A caller can use delegate.Target and reflection to write another
++        // slot in a shared closure frame, even when its source functions only
++        // read that slot. Do not extend admission to such an owner until
++        // unknown calls invalidate captured variables in the owner's IR.
++        if ((usesStaticLocal || primaryDelegateSafe != null) &&
++            HasOwnerClosureStorage(owner, model, ref remaining, cancellationToken))
++        { return null; }
+         if (captured.Count != 0)
+         {
+             var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+@@ -108,6 +120,28 @@ internal static class AnonymousFunctionCreation
+         return usesThis || captured.Count != 0;
+     }
+ 
++    private static bool HasOwnerClosureStorage(IMethodSymbol owner, SemanticModel model, ref int remaining, CancellationToken cancellationToken)
++    {
++        var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
++        if (declaration.SyntaxTree != model.SyntaxTree)
++        { return true; }
++        foreach (var node in declaration.DescendantNodes())
++        {
++            cancellationToken.ThrowIfCancellationRequested();
++            if (--remaining < 0 || node is LocalFunctionStatementSyntax local &&
++                !local.Modifiers.Any(static token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
++            { return true; }
++            if (node is not AnonymousFunctionExpressionSyntax anonymous)
++            { continue; }
++            if (model.AnalyzeDataFlow(anonymous) is not { Succeeded: true } flow ||
++                flow.CapturedInside.Any(capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
++                    capture.ContainingSymbol is IMethodSymbol containing &&
++                    SymbolEqualityComparer.Default.Equals(containing.OriginalDefinition, owner.OriginalDefinition)))
++            { return true; }
++        }
++        return false;
++    }
++
+     // A primary-constructor parameter used in an instance member is stored
+     // on the class receiver, rather than in this method's local frame.
+     private static bool IsPrimaryConstructorCapture(IParameterSymbol parameter, IMethodSymbol owner, IMethodSymbol function,
+diff --git a/src/SharpProof.Frontend/RootParameterClosurePlan.cs b/src/SharpProof.Frontend/RootParameterClosurePlan.cs
+index 21d40c5f9..448b36b4b 100644
+--- a/src/SharpProof.Frontend/RootParameterClosurePlan.cs
++++ b/src/SharpProof.Frontend/RootParameterClosurePlan.cs
+@@ -78,7 +78,9 @@ internal sealed class RootParameterClosurePlan
+         foreach (var operation in anonymous.Body.Descendants())
+         {
+             cancellationToken.ThrowIfCancellationRequested();
+-            if (--remaining < 0 || operation is ILocalFunctionOperation or IInstanceReferenceOperation)
++            if (--remaining < 0 || operation is ILocalFunctionOperation or IInstanceReferenceOperation ||
++                operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction } ||
++                operation is IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction })
+             { return null; }
+             if (operation is IAnonymousFunctionOperation nested)
+             {

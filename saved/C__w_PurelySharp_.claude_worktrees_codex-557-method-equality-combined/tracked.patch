@@ -1,0 +1,422 @@
+diff --git a/src/SharpProof.Frontend.Tests/DelegateEqualityAdmissionTests.cs b/src/SharpProof.Frontend.Tests/DelegateEqualityAdmissionTests.cs
+new file mode 100644
+index 000000000..e7b7b3ab9
+--- /dev/null
++++ b/src/SharpProof.Frontend.Tests/DelegateEqualityAdmissionTests.cs
+@@ -0,0 +1,106 @@
++using Microsoft.CodeAnalysis;
++using Microsoft.CodeAnalysis.CSharp;
++using Microsoft.CodeAnalysis.CSharp.Syntax;
++using Microsoft.CodeAnalysis.FlowAnalysis;
++using Microsoft.CodeAnalysis.Operations;
++using NUnit.Framework;
++using SharpProof.Ir;
++
++namespace SharpProof.Frontend.Test;
++
++[TestFixture]
++public sealed class DelegateEqualityAdmissionTests
++{
++    [TestCase("System.Action left, System.Action right", "left == right", false)]
++    [TestCase("System.Action left, System.Action right", "left != right", false)]
++    [TestCase("System.Delegate left, System.Delegate right", "left == right", false)]
++    [TestCase("System.MulticastDelegate left, System.MulticastDelegate right", "left != right", true)]
++    [TestCase("System.Delegate left, System.Action right", "left != right", true)]
++    [TestCase("object left, System.Action right", "left == right", true)]
++    [TestCase("System.Action left, object right", "left != right", true)]
++    [TestCase("System.Action left", "left == null", true)]
++    [TestCase("System.Action left", "null != left", true)]
++    [TestCase("System.Action left", "left == default(System.Action)", true)]
++    [TestCase("System.Delegate left", "left != null", true)]
++    [TestCase("System.MulticastDelegate left", "left == null", true)]
++    [TestCase("System.Action left, System.Action right", "(object)left == (object)right", true)]
++    [TestCase("object left, object right", "left != right", true)]
++    public void BodyAndClauseRespectBoundEquality(string parameters, string expression, bool exact)
++    {
++        System.ArgumentNullException.ThrowIfNull(parameters);
++        System.ArgumentNullException.ThrowIfNull(expression);
++        using var subject = TypedProgramSubject.Create("bool Target(" + parameters + ") => " + expression + ";");
++        var tree = subject.Compilation.SyntaxTrees.Single();
++        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
++        var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
++        Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality((IBinaryOperation)operation), Is.EqualTo(!exact));
++        var clause = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
++        var body = subject.Lower();
++        Assert.That(clause.Classification.IsExact, Is.EqualTo(exact), "clause: " + clause.Classification.Abstention);
++        Assert.That(body.IsExact, Is.EqualTo(exact), "body: " + body.Classification.Abstention);
++        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(exact), "opaque-call body");
++    }
++
++    [TestCase("System.Delegate")]
++    [TestCase("System.MulticastDelegate")]
++    public void GenericDelegateConstraintsDoNotBecomeIdentityComparisons(string constraint)
++    {
++        System.ArgumentNullException.ThrowIfNull(constraint);
++        using var subject = TypedProgramSubject.Create("bool Target<T>(T left, T right) where T : " + constraint + " => left == right;");
++        var tree = subject.Compilation.SyntaxTrees.Single();
++        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
++        var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
++        Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality((IBinaryOperation)operation), Is.True);
++        var clause = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
++        Assert.That(clause.Classification.IsExact, Is.False);
++        Assert.That(subject.Lower().IsExact, Is.False);
++        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
++    }
++
++    [Test]
++    public void UserDefinedOperatorWithADelegateOperandIsNotDelegateEquality()
++    {
++        const string widget = "public sealed class Widget { public static bool operator ==(Widget a, System.Action b) => false; " +
++            "public static bool operator !=(Widget a, System.Action b) => true; " +
++            "public override bool Equals(object value) => false; public override int GetHashCode() => 0; }";
++        using var subject = TypedProgramSubject.Create("bool Target(Widget left, System.Action right) => left == right;", widget);
++        var tree = subject.Compilation.SyntaxTrees.Single();
++        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static method => method.Identifier.ValueText == "Target");
++        var binary = (IBinaryOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
++        Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality(binary), Is.False);
++    }
++
++    [Test]
++    public void ClassConstrainedGenericEqualityIsBoundAsReferenceIdentity()
++    {
++        using var subject = TypedProgramSubject.Create("bool Target<T>(T left, T right) where T : class => left == right;");
++        var tree = subject.Compilation.SyntaxTrees.Single();
++        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
++        var binary = (IBinaryOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
++        Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality(binary), Is.False);
++    }
++
++    [Test]
++    public void MetadataOperatorWithOneDelegateOperandRemainsAnOpaqueCall()
++    {
++        const string widget = "public sealed class Widget { public static bool operator ==(Widget a, System.Action b) => true; " +
++            "public static bool operator !=(Widget a, System.Action b) => false; " +
++            "public override bool Equals(object value) => false; public override int GetHashCode() => 0; }";
++        var library = CSharpCompilation.Create("WidgetLibrary", [CSharpSyntaxTree.ParseText(widget)], TestMetadataReferences.Platform,
++            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
++        using var image = new MemoryStream();
++        Assert.That(library.Emit(image).Success, Is.True);
++        var tree = CSharpSyntaxTree.ParseText("public static class C { public static bool Target(Widget a, System.Action b) => a == b; }");
++        var compilation = CSharpCompilation.Create("WidgetConsumer", [tree], TestMetadataReferences.Platform.Concat([MetadataReference.CreateFromImage(image.ToArray())]),
++            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
++        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
++        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
++        var model = compilation.GetSemanticModel(tree);
++        var binary = (IBinaryOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
++        Assert.That(binary.OperatorMethod!.DeclaringSyntaxReferences.IsEmpty, Is.True);
++        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!);
++        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, null,
++            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
++        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
++    }
++}
+diff --git a/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs b/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+index ca21254e9..fe56cca87 100644
+--- a/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
++++ b/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+@@ -364,6 +364,10 @@ internal static partial class CSharpOperationSemantics
+             { left = factory.Null(right.Type); }
+             if (right is IrNullTerm && left.Type != right.Type)
+             { right = factory.Null(left.Type); }
++            // Delegate equality compares invocation lists, not object identity.
++            // A comparison with null still tests the delegate reference itself.
++            if (IsUnmodeledDelegateEquality(binary) && left is not IrNullTerm && right is not IrNullTerm)
++            { return Fail(factory, FrontendAbstention.UnsupportedOperationKind); }
+             // `string == string` compares content; operands typed object
+             // compare references.
+             if (!binary.IsLifted && left is not IrNullTerm && right is not IrNullTerm &&
+@@ -391,4 +395,19 @@ internal static partial class CSharpOperationSemantics
+         }
+         return null;
+     }
++
++    internal static bool IsUnmodeledDelegateEquality(IBinaryOperation binary)
++    {
++        binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
++        return binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals &&
++            IsDelegateEqualityOperand(binary.LeftOperand.Type) && IsDelegateEqualityOperand(binary.RightOperand.Type) &&
++            binary.LeftOperand.ConstantValue is not { HasValue: true, Value: null } &&
++            binary.RightOperand.ConstantValue is not { HasValue: true, Value: null };
++    }
++
++    private static bool IsDelegateEqualityOperand(ITypeSymbol? type)
++    {
++        return type?.TypeKind == TypeKind.Delegate ||
++            type?.SpecialType is SpecialType.System_Delegate or SpecialType.System_MulticastDelegate;
++    }
+ }
+diff --git a/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs b/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+index 0ee802410..7f0f0811a 100644
+--- a/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
++++ b/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+@@ -621,6 +621,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext
+             SourceOperator(operation, sourceUnary, [unaryOperator.Operand], block, depth) is { } sourceUnaryCall)
+         { return sourceUnaryCall; }
+         if (depth < 256 && operation is IBinaryOperation { OperatorMethod: { } operatorMethod, IsLifted: false } userOperator &&
++            !CSharpOperationSemantics.IsUnmodeledDelegateEquality(userOperator) &&
+             MetadataOperatorCall(userOperator, operatorMethod, block, depth) is { } operatorCall)
+         { return operatorCall; }
+         var rejected = Reject(operation, depth);
+diff --git a/src/SharpProof.Worker.Tests/DelegateEqualityContractTests.cs b/src/SharpProof.Worker.Tests/DelegateEqualityContractTests.cs
+new file mode 100644
+index 000000000..7ff0cdff9
+--- /dev/null
++++ b/src/SharpProof.Worker.Tests/DelegateEqualityContractTests.cs
+@@ -0,0 +1,62 @@
++using NUnit.Framework;
++using SharpProof.Worker.Protocol;
++
++namespace SharpProof.Worker.Test;
++
++[TestFixture]
++public sealed class DelegateEqualityContractTests
++{
++    [TestCase("Contract.Requires(first == second); Contract.Ensures(object.ReferenceEquals(first, second));")]
++    [TestCase("Contract.Requires(!object.ReferenceEquals(first, second)); Contract.Ensures(first != second);")]
++    public async Task DelegateContractsCannotAssumeReferenceIdentity(string contracts)
++    {
++        System.ArgumentNullException.ThrowIfNull(contracts);
++        var result = await VerifyAsync("System.Action first, System.Action second", contracts + " return 0;", "int");
++        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    [TestCase("value == null")]
++    [TestCase("null == value")]
++    [TestCase("value != null")]
++    [TestCase("null != value")]
++    public async Task DelegateNullComparisonsRemainAvailableInBodiesAndClauses(string expression)
++    {
++        System.ArgumentNullException.ThrowIfNull(expression);
++        var result = await VerifyAsync("System.Action value", "Contract.Ensures(Contract.Result<bool>() == (" + expression + ")); return " + expression + ";", "bool");
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    [Test]
++    public async Task ObjectComparisonsStillUseReferenceIdentity()
++    {
++        var result = await VerifyAsync("object first, object second",
++            "Contract.Ensures(Contract.Result<bool>() == object.ReferenceEquals(first, second)); return first == second;", "bool");
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    [Test]
++    public async Task SourceOperatorWithOneDelegateOperandKeepsItsOwnSemantics()
++    {
++        const string widget = "public sealed class Widget { public static bool operator ==(Widget a, System.Action b) => true; " +
++            "public static bool operator !=(Widget a, System.Action b) => false; " +
++            "public override bool Equals(object value) => false; public override int GetHashCode() => 0; } ";
++        var result = await VerifyAsync("Widget first, System.Action second", "Contract.Ensures(Contract.Result<bool>()); return first == second;", "bool", widget);
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string body, string resultType, string support = "")
++    {
++        System.ArgumentNullException.ThrowIfNull(parameters);
++        System.ArgumentNullException.ThrowIfNull(body);
++        System.ArgumentNullException.ThrowIfNull(resultType);
++        System.ArgumentNullException.ThrowIfNull(support);
++        var source = "using SharpProof.Attributes; " + support + "public static class C { public static " + resultType + " M(" + parameters + ") { " + body + " } }";
++        using var project = new ShadowTestProject(source);
++        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
++        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
++        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
++        var claim = response.Manifest.Claims.Single(static item => item.CallableId.Contains("C.M", StringComparison.Ordinal) &&
++            item.Kind == WorkerClaimKind.Postcondition);
++        return response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
++    }
++}
+diff --git a/src/SharpProof.Worker.Tests/DelegateEqualityRuntimeTests.cs b/src/SharpProof.Worker.Tests/DelegateEqualityRuntimeTests.cs
+new file mode 100644
+index 000000000..0b96bd962
+--- /dev/null
++++ b/src/SharpProof.Worker.Tests/DelegateEqualityRuntimeTests.cs
+@@ -0,0 +1,151 @@
++using System.Runtime.Loader;
++using Microsoft.CodeAnalysis;
++using NUnit.Framework;
++using SharpProof.Worker.Protocol;
++
++namespace SharpProof.Worker.Test;
++
++[TestFixture]
++public sealed class DelegateEqualityRuntimeTests
++{
++    [TestCase("static", "implicit")]
++    [TestCase("static", "explicit-left")]
++    [TestCase("static", "explicit-right")]
++    [TestCase("static", "explicit")]
++    [TestCase("instance", "implicit")]
++    [TestCase("instance", "explicit-left")]
++    [TestCase("instance", "explicit-right")]
++    [TestCase("instance", "explicit")]
++    [TestCase("virtual", "implicit")]
++    [TestCase("virtual", "explicit-left")]
++    [TestCase("virtual", "explicit-right")]
++    [TestCase("virtual", "explicit")]
++    public async Task EqualDelegatesMustNotProveInequality(string kind, string pair)
++    {
++        var source = "using SharpProof.Attributes; " + Subject(kind, pair, includeContract: true);
++        using var project = new ShadowTestProject(source);
++        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
++        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
++        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
++        var claim = response.Manifest.Claims.Single(static item => item.CallableId.Contains("C.M", StringComparison.Ordinal) &&
++            item.Kind == WorkerClaimKind.Postcondition);
++        var result = response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
++        await TestContext.Progress.WriteLineAsync($"Group={kind}, pair={pair}, outcome={result.Outcome}, reason={result.Reason}");
++        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    [TestCase("static", "explicit")]
++    [TestCase("instance", "explicit")]
++    [TestCase("static", "explicit-right")]
++    public async Task EqualDelegatesMustNotProveNotEqual(string kind, string pair)
++    {
++        var source = "using SharpProof.Attributes; " + Subject(kind, pair, includeContract: true, notEqual: true);
++        using var project = new ShadowTestProject(source);
++        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
++        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
++        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
++        var claim = response.Manifest.Claims.Single(static item => item.CallableId.Contains("C.M", StringComparison.Ordinal) &&
++            item.Kind == WorkerClaimKind.Postcondition);
++        var result = response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
++        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    [TestCase("static", "implicit", false)]
++    [TestCase("static", "implicit", true)]
++    [TestCase("static", "explicit-left", false)]
++    [TestCase("static", "explicit-left", true)]
++    [TestCase("static", "explicit-right", false)]
++    [TestCase("static", "explicit-right", true)]
++    [TestCase("static", "explicit", false)]
++    [TestCase("static", "explicit", true)]
++    [TestCase("instance", "implicit", false)]
++    [TestCase("instance", "implicit", true)]
++    [TestCase("instance", "explicit-left", false)]
++    [TestCase("instance", "explicit-left", true)]
++    [TestCase("instance", "explicit-right", false)]
++    [TestCase("instance", "explicit-right", true)]
++    [TestCase("instance", "explicit", false)]
++    [TestCase("instance", "explicit", true)]
++    [TestCase("virtual", "implicit", false)]
++    [TestCase("virtual", "implicit", true)]
++    [TestCase("virtual", "explicit-left", false)]
++    [TestCase("virtual", "explicit-left", true)]
++    [TestCase("virtual", "explicit-right", false)]
++    [TestCase("virtual", "explicit-right", true)]
++    [TestCase("virtual", "explicit", false)]
++    [TestCase("virtual", "explicit", true)]
++    public void SameTargetDelegatesCompareEqual(string kind, string pair, bool release)
++    {
++        var source = Subject(kind, pair, includeContract: false) + " public static class Driver { public static bool Run() => C.M(new R()); }";
++        var compilation = TestCompilation.CreateExact("MethodGroupEqualityOracle", [("Subject.cs", source)]);
++        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug));
++        using var image = new MemoryStream();
++        Assert.That(compilation.Emit(image).Success, Is.True);
++        image.Position = 0;
++        var runtime = new AssemblyLoadContext("MethodGroupEqualityOracle", isCollectible: true);
++        try
++        {
++            var run = runtime.LoadFromStream(image).GetType("Driver")!.GetMethod("Run")!;
++            Assert.That(run.Invoke(null, null), Is.EqualTo(true));
++        }
++        finally { runtime.Unload(); }
++    }
++
++    [TestCase(false)]
++    [TestCase(true)]
++    public void BoundGenericAndMixedComparisonsMatchRuntime(bool release)
++    {
++        const string source = "using System; public static class Subject { " +
++            "public static bool DelegateConstraint<T>(T a, T b) where T : Delegate => a == b; " +
++            "public static bool MulticastConstraint<T>(T a, T b) where T : MulticastDelegate => a == b; " +
++            "public static bool ClassConstraint<T>(T a, T b) where T : class => a == b; " +
++            "public static bool Base(Delegate a, Delegate b) => a == b; " +
++            "public static bool Multicast(MulticastDelegate a, MulticastDelegate b) => a == b; " +
++            "public static bool Mixed(Delegate a, Action b) => a == b; " +
++            "public static bool ObjectLeft(object a, Action b) => a == b; " +
++            "public static bool ObjectRight(Action a, object b) => a == b; " +
++            "public static bool NullLeft(Action a) => null == a; public static bool NullRight(Action a) => a != null; }";
++        var compilation = TestCompilation.CreateExact("DelegateGenericEqualityOracle", [("Subject.cs", source)]);
++        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug));
++        using var image = new MemoryStream();
++        Assert.That(compilation.Emit(image).Success, Is.True);
++        image.Position = 0;
++        var runtime = new AssemblyLoadContext("DelegateGenericEqualityOracle", isCollectible: true);
++        try
++        {
++            var subject = runtime.LoadFromStream(image).GetType("Subject")!;
++            Action first = new(Empty);
++            Action second = new(Empty);
++            Assert.That(object.ReferenceEquals(first, second), Is.False);
++            foreach (var name in new[] { "DelegateConstraint", "MulticastConstraint", "ClassConstraint", "Base", "Multicast", "Mixed", "ObjectLeft", "ObjectRight" })
++            {
++                var method = subject.GetMethod(name)!;
++                if (method.IsGenericMethodDefinition)
++                { method = method.MakeGenericMethod(typeof(Action)); }
++                Assert.That(method.Invoke(null, [first, second]), Is.EqualTo(name is "DelegateConstraint" or "MulticastConstraint" or "Base"), name);
++            }
++            Assert.That(subject.GetMethod("NullLeft")!.Invoke(null, [null]), Is.EqualTo(true));
++            Assert.That(subject.GetMethod("NullRight")!.Invoke(null, [first]), Is.EqualTo(true));
++        }
++        finally { runtime.Unload(); }
++    }
++
++    private static void Empty() { }
++
++    private static string Subject(string kind, string pair, bool includeContract, bool notEqual = false)
++    {
++        var target = kind switch
++        {
++            "static" => "StaticTarget",
++            "instance" => "receiver.Plain",
++            "virtual" => "receiver.Virtual",
++            _ => throw new System.ArgumentOutOfRangeException(nameof(kind))
++        };
++        var left = pair is "explicit" or "explicit-left" ? "new System.Action(" + target + ")" : target;
++        var right = pair is "explicit" or "explicit-right" ? "new System.Action(" + target + ")" : target;
++        return "public class R { public void Plain() { } public virtual void Virtual() { } } " +
++            "public static class C { static void StaticTarget() { } public static bool M(R receiver) { " +
++            (includeContract ? "Contract.Ensures(" + (notEqual ? "" : "!") + "Contract.Result<bool>()); " : "") +
++            "System.Action a = " + left + "; System.Action b = " + right + "; return a " + (notEqual ? "!=" : "==") + " b; } }";
++    }
++}
+diff --git a/src/SharpProof.Worker.Tests/GenericDelegateParameterCallTests.cs b/src/SharpProof.Worker.Tests/GenericDelegateParameterCallTests.cs
+index 649be5e98..17cdf8fec 100644
+--- a/src/SharpProof.Worker.Tests/GenericDelegateParameterCallTests.cs
++++ b/src/SharpProof.Worker.Tests/GenericDelegateParameterCallTests.cs
+@@ -32,7 +32,6 @@ public sealed class GenericDelegateParameterCallTests
+     [TestCase("public static int M(Func<int, bool> f) { Contract.Requires(f != null); Contract.Ensures(Contract.Result<int>() == 1); return H.Probe(f, 0); }")]
+     [TestCase("public static int M(Func<Box, bool> f, Box b) { Contract.Ensures(f != null || Contract.Result<int>() == 0); return H.Probe(f, b); }")]
+     [TestCase("[DoesNotThrow] public static int M(Func<int, int> f) { Contract.Requires(f != null); return H.Guard(f, 1); }")]
+-    [TestCase("public static int M(Func<int, bool> f) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, f); }")]
+     [TestCase("[EnforcePure] public static int M(Func<long, bool> f) { return H.Probe(f, 2L); }")]
+     public async Task InlinedCalleesAreProven(string member)
+     {
+@@ -43,7 +42,6 @@ public sealed class GenericDelegateParameterCallTests
+ 
+     [TestCase("[DoesNotThrow] public static int M(Func<int, int> f) { return H.Guard(f, 1); }")]
+     [TestCase("public static int M(Func<int, bool> f) { Contract.Ensures(Contract.Result<int>() == 1); return H.Probe(f, 0); }")]
+-    [TestCase("public static int M(Func<int, bool> f, Func<int, bool> g) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, g); }")]
+     public async Task InlinedCalleesAreRefuted(string member)
+     {
+         System.ArgumentNullException.ThrowIfNull(member);
+@@ -51,6 +49,17 @@ public sealed class GenericDelegateParameterCallTests
+         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+     }
+ 
++    // Delegate equality compares invocation lists; the frontend cannot yet
++    // derive that value from the references passed into the source callee.
++    [TestCase("public static int M(Func<int, bool> f) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, f); }")]
++    [TestCase("public static int M(Func<int, bool> f, Func<int, bool> g) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, g); }")]
++    public async Task DelegateValueEqualityStaysUnknown(string member)
++    {
++        System.ArgumentNullException.ThrowIfNull(member);
++        var result = await ResultAsync(member);
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
++    }
++
+     // The delegate's target is unknown, so what invoking it does is too.
+     [TestCase("[DoesNotThrow] public static int M(Func<int, int> f) { Contract.Requires(f != null); return H.Call(f, 1); }")]
+     [TestCase("[EnforcePure] public static int M(Func<int, int> f) { Contract.Requires(f != null); return H.Call(f, 1); }")]

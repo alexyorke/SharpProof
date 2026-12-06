@@ -1,0 +1,6 @@
+ M docs/design/method-group-delegates.md
+ M src/SharpProof.Frontend.Tests/ImplicitStaticMethodGroupTests.cs
+ M src/SharpProof.Frontend/CSharpOperationSemantics.Allocations.cs
+ M src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+ M src/SharpProof.Worker.Tests/ImplicitStaticMethodGroupTests.cs
+ M src/SharpProof.Worker.Tests/StaticMethodGroupEmissionTests.cs

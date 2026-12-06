@@ -1,0 +1,20 @@
+diff --git a/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs b/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+index fe56cca87..b003fc889 100644
+--- a/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
++++ b/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+@@ -32,6 +32,15 @@ internal static partial class CSharpOperationSemantics
+     internal static IConversionOperation? ReferenceUpcast(IOperation operation)
+     {
+         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
++        // An implicit variance conversion between delegate types preserves
++        // the delegate reference; it neither invokes nor constructs it.
++        if (operation is IConversionOperation
++            {
++                IsTryCast: false, OperatorMethod: null,
++                Conversion: { IsReference: true, IsImplicit: true },
++                Type.TypeKind: TypeKind.Delegate, Operand.Type.TypeKind: TypeKind.Delegate
++            } variance)
++        { return variance; }
+         return operation is IConversionOperation
+         {
+             IsTryCast: false, OperatorMethod: null,

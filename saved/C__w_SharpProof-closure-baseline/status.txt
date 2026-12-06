@@ -1,0 +1,24 @@
+M  .github/workflows/codeql.yml
+A  docs/design/hashset-collection-expressions.md
+M  eng/lint/README.md
+M  eng/scripts/Test-SharpProofLinks.sh
+M  lychee.toml
+A  src/SharpProof.Frontend.Tests/DelegateEqualityAdmissionTests.cs
+A  src/SharpProof.Frontend.Tests/HashSetCollectionExpressionInitializerTests.cs
+M  src/SharpProof.Frontend/CSharpOperationSemantics.InitializerCollections.cs
+M  src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+M  src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+M  src/SharpProof.Frontend/TypeInitialization.cs
+M  src/SharpProof.Worker.Tests/CollectionInitializerTests.cs
+A  src/SharpProof.Worker.Tests/DelegateEqualityContractTests.cs
+A  src/SharpProof.Worker.Tests/DelegateEqualityRuntimeTests.cs
+M  src/SharpProof.Worker.Tests/GenericDelegateParameterCallTests.cs
+A  src/SharpProof.Worker.Tests/HashSetCollectionExpressionEmissionTests.cs
+ M src/SharpProof.Worker/Vc/PassiveCallableVcBuilder.cs
+M  tests/SharpProof.Gates.Tests/BlockerCensusTests.cs
+M  tests/SharpProof.Gates.Tests/OssAuditDumpReaderTests.cs
+A  tests/SharpProof.Gates.Tests/OssAuditGeneratedInputsTests.cs
+M  tests/SharpProof.Gates/Audit/OssAudit.cs
+M  tests/SharpProof.Gates/Corpus/BlockerCensus.cs
+M  tests/oss-corpus/build/audit-dump.targets
+M  tests/oss-corpus/build/build-project.sh

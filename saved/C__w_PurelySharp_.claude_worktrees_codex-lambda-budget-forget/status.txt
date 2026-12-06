@@ -1,0 +1,25 @@
+ M docs/design/anonymous-function-delegates.md
+ M src/SharpProof.Frontend.Tests/AnonymousPrimaryConstructorTests.cs
+ M src/SharpProof.Frontend.Tests/RootParameterClosurePlanTests.cs
+ M src/SharpProof.Frontend/AnonymousFunctionCreation.cs
+ M src/SharpProof.Frontend/RootParameterClosurePlan.cs
+ M src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+ M src/SharpProof.Frontend/RoslynTotalProgramLowerer.Calls.cs
+ M src/SharpProof.Frontend/RoslynTotalProgramLowerer.ReferenceInputs.cs
+ M src/SharpProof.Frontend/RoslynTotalProgramLowerer.cs
+ M src/SharpProof.Frontend/TotalLoweringContext.cs
+ M src/SharpProof.Frontend/TotalSourceCallSession.cs
+ M src/SharpProof.Worker.Tests/AnonymousFunctionCreationTests.cs
+ M src/SharpProof.Worker.Tests/NativeResourceClosureTests.cs
+ M src/SharpProof.Worker.Tests/ObservedRootClosureCompilerTests.cs
+?? src/SharpProof.Frontend.Tests/AnonymousFunctionCaptureInventoryTests.cs
+?? src/SharpProof.Frontend.Tests/WholeOwnerDataFlowSyntaxProbeTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousFunctionListProvenanceTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousFunctionReflectionReferenceTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousFunctionReflectionTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousFunctionSharedStorageTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousFunctionStringMutationTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousPrimaryStringAliasTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousReferenceStorageTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousStaticLocalStringAliasTests.cs
+?? src/SharpProof.Worker.Tests/AnonymousTransitiveStringAliasTests.cs

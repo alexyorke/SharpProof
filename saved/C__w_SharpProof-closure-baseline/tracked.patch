@@ -1,0 +1,1213 @@
+diff --git a/.github/workflows/codeql.yml b/.github/workflows/codeql.yml
+index 4b7da36cf..ab4cd7fc4 100644
+--- a/.github/workflows/codeql.yml
++++ b/.github/workflows/codeql.yml
+@@ -9,6 +9,8 @@ on:
+   push:
+     branches: [master]
+   pull_request:
++  # Scan the temporary commit when an eligible repository uses a merge queue.
++  merge_group:
+   schedule:
+     - cron: "23 5 * * 1"
+ 
+diff --git a/docs/design/hashset-collection-expressions.md b/docs/design/hashset-collection-expressions.md
+new file mode 100644
+index 000000000..b73ddc6f0
+--- /dev/null
++++ b/docs/design/hashset-collection-expressions.md
+@@ -0,0 +1,15 @@
++# HashSet collection expressions in type initializers
++
++**Status:** narrow implementation and targeted measurement.
++
++The initializer census sampled Semantic Kernel's `Verify` type, which initializes a `HashSet<string>` with a collection expression of string literals. The existing initializer model admits certain traditional framework collection initializers after checking their constructors, keys, and `Add` calls, but does not yet admit this collection-expression form.
++
++The candidate is deliberately narrow: the exact bound framework `HashSet<string>` type, its reviewed parameterless constructor rather than a builder method, a bounded nonempty sequence of string literal elements, and no spread or user conversion. Hashing and equality must satisfy the same framework identity and callback-free restrictions already used for traditional `HashSet` initializers. The resulting set is fresh and mutable; reads of the stored static remain subject to the existing ambient-read rules.
++
++The C# collection-expression rules permit an `EnsureCapacity` instance or extension method during construction. Require an applicable, non-virtual framework instance method so a user extension cannot be selected, and check its effect separately: for a nonnegative bounded capacity on this fresh set it only grows internal storage. The compiler may use the reviewed parameterless or capacity constructor and the framework `Add` operation for these string elements. Emission tests inspect the constructors and calls for debug and release; the [language proposal](https://github.com/dotnet/csharplang/blob/main/proposals/csharp-12.0/collection-expressions.md) and [framework implementation](https://github.com/dotnet/runtime/blob/main/src/libraries/System.Private.CoreLib/src/System/Collections/Generic/HashSet.cs) provide the rules and implementation being checked.
++
++Tests cover user-defined collections and builders, spreads, non-literal elements, user conversions, and type or assembly spoofing. Initializers that observe or mutate ambient state, invoke user code, or can throw remain refused. The per-element classification work is charged to the existing initializer budget.
++
++On the existing Semantic Kernel dump, the same 35,758 method entries produced 17,830 exact entries before the change and 18,809 afterward: 981 gains and two losses. Both runs had zero audit compilation errors. The baseline included the earlier conditional-attribute experiment and the new run used the strict validator. No `netstandard2.0` entry gained or lost exactness, consistent with refusing reference types that lack the reviewed instance capacity method.
++
++Both lost entries are target-framework variants of `OpenAIResponseExtensions.ToChatMessageContent`; they now report an unsupported same-type source call. A separate strict-baseline replay of the three affected OpenAI projects confirmed 24 gains and those same two losses among 1,030 entries, with zero compilation errors. A targeted trace associated the call with `ToChatMessageContentItemCollection`: one abandoned expansion exhausted its work budget, another stopped on unsupported constructs after consuming most of the remaining work, and a later call could not be prepared after the limit was reached. A disposable prototype that also recovers work for other abandoned expansions did not restore exactness; both entries still exhausted their lowering budget. Those losses are not hidden by the net increase.
+diff --git a/eng/lint/README.md b/eng/lint/README.md
+index 88511f2e2..921c1fc88 100644
+--- a/eng/lint/README.md
++++ b/eng/lint/README.md
+@@ -102,6 +102,11 @@ The combined command checks links using `lychee.toml` and saves its detailed rep
+ to `artifacts/lint/links.md`. The `repository` lane retains it with the other lint
+ reports. The script fails on broken links and empty input and exercises
+ missing-file and missing-anchor fixtures on successful runs.
++Same-repository GitHub links to `master` are checked against the checkout by
++the local documentation gate. For external GitHub file and directory links at a
++commit ID or the `main`/`master` refs, lychee checks raw content or the GitHub
++contents API instead of the less reliable HTML pages. Those remaps check that
++the target exists, not its fragment. Other ref forms use their original URLs.
+ One historical Debian license reference is mapped to an archive mirror of the
+ same message, verified by its Message-ID, because the original host times out in
+ CI. The exact URL mapping is recorded in `lychee.toml`; the mirror is checked.
+diff --git a/eng/scripts/Test-SharpProofLinks.sh b/eng/scripts/Test-SharpProofLinks.sh
+index f5be34d00..296b438d5 100644
+--- a/eng/scripts/Test-SharpProofLinks.sh
++++ b/eng/scripts/Test-SharpProofLinks.sh
+@@ -54,3 +54,18 @@ for target in absent.md target.md#absent target.html#absent; do
+     exit 1
+   fi
+ done
++
++# The broad GitHub exclusion previously hid external file and directory links.
++# Verify the remaps and the same-repository exception without a network request.
++cat > "$fixture_root/github.md" << 'EOF'
++[file](https://github.com/example/project/blob/0123456789012345678901234567890123456789/missing.cs#L1)
++[directory](https://github.com/example/project/tree/0123456789012345678901234567890123456789/missing)
++[local](https://github.com/alexyorke/SharpProof/blob/master/README.md)
++EOF
++mapped=$(lychee --config lychee.toml --dump "$fixture_root/github.md")
++printf '%s\n' "$mapped" | grep -Fxq 'https://raw.githubusercontent.com/example/project/0123456789012345678901234567890123456789/missing.cs'
++printf '%s\n' "$mapped" | grep -Fxq 'https://api.github.com/repos/example/project/contents/missing?ref=0123456789012345678901234567890123456789'
++if printf '%s\n' "$mapped" | grep -q 'sharpproof-local\.invalid'; then
++  echo 'Same-repository links must be checked locally, not fetched by lychee.' >&2
++  exit 1
++fi
+diff --git a/lychee.toml b/lychee.toml
+index 8dfb6c3c8..ceb263bf3 100644
+--- a/lychee.toml
++++ b/lychee.toml
+@@ -26,6 +26,14 @@ remap = [
+   '^https://lists\.debian\.org/debian-legal/2004/12/msg00295\.html$ https://www.mail-archive.com/debian-legal@lists.debian.org/msg29045.html',
+   '^http://llvm\.org/?$ https://llvm.org/',
+   '^https://llvm\.org/docs/DeveloperPolicy\.html#legacy$ https://raw.githubusercontent.com/llvm/llvm-project/main/llvm/docs/DeveloperPolicy.md',
++  # These links are checked against the checkout by the documentation gate.
++  # Remap them first so the general GitHub remaps below do not fetch them.
++  '^https://github\.com/alexyorke/SharpProof/(blob|tree)/master/(.*)$ https://sharpproof-local.invalid/$2',
++  # Raw files and the contents API avoid GitHub's flaky HTML blob/tree pages.
++  # The remaps cover immutable commit IDs and the common main/master refs;
++  # other ref forms keep their original URLs. Fragments are not checked here.
++  '^https://github\.com/([^/]+)/([^/]+)/blob/([0-9a-fA-F]{40}|main|master)/([^#?]+)(?:[?#].*)?$ https://raw.githubusercontent.com/$1/$2/$3/$4',
++  '^https://github\.com/([^/]+)/([^/]+)/tree/([0-9a-fA-F]{40}|main|master)/([^#?]+)(?:[?#].*)?$ https://api.github.com/repos/$1/$2/contents/$4?ref=$3',
+ ]
+ 
+ # This normative attestation predicate type is a semantic identifier, not a dereferenceable webpage.
+@@ -34,11 +42,8 @@ exclude = [
+   # An authenticated feed endpoint: it answers 401 without credentials, and
+   # link checks must never receive any.
+   '^https://nuget\.pkg\.github\.com/alexyorke/index\.json$',
+-  # GitHub intermittently answers 503 for blob and tree pages, which made the remote
+-  # link check flaky on every run. Same-repository links are checked against the
+-  # checkout by eng/scripts/Test-SharpProofDocumentation.ps1; other GitHub file and
+-  # tree links are pinned permalinks, and they are not fetched in the link check.
+-  '^https://github\.com/[^/]+/[^/]+/(blob|tree)/',
++  # The local documentation check validates these paths and Markdown anchors.
++  '^https://sharpproof-local\.invalid/',
+ ]
+ 
+ timeout = 30
+diff --git a/src/SharpProof.Frontend.Tests/DelegateEqualityAdmissionTests.cs b/src/SharpProof.Frontend.Tests/DelegateEqualityAdmissionTests.cs
+new file mode 100644
+index 000000000..e7b7b3ab9
+--- /dev/null
++++ b/src/SharpProof.Frontend.Tests/DelegateEqualityAdmissionTests.cs
+@@ -0,0 +1,106 @@
++using Microsoft.CodeAnalysis;
++using Microsoft.CodeAnalysis.CSharp;
++using Microsoft.CodeAnalysis.CSharp.Syntax;
++using Microsoft.CodeAnalysis.FlowAnalysis;
++using Microsoft.CodeAnalysis.Operations;
++using NUnit.Framework;
++using SharpProof.Ir;
++
++namespace SharpProof.Frontend.Test;
++
++[TestFixture]
++public sealed class DelegateEqualityAdmissionTests
++{
++    [TestCase("System.Action left, System.Action right", "left == right", false)]
++    [TestCase("System.Action left, System.Action right", "left != right", false)]
++    [TestCase("System.Delegate left, System.Delegate right", "left == right", false)]
++    [TestCase("System.MulticastDelegate left, System.MulticastDelegate right", "left != right", true)]
++    [TestCase("System.Delegate left, System.Action right", "left != right", true)]
++    [TestCase("object left, System.Action right", "left == right", true)]
++    [TestCase("System.Action left, object right", "left != right", true)]
++    [TestCase("System.Action left", "left == null", true)]
++    [TestCase("System.Action left", "null != left", true)]
++    [TestCase("System.Action left", "left == default(System.Action)", true)]
++    [TestCase("System.Delegate left", "left != null", true)]
++    [TestCase("System.MulticastDelegate left", "left == null", true)]
++    [TestCase("System.Action left, System.Action right", "(object)left == (object)right", true)]
++    [TestCase("object left, object right", "left != right", true)]
++    public void BodyAndClauseRespectBoundEquality(string parameters, string expression, bool exact)
++    {
++        System.ArgumentNullException.ThrowIfNull(parameters);
++        System.ArgumentNullException.ThrowIfNull(expression);
++        using var subject = TypedProgramSubject.Create("bool Target(" + parameters + ") => " + expression + ";");
++        var tree = subject.Compilation.SyntaxTrees.Single();
++        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
++        var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
++        Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality((IBinaryOperation)operation), Is.EqualTo(!exact));
++        var clause = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
++        var body = subject.Lower();
++        Assert.That(clause.Classification.IsExact, Is.EqualTo(exact), "clause: " + clause.Classification.Abstention);
++        Assert.That(body.IsExact, Is.EqualTo(exact), "body: " + body.Classification.Abstention);
++        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(exact), "opaque-call body");
++    }
++
++    [TestCase("System.Delegate")]
++    [TestCase("System.MulticastDelegate")]
++    public void GenericDelegateConstraintsDoNotBecomeIdentityComparisons(string constraint)
++    {
++        System.ArgumentNullException.ThrowIfNull(constraint);
++        using var subject = TypedProgramSubject.Create("bool Target<T>(T left, T right) where T : " + constraint + " => left == right;");
++        var tree = subject.Compilation.SyntaxTrees.Single();
++        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
++        var operation = subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
++        Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality((IBinaryOperation)operation), Is.True);
++        var clause = new RoslynTotalExpressionLowerer(subject.Context).LowerClause(operation);
++        Assert.That(clause.Classification.IsExact, Is.False);
++        Assert.That(subject.Lower().IsExact, Is.False);
++        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
++    }
++
++    [Test]
++    public void UserDefinedOperatorWithADelegateOperandIsNotDelegateEquality()
++    {
++        const string widget = "public sealed class Widget { public static bool operator ==(Widget a, System.Action b) => false; " +
++            "public static bool operator !=(Widget a, System.Action b) => true; " +
++            "public override bool Equals(object value) => false; public override int GetHashCode() => 0; }";
++        using var subject = TypedProgramSubject.Create("bool Target(Widget left, System.Action right) => left == right;", widget);
++        var tree = subject.Compilation.SyntaxTrees.Single();
++        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static method => method.Identifier.ValueText == "Target");
++        var binary = (IBinaryOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax.ExpressionBody!.Expression)!;
++        Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality(binary), Is.False);
++    }
++
++    [Test]
++    public void ClassConstrainedGenericEqualityIsBoundAsReferenceIdentity()
++    {
++        using var subject = TypedProgramSubject.Create("bool Target<T>(T left, T right) where T : class => left == right;");
++        var tree = subject.Compilation.SyntaxTrees.Single();
++        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single().ExpressionBody!.Expression;
++        var binary = (IBinaryOperation)subject.Compilation.GetSemanticModel(tree).GetOperation(syntax)!;
++        Assert.That(CSharpOperationSemantics.IsUnmodeledDelegateEquality(binary), Is.False);
++    }
++
++    [Test]
++    public void MetadataOperatorWithOneDelegateOperandRemainsAnOpaqueCall()
++    {
++        const string widget = "public sealed class Widget { public static bool operator ==(Widget a, System.Action b) => true; " +
++            "public static bool operator !=(Widget a, System.Action b) => false; " +
++            "public override bool Equals(object value) => false; public override int GetHashCode() => 0; }";
++        var library = CSharpCompilation.Create("WidgetLibrary", [CSharpSyntaxTree.ParseText(widget)], TestMetadataReferences.Platform,
++            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
++        using var image = new MemoryStream();
++        Assert.That(library.Emit(image).Success, Is.True);
++        var tree = CSharpSyntaxTree.ParseText("public static class C { public static bool Target(Widget a, System.Action b) => a == b; }");
++        var compilation = CSharpCompilation.Create("WidgetConsumer", [tree], TestMetadataReferences.Platform.Concat([MetadataReference.CreateFromImage(image.ToArray())]),
++            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
++        Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
++        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
++        var model = compilation.GetSemanticModel(tree);
++        var binary = (IBinaryOperation)model.GetOperation(syntax.ExpressionBody!.Expression)!;
++        Assert.That(binary.OperatorMethod!.DeclaringSyntaxReferences.IsEmpty, Is.True);
++        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!);
++        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, null,
++            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
++        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
++    }
++}
+diff --git a/src/SharpProof.Frontend.Tests/HashSetCollectionExpressionInitializerTests.cs b/src/SharpProof.Frontend.Tests/HashSetCollectionExpressionInitializerTests.cs
+new file mode 100644
+index 000000000..e399deaad
+--- /dev/null
++++ b/src/SharpProof.Frontend.Tests/HashSetCollectionExpressionInitializerTests.cs
+@@ -0,0 +1,108 @@
++using Microsoft.CodeAnalysis;
++using Microsoft.CodeAnalysis.CSharp;
++using NUnit.Framework;
++
++namespace SharpProof.Frontend.Test;
++
++[TestFixture]
++public sealed class HashSetCollectionExpressionInitializerTests
++{
++    [TestCase("[\"a\"]")]
++    [TestCase("[\"a\", \"b\", \"a\"]")]
++    public void LiteralFrameworkStringSetIsFresh(string expression)
++    {
++        ArgumentNullException.ThrowIfNull(expression);
++        var source = "public static class Subject { private static readonly System.Collections.Generic.HashSet<string> Values = " + expression + "; }";
++        Assert.That(Classify(source), Is.EqualTo(InitializationEffect.FreshValues));
++    }
++
++    [TestCase("[System.Environment.MachineName]", "")]
++    [TestCase("[.. Other.Values()]", "public static class Other { public static string[] Values() => throw new System.Exception(); }")]
++    [TestCase("[null!]", "")]
++    [TestCase("[Other.Value]", "public static class Other { public const string Value = \"a\"; }")]
++    [TestCase("[new Evil()]", "public readonly struct Evil { public static implicit operator string(Evil value) { throw new System.Exception(); } }")]
++    public void NonliteralOrEffectfulValuesRemainRefused(string expression, string additionalSource)
++    {
++        ArgumentNullException.ThrowIfNull(expression);
++        ArgumentNullException.ThrowIfNull(additionalSource);
++        var source = additionalSource + " public static class Subject { private static readonly System.Collections.Generic.HashSet<string> Values = " + expression + "; }";
++        Assert.That(Classify(source), Is.EqualTo(InitializationEffect.Effectful));
++    }
++
++    [Test]
++    public void UserCollectionConstructorRemainsRefused()
++    {
++        const string source = "public class UserSet : System.Collections.Generic.List<string> { public UserSet() { throw new System.Exception(); } } " +
++            "public static class Subject { private static readonly UserSet Values = [\"a\"]; }";
++        Assert.That(Classify(source), Is.EqualTo(InitializationEffect.Effectful));
++    }
++
++    [Test]
++    public void OtherSetElementTypesRemainRefused()
++    {
++        const string source = "public static class Subject { private static readonly System.Collections.Generic.HashSet<int> Values = [1]; }";
++        Assert.That(Classify(source), Is.EqualTo(InitializationEffect.Effectful));
++    }
++
++    [Test]
++    public void LiteralElementsRespectTheInitializerWorkBudget()
++    {
++        var elements = string.Join(", ", Enumerable.Repeat("\"a\"", 5000));
++        var source = "public static class Subject { private static readonly System.Collections.Generic.HashSet<string> Values = [" + elements + "]; }";
++        Assert.That(Classify(source), Is.EqualTo(InitializationEffect.Effectful));
++    }
++
++    [Test]
++    public void UserCollectionBuilderRemainsRefused()
++    {
++        const string source = """
++            [System.Runtime.CompilerServices.CollectionBuilder(typeof(Builder), nameof(Builder.Create))]
++            public sealed class Bag : System.Collections.Generic.IEnumerable<string>
++            {
++                public System.Collections.Generic.IEnumerator<string> GetEnumerator() => throw new System.Exception();
++                System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
++            }
++            public static class Builder
++            {
++                public static Bag Create(System.ReadOnlySpan<string> values) => throw new System.Exception();
++            }
++            public static class Subject { private static readonly Bag Values = ["a"]; }
++            """;
++        Assert.That(Classify(source), Is.EqualTo(InitializationEffect.Effectful));
++    }
++
++    [Test]
++    public void AliasedFrameworkLookalikeRemainsRefused()
++    {
++        var token = TestContext.CurrentContext.CancellationToken;
++        var fake = CSharpCompilation.Create("Fake", [CSharpSyntaxTree.ParseText("""
++            namespace System.Collections.Generic
++            {
++                public class HashSet<T> : IEnumerable<T>
++                {
++                    public HashSet() { throw new System.Exception(); }
++                    public void Add(T value) { throw new System.Exception(); }
++                    public int EnsureCapacity(int capacity) => throw new System.Exception();
++                    public IEnumerator<T> GetEnumerator() => throw new System.Exception();
++                    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
++                }
++            }
++            """, cancellationToken: token)], TestMetadataReferences.Platform,
++            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
++        var reference = fake.ToMetadataReference(aliases: ["Fake"]);
++        const string source = "extern alias Fake; public static class Subject { " +
++            "private static readonly Fake::System.Collections.Generic.HashSet<string> Values = [\"a\"]; }";
++        Assert.That(Classify(source, reference), Is.EqualTo(InitializationEffect.Effectful));
++    }
++
++    private static InitializationEffect Classify(string source, MetadataReference? extra = null)
++    {
++        var token = TestContext.CurrentContext.CancellationToken;
++        var compilation = CSharpCompilation.Create("initializer", [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
++            extra == null ? TestMetadataReferences.Platform : TestMetadataReferences.Platform.Add(extra),
++            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
++        var errors = compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
++        Assert.That(errors, Is.Empty, string.Join(Environment.NewLine, errors.Select(static diagnostic => diagnostic.ToString())));
++        return TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("Subject")!, token);
++    }
++}
+diff --git a/src/SharpProof.Frontend/CSharpOperationSemantics.InitializerCollections.cs b/src/SharpProof.Frontend/CSharpOperationSemantics.InitializerCollections.cs
+index 86f771df6..a6201013a 100644
+--- a/src/SharpProof.Frontend/CSharpOperationSemantics.InitializerCollections.cs
++++ b/src/SharpProof.Frontend/CSharpOperationSemantics.InitializerCollections.cs
+@@ -61,9 +61,42 @@ internal static partial class CSharpOperationSemantics
+ 
+     private const string ListAdd = "M:System.Collections.Generic.List`1.Add(`0)";
+     private const string HashSetAdd = "M:System.Collections.Generic.HashSet`1.Add(`0)";
++    private const string HashSetEnsureCapacity = "M:System.Collections.Generic.HashSet`1.EnsureCapacity(System.Int32)";
+     private const string DictionaryAdd = "M:System.Collections.Generic.Dictionary`2.Add(`0,`1)";
+     private const string DictionaryIndexer = "P:System.Collections.Generic.Dictionary`2.Item(`0)";
+ 
++    // Collection expressions may call EnsureCapacity, including an extension
++    // method. An applicable framework instance method keeps that call inside
++    // the reviewed set implementation.
++    internal static bool IsCallbackFreeStringSetExpression(ICollectionExpressionOperation collection)
++    {
++        collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
++        if (collection is not
++            {
++                Type: INamedTypeSymbol { TypeArguments.Length: 1 } type,
++                ConstructMethod: { MethodKind: MethodKind.Constructor, Parameters.IsEmpty: true } constructor,
++                Elements.Length: > 0 and <= MaximumInitializerCollectionSize
++            } || type.TypeArguments[0].SpecialType != SpecialType.System_String ||
++            !IsBoundFrameworkType(type, "System.Collections.Generic.HashSet`1", collection.SemanticModel?.Compilation) ||
++            !IsInitializerCollectionMember(constructor) ||
++            constructor.OriginalDefinition.GetDocumentationCommentId() != "M:System.Collections.Generic.HashSet`1.#ctor")
++        { return false; }
++        if (!type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetAdd)) ||
++            !type.GetMembers("EnsureCapacity").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetEnsureCapacity)))
++        { return false; }
++        return collection.Elements.All(static element => element is ILiteralOperation
++        {
++            Type.SpecialType: SpecialType.System_String,
++            ConstantValue: { HasValue: true, Value: string }
++        });
++
++        static bool ReviewedSetMethod(IMethodSymbol method, string id)
++        {
++            return !method.IsStatic && !method.IsVirtual && method.DeclaredAccessibility == Accessibility.Public &&
++                IsInitializerCollectionMember(method) && method.OriginalDefinition.GetDocumentationCommentId() == id;
++        }
++    }
++
+     // A `new` of one of the collections above. values receives the values it
+     // stores other than its keys, which the caller must still admit; keys are
+     // checked here.
+diff --git a/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs b/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+index ca21254e9..fe56cca87 100644
+--- a/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
++++ b/src/SharpProof.Frontend/CSharpOperationSemantics.References.cs
+@@ -364,6 +364,10 @@ internal static partial class CSharpOperationSemantics
+             { left = factory.Null(right.Type); }
+             if (right is IrNullTerm && left.Type != right.Type)
+             { right = factory.Null(left.Type); }
++            // Delegate equality compares invocation lists, not object identity.
++            // A comparison with null still tests the delegate reference itself.
++            if (IsUnmodeledDelegateEquality(binary) && left is not IrNullTerm && right is not IrNullTerm)
++            { return Fail(factory, FrontendAbstention.UnsupportedOperationKind); }
+             // `string == string` compares content; operands typed object
+             // compare references.
+             if (!binary.IsLifted && left is not IrNullTerm && right is not IrNullTerm &&
+@@ -391,4 +395,19 @@ internal static partial class CSharpOperationSemantics
+         }
+         return null;
+     }
++
++    internal static bool IsUnmodeledDelegateEquality(IBinaryOperation binary)
++    {
++        binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
++        return binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals &&
++            IsDelegateEqualityOperand(binary.LeftOperand.Type) && IsDelegateEqualityOperand(binary.RightOperand.Type) &&
++            binary.LeftOperand.ConstantValue is not { HasValue: true, Value: null } &&
++            binary.RightOperand.ConstantValue is not { HasValue: true, Value: null };
++    }
++
++    private static bool IsDelegateEqualityOperand(ITypeSymbol? type)
++    {
++        return type?.TypeKind == TypeKind.Delegate ||
++            type?.SpecialType is SpecialType.System_Delegate or SpecialType.System_MulticastDelegate;
++    }
+ }
+diff --git a/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs b/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+index 07012ee9e..ec302af5b 100644
+--- a/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
++++ b/src/SharpProof.Frontend/RoslynTotalExpressionLowerer.cs
+@@ -607,6 +607,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext
+             SourceOperator(operation, sourceUnary, [unaryOperator.Operand], block, depth) is { } sourceUnaryCall)
+         { return sourceUnaryCall; }
+         if (depth < 256 && operation is IBinaryOperation { OperatorMethod: { } operatorMethod, IsLifted: false } userOperator &&
++            !CSharpOperationSemantics.IsUnmodeledDelegateEquality(userOperator) &&
+             MetadataOperatorCall(userOperator, operatorMethod, block, depth) is { } operatorCall)
+         { return operatorCall; }
+         var rejected = Reject(operation, depth);
+diff --git a/src/SharpProof.Frontend/TypeInitialization.cs b/src/SharpProof.Frontend/TypeInitialization.cs
+index 08805f704..aee87659c 100644
+--- a/src/SharpProof.Frontend/TypeInitialization.cs
++++ b/src/SharpProof.Frontend/TypeInitialization.cs
+@@ -534,6 +534,9 @@ internal static class TypeInitialization
+                     return InitializationEffect.None;
+                 case IArrayCreationOperation array when !immutableValues:
+                     return Array(array, owner, constructor);
++                case ICollectionExpressionOperation collection when !immutableValues &&
++                    CSharpOperationSemantics.IsCallbackFreeStringSetExpression(collection):
++                    return Elements(collection.Elements, owner, constructor);
+                 case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 }, ConstructMethod: null } collection
+                     when !immutableValues && !collection.Elements.IsEmpty && collection.Elements.Length <= MaximumArrayLength:
+                     return Elements(collection.Elements, owner, constructor);
+diff --git a/src/SharpProof.Worker.Tests/CollectionInitializerTests.cs b/src/SharpProof.Worker.Tests/CollectionInitializerTests.cs
+index fed97d261..7ea9bbd1e 100644
+--- a/src/SharpProof.Worker.Tests/CollectionInitializerTests.cs
++++ b/src/SharpProof.Worker.Tests/CollectionInitializerTests.cs
+@@ -28,6 +28,7 @@ public sealed class CollectionInitializerTests
+     [TestCase("private static readonly System.Collections.Concurrent.ConcurrentDictionary<Key, string> Cache = new();")]
+     [TestCase("private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Cache = new(System.StringComparer.OrdinalIgnoreCase);")]
+     [TestCase("private static readonly " + Generic + "HashSet<string> Reserved = new(System.StringComparer.Ordinal) { \"class\", \"end\", \"class\" };")]
++    [TestCase("private static readonly " + Generic + "HashSet<string> Reserved = [\"class\", \"end\", \"class\"];")]
+     [TestCase("private static readonly " + Generic + "HashSet<string> Reserved = new(8, System.StringComparer.OrdinalIgnoreCase) { \"Class\", \"class\" };")]
+     [TestCase("private static readonly " + Generic + "Dictionary<long, string> Ordinals = new() { { 1, \"first\" }, { 2, \"second\" }, { 12, \"twelfth\" } };")]
+     [TestCase("private static readonly " + Generic + "Dictionary<char, string> Suffixes = new " + Generic + "Dictionary<char, string> { { 'a', \"first\" }, { 'e', \"second\" } };")]
+@@ -75,6 +76,9 @@ public sealed class CollectionInitializerTests
+     [TestCase("private static readonly " + Generic + "HashSet<string> Names = new(System.StringComparer.InvariantCultureIgnoreCase);")]
+     [TestCase("private static readonly " + Generic + "Dictionary<Key, int> Map = new() { { new Key(), 1 } };")]
+     [TestCase("private static readonly " + Generic + "HashSet<Key> Seen = new() { new Key() };")]
++    [TestCase("private static readonly " + Generic + "HashSet<Key> Seen = [new Key()];")]
++    [TestCase("private static readonly " + Generic + "HashSet<string> Names = [Name()]; private static string Name() => System.Environment.MachineName;")]
++    [TestCase("private static readonly " + Generic + "HashSet<string> Names = [.. new[] { \"a\" }];")]
+     [TestCase("private static readonly " + Generic + "Dictionary<double, int> Map = new() { { 0.5, 1 } };")]
+     [TestCase("private static readonly " + Generic + "Dictionary<int, int> Map = new() { { 1, 2 }, { 1, 3 } };")]
+     [TestCase("private static readonly " + Generic + "Dictionary<string, int> Map = new(System.StringComparer.OrdinalIgnoreCase) { { \"a\", 1 }, { \"A\", 2 } };")]
+@@ -104,12 +108,14 @@ public sealed class CollectionInitializerTests
+     // known: a read of it is a read of state other code can change.
+     [TestCase("public static int Target(int x) { return Items.Count + x; }")]
+     [TestCase("public static bool Target(long x) { return Ordinals.ContainsKey(x); }")]
++    [TestCase("public static bool Target(int x) { return Reserved.Contains(\"class\"); }")]
+     [TestCase("public static void Target(int x) { Items.Add(x); }")]
+     public async Task ReadsOfTheCollectionsAreNotProven(string body)
+     {
+         System.ArgumentNullException.ThrowIfNull(body);
+         var purity = await VerifyAsync("private static readonly " + Generic + "List<int> Items = new(); " +
+-            "private static readonly " + Generic + "Dictionary<long, string> Ordinals = new() { { 1, \"first\" } };",
++            "private static readonly " + Generic + "Dictionary<long, string> Ordinals = new() { { 1, \"first\" } }; " +
++            "private static readonly " + Generic + "HashSet<string> Reserved = [\"class\", \"end\"];",
+             "[EnforcePure]", NativeEffectSiteVerifier.VerifyPurityAsync, body);
+         Assert.That(purity.Outcome, Is.Not.TypeOf<ProvenOutcome>());
+     }
+diff --git a/src/SharpProof.Worker.Tests/DelegateEqualityContractTests.cs b/src/SharpProof.Worker.Tests/DelegateEqualityContractTests.cs
+new file mode 100644
+index 000000000..7ff0cdff9
+--- /dev/null
++++ b/src/SharpProof.Worker.Tests/DelegateEqualityContractTests.cs
+@@ -0,0 +1,62 @@
++using NUnit.Framework;
++using SharpProof.Worker.Protocol;
++
++namespace SharpProof.Worker.Test;
++
++[TestFixture]
++public sealed class DelegateEqualityContractTests
++{
++    [TestCase("Contract.Requires(first == second); Contract.Ensures(object.ReferenceEquals(first, second));")]
++    [TestCase("Contract.Requires(!object.ReferenceEquals(first, second)); Contract.Ensures(first != second);")]
++    public async Task DelegateContractsCannotAssumeReferenceIdentity(string contracts)
++    {
++        System.ArgumentNullException.ThrowIfNull(contracts);
++        var result = await VerifyAsync("System.Action first, System.Action second", contracts + " return 0;", "int");
++        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    [TestCase("value == null")]
++    [TestCase("null == value")]
++    [TestCase("value != null")]
++    [TestCase("null != value")]
++    public async Task DelegateNullComparisonsRemainAvailableInBodiesAndClauses(string expression)
++    {
++        System.ArgumentNullException.ThrowIfNull(expression);
++        var result = await VerifyAsync("System.Action value", "Contract.Ensures(Contract.Result<bool>() == (" + expression + ")); return " + expression + ";", "bool");
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    [Test]
++    public async Task ObjectComparisonsStillUseReferenceIdentity()
++    {
++        var result = await VerifyAsync("object first, object second",
++            "Contract.Ensures(Contract.Result<bool>() == object.ReferenceEquals(first, second)); return first == second;", "bool");
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    [Test]
++    public async Task SourceOperatorWithOneDelegateOperandKeepsItsOwnSemantics()
++    {
++        const string widget = "public sealed class Widget { public static bool operator ==(Widget a, System.Action b) => true; " +
++            "public static bool operator !=(Widget a, System.Action b) => false; " +
++            "public override bool Equals(object value) => false; public override int GetHashCode() => 0; } ";
++        var result = await VerifyAsync("Widget first, System.Action second", "Contract.Ensures(Contract.Result<bool>()); return first == second;", "bool", widget);
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string body, string resultType, string support = "")
++    {
++        System.ArgumentNullException.ThrowIfNull(parameters);
++        System.ArgumentNullException.ThrowIfNull(body);
++        System.ArgumentNullException.ThrowIfNull(resultType);
++        System.ArgumentNullException.ThrowIfNull(support);
++        var source = "using SharpProof.Attributes; " + support + "public static class C { public static " + resultType + " M(" + parameters + ") { " + body + " } }";
++        using var project = new ShadowTestProject(source);
++        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
++        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
++        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
++        var claim = response.Manifest.Claims.Single(static item => item.CallableId.Contains("C.M", StringComparison.Ordinal) &&
++            item.Kind == WorkerClaimKind.Postcondition);
++        return response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
++    }
++}
+diff --git a/src/SharpProof.Worker.Tests/DelegateEqualityRuntimeTests.cs b/src/SharpProof.Worker.Tests/DelegateEqualityRuntimeTests.cs
+new file mode 100644
+index 000000000..0b96bd962
+--- /dev/null
++++ b/src/SharpProof.Worker.Tests/DelegateEqualityRuntimeTests.cs
+@@ -0,0 +1,151 @@
++using System.Runtime.Loader;
++using Microsoft.CodeAnalysis;
++using NUnit.Framework;
++using SharpProof.Worker.Protocol;
++
++namespace SharpProof.Worker.Test;
++
++[TestFixture]
++public sealed class DelegateEqualityRuntimeTests
++{
++    [TestCase("static", "implicit")]
++    [TestCase("static", "explicit-left")]
++    [TestCase("static", "explicit-right")]
++    [TestCase("static", "explicit")]
++    [TestCase("instance", "implicit")]
++    [TestCase("instance", "explicit-left")]
++    [TestCase("instance", "explicit-right")]
++    [TestCase("instance", "explicit")]
++    [TestCase("virtual", "implicit")]
++    [TestCase("virtual", "explicit-left")]
++    [TestCase("virtual", "explicit-right")]
++    [TestCase("virtual", "explicit")]
++    public async Task EqualDelegatesMustNotProveInequality(string kind, string pair)
++    {
++        var source = "using SharpProof.Attributes; " + Subject(kind, pair, includeContract: true);
++        using var project = new ShadowTestProject(source);
++        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
++        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
++        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
++        var claim = response.Manifest.Claims.Single(static item => item.CallableId.Contains("C.M", StringComparison.Ordinal) &&
++            item.Kind == WorkerClaimKind.Postcondition);
++        var result = response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
++        await TestContext.Progress.WriteLineAsync($"Group={kind}, pair={pair}, outcome={result.Outcome}, reason={result.Reason}");
++        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    [TestCase("static", "explicit")]
++    [TestCase("instance", "explicit")]
++    [TestCase("static", "explicit-right")]
++    public async Task EqualDelegatesMustNotProveNotEqual(string kind, string pair)
++    {
++        var source = "using SharpProof.Attributes; " + Subject(kind, pair, includeContract: true, notEqual: true);
++        using var project = new ShadowTestProject(source);
++        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
++        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
++        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
++        var claim = response.Manifest.Claims.Single(static item => item.CallableId.Contains("C.M", StringComparison.Ordinal) &&
++            item.Kind == WorkerClaimKind.Postcondition);
++        var result = response.ClaimResults.Single(item => item.ClaimId == claim.ClaimId);
++        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
++    }
++
++    [TestCase("static", "implicit", false)]
++    [TestCase("static", "implicit", true)]
++    [TestCase("static", "explicit-left", false)]
++    [TestCase("static", "explicit-left", true)]
++    [TestCase("static", "explicit-right", false)]
++    [TestCase("static", "explicit-right", true)]
++    [TestCase("static", "explicit", false)]
++    [TestCase("static", "explicit", true)]
++    [TestCase("instance", "implicit", false)]
++    [TestCase("instance", "implicit", true)]
++    [TestCase("instance", "explicit-left", false)]
++    [TestCase("instance", "explicit-left", true)]
++    [TestCase("instance", "explicit-right", false)]
++    [TestCase("instance", "explicit-right", true)]
++    [TestCase("instance", "explicit", false)]
++    [TestCase("instance", "explicit", true)]
++    [TestCase("virtual", "implicit", false)]
++    [TestCase("virtual", "implicit", true)]
++    [TestCase("virtual", "explicit-left", false)]
++    [TestCase("virtual", "explicit-left", true)]
++    [TestCase("virtual", "explicit-right", false)]
++    [TestCase("virtual", "explicit-right", true)]
++    [TestCase("virtual", "explicit", false)]
++    [TestCase("virtual", "explicit", true)]
++    public void SameTargetDelegatesCompareEqual(string kind, string pair, bool release)
++    {
++        var source = Subject(kind, pair, includeContract: false) + " public static class Driver { public static bool Run() => C.M(new R()); }";
++        var compilation = TestCompilation.CreateExact("MethodGroupEqualityOracle", [("Subject.cs", source)]);
++        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug));
++        using var image = new MemoryStream();
++        Assert.That(compilation.Emit(image).Success, Is.True);
++        image.Position = 0;
++        var runtime = new AssemblyLoadContext("MethodGroupEqualityOracle", isCollectible: true);
++        try
++        {
++            var run = runtime.LoadFromStream(image).GetType("Driver")!.GetMethod("Run")!;
++            Assert.That(run.Invoke(null, null), Is.EqualTo(true));
++        }
++        finally { runtime.Unload(); }
++    }
++
++    [TestCase(false)]
++    [TestCase(true)]
++    public void BoundGenericAndMixedComparisonsMatchRuntime(bool release)
++    {
++        const string source = "using System; public static class Subject { " +
++            "public static bool DelegateConstraint<T>(T a, T b) where T : Delegate => a == b; " +
++            "public static bool MulticastConstraint<T>(T a, T b) where T : MulticastDelegate => a == b; " +
++            "public static bool ClassConstraint<T>(T a, T b) where T : class => a == b; " +
++            "public static bool Base(Delegate a, Delegate b) => a == b; " +
++            "public static bool Multicast(MulticastDelegate a, MulticastDelegate b) => a == b; " +
++            "public static bool Mixed(Delegate a, Action b) => a == b; " +
++            "public static bool ObjectLeft(object a, Action b) => a == b; " +
++            "public static bool ObjectRight(Action a, object b) => a == b; " +
++            "public static bool NullLeft(Action a) => null == a; public static bool NullRight(Action a) => a != null; }";
++        var compilation = TestCompilation.CreateExact("DelegateGenericEqualityOracle", [("Subject.cs", source)]);
++        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug));
++        using var image = new MemoryStream();
++        Assert.That(compilation.Emit(image).Success, Is.True);
++        image.Position = 0;
++        var runtime = new AssemblyLoadContext("DelegateGenericEqualityOracle", isCollectible: true);
++        try
++        {
++            var subject = runtime.LoadFromStream(image).GetType("Subject")!;
++            Action first = new(Empty);
++            Action second = new(Empty);
++            Assert.That(object.ReferenceEquals(first, second), Is.False);
++            foreach (var name in new[] { "DelegateConstraint", "MulticastConstraint", "ClassConstraint", "Base", "Multicast", "Mixed", "ObjectLeft", "ObjectRight" })
++            {
++                var method = subject.GetMethod(name)!;
++                if (method.IsGenericMethodDefinition)
++                { method = method.MakeGenericMethod(typeof(Action)); }
++                Assert.That(method.Invoke(null, [first, second]), Is.EqualTo(name is "DelegateConstraint" or "MulticastConstraint" or "Base"), name);
++            }
++            Assert.That(subject.GetMethod("NullLeft")!.Invoke(null, [null]), Is.EqualTo(true));
++            Assert.That(subject.GetMethod("NullRight")!.Invoke(null, [first]), Is.EqualTo(true));
++        }
++        finally { runtime.Unload(); }
++    }
++
++    private static void Empty() { }
++
++    private static string Subject(string kind, string pair, bool includeContract, bool notEqual = false)
++    {
++        var target = kind switch
++        {
++            "static" => "StaticTarget",
++            "instance" => "receiver.Plain",
++            "virtual" => "receiver.Virtual",
++            _ => throw new System.ArgumentOutOfRangeException(nameof(kind))
++        };
++        var left = pair is "explicit" or "explicit-left" ? "new System.Action(" + target + ")" : target;
++        var right = pair is "explicit" or "explicit-right" ? "new System.Action(" + target + ")" : target;
++        return "public class R { public void Plain() { } public virtual void Virtual() { } } " +
++            "public static class C { static void StaticTarget() { } public static bool M(R receiver) { " +
++            (includeContract ? "Contract.Ensures(" + (notEqual ? "" : "!") + "Contract.Result<bool>()); " : "") +
++            "System.Action a = " + left + "; System.Action b = " + right + "; return a " + (notEqual ? "!=" : "==") + " b; } }";
++    }
++}
+diff --git a/src/SharpProof.Worker.Tests/GenericDelegateParameterCallTests.cs b/src/SharpProof.Worker.Tests/GenericDelegateParameterCallTests.cs
+index 649be5e98..17cdf8fec 100644
+--- a/src/SharpProof.Worker.Tests/GenericDelegateParameterCallTests.cs
++++ b/src/SharpProof.Worker.Tests/GenericDelegateParameterCallTests.cs
+@@ -32,7 +32,6 @@ public sealed class GenericDelegateParameterCallTests
+     [TestCase("public static int M(Func<int, bool> f) { Contract.Requires(f != null); Contract.Ensures(Contract.Result<int>() == 1); return H.Probe(f, 0); }")]
+     [TestCase("public static int M(Func<Box, bool> f, Box b) { Contract.Ensures(f != null || Contract.Result<int>() == 0); return H.Probe(f, b); }")]
+     [TestCase("[DoesNotThrow] public static int M(Func<int, int> f) { Contract.Requires(f != null); return H.Guard(f, 1); }")]
+-    [TestCase("public static int M(Func<int, bool> f) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, f); }")]
+     [TestCase("[EnforcePure] public static int M(Func<long, bool> f) { return H.Probe(f, 2L); }")]
+     public async Task InlinedCalleesAreProven(string member)
+     {
+@@ -43,7 +42,6 @@ public sealed class GenericDelegateParameterCallTests
+ 
+     [TestCase("[DoesNotThrow] public static int M(Func<int, int> f) { return H.Guard(f, 1); }")]
+     [TestCase("public static int M(Func<int, bool> f) { Contract.Ensures(Contract.Result<int>() == 1); return H.Probe(f, 0); }")]
+-    [TestCase("public static int M(Func<int, bool> f, Func<int, bool> g) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, g); }")]
+     public async Task InlinedCalleesAreRefuted(string member)
+     {
+         System.ArgumentNullException.ThrowIfNull(member);
+@@ -51,6 +49,17 @@ public sealed class GenericDelegateParameterCallTests
+         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+     }
+ 
++    // Delegate equality compares invocation lists; the frontend cannot yet
++    // derive that value from the references passed into the source callee.
++    [TestCase("public static int M(Func<int, bool> f) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, f); }")]
++    [TestCase("public static int M(Func<int, bool> f, Func<int, bool> g) { Contract.Ensures(Contract.Result<int>() == 1); return H.Either(f, g); }")]
++    public async Task DelegateValueEqualityStaysUnknown(string member)
++    {
++        System.ArgumentNullException.ThrowIfNull(member);
++        var result = await ResultAsync(member);
++        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
++    }
++
+     // The delegate's target is unknown, so what invoking it does is too.
+     [TestCase("[DoesNotThrow] public static int M(Func<int, int> f) { Contract.Requires(f != null); return H.Call(f, 1); }")]
+     [TestCase("[EnforcePure] public static int M(Func<int, int> f) { Contract.Requires(f != null); return H.Call(f, 1); }")]
+diff --git a/src/SharpProof.Worker.Tests/HashSetCollectionExpressionEmissionTests.cs b/src/SharpProof.Worker.Tests/HashSetCollectionExpressionEmissionTests.cs
+new file mode 100644
+index 000000000..163f1ca06
+--- /dev/null
++++ b/src/SharpProof.Worker.Tests/HashSetCollectionExpressionEmissionTests.cs
+@@ -0,0 +1,75 @@
++using System.Reflection;
++using System.Reflection.Emit;
++using System.Runtime.Loader;
++using Microsoft.CodeAnalysis;
++using NUnit.Framework;
++
++namespace SharpProof.Worker.Test;
++
++[TestFixture]
++public sealed class HashSetCollectionExpressionEmissionTests
++{
++    private static readonly string[] Expected = ["a", "b"];
++    private static readonly Dictionary<short, OpCode> Codes = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
++        .Where(static field => field.FieldType == typeof(OpCode))
++        .Select(static field => (OpCode)field.GetValue(null)!)
++        .GroupBy(static code => code.Value)
++        .ToDictionary(static group => group.Key, static group => group.First());
++
++    [TestCase(false)]
++    [TestCase(true)]
++    public void StringLiteralCollectionUsesOnlyReviewedOperations(bool release)
++    {
++        const string source = "public static class Extensions { " +
++            "public static int EnsureCapacity(this System.Collections.Generic.HashSet<string> value, int count) => throw new System.Exception(); " +
++            "public static void Add(this System.Collections.Generic.HashSet<string> value, string item) => throw new System.Exception(); } " +
++            "public static class Subject { public static System.Collections.Generic.HashSet<string> Make() => [\"a\", \"b\", \"a\"]; }";
++        var compilation = TestCompilation.CreateExact("HashSetCollectionEmission", [("Subject.cs", source)]);
++        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(release ? OptimizationLevel.Release : OptimizationLevel.Debug));
++        using var image = new MemoryStream();
++        Assert.That(compilation.Emit(image).Success, Is.True);
++        image.Position = 0;
++        var runtime = new AssemblyLoadContext("HashSetCollectionEmission", isCollectible: true);
++        try
++        {
++            var method = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Make")!;
++            var calls = CalledMethods(method);
++            Assert.That(calls.Count(static call => call.Name == ".ctor"), Is.EqualTo(1));
++            Assert.That(calls.Count(static call => call.Name == "Add"), Is.EqualTo(3));
++            Assert.That(calls.All(static call => call.DeclaringType == typeof(HashSet<string>) &&
++                (call.Name == ".ctor" && (call.GetParameters().Length == 0 ||
++                    call.GetParameters().Length == 1 && call.GetParameters()[0].ParameterType == typeof(int)) ||
++                 call.Name == "Add" && call.GetParameters().Length == 1 && call.GetParameters()[0].ParameterType == typeof(string))), Is.True,
++                string.Join("; ", calls.Select(static call => call.ToString())));
++            var set = (HashSet<string>)method.Invoke(null, null)!;
++            Assert.That(set, Is.EquivalentTo(Expected));
++        }
++        finally { runtime.Unload(); }
++    }
++
++    private static List<MethodBase> CalledMethods(MethodInfo method)
++    {
++        var bytes = method.GetMethodBody()!.GetILAsByteArray()!;
++        var calls = new List<MethodBase>();
++        for (var offset = 0; offset < bytes.Length;)
++        {
++            var first = bytes[offset++];
++            var value = first == 0xfe ? unchecked((short)(0xfe00 | bytes[offset++])) : first;
++            var code = Codes[value];
++            if (code.OperandType == OperandType.InlineMethod)
++            { calls.Add(method.Module.ResolveMethod(BitConverter.ToInt32(bytes, offset))!); }
++            offset += code.OperandType switch
++            {
++                OperandType.InlineNone => 0,
++                OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
++                OperandType.InlineVar => 2,
++                OperandType.InlineI or OperandType.InlineBrTarget or OperandType.InlineField or OperandType.InlineMethod or
++                    OperandType.InlineSig or OperandType.InlineString or OperandType.InlineTok or OperandType.InlineType or OperandType.ShortInlineR => 4,
++                OperandType.InlineI8 or OperandType.InlineR => 8,
++                OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(bytes, offset),
++                _ => throw new InvalidOperationException("Unexpected IL operand type.")
++            };
++        }
++        return calls;
++    }
++}
+diff --git a/src/SharpProof.Worker/Vc/PassiveCallableVcBuilder.cs b/src/SharpProof.Worker/Vc/PassiveCallableVcBuilder.cs
+index 7d765222d..e289f4518 100644
+--- a/src/SharpProof.Worker/Vc/PassiveCallableVcBuilder.cs
++++ b/src/SharpProof.Worker/Vc/PassiveCallableVcBuilder.cs
+@@ -211,6 +211,8 @@ internal sealed class PassiveCallableVcBuilder
+             _candidate.Requires.Any(clause => !Term(clause.Value, entryFields: true) || !Term(clause.Safe, entryFields: true)) ||
+             _candidate.Ensures.Any(clause => !Term(clause.Value) || !Term(clause.Safe)))
+         { return null; }
++        if (HasStringObservationAfterWrite(program, order))
++        { return null; }
+         var instructions = 0;
+         foreach (var blockId in order)
+         {
+@@ -917,6 +919,70 @@ internal sealed class PassiveCallableVcBuilder
+                             binary.Left is not IrNullTerm && binary.Right is not IrNullTerm);
+         });
+     }
++    // String observations are timeless in the current encoding. A callback
++    // can mutate an aliased string, including one it receives indirectly.
++    // Retain pre-write observations, but decline proofs that observe string
++    // contents after a possible write until those observations carry heap state.
++    private bool HasStringObservationAfterWrite(IrProgram program, ImmutableArray<IrBlockId> order)
++    {
++        var written = new HashSet<IrBlockId>();
++        var anyWrite = false;
++        foreach (var blockId in order)
++        {
++            Spend();
++            var dirty = written.Contains(blockId);
++            var block = program.GetBlock(blockId);
++            foreach (var instruction in block.Instructions)
++            {
++                Spend();
++                if (dirty && IrInstructionFacts.ReadTerms(instruction).Any(HasStringObservation))
++                { return true; }
++                var mayWrite = instruction is IrWriteInstruction { Region: not IrWriteRegion.Local } write &&
++                    !IsFieldStoreOnKnownClass(write) ||
++                    instruction is IrCallInstruction call &&
++                    (IrOpaqueCallSite.Effects(_factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0 ||
++                    instruction is IrHavocInstruction { Origin: IrHavocOrigin.Approximation, HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
++                    instruction is IrHavocInstruction effect &&
++                    _factory.GetOperationInfo(effect.Operation).Description is { } description &&
++                    _factory.GetString(description).StartsWith("opaque-call:", StringComparison.Ordinal) &&
++                    (IrOpaqueCallSite.Effects(_factory, effect.Operation) & IrOpaqueCallEffects.Writes) != 0;
++                if (mayWrite)
++                { dirty = true; anyWrite = true; }
++            }
++            if (dirty)
++            {
++                var successors = IrInstructionFacts.TryGetSuccessors(block.Terminator).GetValueOrDefault();
++                if (successors.First is { } first)
++                { written.Add(first); }
++                if (successors.Second is { } second)
++                { written.Add(second); }
++            }
++        }
++        return anyWrite && _candidate.Ensures.Any(clause => HasStringObservation(clause.Value) || HasStringObservation(clause.Safe));
++    }
++
++    // A certified nominal class other than object cannot be System.String.
++    // Only an explicit field store has a single known target; unknown writes
++    // and stores through an erased receiver remain potentially mutating.
++    private bool IsFieldStoreOnKnownClass(IrWriteInstruction write)
++    {
++        return write.IsFieldStore && write.Target is IrCastTerm cast &&
++            _factory.TryGetClosedClassReferenceBase(cast.Operand.Type, out _);
++    }
++    private bool HasStringObservation(IrTerm root)
++    {
++        return IrTraversal.Any(root, child =>
++        {
++            Spend();
++            return child switch
++            {
++                IrBinaryTerm { Operator: IrBinaryOperator.StringEquals or IrBinaryOperator.StringConcat } => true,
++                IrLengthTerm length => length.Value.Type == _factory.StringType,
++                IrSequenceAccessTerm access => access.Sequence.Type == _factory.StringType,
++                _ => false
++            };
++        });
++    }
+     private bool HasStringConcat(IrTerm? root)
+     {
+         Spend();
+diff --git a/tests/SharpProof.Gates.Tests/BlockerCensusTests.cs b/tests/SharpProof.Gates.Tests/BlockerCensusTests.cs
+index 934652638..580ba6ebf 100644
+--- a/tests/SharpProof.Gates.Tests/BlockerCensusTests.cs
++++ b/tests/SharpProof.Gates.Tests/BlockerCensusTests.cs
+@@ -100,6 +100,27 @@ public sealed class BlockerCensusTests
+         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+     }
+ 
++    [Test]
++    public void ForeachImplicitConversionIsNotReportedAsVariableDeclarator()
++    {
++        var (compilation, declaration) = Compile("""
++            public static class C
++            {
++                public static int M(string[] values)
++                {
++                    foreach (var value in values)
++                    {
++                        if (value == null) return 1;
++                    }
++                    return 0;
++                }
++            }
++            """);
++        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
++        Assert.That(labels, Does.Contain("UnsupportedOperationKind: downcast to System_String"), string.Join(" ; ", labels));
++        Assert.That(labels, Does.Not.Contain("UnsupportedOperationKind: VariableDeclarator"), string.Join(" ; ", labels));
++    }
++
+     // A sole call into source code is charged to what refuses the call: the
+     // callee type's initializer, or what blocks the callee's own body.
+     [TestCase("""
+diff --git a/tests/SharpProof.Gates.Tests/OssAuditDumpReaderTests.cs b/tests/SharpProof.Gates.Tests/OssAuditDumpReaderTests.cs
+index 1ce75b170..4ef7333e3 100644
+--- a/tests/SharpProof.Gates.Tests/OssAuditDumpReaderTests.cs
++++ b/tests/SharpProof.Gates.Tests/OssAuditDumpReaderTests.cs
+@@ -15,6 +15,16 @@ public sealed class OssAuditDumpReaderTests
+ {
+     private static readonly string[] ExpectedCompile = ["/work/src/Program.cs"];
+ 
++    [TestCase("Exe", OutputKind.ConsoleApplication)]
++    [TestCase("exe", OutputKind.ConsoleApplication)]
++    [TestCase("WINEXE", OutputKind.WindowsApplication)]
++    [TestCase("module", OutputKind.NetModule)]
++    [TestCase("Library", OutputKind.DynamicallyLinkedLibrary)]
++    public void OutputKindAcceptsMsBuildPropertyCasing(string value, OutputKind expected)
++    {
++        Assert.That(OssAudit.OutputKindOf(value), Is.EqualTo(expected));
++    }
++
+     [Test]
+     public void ReadDumpJoinsMultiLineNoWarnToItsKey()
+     {
+diff --git a/tests/SharpProof.Gates.Tests/OssAuditGeneratedInputsTests.cs b/tests/SharpProof.Gates.Tests/OssAuditGeneratedInputsTests.cs
+new file mode 100644
+index 000000000..aa83554ae
+--- /dev/null
++++ b/tests/SharpProof.Gates.Tests/OssAuditGeneratedInputsTests.cs
+@@ -0,0 +1,92 @@
++using System;
++using System.IO;
++using System.Linq;
++using System.Threading.Tasks;
++using Microsoft.CodeAnalysis.CSharp;
++using NUnit.Framework;
++using SharpProof.Gates.Audit;
++
++namespace SharpProof.Gates.Test;
++
++[TestFixture]
++public sealed class OssAuditGeneratedInputsTests
++{
++    [TestCase("/audit-out/generated/invocation/Generator/Source.cs", true)]
++    [TestCase("/work/src/Generated/Source.cs", false)]
++    public void CapturedGeneratorOutputIsNotClassifiedAsAuthoredCode(string path, bool expected)
++    {
++        var tree = CSharpSyntaxTree.ParseText("class Sample { }", path: path);
++        Assert.That(OssAudit.IsGenerated(tree), Is.EqualTo(expected));
++    }
++
++    [Test]
++    public async Task DumpUsesOnlyGeneratedSourcesFromTheCurrentCompilation()
++    {
++        using var directory = new TempDirectory("oss-generated-inputs-");
++        var projectDirectory = Path.Combine(directory.FullName, "project");
++        var project = Path.Combine(projectDirectory, "Sample.csproj");
++        var source = Path.Combine(projectDirectory, "Sample.cs");
++        var staleDirectory = Path.Combine(projectDirectory, "Generated");
++        var stale = Path.Combine(staleDirectory, "Stale.g.cs");
++        var dumpDirectory = Path.Combine(directory.FullName, "dump", "projects");
++        var generatedDirectory = Path.Combine(directory.FullName, "dump", "generated");
++        var cancellationToken = TestContext.CurrentContext.CancellationToken;
++        Directory.CreateDirectory(staleDirectory);
++        await File.WriteAllTextAsync(stale, "#error A stale generated source must not enter the compilation\n", cancellationToken);
++        await File.WriteAllTextAsync(project, """
++            <Project Sdk="Microsoft.NET.Sdk">
++              <PropertyGroup>
++                <TargetFramework>net10.0</TargetFramework>
++                <CompilerGeneratedFilesOutputPath>Generated</CompilerGeneratedFilesOutputPath>
++              </PropertyGroup>
++              <ItemGroup>
++                <Compile Remove="$(CompilerGeneratedFilesOutputPath)/**/*.cs" />
++              </ItemGroup>
++            </Project>
++            """, cancellationToken);
++        await File.WriteAllTextAsync(source, """
++            using System.Text.RegularExpressions;
++            public static partial class Sample
++            {
++                [GeneratedRegex("a+")]
++                public static partial Regex Pattern();
++            }
++            """, cancellationToken);
++
++        async Task<string[]> BuildAndReadGeneratedAsync()
++        {
++            var target = Path.Combine(RepositoryLayout.FindRoot(), "tests", "oss-corpus", "build", "audit-dump.targets");
++            var start = GateProcess.CreateCaptured("dotnet", projectDirectory);
++            foreach (var argument in new[]
++            {
++                "build", project, "--no-incremental", "-p:NuGetAudit=false",
++                "-p:RestoreIgnoreFailedSources=true", "-p:EmitCompilerGeneratedFiles=true",
++                $"-p:CustomAfterMicrosoftCommonTargets={target}", $"-p:AuditOutDir={dumpDirectory}",
++            })
++            {
++                start.ArgumentList.Add(argument);
++            }
++
++            var result = await GateProcess.RunCapturedAsync(start, cancellationToken);
++            Assert.That(result.ExitCode, Is.Zero, result.Output + result.Error);
++            var dumps = Directory.GetFiles(dumpDirectory, "*.txt");
++            Assert.That(dumps, Has.Length.EqualTo(1));
++            var compile = OssAudit.ReadDump(dumps[0]).Compile;
++            var generated = compile.Where(path => path.StartsWith(generatedDirectory + Path.DirectorySeparatorChar, StringComparison.Ordinal)).ToArray();
++            using (Assert.EnterMultipleScope())
++            {
++                Assert.That(compile, Does.Contain(source));
++                Assert.That(compile, Does.Not.Contain(stale));
++                Assert.That(generated, Is.Not.Empty);
++                Assert.That(generated.Any(path => path.EndsWith("RegexGenerator.g.cs", StringComparison.Ordinal)), Is.True);
++                Assert.That(generated.All(File.Exists), Is.True);
++            }
++
++            return generated;
++        }
++
++        var first = await BuildAndReadGeneratedAsync();
++        var second = await BuildAndReadGeneratedAsync();
++        Assert.That(second.Intersect(first), Is.Empty, "A rebuild must not reuse or sweep an earlier invocation's output.");
++    }
++}
+diff --git a/tests/SharpProof.Gates/Audit/OssAudit.cs b/tests/SharpProof.Gates/Audit/OssAudit.cs
+index 13f67be46..9068441e5 100644
+--- a/tests/SharpProof.Gates/Audit/OssAudit.cs
++++ b/tests/SharpProof.Gates/Audit/OssAudit.cs
+@@ -323,13 +323,14 @@ internal static class OssAudit
+         return $"{diagnostic.Id} {location}: {diagnostic.GetMessage(CultureInfo.InvariantCulture)}";
+     }
+ 
+-    // Generated code: a file the compiler marks as generated, or one the common
+-    // generators and EF Core tooling name. The leading comment is checked first.
+-    private static bool IsGenerated(SyntaxTree tree)
++    // Generated code: audit-captured generator output, files the compiler marks
++    // as generated, or files named by common generators and EF Core tooling.
++    internal static bool IsGenerated(SyntaxTree tree)
+     {
+         ArgumentNullException.ThrowIfNull(tree);
+         var path = tree.FilePath.Replace('\\', '/');
+-        if (path.EndsWith(".g.cs", StringComparison.Ordinal) ||
++        if (path.StartsWith("/audit-out/generated/", StringComparison.Ordinal) ||
++            path.EndsWith(".g.cs", StringComparison.Ordinal) ||
+             path.EndsWith(".Designer.cs", StringComparison.Ordinal) ||
+             path.EndsWith("Snapshot.cs", StringComparison.Ordinal) ||
+             path.Contains("/Migrations/", StringComparison.Ordinal))
+@@ -778,16 +779,21 @@ internal static class OssAudit
+     }
+ 
+     // The compilation kind the project builds, so an executable compiles as a console application.
+-    private static OutputKind OutputKindOf(string outputType)
++    internal static OutputKind OutputKindOf(string outputType)
+     {
+         ArgumentNullException.ThrowIfNull(outputType);
+-        return outputType switch
++        if (outputType.Equals("Exe", StringComparison.OrdinalIgnoreCase))
+         {
+-            "Exe" => OutputKind.ConsoleApplication,
+-            "WinExe" => OutputKind.WindowsApplication,
+-            "Module" => OutputKind.NetModule,
+-            _ => OutputKind.DynamicallyLinkedLibrary,
+-        };
++            return OutputKind.ConsoleApplication;
++        }
++
++        if (outputType.Equals("WinExe", StringComparison.OrdinalIgnoreCase))
++        {
++            return OutputKind.WindowsApplication;
++        }
++
++        return outputType.Equals("Module", StringComparison.OrdinalIgnoreCase)
++            ? OutputKind.NetModule : OutputKind.DynamicallyLinkedLibrary;
+     }
+ 
+     private static ImmutableArray<BuildStatus> ReadBuildStatus(string path)
+diff --git a/tests/SharpProof.Gates/Corpus/BlockerCensus.cs b/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
+index 1395afa17..d471284c6 100644
+--- a/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
++++ b/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
+@@ -174,13 +174,13 @@ internal static class BlockerCensus
+         // input, and the method's own by-reference parameters are admitted.
+         // The approximated operations name which operand an abstention
+         // recorded at its whole statement stands for.
+-        var approximated = new List<SyntaxNode>();
++        var approximated = new List<IOperation>();
+         var context = new TotalLoweringContext(new IrFactory(), method, tree => paths[tree])
+         {
+             AdmitsAsync = true,
+             AdmitsOutParameters = true,
+             AdmitsReferenceParameters = true,
+-            ApproximationObserver = operation => approximated.Add(operation.Syntax)
++            ApproximationObserver = approximated.Add
+         };
+         context.ModelReceiver();
+         var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context, cancellationToken: cancellationToken);
+@@ -359,7 +359,7 @@ internal static class BlockerCensus
+ 
+     private static (string Label, IOperation? Site) Describe(
+         FrontendProgramAbstention abstention, IrFactory factory, ImmutableDictionary<string, SyntaxTree> trees,
+-        List<SyntaxNode> approximated, CSharpCompilation compilation, CancellationToken cancellationToken)
++        List<IOperation> approximated, CSharpCompilation compilation, CancellationToken cancellationToken)
+     {
+         ArgumentNullException.ThrowIfNull(factory);
+         ArgumentNullException.ThrowIfNull(trees);
+@@ -374,8 +374,17 @@ internal static class BlockerCensus
+         var node = tree.GetRoot(cancellationToken).FindNode(new TextSpan(span.Start, span.Length), getInnermostNodeForTie: true);
+         node = Innermost(node, approximated);
+         var operation = CompilationModelProvider.GetSemanticModel(compilation, tree).GetOperation(node, cancellationToken);
++        // A compiler-generated foreach conversion can share the declaration's
++        // syntax. GetOperation then returns the declarator instead of the
++        // conversion that actually abstained.
++        if (operation is IVariableDeclaratorOperation &&
++            approximated.FirstOrDefault(candidate => candidate is IConversionOperation &&
++                candidate.Syntax.SyntaxTree == node.SyntaxTree && candidate.Syntax.Span == node.Span) is IConversionOperation conversion)
++        {
++            operation = conversion;
++        }
+         // A declaration abstains for its initializer: name what that is.
+-        if (operation is IVariableDeclaratorOperation { Initializer.Value: { } initial })
++        else if (operation is IVariableDeclaratorOperation { Initializer.Value: { } initial })
+         {
+             operation = initial;
+         }
+@@ -386,11 +395,12 @@ internal static class BlockerCensus
+     // The operand that failed is the first approximated node inside the
+     // statement that contains no other approximated node; the statement's own
+     // node when none is inside it.
+-    private static SyntaxNode Innermost(SyntaxNode node, List<SyntaxNode> approximated)
++    private static SyntaxNode Innermost(SyntaxNode node, List<IOperation> approximated)
+     {
+         ArgumentNullException.ThrowIfNull(node);
+         ArgumentNullException.ThrowIfNull(approximated);
+-        var inside = approximated.Where(candidate => candidate.SyntaxTree == node.SyntaxTree &&
++        var inside = approximated.Select(static operation => operation.Syntax)
++            .Where(candidate => candidate.SyntaxTree == node.SyntaxTree &&
+                 node.Span.Contains(candidate.Span) && candidate.Span != node.Span)
+             .ToImmutableArray();
+         return inside.FirstOrDefault(candidate => !inside.Any(other =>
+diff --git a/tests/oss-corpus/build/audit-dump.targets b/tests/oss-corpus/build/audit-dump.targets
+index 67fa2c1ef..13301892b 100644
+--- a/tests/oss-corpus/build/audit-dump.targets
++++ b/tests/oss-corpus/build/audit-dump.targets
+@@ -7,6 +7,23 @@
+     key, and the language settings. One file per project and target framework, named
+     after its full path, goes into AuditOutDir.
+   -->
++  <!-- Leave the project's evaluated Compile items alone, including its own
++       exclusions. Only redirect generator output after evaluation, so the
++       audit never sweeps stale or other-framework files from its directory. -->
++  <Target Name="SharpProofAuditPrepareGenerated"
++          BeforeTargets="CoreCompile"
++          Condition="'$(AuditOutDir)' != ''">
++    <PropertyGroup>
++      <_SharpProofGeneratedName>$(MSBuildProjectFullPath.Replace('/', '_'))</_SharpProofGeneratedName>
++      <_SharpProofGeneratedName Condition="'$(TargetFramework)' != ''">$(_SharpProofGeneratedName)__$(TargetFramework)</_SharpProofGeneratedName>
++      <_SharpProofGeneratedInvocation>$([System.Guid]::NewGuid().ToString('N'))</_SharpProofGeneratedInvocation>
++      <CompilerGeneratedFilesOutputPath>$(AuditOutDir)/../generated/$(_SharpProofGeneratedName)__$(_SharpProofGeneratedInvocation)</CompilerGeneratedFilesOutputPath>
++    </PropertyGroup>
++    <!-- A project can be compiled more than once concurrently by a solution.
++         Each invocation needs its own directory, and the compiler expects its
++         output root to exist before it writes generated sources. -->
++    <MakeDir Directories="$(CompilerGeneratedFilesOutputPath)" />
++  </Target>
+   <Target Name="SharpProofAuditDump"
+           AfterTargets="CoreCompile"
+           Condition="'$(AuditOutDir)' != ''">
+diff --git a/tests/oss-corpus/build/build-project.sh b/tests/oss-corpus/build/build-project.sh
+index 4291d268b..00d208329 100644
+--- a/tests/oss-corpus/build/build-project.sh
++++ b/tests/oss-corpus/build/build-project.sh
+@@ -99,7 +99,7 @@ case "${OSS_CORPUS_MODE}" in
+       log "build ${target} with the audit dump"
+       # Source generators write their output to disk only when asked; the audit
+       # needs that output as compile inputs.
+-      dotnet build "${target}" --configuration Release --no-restore "${restore_properties[@]}" \
++      dotnet build "${target}" --configuration Release --no-restore --no-incremental "${restore_properties[@]}" \
+         -p:EmitCompilerGeneratedFiles=true \
+         -p:CustomAfterMicrosoftCommonTargets=/corpus/audit-dump.targets \
+         -p:AuditOutDir=/audit-out/projects > "/audit-out/build-${target//\//_}.log" 2>&1

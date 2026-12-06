@@ -1,0 +1,2 @@
+?? src/SharpProof.Worker.Tests/DelegateEqualityInvestigationTests.cs
+?? src/SharpProof.Worker.Tests/DelegateGenericBindingProbeTests.cs

@@ -1,0 +1,5 @@
+ M src/SharpProof.Ir/IrFactory.cs
+ M src/SharpProof.Ir/IrSubstitution.cs
+ M src/SharpProof.Ir/IrTermServices.cs
+ M src/SharpProof.Worker/Vc/PassiveCallableVcBuilder.cs
+?? src/SharpProof.Worker.Tests/StringObservationStateTests.cs
