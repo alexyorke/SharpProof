@@ -32,7 +32,6 @@ public sealed class CoalesceCaptureAdmissionTests
     }
 
     [Test]
-    [Ignore("Open (G1): a nullable Boolean ??= in an inlined method is Unknown with CounterexampleNotReplayable.")]
     public async Task CoalescingAssignmentOnNullableBooleanInInlinedMethodIsProven()
     {
         var claim = await VerifyAsync(
@@ -54,13 +53,13 @@ public sealed class CoalesceCaptureAdmissionTests
     }
 
     [Test]
-    [Ignore("Open (G1): a nullable Boolean ??= in an inlined method is Unknown with CounterexampleNotReplayable.")]
+    [Ignore("Open (G1b): a store into a bool? field is not an admitted field write, so Stored = fillForward is unsupported.")]
     public async Task CoalescingAssignmentOnNullableBooleanInlinedThroughPropertyIsProven()
     {
         var claim = await VerifyAsync(
             """
             var s = new Security();
-            return s.Add(fillForward, universe) == universe.FillForward;
+            return s.Add(fillForward, universe);
             """,
             parameters: "Universe universe, bool? fillForward",
             members: """
@@ -70,7 +69,28 @@ public sealed class CoalesceCaptureAdmissionTests
                     public bool Add(bool? fillForward, Universe universe) {
                         fillForward ??= universe.FillForward;
                         Stored = fillForward;
-                        return fillForward.Value;
+                        return fillForward.HasValue;
+                    }
+                }
+                """);
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
+    [Test]
+    public async Task CoalescingAssignmentOnNullableBooleanInInstanceMethodIsProven()
+    {
+        var claim = await VerifyAsync(
+            """
+            var s = new Security();
+            return s.Add(fillForward, universe);
+            """,
+            parameters: "Universe universe, bool? fillForward",
+            members: """
+                public sealed class Universe { public bool FillForward; }
+                public sealed class Security {
+                    public bool Add(bool? fillForward, Universe universe) {
+                        fillForward ??= universe.FillForward;
+                        return fillForward.HasValue;
                     }
                 }
                 """);
