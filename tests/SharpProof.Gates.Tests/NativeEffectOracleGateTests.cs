@@ -19,8 +19,8 @@ internal sealed class NativeEffectOracleGateTests
     // The reviewed OSS0015 correction (Corpus/README.md) reclassifies one method; all pinned source and declaration hashes
     // remain unchanged. The universe spans every pinned source's methods (500 since the multi-source corpus). The
     // exact module-initializer search re-reviewed eight expected verdicts and three support labels, and admitting
-    // fresh-value type initializers re-reviewed four of each, generic string specialization one more, and unknown-call source construction one more (Corpus/README.md).
-    // OSS0483 was reclassified from Supported/Refuted to IntentionallyUnsupported/Unknown after string-state invalidation.
+    // fresh-value type initializers re-reviewed four of each, generic string specialization one more, and unknown-call source construction one more (Corpus/README.md),
+    // and the value was re-pinned for the OSS0483 reclassification from Supported/Refuted to IntentionallyUnsupported/Unknown after string-state invalidation.
     private const string ReviewedUniverseSha256 = "E1B7E8930FBEF4DABBB442A3C73D9FCA3F0CBD6E4F1D6756ABC49D45DC11C7E5";
 
     [Test]
