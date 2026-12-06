@@ -250,7 +250,20 @@ The counts below are from the baseline rerun unless another pass is named.
 
 - **G13 control flow:** `UnsupportedControlFlow` blocks 4,687 methods on its own in this pass (third pass: 2,775). A Jellyfin sample propagated this reason through a reference conversion around a source call with an `out` argument; the captured stack does not establish the original refusal. The bare label needs a further split, and the interpolation evaluation-order guard remains intentional.
 - **G14 statements:** `UnsupportedStatement` blocks 2,165 methods on its own. Async iterators are separately labeled on 1,199 entries.
-- **G15 work budget:** `(lowering work budget exhausted)` blocks 8,757 methods on its own in this rerun (third pass: 5,045). Their share of the time is bounded, so the budget is working as designed. Whether the budget should be larger is a separate decision.
+- **G15 work budget:** `(lowering work budget exhausted)` blocks 8,757 methods on its own in this rerun (third pass: 5,045). Their share of the time is bounded, so the budget is working as designed.
+
+  A sweep of the shared cap, `RoslynTotalProgramLowerer.MaximumRegionSteps` (4096 today), was run on Semantic Kernel, ILSpy and Garnet: 55,035 methods, the same classifier at every cap, with the method keys matched one to one.
+
+  | Cap | Exact | Gained vs 4096 | Lost vs 4096 |
+  | ---: | ---: | ---: | ---: |
+  | 4096 | 26,929 | (control) | (control) |
+  | 6144 | 27,011 | 122 | 40 |
+  | 8192 | 27,029 | 134 | 34 |
+  | 16384 | 27,083 | 170 | 16 |
+  | 32768 | 27,112 | 187 | 4 |
+  | 65536 | 27,114 | 189 | 4 |
+
+  The losses are methods that lower exactly at 4096 and report the budget exhausted at a larger cap, so the effect is not monotonic. No tested cap is free of losses, and the four losses at 32768 and above are all in ILSpy. The cap is therefore not the whole mechanism: the shared allowance, the recovery allowance, and the reserve all scale with it. The cap stays at 4096. Changing it also needs the solver-work gate (`tooling perf-baseline`), which has not been run for any cap above 4096.
 - **G16 default values:** `UnsupportedType: DefaultValue of struct` blocks 726 methods on its own.
 - **G17 `InvalidOperation`:** 1,358 methods carried this family. `field source class` is the largest label (680 entries, including 198 sole blockers). The cause needs investigation.
 - **G18 tuples and anonymous objects:** `Tuple of struct` (1,518) and `AnonymousObjectCreation of class` (1,385) are sole blockers for 2,903 method entries together.
