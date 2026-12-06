@@ -215,6 +215,8 @@ internal sealed class PassiveCallableVcBuilder
             _candidate.Requires.Any(clause => !Term(clause.Value, entryFields: true) || !Term(clause.Safe, entryFields: true)) ||
             _candidate.Ensures.Any(clause => !Term(clause.Value) || !Term(clause.Safe)))
         { return null; }
+        if (HasStringObservationAfterWrite(program, order))
+        { return null; }
         var instructions = 0;
         foreach (var blockId in order)
         {
@@ -954,6 +956,70 @@ internal sealed class PassiveCallableVcBuilder
                         IrBinaryOperator.StringEquals) ||
                         _hasStringConcat && binary.Operator is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual &&
                             binary.Left is not IrNullTerm && binary.Right is not IrNullTerm);
+        });
+    }
+    // String observations are timeless in the current encoding. A callback
+    // can mutate an aliased string, including one it receives indirectly.
+    // Retain pre-write observations, but decline proofs that observe string
+    // contents after a possible write until those observations carry heap state.
+    private bool HasStringObservationAfterWrite(IrProgram program, ImmutableArray<IrBlockId> order)
+    {
+        var written = new HashSet<IrBlockId>();
+        var anyWrite = false;
+        foreach (var blockId in order)
+        {
+            Spend();
+            var dirty = written.Contains(blockId);
+            var block = program.GetBlock(blockId);
+            foreach (var instruction in block.Instructions)
+            {
+                Spend();
+                if (dirty && IrInstructionFacts.ReadTerms(instruction).Any(HasStringObservation))
+                { return true; }
+                var mayWrite = instruction is IrWriteInstruction { Region: not IrWriteRegion.Local } write &&
+                    !IsFieldStoreOnKnownClass(write) ||
+                    instruction is IrCallInstruction call &&
+                    (IrOpaqueCallSite.Effects(_factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0 ||
+                    instruction is IrHavocInstruction { Origin: IrHavocOrigin.Approximation, HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
+                    instruction is IrHavocInstruction effect &&
+                    _factory.GetOperationInfo(effect.Operation).Description is { } description &&
+                    _factory.GetString(description).StartsWith("opaque-call:", StringComparison.Ordinal) &&
+                    (IrOpaqueCallSite.Effects(_factory, effect.Operation) & IrOpaqueCallEffects.Writes) != 0;
+                if (mayWrite)
+                { dirty = true; anyWrite = true; }
+            }
+            if (dirty)
+            {
+                var successors = IrInstructionFacts.TryGetSuccessors(block.Terminator).GetValueOrDefault();
+                if (successors.First is { } first)
+                { written.Add(first); }
+                if (successors.Second is { } second)
+                { written.Add(second); }
+            }
+        }
+        return anyWrite && _candidate.Ensures.Any(clause => HasStringObservation(clause.Value) || HasStringObservation(clause.Safe));
+    }
+
+    // A certified nominal class other than object cannot be System.String.
+    // Only an explicit field store has a single known target; unknown writes
+    // and stores through an erased receiver remain potentially mutating.
+    private bool IsFieldStoreOnKnownClass(IrWriteInstruction write)
+    {
+        return write.IsFieldStore && write.Target is IrCastTerm cast &&
+            _factory.TryGetClosedClassReferenceBase(cast.Operand.Type, out _);
+    }
+    private bool HasStringObservation(IrTerm root)
+    {
+        return IrTraversal.Any(root, child =>
+        {
+            Spend();
+            return child switch
+            {
+                IrBinaryTerm { Operator: IrBinaryOperator.StringEquals or IrBinaryOperator.StringConcat } => true,
+                IrLengthTerm length => length.Value.Type == _factory.StringType,
+                IrSequenceAccessTerm access => access.Sequence.Type == _factory.StringType,
+                _ => false
+            };
         });
     }
     private bool HasStringConcat(IrTerm? root)
