@@ -886,6 +886,12 @@ internal static class OssAudit
         _ = builder.AppendLine().AppendLine("## Totals").AppendLine();
         _ = builder.AppendLine(CultureInfo.InvariantCulture,
             $"Projects {total.Projects}, methods {total.Methods}, exact {total.Exact}, not exact {total.Methods - total.Exact}.");
+        // The all-entry scope counts every declaration the census does not classify
+        // (constructors, accessors, local functions, lambdas, and the rest). None of
+        // them is lowered here, so each one is not exact. The method line is unchanged.
+        var unclassified = total.NonCallable.Values.Sum();
+        _ = builder.AppendLine(CultureInfo.InvariantCulture,
+            $"All entries (methods plus the {unclassified} unclassified declarations): exact {total.Exact} of {total.Methods + unclassified}, not exact {total.Methods - total.Exact + unclassified}.");
         _ = builder.AppendLine().AppendLine("## Reason families (methods, by label)").AppendLine();
         foreach (var (family, count) in total.Families.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
         {
