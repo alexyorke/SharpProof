@@ -16,6 +16,7 @@ buildx
 callees
 cifs
 cleanarchitecture
+contravariance
 csharp
 definedness
 discordchatexporter
