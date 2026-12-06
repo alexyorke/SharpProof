@@ -255,6 +255,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                         : ApplyRule(operation, CSharpOperationSemantics.ConvertInteger(_factory, value.Value, _context.Type(unwrapped), ConversionChecked(unwrap)!.Value),
                             value.Continuation);
                 });
+            // The `??=` null test on a T? is a call of the HasValue getter, not a property read.
+            case IInvocationOperation { Instance: { } hasValueInstance, TargetMethod.Name: "get_HasValue", Arguments.Length: 0 } hasValueCall when
+                hasValueCall.TargetMethod.ContainingType?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
+                CSharpOperationSemantics.ModeledNullableUnderlying(hasValueInstance.Type) is { }:
+                return WithParts(operation, hasValueInstance, block, depth, (parts, current) =>
+                    Capture(operation, new(parts.HasValue, current, FrontendSubsetClassification.Exact)));
             case IPropertyReferenceOperation { Instance: { } instance, Property.Name: "HasValue" or "Value" } property when
                 CSharpOperationSemantics.ModeledNullableUnderlying(instance.Type) is { }:
                 return WithParts(operation, instance, block, depth, (parts, current) => property.Property.Name == "HasValue"
