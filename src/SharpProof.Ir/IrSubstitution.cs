@@ -191,7 +191,7 @@ internal static class IrSubstitution
         var result = IrTraversal.FoldBottomUp(
             root,
             memo,
-            (term, _, rewritten) => rewritten is null ? throw new System.ArgumentNullException(nameof(rewritten)) : term is null ? throw new System.ArgumentNullException(nameof(term)) : ((read != null && term is IrSequenceAccessTerm or IrOpaqueTerm
+            (term, _, rewritten) => rewritten is null ? throw new System.ArgumentNullException(nameof(rewritten)) : term is null ? throw new System.ArgumentNullException(nameof(term)) : ((read != null && term is IrSequenceAccessTerm or IrOpaqueTerm or IrLengthTerm or IrBinaryTerm
                 ? read(term, child => rewritten[child.Id]) : null) ?? RewriteNode(factory, term, rewritten)),
             term =>
             {
