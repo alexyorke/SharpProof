@@ -73,12 +73,12 @@ internal static class AnonymousFunctionCreation
             DataFlowAnalysis? flow;
             try
             {
+                // A region is a body (a statement or an expression) or a constructor initializer.
                 flow = region switch
                 {
                     StatementSyntax statement => model.AnalyzeDataFlow(statement),
                     ExpressionSyntax expression => model.AnalyzeDataFlow(expression),
-                    ConstructorInitializerSyntax initializerRegion => model.AnalyzeDataFlow(initializerRegion),
-                    _ => null
+                    _ => model.AnalyzeDataFlow((ConstructorInitializerSyntax)region)
                 };
             }
             catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
