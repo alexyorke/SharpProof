@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using NUnit.Framework;
@@ -8,6 +9,9 @@ namespace SharpProof.Worker.Test;
 // Runtime witnesses: on the tested runtime, private reflection and MemoryMarshal can change the contents and
 // length of a non-interned string object. The proof probes that treat string observations as state rely on this.
 [TestFixture]
+// A length write leaves the object inconsistent for the collector, so this fixture must not share the process with
+// other fixtures that could collect while the write is in place.
+[NonParallelizable]
 public sealed class StringReflectionMutationProbeTests
 {
     [Test]
@@ -46,9 +50,32 @@ public sealed class StringReflectionMutationProbeTests
         var runtime = new AssemblyLoadContext("StringMutationOracle", isCollectible: true);
         try
         {
-            var actual = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Run")!.Invoke(null, null);
-            Assert.That(actual, Is.EqualTo(expected));
+            var run = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Run")!;
+            // A changed _stringLength leaves the object's size wrong for the collector's heap walk. Keep the collector
+            // out of that window with a no-GC region, record what the caller observes, and restore the original length
+            // before the region ends, so the heap is consistent before any collection (including runtime.Unload) runs.
+            var lengthWindow = attack == "length" && GC.TryStartNoGCRegion(1 << 20);
+            string? returned = null;
+            string? observed;
+            try
+            {
+                returned = (string?)run.Invoke(null, null);
+                observed = returned is null ? null : new string(returned.AsSpan());
+            }
+            finally
+            {
+                if (attack == "length" && returned is not null)
+                { SetStringLength(returned, 4); }
+                if (lengthWindow && GCSettings.LatencyMode == GCLatencyMode.NoGCRegion)
+                { GC.EndNoGCRegion(); }
+            }
+            Assert.That(observed, Is.EqualTo(expected));
         }
         finally { runtime.Unload(); }
+    }
+
+    private static void SetStringLength(string value, int length)
+    {
+        typeof(string).GetField("_stringLength", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(value, length);
     }
 }
