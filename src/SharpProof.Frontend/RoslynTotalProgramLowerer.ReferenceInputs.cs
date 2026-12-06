@@ -16,10 +16,12 @@ internal sealed partial class RoslynTotalProgramLowerer
             _context.Target.MethodKind != MethodKind.Constructor &&
             CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType)
             ? [self.Current] : [];
+        var captured = _context.Variables.Where(binding => _context.HasCapturedScalarStorage(binding.Symbol))
+            .Select(binding => binding.Variable).Concat(_sharedCapturedCells).ToImmutableArray();
         var references = _context.Parameters.Where(binding => binding.Parameter.RefKind is RefKind.Ref or RefKind.In &&
                 !(_context.WritesBackReferences && binding.Parameter.RefKind == RefKind.Ref) ||
                 _context.IsWritableRootReference(binding.Parameter))
-            .Select(binding => binding.Current).Concat(receiver).Distinct()
+            .Select(binding => binding.Current).Concat(receiver).Concat(captured).Distinct()
             .OrderBy(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value)).ToImmutableArray();
         if (references.IsEmpty)
         { return program; }
@@ -49,6 +51,11 @@ internal sealed partial class RoslynTotalProgramLowerer
                     continue;
                 }
                 var mayWrite = instruction is IrWriteInstruction { Region: not IrWriteRegion.Local } ||
+                    instruction is IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
+                    instruction is IrHavocInstruction effect &&
+                    _context.Factory.GetOperationInfo(effect.Operation).Description is { } description &&
+                    _context.Factory.GetString(description).StartsWith("opaque-call:", StringComparison.Ordinal) &&
+                    (IrOpaqueCallSite.Effects(_context.Factory, effect.Operation) & IrOpaqueCallEffects.Writes) != 0 ||
                     instruction is IrCallInstruction call &&
                     (IrOpaqueCallSite.Effects(_context.Factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0;
                 if (!mayWrite)
@@ -60,7 +67,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 // call began, which holds no storage of the caller's.
                 next = Forget(program, instructions, instruction.Operation,
                     instruction is IrWriteInstruction write && !IrWriteSites.IsObservable(_context.Factory, write)
-                        ? references.Except(receiver) : references, next);
+                        ? references.Except(receiver).Except(captured) : references, next);
             }
             blocks.Add(new(block.Id, block.Name, instructions.ToImmutable()));
         }

@@ -839,6 +839,14 @@ internal sealed partial class RoslynTotalProgramLowerer
                     ImportExplicitThrowTypes(composed);
                     return ContinueSourceException(callerRegion, callerFilter, kind, operation, unwind);
                 }));
+            foreach (var binding in callee.Variables)
+            {
+                SpendRegion();
+                if (callee.HasCapturedScalarStorage(binding.Symbol))
+                { _sharedCapturedCells.Add(binding.Variable); }
+            }
+            foreach (var capturedCell in composed._sharedCapturedCells)
+            { SpendRegion(); _sharedCapturedCells.Add(capturedCell); }
             foreach (var obligation in composed._callPreconditions)
             { _callPreconditions.AddUnique(obligation.Key, obligation.Value); }
             foreach (var parameter in callee.Parameters)
