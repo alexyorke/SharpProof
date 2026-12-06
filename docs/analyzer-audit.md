@@ -139,6 +139,8 @@ A temporary diagnostic replay found capture failures matching the earlier crash 
 
 The other message from the third pass, "An implemented interface requires certified nominal views.", no longer occurs. The cause of that change has not been investigated.
 
+Not yet covered: direct `factory.Cast` calls elsewhere in the frontend bypass `BridgeValue`. None of them threw in the corpus, but each needs the same check before it can be trusted.
+
 The direct-cast audit, merged as #555, records the type preconditions for the other frontend calls and adds guards for incompatible unary promotion, reference conversions, integer comparison operands, and non-integer compound-shift promotion. These guards were not part of the baseline rerun.
 
 #### G2: the audit cannot compile many projects
