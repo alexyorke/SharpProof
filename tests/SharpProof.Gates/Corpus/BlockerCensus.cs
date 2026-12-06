@@ -146,10 +146,12 @@ internal static class BlockerCensus
         return row;
     }
 
-    // The distinct constructs one method abstains on, or the single marker
-    // for a body that lowers exactly.
+    // The distinct constructs one callable abstains on, or the single marker
+    // for a body that lowers exactly. A callable is a method, constructor,
+    // accessor, operator, conversion or local function; any other declaration
+    // is UnsupportedCallable.
     internal static ImmutableArray<string> Blockers(
-        CSharpCompilation compilation, MethodDeclarationSyntax declaration, CancellationToken cancellationToken)
+        CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
@@ -158,13 +160,16 @@ internal static class BlockerCensus
 
     // The labels, and the operations the abstentions name.
     private static (ImmutableArray<string> Labels, ImmutableArray<IOperation> Sites) Analyze(
-        CSharpCompilation compilation, MethodDeclarationSyntax declaration, CancellationToken cancellationToken)
+        CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
+        if (!TotalSourceCallSession.IsBodyDeclaration(declaration))
+        {
+            return (["UnsupportedCallable"], []);
+        }
         var model = CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
-        if (model.GetDeclaredSymbol(declaration, cancellationToken) is not { } method ||
-            !TotalSourceCallSession.IsBodyDeclaration(declaration))
+        if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method)
         {
             return (["UnsupportedCallable"], []);
         }

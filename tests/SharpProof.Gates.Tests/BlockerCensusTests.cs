@@ -11,6 +11,7 @@ namespace SharpProof.Gates.Test;
 public sealed class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
+    private static readonly string[] UnsupportedRow = ["UnsupportedCallable"];
 
     [Test]
     public void NodaTimeCachedEmptyParseResultHasImmutableStorage()
@@ -164,6 +165,33 @@ public sealed class BlockerCensusTests
         var (compilation, declaration) = Compile("public static class C { " + member + " }");
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    // Constructors and accessors are classified as methods are; a lambda is not a
+    // body declaration the census lowers, so it stays unclassified.
+    [Test]
+    public void NonMethodCallablesAreClassifiedOrStayUnclassified()
+    {
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        const string source = """
+            public sealed class Box
+            {
+                public int N;
+                public Box(int n) { N = n; }
+                public int Twice { get { return N * 2; } }
+                public System.Func<int, int> Lambda() => y => y + 1;
+            }
+            """;
+        var compilation = CSharpCompilation.Create("census", [CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken)],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        var nodes = compilation.SyntaxTrees[0].GetRoot(cancellationToken).DescendantNodes().ToArray();
+        var constructor = nodes.OfType<ConstructorDeclarationSyntax>().Single();
+        var accessor = nodes.OfType<AccessorDeclarationSyntax>().Single();
+        var lambda = nodes.OfType<LambdaExpressionSyntax>().Single();
+        Assert.That(BlockerCensus.Blockers(compilation, constructor, cancellationToken), Is.EqualTo(ExactRow));
+        Assert.That(BlockerCensus.Blockers(compilation, accessor, cancellationToken), Is.EqualTo(ExactRow));
+        Assert.That(BlockerCensus.Blockers(compilation, lambda, cancellationToken), Is.EqualTo(UnsupportedRow));
     }
 
     // An abstract declaration has no body. The census names it as such instead of as a callable
