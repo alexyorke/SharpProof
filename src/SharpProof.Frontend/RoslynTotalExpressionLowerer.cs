@@ -299,6 +299,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             var storage = _context.OwnerCapturedStorage(Spend, Calls);
             if (storage.IsDefault || !AdmitsCapturedStorage(storage) &&
+                !_context.ReferenceStorageUnreadAfterExposure(storage, Spend) &&
                 (newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(lambdaCreation, _context.Target, Spend, default)))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block);
@@ -714,8 +715,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     // Reflection can replace reference-valued frame fields while specialized
-    // collection and call facts still describe the old value. Until those
-    // facts are invalidated together, only scalar owner cells are admitted.
+    // collection and call facts still describe the old value. Those facts are
+    // not invalidated, so scalar owner cells are admitted here; reference
+    // cells only when the owner never reads them after exposure.
     private static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
     {
         return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(

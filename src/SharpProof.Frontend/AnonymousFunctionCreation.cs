@@ -141,6 +141,148 @@ internal static class AnonymousFunctionCreation
         return returned is AnonymousFunctionExpressionSyntax && returned.SyntaxTree == function.SyntaxTree && returned.Span == function.Span;
     }
 
+    // Whether the owner never reads its reference-valued captured storage
+    // once a delegate over its frame can exist. The frame is reachable only
+    // through such delegates, so before the first function conversion in
+    // execution order no callback, reflection or delegate invocation can
+    // replace a frame field. Without loops, jumps, inlined local functions,
+    // implicit cleanup or ref aliases, every owner read whose text ends
+    // before the first function executes before it, and the facts the
+    // frontend derived for that storage are then still current. Scalar
+    // cells are forgotten after writes instead; see InvalidateReferenceInputs.
+    internal static bool ReferenceStorageUnreadAfterExposure(IMethodSymbol owner, ImmutableArray<ISymbol> storage, Compilation? compilation,
+        Action spend, CancellationToken cancellationToken)
+    {
+        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
+        spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
+        if (storage.IsDefault || compilation == null || owner.IsAsync || !IsAdmittedOwner(owner) ||
+            owner.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+            owner.DeclaringSyntaxReferences.Length != 1 ||
+            !compilation.ContainsSyntaxTree(owner.DeclaringSyntaxReferences[0].SyntaxTree))
+        { return false; }
+        var references = new HashSet<ISymbol>(storage.Where(static symbol => !CSharpOperationSemantics.IsScalar(
+            symbol switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, _ => null })), SymbolEqualityComparer.Default);
+        if (references.Count == 0)
+        { return true; }
+        var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+        // A constructor initializer runs before the body and may already
+        // convert a function, so its order is not the text's.
+        if (declaration is ConstructorDeclarationSyntax { Initializer: not null } ||
+            declaration is BaseMethodDeclarationSyntax { Modifiers: var modifiers } && modifiers.Any(SyntaxKind.UnsafeKeyword))
+        { return false; }
+        var body = declaration switch
+        {
+            BaseMethodDeclarationSyntax method => (SyntaxNode?)method.Body ?? method.ExpressionBody?.Expression,
+            AccessorDeclarationSyntax accessor => (SyntaxNode?)accessor.Body ?? accessor.ExpressionBody?.Expression,
+            ArrowExpressionClauseSyntax arrow => arrow.Expression,
+            _ => null
+        };
+        if (body == null)
+        { return false; }
+        var model = CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
+        var remaining = MaximumWork;
+        var exposure = int.MaxValue;
+        SyntaxNode? exposedBy = null;
+        SyntaxNode? exposedAt = null;
+        foreach (var node in body.DescendantNodesAndSelf())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            spend();
+            if (--remaining < 0 ||
+                node is LocalFunctionStatementSyntax local && !local.Modifiers.Any(SyntaxKind.StaticKeyword) ||
+                node is GotoStatementSyntax or LabeledStatementSyntax or YieldStatementSyntax or AwaitExpressionSyntax or
+                    UsingStatementSyntax or LockStatementSyntax or FixedStatementSyntax or UnsafeStatementSyntax or
+                    RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or RefValueExpressionSyntax or
+                    PointerTypeSyntax or FunctionPointerTypeSyntax ||
+                node is LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 } || node.IsKind(SyntaxKind.AddressOfExpression))
+            { return false; }
+            if (node is not (AnonymousFunctionExpressionSyntax or QueryExpressionSyntax))
+            { continue; }
+            // A delegate that initializes a local is reachable only through
+            // that local until the local is first read.
+            SyntaxNode at = node;
+            if (node is AnonymousFunctionExpressionSyntax && DelegateLocal(node) is { } holder)
+            {
+                at = body;
+                foreach (var name in body.DescendantNodes().OfType<IdentifierNameSyntax>())
+                {
+                    spend();
+                    if (--remaining < 0)
+                    { return false; }
+                    // Names come in text order, so the first match is the first read.
+                    if (name.Identifier.ValueText == holder.Name &&
+                        SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, holder))
+                    {
+                        at = name;
+                        break;
+                    }
+                }
+                if (at == body)
+                { continue; }
+            }
+            if (at.SpanStart < exposure)
+            {
+                exposure = at.SpanStart;
+                exposedBy = node;
+                exposedAt = at;
+            }
+        }
+        // A function exposed inside a loop is exposed before the loop's next
+        // iteration repeats earlier reads. Only the first exposure matters:
+        // a loop around a later one lies wholly after it.
+        if (exposedBy != null && (InLoop(exposedBy) || InLoop(exposedAt!)))
+        { return false; }
+        if (model.GetOperation(body, cancellationToken) is not { } root)
+        { return false; }
+        foreach (var operation in root.DescendantsAndSelf())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            spend();
+            if (--remaining < 0)
+            { return false; }
+            var variable = operation switch
+            {
+                ILocalReferenceOperation local => (ISymbol)local.Local,
+                IParameterReferenceOperation parameter => parameter.Parameter,
+                _ => null
+            };
+            if (variable == null || !references.Contains(variable) || WithinFunction(operation, root))
+            { continue; }
+            if (operation.Syntax.Span.End > exposure ||
+                operation.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None })
+            { return false; }
+        }
+        return true;
+
+        bool InLoop(SyntaxNode node)
+        {
+            return node.Ancestors().TakeWhile(ancestor => ancestor != body).Any(static ancestor =>
+                ancestor is ForStatementSyntax or ForEachStatementSyntax or ForEachVariableStatementSyntax or
+                    WhileStatementSyntax or DoStatementSyntax);
+        }
+
+        // The local whose declaration's sole initializer is this function,
+        // directly or as the argument of a delegate constructor.
+        ILocalSymbol? DelegateLocal(SyntaxNode function)
+        {
+            var value = function;
+            while (value.Parent is ParenthesizedExpressionSyntax)
+            { value = value.Parent; }
+            if (value.Parent is ArgumentSyntax { RefKindKeyword.RawKind: 0, NameColon: null, Parent: ArgumentListSyntax { Arguments.Count: 1, Parent: BaseObjectCreationExpressionSyntax creation } } &&
+                creation.Initializer == null && model.GetTypeInfo(creation, cancellationToken).Type?.TypeKind == TypeKind.Delegate)
+            {
+                value = creation;
+                while (value.Parent is ParenthesizedExpressionSyntax)
+                { value = value.Parent; }
+            }
+            return value.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } &&
+                declarator.Parent is VariableDeclarationSyntax { Parent: LocalDeclarationStatementSyntax { UsingKeyword.RawKind: 0 } } &&
+                model.GetDeclaredSymbol(declarator, cancellationToken) is ILocalSymbol { RefKind: RefKind.None } holder &&
+                holder.Type.TypeKind == TypeKind.Delegate
+                ? holder : null;
+        }
+    }
+
     // Null when the creation is not admitted; otherwise whether the delegate
     // captures (a fresh delegate each time) or not (a compiler-cached one).
     internal static bool? Captures(IDelegateCreationOperation creation, Compilation? compilation, CancellationToken cancellationToken)

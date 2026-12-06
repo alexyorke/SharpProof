@@ -427,6 +427,16 @@ internal sealed partial class TotalLoweringContext
         return _ownerCapturedStorage;
     }
 
+    private bool? _referenceStorageUnreadAfterExposure;
+
+    internal bool ReferenceStorageUnreadAfterExposure(ImmutableArray<ISymbol> storage, Action? spend)
+    {
+        // A local function inlined into its owner reads the owner's frame
+        // under the owner's exposure order, not its own.
+        return CaptureOwner == null && (_referenceStorageUnreadAfterExposure ??= AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(
+            Target, storage, Compilation, spend ?? (static () => { }), default));
+    }
+
     internal bool HasCapturedScalarStorage(ISymbol symbol)
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
