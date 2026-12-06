@@ -1,0 +1,62 @@
+classification: Exact/None
+entry: b0
+parameter: 0 entry=v0:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] current=v1:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] old=v2:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False]
+parameter: 1 entry=v3:bool[width=0,signed=False] current=v4:bool[width=0,signed=False] old=v5:bool[width=0,signed=False]
+result: v6:bool[width=0,signed=False]
+variable: v1:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] source=fillForward
+variable: v4:bool[width=0,signed=False] source=universe
+block: b0 entry
+  i0 op0 Assign v1:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] = v0 source=none
+  i1 op0 Assign v2:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] = v0 source=none
+  i2 op0 Assign v4:bool[width=0,signed=False] = v3 source=none
+  i3 op0 Assign v5:bool[width=0,signed=False] = v3 source=none
+  i5 op0 Goto b1 source=none
+block: b1 cfg:0
+  i6 op0 Goto b2 source=none
+block: b2 cfg:1
+  i7 op1 Assign v7:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] = v1 source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward"]#2
+  i8 op2 Assign v8:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] = v7 source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward"]#2
+  i9 op3 Assign v9:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] = v8 source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward"]#2
+  i10 op4 Assign v10:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] = v9 source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward"]#2
+  i11 op6 Assign v11:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] = v10 source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward"]#2
+  i12 op7 Assign v12:bool[width=0,signed=False] = (!(v11 == (("System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}"#t4)null))) source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward"]#2
+  i13 op5 Branch v12 ? b4 : b3 source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward"]#2
+block: b3 cfg:2
+  i14 op8 Assign v13:bool[width=0,signed=False] = v4 source=total-nullable-boolean-coalesce-assignment.cs:tokens["universe"]#2
+  i15 op9 Assign v14:bool[width=0,signed=False] = v13 source=total-nullable-boolean-coalesce-assignment.cs:tokens["universe"]#2
+  i16 op10 Allocate t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} -> v15:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] source=total-nullable-boolean-coalesce-assignment.cs:tokens["universe"]#2
+  i17 op11 Write Field (("object"#t3)v15).m0 = v14 source=total-nullable-boolean-coalesce-assignment.cs:tokens["universe"]#2
+  i18 op12 Assign v16:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] = v15 source=total-nullable-boolean-coalesce-assignment.cs:tokens["universe"]#2
+  i19 op13 Assign v1:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] = v16 source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward","??=","universe"]#1
+  i20 op13 Write Local source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward","??=","universe"]#1
+  i21 op0 Goto b4 source=none
+block: b4 cfg:3
+  i22 op15 Assign v17:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}[width=0,signed=False] = v1 source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward"]#3
+  i23 op16 Assign v18:bool[width=0,signed=False] = (!(v17 == (("System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}"#t4)null))) source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward",".","HasValue"]#1
+  i24 op14 Assign v6:bool[width=0,signed=False] = v18 source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward",".","HasValue"]#1
+  i25 op14 Return v6 source=total-nullable-boolean-coalesce-assignment.cs:tokens["fillForward",".","HasValue"]#1
+block: b5 cfg:4
+  i26 op0 Return void source=none
+block: b6 exceptional:exit
+  i4 op0 ExceptionalExit source=none
+term: ir0 Variable type=t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} width=0 signed=False value=v0
+term: ir1 Variable type=t0:bool width=0 signed=False value=v3
+term: ir2 Variable type=t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} width=0 signed=False value=v1
+term: ir3 Variable type=t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} width=0 signed=False value=v7
+term: ir4 Variable type=t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} width=0 signed=False value=v8
+term: ir5 Variable type=t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} width=0 signed=False value=v9
+term: ir7 Variable type=t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} width=0 signed=False value=v10
+term: ir8 Variable type=t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} width=0 signed=False value=v11
+term: ir9 Null type=t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} width=0 signed=False value=(("System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}"#t4)null)
+term: ir10 Binary type=t0:bool width=0 signed=False value=(v11 == (("System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}"#t4)null))
+term: ir13 Unary type=t0:bool width=0 signed=False value=(!(v11 == (("System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}"#t4)null)))
+term: ir15 Variable type=t0:bool width=0 signed=False value=v12
+term: ir16 Variable type=t0:bool width=0 signed=False value=v4
+term: ir17 Variable type=t0:bool width=0 signed=False value=v13
+term: ir20 Variable type=t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} width=0 signed=False value=v15
+term: ir22 Variable type=t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} width=0 signed=False value=v16
+term: ir23 Variable type=t4:System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean} width=0 signed=False value=v17
+term: ir24 Binary type=t0:bool width=0 signed=False value=(v17 == (("System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}"#t4)null))
+term: ir27 Unary type=t0:bool width=0 signed=False value=(!(v17 == (("System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e::System.Nullable{System.Boolean}"#t4)null)))
+term: ir29 Variable type=t0:bool width=0 signed=False value=v18
+term: ir30 Variable type=t0:bool width=0 signed=False value=v6
