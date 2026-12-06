@@ -271,6 +271,7 @@ Two follow-up measurements, on the 451-callable solver-work gate (`tooling perf-
 - At 32768, the first run failed with `CompilerManifestMismatch` on the first source. The producer checked block counts but not total instructions for exact bodies, and the artifact codec admits at most 4,096 instructions in total, so one oversized body invalidated the whole manifest. The producer now abstains on such bodies (`fix/instruction-limit-guard`). That change alone leaves the 4096 total at 163,497,630. With it, 32768 gives 166,173,129 (+14.8%), within the limit.
 
 The string-state fix on its own gives 165,017,535 (+14.0%), with the same 451 callables and 28 changed solver-work counts in both directions. `perf-baseline` does not record claim outcomes, so its exactness losses are not measured.
+
 - **G16 default values:** `UnsupportedType: DefaultValue of struct` blocks 726 methods on its own.
 - **G17 `InvalidOperation`:** 1,358 methods carried this family. `field source class` is the largest label (680 entries, including 198 sole blockers). The cause needs investigation.
 - **G18 tuples and anonymous objects:** `Tuple of struct` (1,518) and `AnonymousObjectCreation of class` (1,385) are sole blockers for 2,903 method entries together.
