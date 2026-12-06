@@ -174,6 +174,8 @@ internal static class OssAudit
             MissingReferences = projects.Sum(static project => project.MissingReferences),
             MissingInputs = projects.Sum(static project => project.MissingInputs),
             NonCallable = Merge(projects.Select(static project => project.NonCallable)),
+            NonMethodExact = Merge(projects.Select(static project => project.NonMethodExact)),
+            NonMethodLabels = Merge(projects.Select(static project => project.NonMethodLabels)),
             Labels = Merge(projects.Select(static project => project.Labels)),
             SoleBlockers = Merge(projects.Select(static project => project.SoleBlockers)),
             ProjectNames = [.. projects.Select(static project => project.Name)],
@@ -221,6 +223,8 @@ internal static class OssAudit
         var labels = new Dictionary<string, int>(StringComparer.Ordinal);
         var soleBlockers = new Dictionary<string, int>(StringComparer.Ordinal);
         var nonCallable = new Dictionary<string, int>(StringComparer.Ordinal);
+        var nonMethodExact = new Dictionary<string, int>(StringComparer.Ordinal);
+        var nonMethodLabels = new Dictionary<string, int>(StringComparer.Ordinal);
         var methodCount = 0;
         var exactCount = 0;
         var classifyMs = 0.0;
@@ -242,6 +246,31 @@ internal static class OssAudit
                 if (NonCallableKind(node) is { } kind)
                 {
                     nonCallable[kind] = nonCallable.GetValueOrDefault(kind) + 1;
+                }
+            }
+
+            // Non-method callables go through the same classifier, but their
+            // results stay apart from the method totals and labels.
+            foreach (var node in treeRoot.DescendantNodes())
+            {
+                if (NonCallableKind(node) is not { } kind)
+                {
+                    continue;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                var entryClock = Stopwatch.StartNew();
+                var entryFound = Classify(compilation, node, cancellationToken, out _);
+                classifyMs += entryClock.Elapsed.TotalMilliseconds;
+                if (entryFound is [BlockerCensus.Exact])
+                {
+                    nonMethodExact[kind] = nonMethodExact.GetValueOrDefault(kind) + 1;
+                    continue;
+                }
+
+                foreach (var label in entryFound)
+                {
+                    nonMethodLabels[label] = nonMethodLabels.GetValueOrDefault(label) + 1;
                 }
             }
 
@@ -301,6 +330,8 @@ internal static class OssAudit
             MissingReferences = missingReferences,
             MissingInputs = missingInputs,
             NonCallable = nonCallable.ToImmutableSortedDictionary(StringComparer.Ordinal),
+            NonMethodExact = nonMethodExact.ToImmutableSortedDictionary(StringComparer.Ordinal),
+            NonMethodLabels = nonMethodLabels.ToImmutableSortedDictionary(StringComparer.Ordinal),
             Labels = labels.ToImmutableSortedDictionary(StringComparer.Ordinal),
             SoleBlockers = soleBlockers.ToImmutableSortedDictionary(StringComparer.Ordinal),
             LoadMs = loadMs,
@@ -350,7 +381,7 @@ internal static class OssAudit
         "CA1031:Do not catch general exception types",
         Justification = "An analyzer exception on one method is an audit finding; the audit records it and continues.")]
     private static ImmutableArray<string> Classify(
-        CSharpCompilation compilation, MethodDeclarationSyntax declaration, CancellationToken cancellationToken, out string? detail)
+        CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken, out string? detail)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
@@ -840,6 +871,8 @@ internal static class OssAudit
             Labels = labels,
             SoleBlockers = Merge(repositories.Select(static repository => repository.SoleBlockers)),
             NonCallable = Merge(repositories.Select(static repository => repository.NonCallable)),
+            NonMethodExact = Merge(repositories.Select(static repository => repository.NonMethodExact)),
+            NonMethodLabels = Merge(repositories.Select(static repository => repository.NonMethodLabels)),
             GeneratedSkipped = repositories.Sum(static repository => repository.GeneratedSkipped),
             UnauditedProjects = [.. repositories.SelectMany(static repository => repository.UnauditedProjects)],
             ErrorCodes = Merge(repositories.Select(static repository => repository.ErrorCodes)),
@@ -886,6 +919,13 @@ internal static class OssAudit
         _ = builder.AppendLine().AppendLine("## Totals").AppendLine();
         _ = builder.AppendLine(CultureInfo.InvariantCulture,
             $"Projects {total.Projects}, methods {total.Methods}, exact {total.Exact}, not exact {total.Methods - total.Exact}.");
+        // The all-entry scope adds every non-method callable (constructors, accessors,
+        // operators, conversions, local functions, lambdas, and the rest), each run
+        // through the same classifier. The method line above is unchanged.
+        var nonMethods = total.NonCallable.Values.Sum();
+        var nonMethodExact = total.NonMethodExact.Values.Sum();
+        _ = builder.AppendLine(CultureInfo.InvariantCulture,
+            $"All entries (methods plus {nonMethods} non-method declarations): exact {total.Exact + nonMethodExact} of {total.Methods + nonMethods}, not exact {total.Methods + nonMethods - total.Exact - nonMethodExact}.");
         _ = builder.AppendLine().AppendLine("## Reason families (methods, by label)").AppendLine();
         foreach (var (family, count) in total.Families.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
         {
@@ -939,10 +979,16 @@ internal static class OssAudit
             _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {entry}");
         }
 
-        _ = builder.AppendLine().AppendLine("## Declarations the audit does not classify").AppendLine();
+        _ = builder.AppendLine().AppendLine("## Non-method declarations (entries and exact, by kind)").AppendLine();
         foreach (var (kind, count) in total.NonCallable.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
         {
-            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {kind}: {count}");
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {kind}: {count} entries, {total.NonMethodExact.GetValueOrDefault(kind)} exact");
+        }
+
+        _ = builder.AppendLine().AppendLine("## Non-method reasons (not exact, by label)").AppendLine();
+        foreach (var (label, count) in total.NonMethodLabels.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal).Take(40))
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {label}: {count}");
         }
 
         return builder.ToString();
@@ -1026,6 +1072,11 @@ internal static class OssAudit
 
         public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
+        // Non-method entries that lower exactly, by kind, and their reasons otherwise.
+        public ImmutableSortedDictionary<string, int> NonMethodExact { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> NonMethodLabels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
         public ImmutableSortedDictionary<string, int> Labels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public ImmutableSortedDictionary<string, int> SoleBlockers { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
@@ -1070,6 +1121,11 @@ internal static class OssAudit
         public int MissingReferences { get; init; }
 
         public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        // Non-method entries that lower exactly, by kind, and their reasons otherwise.
+        public ImmutableSortedDictionary<string, int> NonMethodExact { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> NonMethodLabels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public ImmutableSortedDictionary<string, int> Labels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
@@ -1119,6 +1175,11 @@ internal static class OssAudit
         public ImmutableSortedDictionary<string, int> SoleBlockers { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        // Non-method entries that lower exactly, by kind, and their reasons otherwise.
+        public ImmutableSortedDictionary<string, int> NonMethodExact { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> NonMethodLabels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public int GeneratedSkipped { get; init; }
 
