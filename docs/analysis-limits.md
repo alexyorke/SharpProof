@@ -65,6 +65,12 @@ The portable analysis surface has its own bounded CFG and expression work. Its a
 
 Natural loops can be admitted with checked invariants. Bounded witness search does not prove arbitrary loops. Exhausted construction produces abstention rather than a partial proof.
 
+## String state across opaque calls
+
+String content and length are state. A non-interned string can change through `MemoryMarshal`, unsafe code, or reflection, so the analyzer does not hold a string's content or length fixed across an opaque call whose effects include `Writes`, including delegate invocation. A read of string equality or string length after such a call is fresh under that call's reach, so a claim that depends on it is not Proven from a value read before the call.
+
+The rule is conservative. It assumes no interning, immutability, or alias freedom for strings, and it adds no trust premise. The cost is that string-heavy methods which call opaque writers lose exactness. Literal comparisons are not exempt. Calls that are not opaque keep their existing treatment. Regression tests: `StringStateAcrossUnknownCallTests` in `SharpProof.Worker.Tests`.
+
 ## Output paths and concurrency
 
 Verifier targets place default compiler manifest, request, result, and cache paths beneath the project's intermediate `SharpProof` directory. Invocation paths under `runs` isolate active builds. Configured publication paths are normalized and validated; multitarget builds project them into target-framework-specific paths.
