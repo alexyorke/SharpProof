@@ -100,6 +100,27 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
+    [Test]
+    public void ForeachImplicitConversionIsNotReportedAsVariableDeclarator()
+    {
+        var (compilation, declaration) = Compile("""
+            public static class C
+            {
+                public static int M(string[] values)
+                {
+                    foreach (var value in values)
+                    {
+                        if (value == null) return 1;
+                    }
+                    return 0;
+                }
+            }
+            """);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Does.Contain("UnsupportedOperationKind: downcast to System_String"), string.Join(" ; ", labels));
+        Assert.That(labels, Does.Not.Contain("UnsupportedOperationKind: VariableDeclarator"), string.Join(" ; ", labels));
+    }
+
     // A sole call into source code is charged to what refuses the call: the
     // callee type's initializer, or what blocks the callee's own body.
     [TestCase("""

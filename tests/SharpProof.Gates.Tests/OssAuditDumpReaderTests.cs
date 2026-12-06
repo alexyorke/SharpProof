@@ -15,6 +15,16 @@ public sealed class OssAuditDumpReaderTests
 {
     private static readonly string[] ExpectedCompile = ["/work/src/Program.cs"];
 
+    [TestCase("Exe", OutputKind.ConsoleApplication)]
+    [TestCase("exe", OutputKind.ConsoleApplication)]
+    [TestCase("WINEXE", OutputKind.WindowsApplication)]
+    [TestCase("module", OutputKind.NetModule)]
+    [TestCase("Library", OutputKind.DynamicallyLinkedLibrary)]
+    public void OutputKindAcceptsMsBuildPropertyCasing(string value, OutputKind expected)
+    {
+        Assert.That(OssAudit.OutputKindOf(value), Is.EqualTo(expected));
+    }
+
     [Test]
     public void ReadDumpJoinsMultiLineNoWarnToItsKey()
     {

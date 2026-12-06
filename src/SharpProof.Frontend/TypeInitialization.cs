@@ -534,6 +534,9 @@ internal static class TypeInitialization
                     return InitializationEffect.None;
                 case IArrayCreationOperation array when !immutableValues:
                     return Array(array, owner, constructor);
+                case ICollectionExpressionOperation collection when !immutableValues &&
+                    CSharpOperationSemantics.IsCallbackFreeStringSetExpression(collection):
+                    return Elements(collection.Elements, owner, constructor);
                 case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 }, ConstructMethod: null } collection
                     when !immutableValues && !collection.Elements.IsEmpty && collection.Elements.Length <= MaximumArrayLength:
                     return Elements(collection.Elements, owner, constructor);
