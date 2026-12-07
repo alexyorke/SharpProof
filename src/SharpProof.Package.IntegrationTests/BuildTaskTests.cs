@@ -1140,6 +1140,22 @@ public sealed class BuildTaskTests
     }
 
     [Test]
+    public void VerifierThatSurvivesTerminationIsReportedAsAbandoned()
+    {
+        using var directory = new TempDirectory("sharpproof-abandoned-verifier-");
+        var helper = CreateTimedProcessAssembly(directory.FullName, "using System.Threading; Thread.Sleep(10000);");
+        var engine = new RecordingBuildEngine();
+        using var task = CreateVerifier(directory, helper, 1, 1, engine);
+        task.WaitForExitAfterTermination = static (_, _) => false;
+
+        task.Execute();
+
+        Assert.That(
+            engine.Messages.Select(static message => message.Message),
+            Has.Some.Contains("did not exit after termination"));
+    }
+
+    [Test]
     public void CanceledInvalidationDoesNotMutate()
     {
         using var directory = new TempDirectory("sharpproof-invalidation-canceled-");
