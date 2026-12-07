@@ -41,12 +41,16 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [Test]
-    public async Task PrimaryConstructorAndStringCaptureShareTheSameSoundnessBoundary()
+    // The restore variant stays so the write-after-callback path remains exercised by coverage. A rewrite does not
+    // restore the literal's contents, so neither variant is proven.
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task PrimaryConstructorAndStringCaptureShareTheSameSoundnessBoundary(bool restore)
     {
         var source = "using SharpProof.Attributes; public sealed class C(int value) { public string M(string n, System.Action<System.Action> hook) { " +
             "Contract.Ensures(Contract.Result<string>() == \"before\"); string x=\"before\"; " +
-            "System.Action callback=()=>{System.GC.KeepAlive(value);System.GC.KeepAlive(x);}; hook(callback); return x; } }";
+            "System.Action callback=()=>{System.GC.KeepAlive(value);System.GC.KeepAlive(x);}; hook(callback); " +
+            (restore ? "x=\"before\"; " : "") + "return x; } }";
         var result = await ResultForSourceAsync(source);
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
@@ -125,27 +129,32 @@ public sealed class AnonymousFunctionStringCaptureTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [Test]
-    public async Task GenericSourceSpecializationDoesNotPreserveAReplacedString()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task GenericSourceSpecializationDoesNotPreserveAReplacedString(bool restore)
     {
         var source = "using SharpProof.Attributes; public static class C { public static string M(string n, System.Action<System.Action> hook) { " +
             "Contract.Ensures(Contract.Result<string>() == \"before\"); return Helper<int>(hook); } " +
             "static string Helper<T>(System.Action<System.Action> hook) { string x=\"before\"; " +
-            "System.Action callback=()=>{static void Local(){} Local(); System.GC.KeepAlive(x);}; hook(callback); return x; } }";
+            "System.Action callback=()=>{static void Local(){} Local(); System.GC.KeepAlive(x);}; hook(callback); " +
+            (restore ? "x=\"before\"; " : "") + "return x; } }";
         var result = await ResultForSourceAsync(source);
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task SharedFilterFramesInvalidateStringCells(bool nested)
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public async Task SharedFilterFramesInvalidateStringCells(bool nested, bool restore)
     {
         var source = "using SharpProof.Attributes; public static class C { public static string M(string n, System.Action<System.Action> hook) { " +
             "Contract.Ensures(Contract.Result<string>() == \"before\"); try { return " + (nested ? "Middle(hook)" : "Helper(hook)") +
             "; } catch (System.Exception) when (n!=null) { return \"before\"; } } " +
             (nested ? "static string Middle(System.Action<System.Action> hook)=>Helper(hook); " : "") +
             "static string Helper(System.Action<System.Action> hook) { string x=\"before\"; " +
-            "System.Action callback=()=>{static void Local(){} Local();System.GC.KeepAlive(x);}; hook(callback); return x; } }";
+            "System.Action callback=()=>{static void Local(){} Local();System.GC.KeepAlive(x);}; hook(callback); " +
+            (restore ? "x=\"before\"; " : "") + "return x; } }";
         var result = await ResultForSourceAsync(source);
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
