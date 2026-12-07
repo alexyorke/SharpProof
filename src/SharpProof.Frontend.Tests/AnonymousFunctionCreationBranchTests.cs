@@ -181,6 +181,37 @@ public sealed class AnonymousFunctionCreationBranchTests
     }
 
     [Test]
+    public void LocalFunctionCapturingAParameterExhaustsTheFrameCaptureWorkBudget()
+    {
+        // The function is never invoked, so the owner-wide reference scan finds no use and runs out of work.
+        var reads = string.Concat(Enumerable.Repeat("System.GC.KeepAlive(n); ", 250));
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { void Local() { System.GC.KeepAlive(n); } " + reads + "} }");
+        var body = compilation.GetSemanticModel(tree).GetOperation(MethodBody(tree, "Target"))!;
+        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token), Is.Not.Null);
+    }
+
+    [Test]
+    public void ConstructorLambdaThatUsesItsReceiverIsNotCaptured()
+    {
+        var (compilation, tree) = Compile("public sealed class C { int f; public C() { System.Action a = () => System.GC.KeepAlive(f); } }");
+        var model = compilation.GetSemanticModel(tree);
+        var constructor = tree.GetRoot().DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var creation = model.GetOperation(constructor)!.Descendants().OfType<IDelegateCreationOperation>().Single();
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+    }
+
+    [Test]
+    public void LargeOwnerBodyExhaustsTheCaptureWorkBudget()
+    {
+        var reads = string.Concat(Enumerable.Repeat("System.GC.KeepAlive(n); ", 1100));
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { System.Action a = () => System.GC.KeepAlive(n); " + reads + "} }");
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var creation = model.GetOperation(method)!.Descendants().OfType<IDelegateCreationOperation>().Single();
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+    }
+
+    [Test]
     public void LargeFunctionCountExhaustsTheFrameCaptureBudget()
     {
         var functions = string.Concat(Enumerable.Range(0, 4100).Select(static index => $"System.Func<int> f{index} = () => 0; "));
@@ -198,13 +229,18 @@ public sealed class AnonymousFunctionCreationBranchTests
     }
 
     [Test]
-    public void LargeOwnerReturningItsCapturingDelegateIsNotExact()
+    public void LargeAttributedOwnerReturningItsCapturingDelegateIsNotExact()
     {
-        var declarations = string.Concat(Enumerable.Range(0, 1500).Select(static index => $"int x{index} = {index}; "));
-        var (compilation, tree) = Compile("public static class C { public static System.Func<int> Target(int n) { " + declarations + "return () => n; } }");
+        // The attribute arguments lie outside the body but inside the owner's declaration. The owner-wide storage
+        // scan charges the region budget for them, so lowering must stop short of admitting the returned delegate.
+        var values = string.Join(", ", Enumerable.Repeat("0", 2100));
+        var (compilation, tree) = Compile(
+            "[System.AttributeUsage(System.AttributeTargets.Method, AllowMultiple = true)] public sealed class ProbeAttribute : System.Attribute { public ProbeAttribute(int[] values) { } } " +
+            "public static class C { [Probe(new int[] { " + values + " }), Probe(new int[] { " + values + " })] " +
+            "public static System.Func<int> Target(int n) { return () => n; } }");
         var model = compilation.GetSemanticModel(tree);
         var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
-        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method)!);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method)!) { Compilation = compilation };
         var graph = ControlFlowGraph.Create(method, model)!;
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, Token, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.False);
