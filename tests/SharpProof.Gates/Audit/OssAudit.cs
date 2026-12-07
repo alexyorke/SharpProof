@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -37,6 +38,10 @@ internal static class OssAudit
     // finding. A per-repository timeout would discard a whole repository over a few
     // methods; the per-method limit keeps every other result.
     private static readonly TimeSpan MethodTimeLimit = TimeSpan.FromSeconds(10);
+
+    // Repositories are audited concurrently. Each one is single-threaded and independent,
+    // so the bound mainly limits memory: each in-flight repository holds its own compilation.
+    private const int MaximumConcurrentRepositories = 4;
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -78,18 +83,58 @@ internal static class OssAudit
 
         var reportRoot = Path.Combine(root, "artifacts", "oss-audit-report");
         _ = Directory.CreateDirectory(reportRoot);
-        var repositories = new List<RepositorySummary>();
-        using (var methods = new StreamWriter(Path.Combine(reportRoot, "methods.jsonl"), append: false, Utf8))
+        // Each repository writes its methods to a part file while it runs. The parts are
+        // joined in the selected order afterwards, so methods.jsonl and summary.json do not
+        // depend on which repository finishes first.
+        var partRoot = Path.Combine(reportRoot, "methods-parts");
+        if (Directory.Exists(partRoot))
         {
-            foreach (var id in selected)
+            Directory.Delete(partRoot, recursive: true);
+        }
+
+        _ = Directory.CreateDirectory(partRoot);
+        var summaries = new RepositorySummary[selected.Length];
+        var partPaths = new string[selected.Length];
+        var options = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = MaximumConcurrentRepositories,
+            CancellationToken = cancellationToken,
+        };
+        try
+        {
+            Parallel.For(0, selected.Length, options, index =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var summary = AuditRepository(id, Path.Combine(auditRoot, id), methods, log, cancellationToken);
+                var id = selected[index];
+                partPaths[index] = Path.Combine(partRoot, $"{index:D3}-{id}.jsonl");
+                using var methods = new StreamWriter(partPaths[index], append: false, Utf8);
+                summaries[index] = AuditRepository(id, Path.Combine(auditRoot, id), methods, log, cancellationToken);
+            });
+        }
+        catch (AggregateException aggregate)
+        {
+            // Rethrow the first failure, as the serial loop did, rather than the aggregate.
+            ExceptionDispatchInfo.Capture(aggregate.Flatten().InnerExceptions[0]).Throw();
+            throw;
+        }
+
+        var repositories = new List<RepositorySummary>(summaries.Length);
+        using (var methods = new FileStream(Path.Combine(reportRoot, "methods.jsonl"), FileMode.Create, FileAccess.Write))
+        {
+            for (var index = 0; index < summaries.Length; index++)
+            {
+                var summary = summaries[index];
                 repositories.Add(summary);
-                log.Info($"{id}: {summary.Methods} methods in {summary.Projects} projects, {summary.Exact} exact, " +
+                using (var part = File.OpenRead(partPaths[index]))
+                {
+                    await part.CopyToAsync(methods, cancellationToken).ConfigureAwait(false);
+                }
+
+                log.Info($"{selected[index]}: {summary.Methods} methods in {summary.Projects} projects, {summary.Exact} exact, " +
                     $"{summary.Methods - summary.Exact} not exact, {summary.CompileErrors} compile errors.");
             }
         }
+
+        Directory.Delete(partRoot, recursive: true);
 
         var report = new AuditSummary { Repositories = repositories, Total = Aggregate(repositories) };
         await File.WriteAllTextAsync(Path.Combine(reportRoot, "summary.json"),
