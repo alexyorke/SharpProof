@@ -295,7 +295,7 @@ internal sealed partial class TotalLoweringContext
     internal bool AdmitsOutParameters { get; set; }
 
     // The root callable of a claim admits writable ref and out parameters of
-    // a scalar, reference or type-parameter type. Each is the caller's storage, which may be
+    // a scalar, reference, type-parameter or unmodeled struct type. Each is the caller's storage, which may be
     // a field, an element, or the same variable as another such parameter.
     // A store to one is a write the caller can see, so it counts as an
     // argument write and forgets memory; the final program pass then forgets
@@ -311,10 +311,14 @@ internal sealed partial class TotalLoweringContext
         return AdmitsReferenceParameters && !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target) &&
             (CSharpOperationSemantics.IsScalar(parameter.Type) || CSharpOperationSemantics.IsReferenceDomain(parameter.Type) ||
-                // A type-parameter value is opaque. A call on it through the
-                // reference is an unknown call, which already forgets memory
-                // and every by-reference parameter.
-                parameter.Type is ITypeParameterSymbol);
+                // Type parameters and unmodeled structs are opaque. A call
+                // on them through the reference is an unknown call, which
+                // already forgets memory and every by-reference parameter.
+                parameter.Type is ITypeParameterSymbol ||
+                parameter.Type.TypeKind == TypeKind.Struct &&
+                    CSharpOperationSemantics.IsOpaqueDomain(parameter.Type) &&
+                    !CSharpOperationSemantics.IsModeledStruct(parameter.Type) &&
+                    CSharpOperationSemantics.ModeledNullableUnderlying(parameter.Type) == null);
     }
 
     // An inlined frame whose caller passes each ref or out argument as one of
@@ -401,6 +405,46 @@ internal sealed partial class TotalLoweringContext
     // An inlined local function that only reads its owner's locals and
     // parameters shares the owner frame's variables for them.
     internal TotalLoweringContext? CaptureOwner { get; set; }
+
+    private bool _ownerCapturedStorageComputed;
+    private ImmutableArray<ISymbol> _ownerCapturedStorage;
+    private HashSet<ISymbol>? _capturedScalarStorage;
+
+    internal ImmutableArray<ISymbol> OwnerCapturedStorage(Action? spend, TotalSourceCallSession? calls = null)
+    {
+        if (!_ownerCapturedStorageComputed)
+        {
+            var charge = spend ?? (static () => { });
+            _ownerCapturedStorage = calls == null ? AnonymousFunctionCreation.OwnerCapturedStorage(Target, Compilation, charge, default)
+                : calls.CapturedStorage(Target, charge);
+            if (!_ownerCapturedStorage.IsDefault)
+            {
+                _capturedScalarStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(static symbol => CSharpOperationSemantics.IsScalar(
+                    symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)), SymbolEqualityComparer.Default);
+            }
+            _ownerCapturedStorageComputed = true;
+        }
+        return _ownerCapturedStorage;
+    }
+
+    private bool? _referenceStorageUnreadAfterExposure;
+
+    internal bool ReferenceStorageUnreadAfterExposure(ImmutableArray<ISymbol> storage, Action? spend)
+    {
+        // A local function inlined into its owner reads the owner's frame
+        // under the owner's exposure order, not its own.
+        return CaptureOwner == null && (_referenceStorageUnreadAfterExposure ??= AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(
+            Target, storage, Compilation, spend ?? (static () => { }), default));
+    }
+
+    internal bool HasCapturedScalarStorage(ISymbol symbol)
+    {
+        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
+        var type = symbol switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, _ => null };
+        return CSharpOperationSemantics.IsScalar(type) &&
+            (_capturedScalarStorage?.Contains(symbol) == true ||
+                CaptureOwner?.HasCapturedScalarStorage(symbol) == true);
+    }
 
     internal bool OwnsParameter(IParameterSymbol parameter)
     { parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter)); return Parameters.Any(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)); }

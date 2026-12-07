@@ -45,6 +45,11 @@ internal static class OssAudit
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
+    private const string FrameworkFacadeAlias = "__SharpProofAuditFacade";
+
+    private static readonly Lazy<PortableExecutableReference> FrameworkFacade = new(CreateFrameworkFacade);
+    private static readonly Lazy<PortableExecutableReference> RuntimeFacade = new(CreateRuntimeFacade);
+
     private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
 
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
@@ -214,6 +219,8 @@ internal static class OssAudit
             MissingReferences = projects.Sum(static project => project.MissingReferences),
             MissingInputs = projects.Sum(static project => project.MissingInputs),
             NonCallable = Merge(projects.Select(static project => project.NonCallable)),
+            NonMethodExact = Merge(projects.Select(static project => project.NonMethodExact)),
+            NonMethodLabels = Merge(projects.Select(static project => project.NonMethodLabels)),
             Labels = Merge(projects.Select(static project => project.Labels)),
             SoleBlockers = Merge(projects.Select(static project => project.SoleBlockers)),
             ProjectNames = [.. projects.Select(static project => project.Name)],
@@ -261,6 +268,8 @@ internal static class OssAudit
         var labels = new Dictionary<string, int>(StringComparer.Ordinal);
         var soleBlockers = new Dictionary<string, int>(StringComparer.Ordinal);
         var nonCallable = new Dictionary<string, int>(StringComparer.Ordinal);
+        var nonMethodExact = new Dictionary<string, int>(StringComparer.Ordinal);
+        var nonMethodLabels = new Dictionary<string, int>(StringComparer.Ordinal);
         var methodCount = 0;
         var exactCount = 0;
         var classifyMs = 0.0;
@@ -282,6 +291,31 @@ internal static class OssAudit
                 if (NonCallableKind(node) is { } kind)
                 {
                     nonCallable[kind] = nonCallable.GetValueOrDefault(kind) + 1;
+                }
+            }
+
+            // Non-method callables go through the same classifier, but their
+            // results stay apart from the method totals and labels.
+            foreach (var node in treeRoot.DescendantNodes())
+            {
+                if (NonCallableKind(node) is not { } kind)
+                {
+                    continue;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                var entryClock = Stopwatch.StartNew();
+                var entryFound = Classify(compilation, node, cancellationToken, out _);
+                classifyMs += entryClock.Elapsed.TotalMilliseconds;
+                if (entryFound is [BlockerCensus.Exact])
+                {
+                    nonMethodExact[kind] = nonMethodExact.GetValueOrDefault(kind) + 1;
+                    continue;
+                }
+
+                foreach (var label in entryFound)
+                {
+                    nonMethodLabels[label] = nonMethodLabels.GetValueOrDefault(label) + 1;
                 }
             }
 
@@ -341,6 +375,8 @@ internal static class OssAudit
             MissingReferences = missingReferences,
             MissingInputs = missingInputs,
             NonCallable = nonCallable.ToImmutableSortedDictionary(StringComparer.Ordinal),
+            NonMethodExact = nonMethodExact.ToImmutableSortedDictionary(StringComparer.Ordinal),
+            NonMethodLabels = nonMethodLabels.ToImmutableSortedDictionary(StringComparer.Ordinal),
             Labels = labels.ToImmutableSortedDictionary(StringComparer.Ordinal),
             SoleBlockers = soleBlockers.ToImmutableSortedDictionary(StringComparer.Ordinal),
             LoadMs = loadMs,
@@ -363,13 +399,14 @@ internal static class OssAudit
         return $"{diagnostic.Id} {location}: {diagnostic.GetMessage(CultureInfo.InvariantCulture)}";
     }
 
-    // Generated code: a file the compiler marks as generated, or one the common
-    // generators and EF Core tooling name. The leading comment is checked first.
-    private static bool IsGenerated(SyntaxTree tree)
+    // Generated code: audit-captured generator output, files the compiler marks
+    // as generated, or files named by common generators and EF Core tooling.
+    internal static bool IsGenerated(SyntaxTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
         var path = tree.FilePath.Replace('\\', '/');
-        if (path.EndsWith(".g.cs", StringComparison.Ordinal) ||
+        if (path.StartsWith("/audit-out/generated/", StringComparison.Ordinal) ||
+            path.EndsWith(".g.cs", StringComparison.Ordinal) ||
             path.EndsWith(".Designer.cs", StringComparison.Ordinal) ||
             path.EndsWith("Snapshot.cs", StringComparison.Ordinal) ||
             path.Contains("/Migrations/", StringComparison.Ordinal))
@@ -389,7 +426,7 @@ internal static class OssAudit
         "CA1031:Do not catch general exception types",
         Justification = "An analyzer exception on one method is an audit finding; the audit records it and continues.")]
     private static ImmutableArray<string> Classify(
-        CSharpCompilation compilation, MethodDeclarationSyntax declaration, CancellationToken cancellationToken, out string? detail)
+        CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken, out string? detail)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
@@ -413,7 +450,7 @@ internal static class OssAudit
         }
     }
 
-    private static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
+    internal static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
         string auditDirectory, ProjectDump dump, Dictionary<string, MetadataReference> references)
     {
         ArgumentNullException.ThrowIfNull(auditDirectory);
@@ -440,8 +477,9 @@ internal static class OssAudit
 
         var missing = 0;
         var metadata = ImmutableArray.CreateBuilder<MetadataReference>();
-        foreach (var path in dump.References)
+        for (var index = 0; index < dump.References.Count; index++)
         {
+            var path = dump.References[index];
             var file = HashedPath(auditDirectory, "refs", path);
             if (!references.TryGetValue(file, out var reference))
             {
@@ -455,13 +493,24 @@ internal static class OssAudit
                 references[file] = reference;
             }
 
-            metadata.Add(reference);
+            var aliases = dump.ReferenceAliases.Count == 0 ? [] : dump.ReferenceAliases[index];
+            metadata.Add(aliases.IsDefaultOrEmpty ? reference : reference.WithAliases(aliases));
         }
 
         // The contract binder resolves SharpProof's own attributes from the compilation
         // and only trusts the build that is running the analyzer, so the audit must
         // reference that same assembly for the contract API to exist.
         metadata.Add(ContractAttributesReference(references));
+        // SharpProof.Attributes targets netstandard2.0. Older .NET Framework
+        // and .NET Standard compilations can need its type forwards resolved
+        // even when their own source never referenced netstandard. Keep the
+        // facade out of the global namespace and use an otherwise unused alias.
+        var frameworkTarget = IsFrameworkTarget(dump.TargetFramework);
+        if ((frameworkTarget || IsEarlyNetStandardTarget(dump.TargetFramework)) && !metadata.Any(IsNetStandardReference))
+        {
+            var facade = frameworkTarget ? FrameworkFacade.Value : RuntimeFacade.Value;
+            metadata.Add(facade.WithAliases([UnusedFrameworkFacadeAlias(treeBuilder, metadata)]));
+        }
         // NoWarn lists numbers (1591) while compiler diagnostics are named (CS1591).
         var suppressed = dump.NoWarn.ToImmutableDictionary(
             code => code.All(char.IsDigit) ? "CS" + code : code,
@@ -497,6 +546,70 @@ internal static class OssAudit
         }
 
         return (CSharpCompilation.Create(dump.AssemblyName, treeBuilder.ToImmutable(), metadata.ToImmutable(), options), missing, missingInputs);
+    }
+
+    internal static bool IsFrameworkTarget(string targetFramework)
+    {
+        ArgumentNullException.ThrowIfNull(targetFramework);
+        if (!targetFramework.StartsWith("net", StringComparison.OrdinalIgnoreCase))
+        { return false; }
+        var digits = targetFramework.AsSpan(3);
+        if (digits.Length is not (2 or 3) || digits[0] is not ('2' or '3' or '4'))
+        { return false; }
+        foreach (var digit in digits)
+        {
+            if (!char.IsAsciiDigit(digit))
+            { return false; }
+        }
+        return true;
+    }
+
+    internal static bool IsEarlyNetStandardTarget(string targetFramework)
+    {
+        ArgumentNullException.ThrowIfNull(targetFramework);
+        const string prefix = "netstandard1.";
+        return targetFramework.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+            targetFramework.Length == prefix.Length + 1 && targetFramework[^1] is >= '0' and <= '6';
+    }
+
+    private static bool IsNetStandardReference(MetadataReference reference)
+    {
+        if (reference is not PortableExecutableReference portable || portable.GetMetadata() is not AssemblyMetadata assembly ||
+            assembly.GetModules() is not { Length: > 0 } modules)
+        { return false; }
+        var reader = modules[0].GetMetadataReader();
+        return reader.IsAssembly && reader.GetString(reader.GetAssemblyDefinition().Name) == "netstandard";
+    }
+
+    private static string UnusedFrameworkFacadeAlias(IEnumerable<SyntaxTree> trees, IEnumerable<MetadataReference> references)
+    {
+        var used = references.SelectMany(static reference => reference.Properties.Aliases).ToHashSet(StringComparer.Ordinal);
+        foreach (var tree in trees)
+        {
+            // Extern aliases occur only at compilation-unit or namespace scope.
+            foreach (var directive in tree.GetRoot().DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                .OfType<ExternAliasDirectiveSyntax>())
+            { used.Add(directive.Identifier.ValueText); }
+        }
+        var candidate = FrameworkFacadeAlias;
+        for (var suffix = 1; used.Contains(candidate); suffix++)
+        { candidate = FrameworkFacadeAlias + suffix.ToString(CultureInfo.InvariantCulture); }
+        return candidate;
+    }
+
+    private static PortableExecutableReference CreateFrameworkFacade()
+    { return CreateFacade("SharpProof.Gates.Audit.NetStandardFacade"); }
+
+    private static PortableExecutableReference CreateRuntimeFacade()
+    { return CreateFacade("SharpProof.Gates.Audit.NetStandardRuntimeFacade"); }
+
+    private static PortableExecutableReference CreateFacade(string resourceName)
+    {
+        using var stream = typeof(OssAudit).Assembly.GetManifestResourceStream(resourceName) ??
+            throw new InvalidOperationException("The audit netstandard facade is missing: " + resourceName);
+        using var image = new MemoryStream();
+        stream.CopyTo(image);
+        return MetadataReference.CreateFromImage(image.ToArray());
     }
 
     // The analyzer's own contract attributes, loaded once per repository.
@@ -581,6 +694,8 @@ internal static class OssAudit
         var checkedText = string.Empty;
         var compile = new List<string>();
         var references = new List<string>();
+        var referenceAliases = new List<ImmutableArray<string>>();
+        var hasReferenceAliases = false;
         string? listKey = null;
         foreach (var line in File.ReadLines(path))
         {
@@ -667,6 +782,14 @@ internal static class OssAudit
                 case "REF":
                     references.Add(value);
                     break;
+                case "REFERENCEALIASES":
+                    if (value != "1" || hasReferenceAliases)
+                    { throw new InvalidDataException($"Audit dump {path} has an invalid reference-alias marker."); }
+                    hasReferenceAliases = true;
+                    break;
+                case "REFALIAS":
+                    referenceAliases.Add([.. value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]);
+                    break;
             }
         }
 
@@ -679,7 +802,11 @@ internal static class OssAudit
             ? NullableContextOptions.Enable
             : NullableContextOptions.Disable;
         dump.Compile = compile;
+        if ((!hasReferenceAliases && referenceAliases.Count != 0) ||
+            (hasReferenceAliases && referenceAliases.Count != references.Count))
+        { throw new InvalidDataException($"Audit dump {path} has an incomplete reference-alias list."); }
         dump.References = references;
+        dump.ReferenceAliases = referenceAliases;
         // Dumps from before the ASSEMBLY line named the compilation after the project file.
         if (dump.AssemblyName.Length == 0)
         {
@@ -728,16 +855,21 @@ internal static class OssAudit
     }
 
     // The compilation kind the project builds, so an executable compiles as a console application.
-    private static OutputKind OutputKindOf(string outputType)
+    internal static OutputKind OutputKindOf(string outputType)
     {
         ArgumentNullException.ThrowIfNull(outputType);
-        return outputType switch
+        if (outputType.Equals("Exe", StringComparison.OrdinalIgnoreCase))
         {
-            "Exe" => OutputKind.ConsoleApplication,
-            "WinExe" => OutputKind.WindowsApplication,
-            "Module" => OutputKind.NetModule,
-            _ => OutputKind.DynamicallyLinkedLibrary,
-        };
+            return OutputKind.ConsoleApplication;
+        }
+
+        if (outputType.Equals("WinExe", StringComparison.OrdinalIgnoreCase))
+        {
+            return OutputKind.WindowsApplication;
+        }
+
+        return outputType.Equals("Module", StringComparison.OrdinalIgnoreCase)
+            ? OutputKind.NetModule : OutputKind.DynamicallyLinkedLibrary;
     }
 
     private static ImmutableArray<BuildStatus> ReadBuildStatus(string path)
@@ -784,6 +916,8 @@ internal static class OssAudit
             Labels = labels,
             SoleBlockers = Merge(repositories.Select(static repository => repository.SoleBlockers)),
             NonCallable = Merge(repositories.Select(static repository => repository.NonCallable)),
+            NonMethodExact = Merge(repositories.Select(static repository => repository.NonMethodExact)),
+            NonMethodLabels = Merge(repositories.Select(static repository => repository.NonMethodLabels)),
             GeneratedSkipped = repositories.Sum(static repository => repository.GeneratedSkipped),
             UnauditedProjects = [.. repositories.SelectMany(static repository => repository.UnauditedProjects)],
             ErrorCodes = Merge(repositories.Select(static repository => repository.ErrorCodes)),
@@ -830,6 +964,13 @@ internal static class OssAudit
         _ = builder.AppendLine().AppendLine("## Totals").AppendLine();
         _ = builder.AppendLine(CultureInfo.InvariantCulture,
             $"Projects {total.Projects}, methods {total.Methods}, exact {total.Exact}, not exact {total.Methods - total.Exact}.");
+        // The all-entry scope adds every non-method callable (constructors, accessors,
+        // operators, conversions, local functions, lambdas, and the rest), each run
+        // through the same classifier. The method line above is unchanged.
+        var nonMethods = total.NonCallable.Values.Sum();
+        var nonMethodExact = total.NonMethodExact.Values.Sum();
+        _ = builder.AppendLine(CultureInfo.InvariantCulture,
+            $"All entries (methods plus {nonMethods} non-method declarations): exact {total.Exact + nonMethodExact} of {total.Methods + nonMethods}, not exact {total.Methods + nonMethods - total.Exact - nonMethodExact}.");
         _ = builder.AppendLine().AppendLine("## Reason families (methods, by label)").AppendLine();
         foreach (var (family, count) in total.Families.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
         {
@@ -883,10 +1024,16 @@ internal static class OssAudit
             _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {entry}");
         }
 
-        _ = builder.AppendLine().AppendLine("## Declarations the audit does not classify").AppendLine();
+        _ = builder.AppendLine().AppendLine("## Non-method declarations (entries and exact, by kind)").AppendLine();
         foreach (var (kind, count) in total.NonCallable.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
         {
-            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {kind}: {count}");
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {kind}: {count} entries, {total.NonMethodExact.GetValueOrDefault(kind)} exact");
+        }
+
+        _ = builder.AppendLine().AppendLine("## Non-method reasons (not exact, by label)").AppendLine();
+        foreach (var (label, count) in total.NonMethodLabels.OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal).Take(40))
+        {
+            _ = builder.AppendLine(CultureInfo.InvariantCulture, $"- {label}: {count}");
         }
 
         return builder.ToString();
@@ -933,6 +1080,9 @@ internal static class OssAudit
 
         public IReadOnlyList<string> References { get; set; } = [];
 
+        // Entries line up with References; an empty list means an older dump.
+        public IReadOnlyList<ImmutableArray<string>> ReferenceAliases { get; set; } = [];
+
         // Diagnostic IDs the project suppresses (NoWarn), as MSBuild lists them.
         public ImmutableArray<string> NoWarn { get; set; } = [];
 
@@ -966,6 +1116,11 @@ internal static class OssAudit
         public int MissingReferences { get; init; }
 
         public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        // Non-method entries that lower exactly, by kind, and their reasons otherwise.
+        public ImmutableSortedDictionary<string, int> NonMethodExact { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> NonMethodLabels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public ImmutableSortedDictionary<string, int> Labels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
@@ -1011,6 +1166,11 @@ internal static class OssAudit
         public int MissingReferences { get; init; }
 
         public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        // Non-method entries that lower exactly, by kind, and their reasons otherwise.
+        public ImmutableSortedDictionary<string, int> NonMethodExact { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> NonMethodLabels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public ImmutableSortedDictionary<string, int> Labels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
@@ -1060,6 +1220,11 @@ internal static class OssAudit
         public ImmutableSortedDictionary<string, int> SoleBlockers { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public ImmutableSortedDictionary<string, int> NonCallable { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        // Non-method entries that lower exactly, by kind, and their reasons otherwise.
+        public ImmutableSortedDictionary<string, int> NonMethodExact { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
+
+        public ImmutableSortedDictionary<string, int> NonMethodLabels { get; init; } = ImmutableSortedDictionary<string, int>.Empty;
 
         public int GeneratedSkipped { get; init; }
 

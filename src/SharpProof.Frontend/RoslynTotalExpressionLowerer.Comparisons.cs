@@ -52,9 +52,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             safe = And(receiver.SafeCondition, And(safe,
                 _factory.Binary(IrBinaryOperator.NotEqual, receiver.Value, _factory.Null(receiver.Value.Type))));
         }
-        return classification.IsExact
+        if (!classification.IsExact)
+        { return Failed(invocation, classification.Abstention); }
+        return CSharpOperationSemantics.HasIntegerComparisonOperands(_factory, left.Value, right.Value)
             ? new(CSharpOperationSemantics.IntegerComparison(_factory, left.Value, right.Value), safe, classification)
-            : Failed(invocation, classification.Abstention);
+            : Failed(invocation, FrontendAbstention.UnsupportedType);
     }
 
     private TotalBodyValue? IntegerComparisonBody(IInvocationOperation invocation, IrBlockId block, int depth)
@@ -97,8 +99,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return Approximate(invocation, block, FrontendAbstention.UnsupportedOperationKind); }
             left = location;
         }
-        return new(CSharpOperationSemantics.IntegerComparison(_factory,
-            primitive ? left : values[0], primitive ? values[0] : values[1]),
-            block, FrontendSubsetClassification.Exact);
+        var first = primitive ? left : values[0];
+        var second = primitive ? values[0] : values[1];
+        return CSharpOperationSemantics.HasIntegerComparisonOperands(_factory, first, second)
+            ? new(CSharpOperationSemantics.IntegerComparison(_factory, first, second), block, FrontendSubsetClassification.Exact)
+            : Approximate(invocation, block, FrontendAbstention.UnsupportedType);
     }
 }

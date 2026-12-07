@@ -28,4 +28,13 @@ public sealed class TotalLoweringContextBridgeTests
 
         Assert.That(rejection!.Reason, Is.EqualTo(FrontendAbstention.UnsupportedType));
     }
+
+    [Test]
+    public void ReferenceDowncastAbstainsForAnIncompatibleOperand()
+    {
+        var factory = new IrFactory();
+        var result = CSharpOperationSemantics.ReferenceDowncast(factory, factory.ObjectType, factory.Integer(1), factory.Boolean(true));
+        Assert.That(result.Classification.IsExact, Is.False);
+        Assert.That(result.Classification.Abstention, Is.EqualTo(FrontendAbstention.UnsupportedType));
+    }
 }

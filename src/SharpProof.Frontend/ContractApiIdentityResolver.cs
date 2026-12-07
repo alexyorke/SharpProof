@@ -44,7 +44,8 @@ internal sealed class ContractApiIdentityResolver
                 ? new ContractApiShapeValidator(
                     _conditionalAttribute,
                     _metadataNames,
-                    ContractApiPayloadPolicy.TryGetTrustedMetadataReader(compilation, candidate!.ContainingAssembly))
+                    ContractApiPayloadPolicy.TryGetTrustedMetadataReader(compilation, candidate!.ContainingAssembly),
+                    ContractApiConditionalMetadata.ReferencedAssemblyNames(compilation))
                     .TryResolve(candidate!)
                 : null;
         UnreadableContractApiReason = unreadableReason;

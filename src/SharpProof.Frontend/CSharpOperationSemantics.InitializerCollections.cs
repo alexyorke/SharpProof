@@ -61,8 +61,41 @@ internal static partial class CSharpOperationSemantics
 
     private const string ListAdd = "M:System.Collections.Generic.List`1.Add(`0)";
     private const string HashSetAdd = "M:System.Collections.Generic.HashSet`1.Add(`0)";
+    private const string HashSetEnsureCapacity = "M:System.Collections.Generic.HashSet`1.EnsureCapacity(System.Int32)";
     private const string DictionaryAdd = "M:System.Collections.Generic.Dictionary`2.Add(`0,`1)";
     private const string DictionaryIndexer = "P:System.Collections.Generic.Dictionary`2.Item(`0)";
+
+    // Collection expressions may call EnsureCapacity, including an extension
+    // method. An applicable framework instance method keeps that call inside
+    // the reviewed set implementation.
+    internal static bool IsCallbackFreeStringSetExpression(ICollectionExpressionOperation collection)
+    {
+        collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
+        if (collection is not
+            {
+                Type: INamedTypeSymbol { TypeArguments.Length: 1 } type,
+                ConstructMethod: { MethodKind: MethodKind.Constructor, Parameters.IsEmpty: true } constructor,
+                Elements.Length: > 0 and <= MaximumInitializerCollectionSize
+            } || type.TypeArguments[0].SpecialType != SpecialType.System_String ||
+            !IsBoundFrameworkType(type, "System.Collections.Generic.HashSet`1", collection.SemanticModel?.Compilation) ||
+            !IsInitializerCollectionMember(constructor) ||
+            constructor.OriginalDefinition.GetDocumentationCommentId() != "M:System.Collections.Generic.HashSet`1.#ctor")
+        { return false; }
+        if (!type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetAdd)) ||
+            !type.GetMembers("EnsureCapacity").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetEnsureCapacity)))
+        { return false; }
+        return collection.Elements.All(static element => element is ILiteralOperation
+        {
+            Type.SpecialType: SpecialType.System_String,
+            ConstantValue: { HasValue: true, Value: string }
+        });
+
+        static bool ReviewedSetMethod(IMethodSymbol method, string id)
+        {
+            return !method.IsStatic && !method.IsVirtual && method.DeclaredAccessibility == Accessibility.Public &&
+                IsInitializerCollectionMember(method) && method.OriginalDefinition.GetDocumentationCommentId() == id;
+        }
+    }
 
     // A `new` of one of the collections above. values receives the values it
     // stores other than its keys, which the caller must still admit; keys are

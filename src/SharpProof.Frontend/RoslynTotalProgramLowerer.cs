@@ -19,6 +19,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private readonly Func<IMethodSymbol, bool>? _preserveSourceCall = preserveSourceCall;
     private readonly ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Builder _preservedSourceCalls = ImmutableDictionary.CreateBuilder<IrCallInstruction, IMethodSymbol>();
     private readonly ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Builder _callPreconditions = ImmutableDictionary.CreateBuilder<IrAssignInstruction, TotalCallPrecondition>();
+    private readonly HashSet<IrVarId> _sharedCapturedCells = [];
     private SourceCallFrame? _frame;
     private OperationId? _regionStructural;
     private IrBlockId _ordinaryExceptionalExit;
@@ -169,6 +170,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             RootClosureFrame = rootClosureFrame,
             RootClosureFields = rootClosureFields,
             Spend = SpendRegion,
+            Calls = _calls,
             SourceCall = InlineSourceCall,
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
@@ -191,8 +193,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             DelegateBinding = _calls == null ? null : _calls.CanBindDelegate,
             ExceptionTarget = _frame == null ? null : (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (_frame.Search(kind, site, static target => target.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(target)) : (target)))
         };
-        if (closure == null)
-        { EmitClosureFrame(entry, graph.OriginalOperation); }
+        EmitClosureFrame(entry, graph.OriginalOperation, includeAnonymous: closure == null);
         if (graph.OriginalOperation.Language != LanguageNames.VisualBasic)
         { _builder.Goto(entry, structural, _blocks[graph.Blocks[0]]); }
         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
@@ -276,12 +277,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // The compiler allocates a closure frame where the scope of a captured
     // variable begins, also on paths that never create the delegate. A frame
     // the root closure plan does not place is a possible allocation at entry.
-    private void EmitClosureFrame(IrBlockId entry, IOperation body)
+    private void EmitClosureFrame(IrBlockId entry, IOperation body, bool includeAnonymous = true)
     {
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         var emission = _emission;
         if (_preserveSourceCall != null || AnonymousFunctionCreation.FrameCapture(body, _context.Target,
-            emission == null ? null : operation => emission.IsElided(operation), _cancellationToken) is not { } function)
+            emission == null ? null : operation => emission.IsElided(operation), _cancellationToken, SpendRegion, includeAnonymous) is not { } function)
         { return; }
         var member = _context.Factory.GetOrCreateMember(_context.Factory.CreateIdentity(), _context.Factory.ObjectType,
             "opaque-call:closure-frame", _context.Factory.BooleanType, true);

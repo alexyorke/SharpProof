@@ -47,6 +47,11 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     public int TerminationGraceMilliseconds { get; set; } = WorkerLauncherDefaults.TerminationGraceMilliseconds;
 
+    // Kill latency decides whether the grace wait expires, so tests replace this to report an abandoned process
+    // without racing the operating system.
+    internal System.Func<Process, int, bool> WaitForExitAfterTermination { get; set; } =
+        static (process, milliseconds) => process.WaitForExit(milliseconds);
+
     [Output]
     public int ExitCode { get; set; }
 
@@ -128,7 +133,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                 Kill(process);
             }
             // A failed tree kill must not hold the MSBuild node forever.
-            if (!process.WaitForExit(TerminationGraceMilliseconds))
+            if (!WaitForExitAfterTermination(process, TerminationGraceMilliseconds))
             {
                 Log.LogMessage(
                     MessageImportance.High,

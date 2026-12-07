@@ -146,10 +146,12 @@ internal static class BlockerCensus
         return row;
     }
 
-    // The distinct constructs one method abstains on, or the single marker
-    // for a body that lowers exactly.
+    // The distinct constructs one callable abstains on, or the single marker
+    // for a body that lowers exactly. A callable is a method, constructor,
+    // accessor, operator, conversion or local function; any other declaration
+    // is UnsupportedCallable.
     internal static ImmutableArray<string> Blockers(
-        CSharpCompilation compilation, MethodDeclarationSyntax declaration, CancellationToken cancellationToken)
+        CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
@@ -158,13 +160,16 @@ internal static class BlockerCensus
 
     // The labels, and the operations the abstentions name.
     private static (ImmutableArray<string> Labels, ImmutableArray<IOperation> Sites) Analyze(
-        CSharpCompilation compilation, MethodDeclarationSyntax declaration, CancellationToken cancellationToken)
+        CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
+        if (!TotalSourceCallSession.IsBodyDeclaration(declaration))
+        {
+            return (["UnsupportedCallable"], []);
+        }
         var model = CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
-        if (model.GetDeclaredSymbol(declaration, cancellationToken) is not { } method ||
-            !TotalSourceCallSession.IsBodyDeclaration(declaration))
+        if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method)
         {
             return (["UnsupportedCallable"], []);
         }
@@ -174,20 +179,20 @@ internal static class BlockerCensus
         // input, and the method's own by-reference parameters are admitted.
         // The approximated operations name which operand an abstention
         // recorded at its whole statement stands for.
-        var approximated = new List<SyntaxNode>();
+        var approximated = new List<IOperation>();
         var context = new TotalLoweringContext(new IrFactory(), method, tree => paths[tree])
         {
             AdmitsAsync = true,
             AdmitsOutParameters = true,
             AdmitsReferenceParameters = true,
-            ApproximationObserver = operation => approximated.Add(operation.Syntax)
+            ApproximationObserver = approximated.Add
         };
         context.ModelReceiver();
         var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context, cancellationToken: cancellationToken);
         if (!binding.IsSuccess)
         {
             return (["ContractBinding: " + binding.Failure +
-                (binding.Failure == ContractBindingFailure.UnsupportedTarget && !context.HasScalarSignature ? ": " + SignatureBlocker(method) : "")], []);
+                (binding.Failure == ContractBindingFailure.UnsupportedTarget && !context.HasScalarSignature ? ": " + SignatureBlocker(method, context) : "")], []);
         }
         var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, cancellationToken);
         var lowering = graph == null
@@ -224,9 +229,10 @@ internal static class BlockerCensus
     }
 
     // The first signature feature the lowering context does not admit.
-    private static string SignatureBlocker(IMethodSymbol method)
+    private static string SignatureBlocker(IMethodSymbol method, TotalLoweringContext context)
     {
         ArgumentNullException.ThrowIfNull(method);
+        ArgumentNullException.ThrowIfNull(context);
         // An admitted async method fails only on what follows.
         if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method))
         {
@@ -239,12 +245,13 @@ internal static class BlockerCensus
         {
             return "ref return";
         }
-        // Scalar, reference and type-parameter by-reference parameters are
-        // admitted in some combinations; name the first that never is.
+        // Scalar, reference, type-parameter and admitted opaque-struct
+        // references are handled elsewhere; name the first refused one.
         foreach (var parameter in method.Parameters)
         {
             if (parameter.RefKind != RefKind.None && !CSharpOperationSemantics.IsScalar(parameter.Type) &&
-                !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) && parameter.Type is not ITypeParameterSymbol)
+                !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) && parameter.Type is not ITypeParameterSymbol &&
+                !context.IsCallerStorageReference(parameter))
             {
                 return parameter.RefKind + " parameter of " + Kind(parameter.Type);
             }
@@ -260,6 +267,12 @@ internal static class BlockerCensus
         if (!method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType))
         {
             return "return of " + Kind(method.ReturnType);
+        }
+        // An admitted Task<T> lowers the body's T, not the task object. Name
+        // an unsupported async result instead of falling back to callable shape.
+        if (method.IsAsync && TotalLoweringContext.ReturnedType(method) is { } result && !CSharpOperationSemantics.IsValueDomain(result))
+        {
+            return "async result of " + (result.TypeKind == TypeKind.Dynamic ? "dynamic" : Kind(result));
         }
 
         // An abstract, interface or extern declaration has no body, so there is nothing to lower.
@@ -351,7 +364,7 @@ internal static class BlockerCensus
 
     private static (string Label, IOperation? Site) Describe(
         FrontendProgramAbstention abstention, IrFactory factory, ImmutableDictionary<string, SyntaxTree> trees,
-        List<SyntaxNode> approximated, CSharpCompilation compilation, CancellationToken cancellationToken)
+        List<IOperation> approximated, CSharpCompilation compilation, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentNullException.ThrowIfNull(trees);
@@ -366,8 +379,17 @@ internal static class BlockerCensus
         var node = tree.GetRoot(cancellationToken).FindNode(new TextSpan(span.Start, span.Length), getInnermostNodeForTie: true);
         node = Innermost(node, approximated);
         var operation = CompilationModelProvider.GetSemanticModel(compilation, tree).GetOperation(node, cancellationToken);
+        // A compiler-generated foreach conversion can share the declaration's
+        // syntax. GetOperation then returns the declarator instead of the
+        // conversion that actually abstained.
+        if (operation is IVariableDeclaratorOperation &&
+            approximated.FirstOrDefault(candidate => candidate is IConversionOperation &&
+                candidate.Syntax.SyntaxTree == node.SyntaxTree && candidate.Syntax.Span == node.Span) is IConversionOperation conversion)
+        {
+            operation = conversion;
+        }
         // A declaration abstains for its initializer: name what that is.
-        if (operation is IVariableDeclaratorOperation { Initializer.Value: { } initial })
+        else if (operation is IVariableDeclaratorOperation { Initializer.Value: { } initial })
         {
             operation = initial;
         }
@@ -378,11 +400,12 @@ internal static class BlockerCensus
     // The operand that failed is the first approximated node inside the
     // statement that contains no other approximated node; the statement's own
     // node when none is inside it.
-    private static SyntaxNode Innermost(SyntaxNode node, List<SyntaxNode> approximated)
+    private static SyntaxNode Innermost(SyntaxNode node, List<IOperation> approximated)
     {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(approximated);
-        var inside = approximated.Where(candidate => candidate.SyntaxTree == node.SyntaxTree &&
+        var inside = approximated.Select(static operation => operation.Syntax)
+            .Where(candidate => candidate.SyntaxTree == node.SyntaxTree &&
                 node.Span.Contains(candidate.Span) && candidate.Span != node.Span)
             .ToImmutableArray();
         return inside.FirstOrDefault(candidate => !inside.Any(other =>

@@ -60,6 +60,19 @@ public sealed class ContractApiConditionalMetadataTests
     }
 
     [Test]
+    public void ConditionalAttributeFromACoreAssemblyTheCompilationDoesNotReferenceIsRejected()
+    {
+        // The compilation that consumes the contract does not reference the core assembly the attribute
+        // names, so the attribute cannot be bound through any reference and its metadata must not supply it.
+        var result = Read(
+            ContractSource(
+                "[System.Diagnostics.Conditional(ConditionalSymbol)] public static void Requires(bool condition) { }"),
+            System.Collections.Immutable.ImmutableHashSet.Create(StringComparer.Ordinal, "SharpProof.Attributes"));
+
+        Assert.That(result.Found, Is.False);
+    }
+
+    [Test]
     public void ConditionalAttributeDefinedInTheAssemblyIsRejected()
     {
         // A type of the same name declared in the assembly is not the core library's type,
@@ -84,7 +97,9 @@ public sealed class ContractApiConditionalMetadataTests
             " } }";
     }
 
-    private static (bool Found, string? Symbol) Read(string source)
+    private static (bool Found, string? Symbol) Read(
+        string source,
+        System.Collections.Immutable.ImmutableHashSet<string>? referencedAssemblyNames = null)
     {
         var tree = CSharpSyntaxTree.ParseText(
             source,
@@ -106,6 +121,7 @@ public sealed class ContractApiConditionalMetadataTests
             pe.GetMetadataReader(),
             ContractApiMetadata.Contract,
             "Requires",
+            referencedAssemblyNames ?? ContractApiConditionalMetadata.ReferencedAssemblyNames(compilation),
             out var symbol);
         return (found, symbol);
     }
