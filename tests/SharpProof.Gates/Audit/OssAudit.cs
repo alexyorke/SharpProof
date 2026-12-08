@@ -288,7 +288,7 @@ internal static class OssAudit
             var treeRoot = tree.GetRoot(cancellationToken);
             foreach (var node in treeRoot.DescendantNodes())
             {
-                if (NonCallableKind(node) is { } kind)
+                if (BlockerCensus.NonCallableKind(node) is { } kind)
                 {
                     nonCallable[kind] = nonCallable.GetValueOrDefault(kind) + 1;
                 }
@@ -298,7 +298,7 @@ internal static class OssAudit
             // results stay apart from the method totals and labels.
             foreach (var node in treeRoot.DescendantNodes())
             {
-                if (NonCallableKind(node) is not { } kind)
+                if (BlockerCensus.NonCallableKind(node) is not { } kind)
                 {
                     continue;
                 }
@@ -636,23 +636,6 @@ internal static class OssAudit
         return LanguageVersionFacts.TryParse(value, out var version)
             ? version
             : throw new NotSupportedException($"The audit compiler does not support language version '{value}'.");
-    }
-
-    private static string? NonCallableKind(SyntaxNode node)
-    {
-        ArgumentNullException.ThrowIfNull(node);
-        return node switch
-        {
-            ConstructorDeclarationSyntax => "constructor",
-            DestructorDeclarationSyntax => "destructor",
-            OperatorDeclarationSyntax => "operator",
-            ConversionOperatorDeclarationSyntax => "conversion",
-            AccessorDeclarationSyntax => "accessor",
-            LocalFunctionStatementSyntax => "local function",
-            LambdaExpressionSyntax => "lambda",
-            AnonymousMethodExpressionSyntax => "anonymous method",
-            _ => null,
-        };
     }
 
     private static bool IsProductProject(string projectPath)
