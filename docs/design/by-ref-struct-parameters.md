@@ -1,6 +1,6 @@
 # By-reference struct parameters
 
-**Status:** design, not implemented. Owner: analyzer audit (Phase 4 item 3 in the audit plan).
+**Status:** implemented; full-corpus measurement pending. Owner: analyzer audit (Phase 4 item 3 in the audit plan). The user approved implementation on 2026-11-30.
 
 ## Problem
 
@@ -16,15 +16,15 @@ The audit labels 8,872 methods as `ContractBinding: UnsupportedTarget: Ref param
 
 Treat a `ref`/`out` parameter of an opaque struct type exactly as the existing type-parameter case:
 
-1. Extend `IsWritableRootReference` to accept `CSharpOperationSemantics.IsOpaqueDomain(parameter.Type)`, next to the type-parameter branch.
-2. Extend the `HasScalarSignature` by-reference clause so a `ref`/`out` opaque-struct parameter is admitted under the same conditions as a type-parameter one.
+1. Extend `IsWritableRootReference` to accept a struct for which `CSharpOperationSemantics.IsOpaqueDomain(parameter.Type)` is true, `IsModeledStruct(parameter.Type)` is false, and `ModeledNullableUnderlying(parameter.Type)` is null, next to the type-parameter branch. `IsOpaqueDomain` alone also includes modeled source structs and modeled nullable values, whose contents the IR can read; they need separate aliasing arguments and remain refused here.
+2. `HasScalarSignature` already admits the result through `IsCallerStorageReference`, so no broader signature change is needed.
 3. Leave field reads through the reference unmodeled. `IsSupportedFieldRead` already refuses a field of a non-modeled struct, so a read through the parameter abstains.
 
 Soundness argument. A store through the reference is a write the caller can observe. The existing machinery already handles that for scalar and type-parameter references: a store counts as an argument write, forgets memory, and the final program pass forgets every other by-reference parameter. An opaque struct value has no internal structure the IR reads, so a whole-value store is an opaque store, and a field write through the reference cannot be modeled (it abstains). No new effect is introduced; the proposal only admits a shape the same machinery already covers for type parameters.
 
 ## Not in scope
 
-- `in` parameters of struct type (848 in the third pass) need the read-only path, which is a separate question about defensive copies.
+- Modeled structs, modeled nullable values, and `in` parameters of struct type (848 in the third pass) need separate aliasing or read-only arguments.
 - Reference returns (`ref` return) stay refused: `ref return` is its own label.
 - Inlined frames keep their current rules. `WritesBackReferences` and `ShareReference` are unchanged.
 
@@ -34,6 +34,10 @@ Soundness argument. A store through the reference is a write the caller can obse
 - Census: the `Ref parameter of struct` label should drop, and the new exact methods should be spot-checked against the corpus (Newtonsoft and Orleans first).
 - Gate rerun over the 50 dumps. The denominator is unchanged, so the exact rate should rise by no more than the admitted methods.
 
-## Decision needed before implementing
+## Initial measurement
+
+An isolated run of the revised implementation over the existing Newtonsoft.Json dump classified the same 16,227 method entries as the prior one-repository run: both had 5,267 exact entries and no compile errors. Sixty entries remained inexact but received different labels after the signature was admitted; no entry changed exactness. The earlier run included the uncommitted conditional-attribute experiment, while the revised run used the original validator. `ContractApiUnavailable` stayed at 7,601. This is one repository, not a full-corpus measurement.
+
+## Deferred decision
 
 Whether an opaque struct behaves like a type parameter for a *return* of the reference. This design keeps returns refused, so no decision is needed now; it is recorded so it is not decided by accident later.

@@ -413,7 +413,7 @@ internal static class OssAudit
         }
     }
 
-    private static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
+    internal static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
         string auditDirectory, ProjectDump dump, Dictionary<string, MetadataReference> references)
     {
         ArgumentNullException.ThrowIfNull(auditDirectory);
@@ -440,8 +440,9 @@ internal static class OssAudit
 
         var missing = 0;
         var metadata = ImmutableArray.CreateBuilder<MetadataReference>();
-        foreach (var path in dump.References)
+        for (var index = 0; index < dump.References.Count; index++)
         {
+            var path = dump.References[index];
             var file = HashedPath(auditDirectory, "refs", path);
             if (!references.TryGetValue(file, out var reference))
             {
@@ -455,7 +456,8 @@ internal static class OssAudit
                 references[file] = reference;
             }
 
-            metadata.Add(reference);
+            var aliases = dump.ReferenceAliases.Count == 0 ? [] : dump.ReferenceAliases[index];
+            metadata.Add(aliases.IsDefaultOrEmpty ? reference : reference.WithAliases(aliases));
         }
 
         // The contract binder resolves SharpProof's own attributes from the compilation
@@ -581,6 +583,8 @@ internal static class OssAudit
         var checkedText = string.Empty;
         var compile = new List<string>();
         var references = new List<string>();
+        var referenceAliases = new List<ImmutableArray<string>>();
+        var hasReferenceAliases = false;
         string? listKey = null;
         foreach (var line in File.ReadLines(path))
         {
@@ -667,6 +671,14 @@ internal static class OssAudit
                 case "REF":
                     references.Add(value);
                     break;
+                case "REFERENCEALIASES":
+                    if (value != "1" || hasReferenceAliases)
+                    { throw new InvalidDataException($"Audit dump {path} has an invalid reference-alias marker."); }
+                    hasReferenceAliases = true;
+                    break;
+                case "REFALIAS":
+                    referenceAliases.Add([.. value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]);
+                    break;
             }
         }
 
@@ -679,7 +691,11 @@ internal static class OssAudit
             ? NullableContextOptions.Enable
             : NullableContextOptions.Disable;
         dump.Compile = compile;
+        if ((!hasReferenceAliases && referenceAliases.Count != 0) ||
+            (hasReferenceAliases && referenceAliases.Count != references.Count))
+        { throw new InvalidDataException($"Audit dump {path} has an incomplete reference-alias list."); }
         dump.References = references;
+        dump.ReferenceAliases = referenceAliases;
         // Dumps from before the ASSEMBLY line named the compilation after the project file.
         if (dump.AssemblyName.Length == 0)
         {
@@ -932,6 +948,9 @@ internal static class OssAudit
         public IReadOnlyList<string> Compile { get; set; } = [];
 
         public IReadOnlyList<string> References { get; set; } = [];
+
+        // Entries line up with References; an empty list means an older dump.
+        public IReadOnlyList<ImmutableArray<string>> ReferenceAliases { get; set; } = [];
 
         // Diagnostic IDs the project suppresses (NoWarn), as MSBuild lists them.
         public ImmutableArray<string> NoWarn { get; set; } = [];
