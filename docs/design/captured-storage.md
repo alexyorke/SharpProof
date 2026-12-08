@@ -41,8 +41,10 @@ Captured storage should land before any lambda or method-group admission that re
 - Worker counterexamples for an unknown call that invokes the delegate, one that retains it, and one that mutates the target through reflection. A purity or value claim must fail on those.
 - A corpus comparison against master, reporting newly exact and lost-exact entries separately, with each changed classification inspected before the next shape is admitted.
 
-## Open questions
+## Decisions
 
-- Whether a single frame representation can cover the owner's scope and all delegates created in it, or whether each shape needs its own certificate.
-- How to bound the cost of invalidating a shared frame after every unknown call. The solver-work gate and the 4096 lowering limit both apply.
-- Whether `delegate.Target` reads need their own admission rule or fall under the general unknown-call invalidation.
+These answer the questions this note raised. They were chosen by the project owner on the recommended option.
+
+- **Frame representation: one certificate per delegate shape.** A single frame covering the owner's whole scope would make every delegate in that scope depend on one proof, so a change for one shape could invalidate the others. Each lambda or method-group shape gets its own certificate, which also matches the one-PR-per-shape ordering above.
+- **Invalidation after an unknown call: forget every captured value.** Any unknown call that may invoke or retain a delegate clears all captured values from the owner's view, not only those the callee could reach. This is simple and clearly sound. Its cost is lost exactness in call-heavy methods. That cost is to be measured on a corpus replay, and a narrower reachability rule is considered only if the measured loss is large. The solver-work gate and the 4096 lowering limit both apply.
+- **`delegate.Target` reads: no separate rule.** A reflection read or write of a delegate's target is treated as an ordinary unknown call, so the general invalidation above covers it.
