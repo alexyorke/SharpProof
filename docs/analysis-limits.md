@@ -61,6 +61,8 @@ The compiler manifest (`compiler-manifest.json`) has its own 32 MiB cap (`Maximu
 
 The typed frontend's `MaximumRegionSteps` is 4096, enforced for region traversal, CFG/instruction work, and related construction. The passive VC builder also limits steps to 4096 and bounds construction work. These are internal bounds, not user-configurable proof budgets.
 
+The cap stays at 4096. Raising it was measured on the OSS corpus and no tested cap was clean. At 32768 the losses are not monotonic: methods that lower exactly at 4096 report the budget exhausted at the larger cap, and the four losses at 32768 and above are all in ILSpy. The cause is the shared session allowance: a callee that falls back to opaque without hitting its own limit keeps the steps it spent, and only limit hits are refunded from a recovery pool of three times the cap. Three candidate changes were measured against 4096 and none was adopted: refunding every fallback (full corpus at 32768: +1,931 and −44), a recovery pool at 100 times the cap (+71 and −13 on two repositories), and both together (full corpus at 32768: +1,990 and −48, of which 29 losses are 10-second timeouts). The recovery bound of about four times the cap is pinned by `SourceCallBudgetRecoveryTests`. Evidence is recorded in [analyzer-audit.md](analyzer-audit.md).
+
 The portable analysis surface has its own bounded CFG and expression work. Its admission is separate from native worker admission; a bound in one pipeline does not define the other pipeline's supported language surface.
 
 Natural loops can be admitted with checked invariants. Bounded witness search does not prove arbitrary loops. Exhausted construction produces abstention rather than a partial proof.
