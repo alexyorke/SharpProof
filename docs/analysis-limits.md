@@ -69,7 +69,7 @@ Natural loops can be admitted with checked invariants. Bounded witness search do
 
 String content and length are state. A non-interned string can change through `MemoryMarshal`, unsafe code, or reflection, so the analyzer does not hold a string's content or length fixed across an opaque call whose effects include `Writes`, including delegate invocation. A read of string equality or string length after such a call is fresh under that call's reach, so a claim that depends on it is not Proven from a value read before the call.
 
-The rule is conservative. It assumes no interning, immutability, or alias freedom for strings, and it adds no trust premise. The cost is that string-heavy methods which call opaque writers lose exactness. Literal comparisons are not exempt. Calls that are not opaque keep their existing treatment. Regression tests: `StringStateAcrossUnknownCallTests` in `SharpProof.Worker.Tests`.
+The rule is conservative. It assumes no interning, immutability, or alias freedom for strings, and it adds no trust premise. The cost is that string-heavy methods which call opaque writers lose exactness. Literal comparisons are not exempt. Calls that are not opaque keep their existing treatment. Regression tests: `StringStateAcrossUnknownCallTests` and `StringStateTrustedBoundaryTests` in `SharpProof.Worker.Tests`. The trusted-boundary test reproduces the unsound proof this rule closes: on the parent of the guard commit (6335469df), a trusted writer's literal comparison was proven, and master declines it.
 
 ## Output paths and concurrency
 
