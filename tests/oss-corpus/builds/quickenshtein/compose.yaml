@@ -11,7 +11,7 @@ name: sp-oss-quickenshtein
 
 services:
   lock:
-    image: mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599
+    image: mcr.microsoft.com/dotnet/sdk:6.0.428-1-jammy-amd64@sha256:524b94a01751c452d70378baef86810679ed9494bf3b041d29329f5e4212f153
     platform: linux/amd64
     init: true
     network_mode: bridge
@@ -25,7 +25,8 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: quickenshtein
       OSS_CORPUS_MODE: lock
-      OSS_CORPUS_TARGETS: "Quickenshtein.sln"
+      OSS_CORPUS_TARGETS: "src/Quickenshtein/Quickenshtein.csproj tests/Quickenshtein.Tests/Quickenshtein.Tests.csproj"
+      OSS_CORPUS_PREPARE: "git-snapshot"
     volumes:
       - ../../repos/quickenshtein:/source:ro
       - ../../build:/corpus:ro
@@ -33,7 +34,7 @@ services:
       - ../../locks/quickenshtein:/lock-out
 
   build:
-    image: mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599
+    image: mcr.microsoft.com/dotnet/sdk:6.0.428-1-jammy-amd64@sha256:524b94a01751c452d70378baef86810679ed9494bf3b041d29329f5e4212f153
     platform: linux/amd64
     init: true
     network_mode: bridge
@@ -47,7 +48,8 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: quickenshtein
       OSS_CORPUS_MODE: build
-      OSS_CORPUS_TARGETS: "Quickenshtein.sln"
+      OSS_CORPUS_TARGETS: "src/Quickenshtein/Quickenshtein.csproj tests/Quickenshtein.Tests/Quickenshtein.Tests.csproj"
+      OSS_CORPUS_PREPARE: "git-snapshot"
     volumes:
       - ../../repos/quickenshtein:/source:ro
       - ../../build:/corpus:ro
@@ -55,7 +57,7 @@ services:
       - ../../locks/quickenshtein:/locks:ro
 
   audit:
-    image: mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599
+    image: mcr.microsoft.com/dotnet/sdk:6.0.428-1-jammy-amd64@sha256:524b94a01751c452d70378baef86810679ed9494bf3b041d29329f5e4212f153
     platform: linux/amd64
     init: true
     network_mode: bridge
@@ -69,7 +71,8 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: quickenshtein
       OSS_CORPUS_MODE: audit
-      OSS_CORPUS_TARGETS: "Quickenshtein.sln"
+      OSS_CORPUS_TARGETS: "src/Quickenshtein/Quickenshtein.csproj tests/Quickenshtein.Tests/Quickenshtein.Tests.csproj"
+      OSS_CORPUS_PREPARE: "git-snapshot"
     volumes:
       - ../../repos/quickenshtein:/source:ro
       - ../../build:/corpus:ro

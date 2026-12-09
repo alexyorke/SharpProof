@@ -26,6 +26,7 @@ services:
       OSS_CORPUS_ID: mockaco
       OSS_CORPUS_MODE: lock
       OSS_CORPUS_TARGETS: "Mockaco.sln"
+      OSS_CORPUS_PREPARE: "git-snapshot"
     volumes:
       - ../../repos/mockaco:/source:ro
       - ../../build:/corpus:ro
@@ -48,6 +49,7 @@ services:
       OSS_CORPUS_ID: mockaco
       OSS_CORPUS_MODE: build
       OSS_CORPUS_TARGETS: "Mockaco.sln"
+      OSS_CORPUS_PREPARE: "git-snapshot"
     volumes:
       - ../../repos/mockaco:/source:ro
       - ../../build:/corpus:ro
@@ -70,6 +72,7 @@ services:
       OSS_CORPUS_ID: mockaco
       OSS_CORPUS_MODE: audit
       OSS_CORPUS_TARGETS: "Mockaco.sln"
+      OSS_CORPUS_PREPARE: "git-snapshot"
     volumes:
       - ../../repos/mockaco:/source:ro
       - ../../build:/corpus:ro

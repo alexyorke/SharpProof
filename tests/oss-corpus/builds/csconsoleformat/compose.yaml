@@ -25,7 +25,8 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: csconsoleformat
       OSS_CORPUS_MODE: lock
-      OSS_CORPUS_TARGETS: "Alba.CsConsoleFormat.sln"
+      OSS_CORPUS_TARGETS: "Alba.CsConsoleFormat/Alba.CsConsoleFormat-NoXaml.csproj Alba.CsConsoleFormat.ColorfulConsole/Alba.CsConsoleFormat.ColorfulConsole-NoXaml.csproj"
+      OSS_CORPUS_MSBUILD_PROPERTIES: "TargetFramework=netstandard2.0"
     volumes:
       - ../../repos/csconsoleformat:/source:ro
       - ../../build:/corpus:ro
@@ -47,7 +48,8 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: csconsoleformat
       OSS_CORPUS_MODE: build
-      OSS_CORPUS_TARGETS: "Alba.CsConsoleFormat.sln"
+      OSS_CORPUS_TARGETS: "Alba.CsConsoleFormat/Alba.CsConsoleFormat-NoXaml.csproj Alba.CsConsoleFormat.ColorfulConsole/Alba.CsConsoleFormat.ColorfulConsole-NoXaml.csproj"
+      OSS_CORPUS_MSBUILD_PROPERTIES: "TargetFramework=netstandard2.0"
     volumes:
       - ../../repos/csconsoleformat:/source:ro
       - ../../build:/corpus:ro
@@ -69,7 +71,8 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: csconsoleformat
       OSS_CORPUS_MODE: audit
-      OSS_CORPUS_TARGETS: "Alba.CsConsoleFormat.sln"
+      OSS_CORPUS_TARGETS: "Alba.CsConsoleFormat/Alba.CsConsoleFormat-NoXaml.csproj Alba.CsConsoleFormat.ColorfulConsole/Alba.CsConsoleFormat.ColorfulConsole-NoXaml.csproj"
+      OSS_CORPUS_MSBUILD_PROPERTIES: "TargetFramework=netstandard2.0"
     volumes:
       - ../../repos/csconsoleformat:/source:ro
       - ../../build:/corpus:ro
