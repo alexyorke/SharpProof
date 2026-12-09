@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Args": {
+        "type": "Direct",
+        "requested": "[1.2.1, )",
+        "resolved": "1.2.1",
+        "contentHash": "YOAUtil3SyDTeMV+uHPFIVja7hPZQTMmaDEKSYNvKans4g2scy0GYLogecCvBNRmyx/4GQznDhStkmS9cXgwnQ=="
+      },
+      "StyleCop.Analyzers": {
+        "type": "Direct",
+        "requested": "[1.3.180, )",
+        "resolved": "1.3.180",
+        "contentHash": "/TDyrO3tUJOsnyTazvaX+qwwBt4aixQLNLtxmkyWQZE94IOZ9PnClHrwKUVn/NSXdXUUWrKMHTtlxUkZ1F8JWg=="
+      },
+      "System.Configuration.ConfigurationManager": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "EECIyxAPpkd/qek46ZGH/EyfEJHLS5BUxi627flzzoNsO6e4dpLC68Xj8Nl+YxFcfzBMWLu9/tyRKufbTshBAQ==",
+        "dependencies": {
+          "System.Diagnostics.EventLog": "11.0.0",
+          "System.Security.Cryptography.ProtectedData": "11.0.0"
+        }
+      },
+      "System.Data.OleDb": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "/briALEuH4vJGOb57YJ09KCHPTJltyIuqTF4fPywGZrdbsRKiVkqhdIiflqocVTd0nm+wx9Y8MohOX7U9W5x7Q==",
+        "dependencies": {
+          "System.Configuration.ConfigurationManager": "11.0.0",
+          "System.Diagnostics.PerformanceCounter": "11.0.0"
+        }
+      },
+      "System.Diagnostics.EventLog": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "lKore9DXE1q8o6ss6/M7++xBpn2FMS0axaAypBspYLqY5OT1ZRPLzFGwF18l61aXfXTPpwkx5tYh4zMUHoAv/g=="
+      },
+      "System.Diagnostics.PerformanceCounter": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "QyWQ02Soy64/Eom5szs8IGREfzI9THWuRfPaHdqj0rcHQCTaDJSwM8dQCl7q95loehX0E17CC8clYCTwtw0mhA==",
+        "dependencies": {
+          "System.Configuration.ConfigurationManager": "11.0.0"
+        }
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "iS9iyAMwLDPFBzTdcREDkzRBYmwy7aENYl7EXxAvnNJNCbl7+UVRgJfWaVLtVjSeDmT3JIItgGODmuAPljXFww=="
+      },
+      "nhapi.base": {
+        "type": "Project",
+        "dependencies": {
+          "System.Configuration.ConfigurationManager": "[11.0.0, )"
+        }
+      },
+      "nhapi.sourcegeneration": {
+        "type": "Project",
+        "dependencies": {
+          "System.Configuration.ConfigurationManager": "[11.0.0, )",
+          "System.Data.OleDb": "[11.0.0, )",
+          "nhapi.base": "[3.2.3, )"
+        }
+      }
+    }
+  }
+}

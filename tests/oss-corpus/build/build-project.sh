@@ -14,6 +14,11 @@
 #                               inputs and reference assemblies into /audit-out
 #   OSS_CORPUS_TARGETS  space-separated solution or project paths, relative to the
 #                       repository root, in the order they are restored and built
+#   OSS_CORPUS_MSBUILD_PROPERTIES  optional space-separated Name=Value pairs, passed to
+#                       every restore and build as -p:Name=Value. Set per repository
+#                       from msbuildProperties in sources.json.
+#   OSS_CORPUS_PREPARE  optional name of a script in build/prepare, sourced in the build
+#                       copy before restore. Set per repository from prepare in sources.json.
 set -euo pipefail
 
 : "${OSS_CORPUS_ID:?OSS_CORPUS_ID is required}"
@@ -33,12 +38,31 @@ mkdir -p "${work}"
 tar -C /source --exclude=./.git -cf - . | tar -C "${work}" -xf -
 cd "${work}"
 
+# Optional repository preparation from build/prepare, named by the prepare field in sources.json. It is sourced
+# so that any PATH change it makes applies to the restore and build below. It runs in every mode, so the lock
+# and build services see the same tools.
+if [[ -n "${OSS_CORPUS_PREPARE:-}" ]]; then
+  log "prepare ${OSS_CORPUS_PREPARE}"
+  # The prepare file is chosen by name from sources.json, so ShellCheck cannot follow this source.
+  # shellcheck source=/dev/null
+  . "/corpus/prepare/${OSS_CORPUS_PREPARE}.sh"
+fi
+
 read -r -a targets <<< "${OSS_CORPUS_TARGETS}"
 
 # NuGet audit compares packages with the live advisory database, so the same lock
 # files could restore cleanly one day and fail the next. Audit is off for every
 # repository; the lock files pin the package contents themselves.
 restore_properties=(-p:NuGetAudit=false)
+
+# .NET Framework targets compile through the reference-assembly rule in
+# netfx-reference-assemblies.targets. Restore and build get the same properties, so the
+# graph that restore locks is the graph that build compiles.
+restore_properties+=(-p:CustomBeforeMicrosoftCommonTargets=/corpus/netfx-reference-assemblies.targets)
+read -r -a repository_properties <<< "${OSS_CORPUS_MSBUILD_PROPERTIES:-}"
+for property in "${repository_properties[@]+"${repository_properties[@]}"}"; do
+  restore_properties+=("-p:${property}")
+done
 
 # Copies every packages.lock.json below $1 into $2, keeping the relative layout.
 copy_lock_files() {
@@ -74,7 +98,7 @@ case "${OSS_CORPUS_MODE}" in
     done
     for target in "${targets[@]}"; do
       log "build ${target}"
-      dotnet build "${target}" --configuration Release --no-restore
+      dotnet build "${target}" --configuration Release --no-restore "${restore_properties[@]}"
     done
     log "build succeeded"
     ;;
