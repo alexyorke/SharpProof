@@ -25,7 +25,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: meziantou-analyzer
       OSS_CORPUS_MODE: lock
-      OSS_CORPUS_TARGETS: "Meziantou.Analyzer.slnx"
+      OSS_CORPUS_TARGETS: "src/Meziantou.Analyzer/Meziantou.Analyzer.roslyn5.9.csproj src/Meziantou.Analyzer.CodeFixers/Meziantou.Analyzer.CodeFixers.roslyn5.9.csproj tests/Meziantou.Analyzer.Test/Meziantou.Analyzer.Test.roslyn5.9.csproj"
     volumes:
       - ../../repos/meziantou-analyzer:/source:ro
       - ../../build:/corpus:ro
@@ -47,7 +47,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: meziantou-analyzer
       OSS_CORPUS_MODE: build
-      OSS_CORPUS_TARGETS: "Meziantou.Analyzer.slnx"
+      OSS_CORPUS_TARGETS: "src/Meziantou.Analyzer/Meziantou.Analyzer.roslyn5.9.csproj src/Meziantou.Analyzer.CodeFixers/Meziantou.Analyzer.CodeFixers.roslyn5.9.csproj tests/Meziantou.Analyzer.Test/Meziantou.Analyzer.Test.roslyn5.9.csproj"
     volumes:
       - ../../repos/meziantou-analyzer:/source:ro
       - ../../build:/corpus:ro
@@ -69,7 +69,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: meziantou-analyzer
       OSS_CORPUS_MODE: audit
-      OSS_CORPUS_TARGETS: "Meziantou.Analyzer.slnx"
+      OSS_CORPUS_TARGETS: "src/Meziantou.Analyzer/Meziantou.Analyzer.roslyn5.9.csproj src/Meziantou.Analyzer.CodeFixers/Meziantou.Analyzer.CodeFixers.roslyn5.9.csproj tests/Meziantou.Analyzer.Test/Meziantou.Analyzer.Test.roslyn5.9.csproj"
     volumes:
       - ../../repos/meziantou-analyzer:/source:ro
       - ../../build:/corpus:ro

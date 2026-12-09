@@ -54,7 +54,8 @@ foreach ($source in $manifest.sources) {
         Add-Failure "$id`: repository must be an https GitHub URL"
     }
     if ([string]$source.commit -notmatch '^[0-9a-f]{40}$') { Add-Failure "$id`: commit must be a full SHA" }
-    if ([string]$source.sdk -notmatch '^\d+\.\d+\.\d{3}$') { Add-Failure "$id`: sdk must be an exact SDK version such as 10.0.404" }
+    # An optional suffix names a published image variant, such as 6.0.428-1-jammy-amd64, for an SDK that has no bare tag.
+    if ([string]$source.sdk -notmatch '^\d+\.\d+\.\d{3}(-[0-9a-z.-]+)?$') { Add-Failure "$id`: sdk must be an exact SDK version such as 10.0.404, optionally with an image variant suffix" }
     if ([string]$source.sdkDigest -notmatch '^sha256:[0-9a-f]{64}$') { Add-Failure "$id`: sdkDigest must be a sha256 manifest digest" }
     if (@($source.targets).Count -eq 0) { Add-Failure "$id`: at least one build target is required" }
 
@@ -104,6 +105,24 @@ foreach ($source in $manifest.sources) {
     }
 
     $targets = (@($source.targets) | ForEach-Object { $_ }) -join ' '
+    # Optional MSBuild properties for this repository, passed to every restore and build (see build-project.sh).
+    $properties = @()
+    if ($source.PSObject.Properties.Name -contains 'msbuildProperties') { $properties = @($source.msbuildProperties) }
+    foreach ($property in $properties) {
+        if ([string]$property -notmatch '^[A-Za-z_][A-Za-z0-9_.]*=[A-Za-z0-9_.:/\\-]+$') {
+            Add-Failure "$id`: msbuildProperties entry '$property' must be Name=Value with no spaces or quotes"
+        }
+    }
+    $propertyLine = if ($properties.Count -gt 0) { '      OSS_CORPUS_MSBUILD_PROPERTIES: "' + ($properties -join ' ') + '"' } else { $null }
+    # Optional preparation script from build/prepare, sourced by build-project.sh before restore and build.
+    $prepare = $null
+    if ($source.PSObject.Properties.Name -contains 'prepare') {
+        $prepare = [string]$source.prepare
+        if ($prepare -notmatch '^[a-z0-9][a-z0-9-]*$' -or -not (Test-Path -LiteralPath (Join-Path $corpusRoot "build/prepare/$prepare.sh") -PathType Leaf)) {
+            Add-Failure "$id`: prepare '$prepare' must name a script in tests/oss-corpus/build/prepare"
+        }
+    }
+    $prepareLine = if ($null -ne $prepare) { '      OSS_CORPUS_PREPARE: "' + $prepare + '"' } else { $null }
     $ref = "mcr.microsoft.com/dotnet/sdk:$($source.sdk)@$($source.sdkDigest)"
     $lines = [Collections.Generic.List[string]]::new()
     foreach ($line in @(
@@ -150,6 +169,9 @@ foreach ($source in $manifest.sources) {
             $lines.Add($line)
             # Insert the audit output mount after the lock mount, inside the volumes list.
             if ($null -ne $auditMount -and $line -eq "      - $lockMount") { $lines.Add($auditMount) }
+            # The properties line follows the targets line, and only repositories that set msbuildProperties get it.
+            if ($null -ne $propertyLine -and $line -eq ('      OSS_CORPUS_TARGETS: "' + $targets + '"')) { $lines.Add($propertyLine) }
+            if ($null -ne $prepareLine -and $line -eq ('      OSS_CORPUS_TARGETS: "' + $targets + '"')) { $lines.Add($prepareLine) }
         }
     }
     foreach ($line in @('volumes:', "  nuget-${id}:", "    name: sp-oss-nuget-${id}")) { $lines.Add($line) }

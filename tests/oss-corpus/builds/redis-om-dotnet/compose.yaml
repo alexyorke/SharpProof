@@ -25,7 +25,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: redis-om-dotnet
       OSS_CORPUS_MODE: lock
-      OSS_CORPUS_TARGETS: "Redis.OM.sln"
+      OSS_CORPUS_TARGETS: "src/Redis.OM/Redis.OM.csproj src/Redis.OM.Vectorizers/Redis.OM.Vectorizers.csproj test/Redis.OM.Unit.Tests/Redis.OM.Unit.Tests.csproj"
     volumes:
       - ../../repos/redis-om-dotnet:/source:ro
       - ../../build:/corpus:ro
@@ -47,7 +47,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: redis-om-dotnet
       OSS_CORPUS_MODE: build
-      OSS_CORPUS_TARGETS: "Redis.OM.sln"
+      OSS_CORPUS_TARGETS: "src/Redis.OM/Redis.OM.csproj src/Redis.OM.Vectorizers/Redis.OM.Vectorizers.csproj test/Redis.OM.Unit.Tests/Redis.OM.Unit.Tests.csproj"
     volumes:
       - ../../repos/redis-om-dotnet:/source:ro
       - ../../build:/corpus:ro
@@ -69,7 +69,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: redis-om-dotnet
       OSS_CORPUS_MODE: audit
-      OSS_CORPUS_TARGETS: "Redis.OM.sln"
+      OSS_CORPUS_TARGETS: "src/Redis.OM/Redis.OM.csproj src/Redis.OM.Vectorizers/Redis.OM.Vectorizers.csproj test/Redis.OM.Unit.Tests/Redis.OM.Unit.Tests.csproj"
     volumes:
       - ../../repos/redis-om-dotnet:/source:ro
       - ../../build:/corpus:ro

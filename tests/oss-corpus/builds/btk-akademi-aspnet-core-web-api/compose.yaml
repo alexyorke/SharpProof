@@ -25,7 +25,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: btk-akademi-aspnet-core-web-api
       OSS_CORPUS_MODE: lock
-      OSS_CORPUS_TARGETS: "basics/basics.sln"
+      OSS_CORPUS_TARGETS: "bsStoreApp/bsStoreApp.sln bookDemo/bookDemo.sln basics/HelloWebAPi/HelloWebAPi.csproj basics/ProductApp/ProductApp.csproj"
     volumes:
       - ../../repos/btk-akademi-aspnet-core-web-api:/source:ro
       - ../../build:/corpus:ro
@@ -47,7 +47,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: btk-akademi-aspnet-core-web-api
       OSS_CORPUS_MODE: build
-      OSS_CORPUS_TARGETS: "basics/basics.sln"
+      OSS_CORPUS_TARGETS: "bsStoreApp/bsStoreApp.sln bookDemo/bookDemo.sln basics/HelloWebAPi/HelloWebAPi.csproj basics/ProductApp/ProductApp.csproj"
     volumes:
       - ../../repos/btk-akademi-aspnet-core-web-api:/source:ro
       - ../../build:/corpus:ro
@@ -69,7 +69,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: btk-akademi-aspnet-core-web-api
       OSS_CORPUS_MODE: audit
-      OSS_CORPUS_TARGETS: "basics/basics.sln"
+      OSS_CORPUS_TARGETS: "bsStoreApp/bsStoreApp.sln bookDemo/bookDemo.sln basics/HelloWebAPi/HelloWebAPi.csproj basics/ProductApp/ProductApp.csproj"
     volumes:
       - ../../repos/btk-akademi-aspnet-core-web-api:/source:ro
       - ../../build:/corpus:ro

@@ -696,7 +696,8 @@
       "sdk": "11.0.100",
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
-        "OoplesFinance.StockIndicators.sln"
+        "src/OoplesFinance.StockIndicators.csproj",
+        "tests/OoplesFinance.StockIndicators.Tests.Unit.csproj"
       ]
     },
     {
@@ -706,7 +707,9 @@
       "sdk": "11.0.100",
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
-        "Redis.OM.sln"
+        "src/Redis.OM/Redis.OM.csproj",
+        "src/Redis.OM.Vectorizers/Redis.OM.Vectorizers.csproj",
+        "test/Redis.OM.Unit.Tests/Redis.OM.Unit.Tests.csproj"
       ]
     },
     {
@@ -736,7 +739,9 @@
       "sdk": "11.0.100",
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
-        "WasmerSharp.sln"
+        "WasmerSharp/WasmerSharp.csproj",
+        "Tests/CoreSample/CoreSample.csproj",
+        "StandaloneSample/StandaloneSample.csproj"
       ]
     },
     {
@@ -747,7 +752,8 @@
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
         "Mockaco.sln"
-      ]
+      ],
+      "prepare": "git-snapshot"
     },
     {
       "id": "saunter",
@@ -763,10 +769,14 @@
       "id": "aelf",
       "repository": "https://github.com/AElfProject/AElf",
       "commit": "9f729e24210c3ed6099959eb77c2d76adf052b65",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+      "sdk": "8.0.403",
+      "sdkDigest": "sha256:b38da1961b1358940c634560747e09ef8047234e66c71033f19ac2e777f60240",
       "targets": [
         "AElf.sln"
+      ],
+      "prepare": "aelf",
+      "msbuildProperties": [
+        "BuildInParallel=false"
       ]
     },
     {
@@ -776,7 +786,7 @@
       "sdk": "11.0.100",
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
-        "test/SdkTests.sln"
+        "sdk/src/DocuSign.eSign/DocuSign.eSign.csproj"
       ]
     },
     {
@@ -816,6 +826,7 @@
       "sdk": "11.0.100",
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
+        "Projects/BuildTool/BuildTool.csproj",
         "ModernUO.slnx"
       ]
     },
@@ -843,11 +854,13 @@
       "id": "quickenshtein",
       "repository": "https://github.com/Turnerj/Quickenshtein",
       "commit": "b9aed9f851123e037908fa4f81ebcb982e85853a",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+      "sdk": "6.0.428-1-jammy-amd64",
+      "sdkDigest": "sha256:524b94a01751c452d70378baef86810679ed9494bf3b041d29329f5e4212f153",
       "targets": [
-        "Quickenshtein.sln"
-      ]
+        "src/Quickenshtein/Quickenshtein.csproj",
+        "tests/Quickenshtein.Tests/Quickenshtein.Tests.csproj"
+      ],
+      "prepare": "git-snapshot"
     },
     {
       "id": "pahe-ph-scraper",
@@ -873,10 +886,10 @@
       "id": "rabbitmq-stream-dotnet-client",
       "repository": "https://github.com/rabbitmq/rabbitmq-stream-dotnet-client",
       "commit": "be64391df7819f9246fd21a02b9971d6cd2f3bfb",
-      "sdk": "8.0.403",
-      "sdkDigest": "sha256:b38da1961b1358940c634560747e09ef8047234e66c71033f19ac2e777f60240",
+      "sdk": "11.0.100",
+      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
-        "rabbitmq-stream-dotnet-client.sln"
+        "Build.csproj"
       ]
     },
     {
@@ -916,7 +929,12 @@
       "sdk": "11.0.100",
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
-        "Kogel.Dapper.Extension.sln"
+        "Kogel.Dapper.Extension/Kogel.Dapper.Extension.csproj",
+        "Kogel.Repository/Kogel.Repository.csproj",
+        "Kogel.Dapper.Extension.Mssql/Kogel.Dapper.Extension.Mssql.csproj",
+        "Kogel.Dapper.Extension.MySql/Kogel.Dapper.Extension.MySql.csproj",
+        "Kogel.Dapper.Extension.Oracle/Kogel.Dapper.Extension.Oracle.csproj",
+        "Kogel.Dapper.Extension.SQLite/Kogel.Dapper.Extension.SQLite.csproj"
       ]
     },
     {
@@ -926,7 +944,7 @@
       "sdk": "10.0.201",
       "sdkDigest": "sha256:127d7d4d601ae26b8e04c54efb37e9ce8766931bded0ee59fcd799afd21d6850",
       "targets": [
-        "protobuf-net.slnx"
+        "Build.csproj"
       ]
     },
     {
@@ -936,7 +954,11 @@
       "sdk": "11.0.100",
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
-        "Alba.CsConsoleFormat.sln"
+        "Alba.CsConsoleFormat/Alba.CsConsoleFormat-NoXaml.csproj",
+        "Alba.CsConsoleFormat.ColorfulConsole/Alba.CsConsoleFormat.ColorfulConsole-NoXaml.csproj"
+      ],
+      "msbuildProperties": [
+        "TargetFramework=netstandard2.0"
       ]
     },
     {
@@ -946,7 +968,9 @@
       "sdk": "11.0.100",
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
-        "Meziantou.Analyzer.slnx"
+        "src/Meziantou.Analyzer/Meziantou.Analyzer.roslyn5.9.csproj",
+        "src/Meziantou.Analyzer.CodeFixers/Meziantou.Analyzer.CodeFixers.roslyn5.9.csproj",
+        "tests/Meziantou.Analyzer.Test/Meziantou.Analyzer.Test.roslyn5.9.csproj"
       ]
     },
     {
@@ -956,7 +980,7 @@
       "sdk": "11.0.100",
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
-        "vtortola.WebSockets.Solution.sln"
+        "vtortola.WebSockets/vtortola.WebSockets.csproj"
       ]
     },
     {
@@ -977,6 +1001,9 @@
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
         "src/Steeltoe.All.slnx"
+      ],
+      "msbuildProperties": [
+        "ConfigurationSchemaGeneratorEnabled=false"
       ]
     },
     {
@@ -986,7 +1013,10 @@
       "sdk": "11.0.100",
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
-        "basics/basics.sln"
+        "bsStoreApp/bsStoreApp.sln",
+        "bookDemo/bookDemo.sln",
+        "basics/HelloWebAPi/HelloWebAPi.csproj",
+        "basics/ProductApp/ProductApp.csproj"
       ]
     },
     {

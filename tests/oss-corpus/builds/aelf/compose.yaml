@@ -11,7 +11,7 @@ name: sp-oss-aelf
 
 services:
   lock:
-    image: mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599
+    image: mcr.microsoft.com/dotnet/sdk:8.0.403@sha256:b38da1961b1358940c634560747e09ef8047234e66c71033f19ac2e777f60240
     platform: linux/amd64
     init: true
     network_mode: bridge
@@ -26,6 +26,8 @@ services:
       OSS_CORPUS_ID: aelf
       OSS_CORPUS_MODE: lock
       OSS_CORPUS_TARGETS: "AElf.sln"
+      OSS_CORPUS_MSBUILD_PROPERTIES: "BuildInParallel=false"
+      OSS_CORPUS_PREPARE: "aelf"
     volumes:
       - ../../repos/aelf:/source:ro
       - ../../build:/corpus:ro
@@ -33,7 +35,7 @@ services:
       - ../../locks/aelf:/lock-out
 
   build:
-    image: mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599
+    image: mcr.microsoft.com/dotnet/sdk:8.0.403@sha256:b38da1961b1358940c634560747e09ef8047234e66c71033f19ac2e777f60240
     platform: linux/amd64
     init: true
     network_mode: bridge
@@ -48,6 +50,8 @@ services:
       OSS_CORPUS_ID: aelf
       OSS_CORPUS_MODE: build
       OSS_CORPUS_TARGETS: "AElf.sln"
+      OSS_CORPUS_MSBUILD_PROPERTIES: "BuildInParallel=false"
+      OSS_CORPUS_PREPARE: "aelf"
     volumes:
       - ../../repos/aelf:/source:ro
       - ../../build:/corpus:ro
@@ -55,7 +59,7 @@ services:
       - ../../locks/aelf:/locks:ro
 
   audit:
-    image: mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599
+    image: mcr.microsoft.com/dotnet/sdk:8.0.403@sha256:b38da1961b1358940c634560747e09ef8047234e66c71033f19ac2e777f60240
     platform: linux/amd64
     init: true
     network_mode: bridge
@@ -70,6 +74,8 @@ services:
       OSS_CORPUS_ID: aelf
       OSS_CORPUS_MODE: audit
       OSS_CORPUS_TARGETS: "AElf.sln"
+      OSS_CORPUS_MSBUILD_PROPERTIES: "BuildInParallel=false"
+      OSS_CORPUS_PREPARE: "aelf"
     volumes:
       - ../../repos/aelf:/source:ro
       - ../../build:/corpus:ro

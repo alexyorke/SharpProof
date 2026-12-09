@@ -25,7 +25,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: modernuo
       OSS_CORPUS_MODE: lock
-      OSS_CORPUS_TARGETS: "ModernUO.slnx"
+      OSS_CORPUS_TARGETS: "Projects/BuildTool/BuildTool.csproj ModernUO.slnx"
     volumes:
       - ../../repos/modernuo:/source:ro
       - ../../build:/corpus:ro
@@ -47,7 +47,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: modernuo
       OSS_CORPUS_MODE: build
-      OSS_CORPUS_TARGETS: "ModernUO.slnx"
+      OSS_CORPUS_TARGETS: "Projects/BuildTool/BuildTool.csproj ModernUO.slnx"
     volumes:
       - ../../repos/modernuo:/source:ro
       - ../../build:/corpus:ro
@@ -69,7 +69,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: modernuo
       OSS_CORPUS_MODE: audit
-      OSS_CORPUS_TARGETS: "ModernUO.slnx"
+      OSS_CORPUS_TARGETS: "Projects/BuildTool/BuildTool.csproj ModernUO.slnx"
     volumes:
       - ../../repos/modernuo:/source:ro
       - ../../build:/corpus:ro
