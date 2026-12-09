@@ -863,13 +863,19 @@
       "prepare": "git-snapshot"
     },
     {
-      "id": "pahe-ph-scraper",
-      "repository": "https://github.com/roofman2008/Pahe.ph-Scraper",
-      "commit": "9d9e5293aa540f4c99a6e92aa9ab82b80a742fce",
+      "id": "opendirectorydownloader",
+      "repository": "https://github.com/KoalaBear84/OpenDirectoryDownloader",
+      "commit": "f6a7709eb433986f7b70c556f5cb43d57396c27f",
       "sdk": "11.0.100",
       "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
       "targets": [
-        "PaheScrapper.sln"
+        "src/OpenDirectoryDownloader.Core/OpenDirectoryDownloader.Core.csproj",
+        "src/OpenDirectoryDownloader.Parsing/OpenDirectoryDownloader.Parsing.csproj",
+        "src/OpenDirectoryDownloader.Storage/OpenDirectoryDownloader.Storage.csproj",
+        "src/OpenDirectoryDownloader.GoogleDrive/OpenDirectoryDownloader.GoogleDrive.csproj",
+        "src/OpenDirectoryDownloader.Server/OpenDirectoryDownloader.Server.csproj",
+        "src/OpenDirectoryDownloader/OpenDirectoryDownloader.csproj",
+        "src/OpenDirectoryDownloader.Tests/OpenDirectoryDownloader.Tests.csproj"
       ]
     },
     {

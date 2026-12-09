@@ -330,10 +330,6 @@
 	path = tests/oss-corpus/repos/quickenshtein
 	url = https://github.com/Turnerj/Quickenshtein.git
 	shallow = true
-[submodule "tests/oss-corpus/repos/pahe-ph-scraper"]
-	path = tests/oss-corpus/repos/pahe-ph-scraper
-	url = https://github.com/roofman2008/Pahe.ph-Scraper.git
-	shallow = true
 [submodule "tests/oss-corpus/repos/minecraft-mod-language-package"]
 	path = tests/oss-corpus/repos/minecraft-mod-language-package
 	url = https://github.com/CFPAOrg/Minecraft-Mod-Language-Package.git
@@ -397,4 +393,8 @@
 [submodule "tests/oss-corpus/repos/aws-sdk-net-extensions-cognito"]
 	path = tests/oss-corpus/repos/aws-sdk-net-extensions-cognito
 	url = https://github.com/aws/aws-sdk-net-extensions-cognito.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/opendirectorydownloader"]
+	path = tests/oss-corpus/repos/opendirectorydownloader
+	url = https://github.com/KoalaBear84/OpenDirectoryDownloader.git
 	shallow = true
