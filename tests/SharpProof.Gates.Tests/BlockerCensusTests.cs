@@ -12,6 +12,7 @@ public sealed class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
     private static readonly string[] UnsupportedRow = ["UnsupportedCallable"];
+    private static readonly string[] EntryKinds = ["accessor", "constructor", "conversion", "lambda", "local function", "operator"];
 
     [Test]
     public void NodaTimeCachedEmptyParseResultHasImmutableStorage()
@@ -264,5 +265,38 @@ public sealed class BlockerCensusTests
         var (compilation, declaration) = Compile("public static class C { " + member + " }");
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    // The census reports the non-method entries the audit counts, one row per entry,
+    // apart from the method rows: constructors, accessors, operators, conversions,
+    // lambdas and local functions, each classified by the same blocker logic.
+    [Test]
+    public void NonMethodEntriesAreClassifiedByKind()
+    {
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        const string source = """
+            public sealed class Box
+            {
+                private int n;
+                public Box(int n) { this.n = n; }
+                public int Twice { get { return n * 2; } }
+                public static int operator -(Box a, Box b) => a.n - b.n;
+                public static explicit operator int(Box b) => b.n;
+                public System.Func<int, int> Lambda() => y => y + 1;
+                public int Local(int x) { int F(int y) => y + 1; return F(x); }
+                public int Method(int x) => x;
+            }
+            """;
+        var compilation = CSharpCompilation.Create("census", [CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken)],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+        var entries = BlockerCensus.NonMethodEntries(compilation, cancellationToken);
+
+        Assert.That(entries.Select(static entry => entry.Kind).OrderBy(static kind => kind, StringComparer.Ordinal).ToArray(),
+            Is.EqualTo(EntryKinds));
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
+        Assert.That(entries.Single(static entry => entry.Kind == "accessor").Labels, Is.EqualTo(ExactRow));
+        Assert.That(entries.Single(static entry => entry.Kind == "lambda").Labels, Is.EqualTo(UnsupportedRow));
     }
 }
