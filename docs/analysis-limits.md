@@ -59,7 +59,7 @@ The compiler manifest (`compiler-manifest.json`) has its own 32 MiB cap (`Maximu
 
 ## Fixed construction bounds
 
-The typed frontend's `MaximumRegionSteps` is 4096, enforced for region traversal, CFG/instruction work, and related construction. The passive VC builder also limits steps to 4096 and bounds construction work. These are internal bounds, not user-configurable proof budgets.
+The typed frontend's `MaximumRegionSteps` is 4096, enforced for region traversal, CFG/instruction work, and related construction. The passive VC builder also limits steps to 4096 and bounds construction work. These are internal bounds, not user-configurable proof budgets. Raising `MaximumRegionSteps` was measured across all 50 corpus repositories at 16384 and 32768 and not adopted: each gains more exact methods than 4096, but loses more methods that lower exactly on `origin/master` (115 and 51, against 11 at 4096), and more methods run into the 10-second audit limit. See [analyzer-audit.md](analyzer-audit.md) for the measurements.
 
 The portable analysis surface has its own bounded CFG and expression work. Its admission is separate from native worker admission; a bound in one pipeline does not define the other pipeline's supported language surface.
 
