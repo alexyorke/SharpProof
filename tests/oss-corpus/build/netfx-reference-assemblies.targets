@@ -1,0 +1,30 @@
+<Project>
+  <!--
+    Imported before the Microsoft common targets through CustomBeforeMicrosoftCommonTargets by
+    build-project.sh, for every restore and build. Linux SDK images ship no .NET Framework targeting
+    packs, so a project that targets .NET Framework fails with MSB3644 unless it has reference assemblies.
+
+    Microsoft.NETFramework.ReferenceAssemblies is the package that upstream repositories use for this
+    (42 corpus projects already reference it). It depends on one reference-assembly package per
+    framework version, net20 through net48, so one reference covers every .NET Framework target.
+
+    A project that already references the package, directly or through GlobalPackageReference, keeps its
+    own reference. Projects that use central package management get a PackageVersion instead of a Version.
+    Projects that do not target .NET Framework are unaffected.
+  -->
+  <PropertyGroup>
+    <OssCorpusNetFxReferenceId>Microsoft.NETFramework.ReferenceAssemblies</OssCorpusNetFxReferenceId>
+    <OssCorpusNetFxReferenceVersion>1.0.3</OssCorpusNetFxReferenceVersion>
+    <OssCorpusNetFxReferenceNeeded>false</OssCorpusNetFxReferenceNeeded>
+    <OssCorpusNetFxReferenceNeeded Condition="'$(TargetFrameworkIdentifier)' == '.NETFramework'">true</OssCorpusNetFxReferenceNeeded>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(OssCorpusNetFxReferenceNeeded)' == 'true' and '$(ManagePackageVersionsCentrally)' != 'true' and '@(PackageReference->WithMetadataValue('Identity', '$(OssCorpusNetFxReferenceId)'))@(GlobalPackageReference->WithMetadataValue('Identity', '$(OssCorpusNetFxReferenceId)'))' == ''">
+    <PackageReference Include="$(OssCorpusNetFxReferenceId)" Version="$(OssCorpusNetFxReferenceVersion)" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(OssCorpusNetFxReferenceNeeded)' == 'true' and '$(ManagePackageVersionsCentrally)' == 'true' and '@(PackageReference->WithMetadataValue('Identity', '$(OssCorpusNetFxReferenceId)'))@(GlobalPackageReference->WithMetadataValue('Identity', '$(OssCorpusNetFxReferenceId)'))' == ''">
+    <PackageVersion Condition="'@(PackageVersion->WithMetadataValue('Identity', '$(OssCorpusNetFxReferenceId)'))' == ''" Include="$(OssCorpusNetFxReferenceId)" Version="$(OssCorpusNetFxReferenceVersion)" />
+    <PackageReference Include="$(OssCorpusNetFxReferenceId)" PrivateAssets="All" />
+  </ItemGroup>
+</Project>
