@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETFramework,Version=v4.0": {
+      "Microsoft.NETFramework.ReferenceAssemblies": {
+        "type": "Direct",
+        "requested": "[1.0.3, )",
+        "resolved": "1.0.3",
+        "contentHash": "vUc9Npcs14QsyOD01tnv/m8sQUnGTGOw1BCmKcv77LBJY7OxhJ+zJF7UD/sCL3lYNFuqmQEVlkfS4Quif6FyYg==",
+        "dependencies": {
+          "Microsoft.NETFramework.ReferenceAssemblies.net40": "1.0.3"
+        }
+      },
+      "Colorful.Console": {
+        "type": "Transitive",
+        "resolved": "1.1.0",
+        "contentHash": "FW6ULnTSlXOO0tqySsG4NlcgdEnBbQKclRGZ87VMY35+gsZ4lG3sBYLLfgN1J9iZDQUwj0s1dDb/F5FUWjQcWg=="
+      },
+      "Microsoft.NETFramework.ReferenceAssemblies.net40": {
+        "type": "Transitive",
+        "resolved": "1.0.3",
+        "contentHash": "3ctXnCpHdoYJNH9ATfXKwckkkdHvHc1Xls12QB9kf1tjh3b+VzxtiwpkZN4GxOawakfH6CJAkqhlDKSiz6Ujbg=="
+      },
+      "alba.csconsoleformat": {
+        "type": "Project"
+      },
+      "alba.csconsoleformat.colorfulconsole": {
+        "type": "Project",
+        "dependencies": {
+          "Alba.CsConsoleFormat": "[1.1.0, )",
+          "Colorful.Console": "[1.1.0, )"
+        }
+      }
+    }
+  }
+}
