@@ -25,7 +25,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: mongodb-generic-repository
       OSS_CORPUS_MODE: lock
-      OSS_CORPUS_TARGETS: "MongoDbGenericRepository.sln"
+      OSS_CORPUS_TARGETS: "MongoDbGenericRepository/MongoDbGenericRepository.csproj"
     volumes:
       - ../../repos/mongodb-generic-repository:/source:ro
       - ../../build:/corpus:ro
@@ -47,7 +47,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: mongodb-generic-repository
       OSS_CORPUS_MODE: build
-      OSS_CORPUS_TARGETS: "MongoDbGenericRepository.sln"
+      OSS_CORPUS_TARGETS: "MongoDbGenericRepository/MongoDbGenericRepository.csproj"
     volumes:
       - ../../repos/mongodb-generic-repository:/source:ro
       - ../../build:/corpus:ro
@@ -69,7 +69,7 @@ services:
       NUGET_PACKAGES: /nuget/packages
       OSS_CORPUS_ID: mongodb-generic-repository
       OSS_CORPUS_MODE: audit
-      OSS_CORPUS_TARGETS: "MongoDbGenericRepository.sln"
+      OSS_CORPUS_TARGETS: "MongoDbGenericRepository/MongoDbGenericRepository.csproj"
     volumes:
       - ../../repos/mongodb-generic-repository:/source:ro
       - ../../build:/corpus:ro

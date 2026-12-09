@@ -393,6 +393,8 @@
 [submodule "tests/oss-corpus/repos/sharding-core"]
 	path = tests/oss-corpus/repos/sharding-core
 	url = https://github.com/dotnetcore/sharding-core.git
-[submodule "tests/oss-corpus/repos/securitydriven-tinyorm"]
-	path = tests/oss-corpus/repos/securitydriven-tinyorm
-	url = https://github.com/sdrapkin/SecurityDriven.TinyORM.git
+	shallow = true
+[submodule "tests/oss-corpus/repos/aws-sdk-net-extensions-cognito"]
+	path = tests/oss-corpus/repos/aws-sdk-net-extensions-cognito
+	url = https://github.com/aws/aws-sdk-net-extensions-cognito.git
+	shallow = true
