@@ -1,6 +1,6 @@
 # External C# corpus submodules
 
-`tests/oss-corpus/repos/` holds 100 popular C# repositories as git submodules. They are inputs for analyzer snapshot tests. Only the gitlinks are committed: the upstream source is never copied into this repository. 99 of them build on Linux; the rest are listed under [Selection](#selection).
+`tests/oss-corpus/repos/` holds 100 popular C# repositories as git submodules. They are inputs for analyzer snapshot tests. Only the gitlinks are committed: the upstream source is never copied into this repository. All 100 build on Linux with their locked packages.
 
 ## What is pinned
 
@@ -55,7 +55,7 @@ The .NET Framework rule is not a per-repository setting. It applies to every rep
 
 ## Verified builds
 
-99 `build` services pass against the checked-in lock files, with `--locked-mode` and `Release` configuration. All 99 were rebuilt with the final build scripts on 2026-12-09. `pahe-ph-scraper` does not build; see [Selection](#selection). Each row names the solution or project files built. Full commit SHAs are in [sources.json](sources.json).
+100 `build` services pass against the checked-in lock files, with `--locked-mode` and `Release` configuration. All 100 were built with the final build scripts on 2026-12-09. Each row names the solution or project files built. Full commit SHAs are in [sources.json](sources.json).
 
 | Id | Repository | Pinned commit | SDK | Build targets |
 | --- | --- | --- | --- | --- |
@@ -142,6 +142,7 @@ The .NET Framework rule is not a per-repository setting. It applies to every rep
 | consoleframework | [igor-kostromin/consoleframework](https://github.com/igor-kostromin/consoleframework) | b8349c7cac44 | 11.0.100 | `ConsoleFramework.sln` |
 | security-identity | [NetDevPack/Security.Identity](https://github.com/NetDevPack/Security.Identity) | c3a8391a6756 | 10.0.100 | `NetDevPack.Identity.sln` |
 | quickenshtein | [Turnerj/Quickenshtein](https://github.com/Turnerj/Quickenshtein) | b9aed9f85112 | 6.0.428-1-jammy-amd64 | `src/Quickenshtein/Quickenshtein.csproj`, `tests/Quickenshtein.Tests/Quickenshtein.Tests.csproj` |
+| opendirectorydownloader | [KoalaBear84/OpenDirectoryDownloader](https://github.com/KoalaBear84/OpenDirectoryDownloader) | f6a7709eb433 | 11.0.100 | `src/OpenDirectoryDownloader.Core/OpenDirectoryDownloader.Core.csproj`, `src/OpenDirectoryDownloader.Parsing/OpenDirectoryDownloader.Parsing.csproj`, `src/OpenDirectoryDownloader.Storage/OpenDirectoryDownloader.Storage.csproj`, `src/OpenDirectoryDownloader.GoogleDrive/OpenDirectoryDownloader.GoogleDrive.csproj`, `src/OpenDirectoryDownloader.Server/OpenDirectoryDownloader.Server.csproj`, `src/OpenDirectoryDownloader/OpenDirectoryDownloader.csproj`, `src/OpenDirectoryDownloader.Tests/OpenDirectoryDownloader.Tests.csproj` |
 | minecraft-mod-language-package | [CFPAOrg/Minecraft-Mod-Language-Package](https://github.com/CFPAOrg/Minecraft-Mod-Language-Package) | 80ab947d2d58 | 11.0.100 | `Minecraft-Mod-Language-Package.sln` |
 | rabbitmq-stream-dotnet-client | [rabbitmq/rabbitmq-stream-dotnet-client](https://github.com/rabbitmq/rabbitmq-stream-dotnet-client) | be64391df781 | 11.0.100 | `Build.csproj` |
 | fastgenericnew | [Nyrest/FastGenericNew](https://github.com/Nyrest/FastGenericNew) | 7ef6200a92d0 | 11.0.100 | `FastGenericNew.sln` |
@@ -195,8 +196,6 @@ Build targets are the solutions or projects in `sources.json`. Where a solution 
 - `protobuf-net`: `Build.csproj`, the repository's CI entry. Its `BuildToolsSmokeTests` project needs a packed local feed (NU1301).
 - `redis-om-dotnet`: the `Redis.OM.Vectorizers.AllMiniLML6V2` and `Resnet18` projects are not built. They embed model files that the checkout does not contain (CS1566).
 - `wasmersharp`: `DesktopSample` is not built. It is a .NET Framework 4.7 desktop sample.
-
-`pahe-ph-scraper` stays in the corpus and does not build. Both of its projects (`PaheScrapper` and `WordPressPoster`) use the non-SDK project format (`ToolsVersion="15.0"`), reference DLLs through `HintPath`, and have no `PackageReference`. No lock file can be written for them, so the locked build cannot run. It remains a known failure until it is replaced or removed.
 
 ## Adding or replacing a repository
 
