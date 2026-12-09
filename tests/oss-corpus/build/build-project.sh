@@ -43,6 +43,8 @@ cd "${work}"
 # and build services see the same tools.
 if [[ -n "${OSS_CORPUS_PREPARE:-}" ]]; then
   log "prepare ${OSS_CORPUS_PREPARE}"
+  # The prepare file is chosen by name from sources.json, so ShellCheck cannot follow this source.
+  # shellcheck source=/dev/null
   . "/corpus/prepare/${OSS_CORPUS_PREPARE}.sh"
 fi
 

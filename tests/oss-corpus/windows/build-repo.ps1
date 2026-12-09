@@ -51,10 +51,10 @@ if ($pin) {
 
 if (-not $Target) {
     $candidates = @(Get-ChildItem -Path $repo -Recurse -File -Include *.slnx, *.sln -ErrorAction SilentlyContinue |
-        Sort-Object { $_.FullName.Length })
+            Sort-Object { $_.FullName.Length })
     if ($candidates.Count -eq 0) {
         $candidates = @(Get-ChildItem -Path $repo -Recurse -File -Include *.csproj -ErrorAction SilentlyContinue |
-            Sort-Object { $_.FullName.Length })
+                Sort-Object { $_.FullName.Length })
     }
     if ($candidates.Count -eq 0) {
         Write-Result @{ name = $Name; status = 'no_project_found'; sdk_pin = $pin }
@@ -77,14 +77,14 @@ $build | Out-File -FilePath $log -Append -Encoding utf8
 
 $errors = @($build | ForEach-Object { "$_" } | Select-String -Pattern ' error ' | Select-Object -First 5 | ForEach-Object { $_.Line.Trim() })
 Write-Result @{
-    name = $Name
-    target = $Target.Replace($repo, '').TrimStart('\')
-    sdk_pin = $pin
-    sdk_used = $sdkVersion
-    restore_exit = $restoreExit
-    build_exit = $buildExit
-    status = $(if ($buildExit -eq 0) { 'built' } else { 'build_failed' })
-    seconds = [math]::Round(((Get-Date) - $started).TotalSeconds)
+    name          = $Name
+    target        = $Target.Replace($repo, '').TrimStart('\')
+    sdk_pin       = $pin
+    sdk_used      = $sdkVersion
+    restore_exit  = $restoreExit
+    build_exit    = $buildExit
+    status        = $(if ($buildExit -eq 0) { 'built' } else { 'build_failed' })
+    seconds       = [math]::Round(((Get-Date) - $started).TotalSeconds)
     sample_errors = $errors
-    log = $log
+    log           = $log
 }
