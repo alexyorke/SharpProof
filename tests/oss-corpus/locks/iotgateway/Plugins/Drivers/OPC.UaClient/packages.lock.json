@@ -1,0 +1,67 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "OPCFoundation.NetStandard.Opc.Ua.Client": {
+        "type": "Direct",
+        "requested": "[1.4.370.12, )",
+        "resolved": "1.4.370.12",
+        "contentHash": "yMx/4Rm1B5X7YKGVP0bCTOv2QMrVNd0VsUf4gMd8HCQstCQWrCb6FeJop7TTKPbrW9e+PyBiGc5/1oWQbAgy6A==",
+        "dependencies": {
+          "OPCFoundation.NetStandard.Opc.Ua.Configuration": "1.4.370.12",
+          "OPCFoundation.NetStandard.Opc.Ua.Core": "1.4.370.12"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.0.9",
+        "contentHash": "g41l/30G3K4B/d/L8kjux0+30e27c8D0FVQ/PFCpbekgfDpj9mnDhieP67EqXWvl1EWNeZh2rpR4F5B/jcDOHA=="
+      },
+      "OPCFoundation.NetStandard.Opc.Ua.Configuration": {
+        "type": "Transitive",
+        "resolved": "1.4.370.12",
+        "contentHash": "o3m8Z9lVc90zGM3tanS2uV7e3WIwPFaHCbA6jlrjVliqDxIpTueVeQ8xALN5+/TxbT9Pt4tOU2uH3ntoElio7Q==",
+        "dependencies": {
+          "OPCFoundation.NetStandard.Opc.Ua.Core": "1.4.370.12"
+        }
+      },
+      "OPCFoundation.NetStandard.Opc.Ua.Core": {
+        "type": "Transitive",
+        "resolved": "1.4.370.12",
+        "contentHash": "yPq5c/hGV9SSehBDDrujXIz40/QB6PmyPMayniCw2qA3Oqn3ClPn1gl2uUkpdblq2nW3S2FplqaWUbIbJdwFJQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "6.0.1",
+          "Newtonsoft.Json": "13.0.1",
+          "OPCFoundation.NetStandard.Opc.Ua.Security.Certificates": "1.4.370.12"
+        }
+      },
+      "OPCFoundation.NetStandard.Opc.Ua.Security.Certificates": {
+        "type": "Transitive",
+        "resolved": "1.4.370.12",
+        "contentHash": "6EYbfcoFsg5cCvIS8TI/+iKt5rSWVOmC57uSfNTeskHQ/SJ3BIqdNRC9J8EcN73PuMlUy8XosycX7PDFu42OtQ=="
+      },
+      "plugininterface": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.9, )",
+          "Newtonsoft.Json": "[13.0.4, )"
+        }
+      },
+      "Microsoft.Extensions.Logging.Abstractions": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.9, )",
+        "resolved": "10.0.9",
+        "contentHash": "9S/DFt4cohlMPpzIxjG6kk0L8MuN2vDm9pbMCulxtJzzk82oJHVLBd8vuQxaPskaYQwKqmFmbannf5eoChgjYg==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.9"
+        }
+      },
+      "Newtonsoft.Json": {
+        "type": "CentralTransitive",
+        "requested": "[13.0.4, )",
+        "resolved": "13.0.4",
+        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
+      }
+    }
+  }
+}
