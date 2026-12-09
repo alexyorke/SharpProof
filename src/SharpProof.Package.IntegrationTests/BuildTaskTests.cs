@@ -1918,6 +1918,13 @@ public sealed class BuildTaskTests
         {
             return false;
         }
+        catch (IOException)
+        {
+            // The kernel reports a process that exited between the existence check and the read as
+            // ESRCH ("No such process"), which surfaces as a plain IOException rather than a
+            // FileNotFoundException. An exited process is not running.
+            return false;
+        }
     }
 
     private static RunVerifier CreateVerifier(
