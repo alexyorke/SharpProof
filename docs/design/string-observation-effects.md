@@ -1,0 +1,15 @@
+# String observations across writes
+
+A string reference can remain the same while an unknown call changes the contents or length of the object it names. An alias need not be passed as an argument: the call may already be able to reach the object. For example, .NET permits managed code to obtain a writable reference to a character through `MemoryMarshal`; reflection can also change runtime fields on the tested runtime. The existing proof encoding treats string contents and length as timeless properties of a reference, so an entry condition cannot safely justify a later observation after a call that may write.
+
+The current fallback declines a passive callable proof when a reachable path contains a possible write followed by a string equality, concatenation, length, or indexed observation, or when such a write can precede a postcondition that observes a string. It follows the acyclic control-flow order used by the proof builder and conservatively joins possible writes from predecessor paths. Loop encodings pass through the same check. Observations already converted to scalar values before a write remain usable. Nullness and unrelated scalar facts do not require a string-content observation.
+
+An explicit field store through a certified nominal class receiver cannot modify a string object: `System.String` is represented separately from certified class references. An erased receiver, an unspecified write, a write-capable opaque call, and memory havoc remain potential string mutations. This distinction depends on the existing nominal-class certificate; it must not be inferred from a field name or an unverified type label. The fallback may still decline safe programs, including observations on mutually exclusive paths.
+
+This is a conservative boundary, not a heap-aware string model. IR simplification can fold some literal expressions before the check, and a full model must account for mutation before entry, interned strings, aliases, string construction, snapshots, and replay evidence. The tests cover the reproduced callback cases and their runtime witnesses, pre-write scalar observations, nullness, branch joins, and a literal-length probe. They do not establish completeness for every string operation.
+
+The existing closure-frame problem is separate: an unknown callback can replace a captured reference through a delegate target, and current master can prove that reference unchanged. The unpublished closure changes address additional cases but require their own review and verification.
+
+## Solver-work comparison
+
+A matched local comparison on the current master source used the existing 451-callable performance corpus, once with the fallback and once with only its invocation disabled. Total solver work changed from 163,497,630 to 135,430,522 units. All 451 callable identifiers matched. Twenty-four entries went from nonzero work to zero; their earlier work was exactly 28,067,108 units, accounting for the whole reduction. This is a loss of solver work on those entries, not evidence of a speed improvement or a count of changed proof outcomes. The retained reference was not changed.

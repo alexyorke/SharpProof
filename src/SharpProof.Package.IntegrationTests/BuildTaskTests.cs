@@ -826,8 +826,10 @@ public sealed class BuildTaskTests
             Assert.That(processId, Is.GreaterThan(0));
             Assert.That(IsProcessRunning(processId), Is.True);
             Assert.That(execution.IsCompleted, Is.False);
-            // Observe the actual child deadline independently of bounded publication cleanup.
-            var childDeadline = TimeSpan.FromMilliseconds(expectedTimeout + 5_000);
+            // Observe the actual child deadline independently of bounded publication cleanup. The
+            // child's deadline runs from its launch, which under load can trail this task's start by
+            // several seconds, so the window is anchored at the moment its PID is published.
+            var childDeadline = elapsed.Elapsed + TimeSpan.FromMilliseconds(expectedTimeout + 10_000);
             while (IsProcessRunning(processId) && elapsed.Elapsed < childDeadline && !execution.IsCompleted)
             { await System.Threading.Tasks.Task.Delay(10); }
             Assert.That(IsProcessRunning(processId), Is.False, "The ready verifier child must stop by its process deadline.");
@@ -1135,6 +1137,22 @@ public sealed class BuildTaskTests
                 Process.GetProcessById(descendantId.Value).Kill(entireProcessTree: true);
             }
         }
+    }
+
+    [Test]
+    public void VerifierThatSurvivesTerminationIsReportedAsAbandoned()
+    {
+        using var directory = new TempDirectory("sharpproof-abandoned-verifier-");
+        var helper = CreateTimedProcessAssembly(directory.FullName, "using System.Threading; Thread.Sleep(10000);");
+        var engine = new RecordingBuildEngine();
+        using var task = CreateVerifier(directory, helper, 1, 1, engine);
+        task.WaitForExitAfterTermination = static (_, _) => false;
+
+        task.Execute();
+
+        Assert.That(
+            engine.Messages.Select(static message => message.Message),
+            Has.Some.Contains("did not exit after termination"));
     }
 
     [Test]

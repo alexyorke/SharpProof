@@ -1,0 +1,332 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+using NUnit.Framework;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend.Test;
+
+// Direct checks of the fallback branches in the anonymous-function storage analysis
+// that the worker tests do not reach.
+[TestFixture]
+public sealed class AnonymousFunctionCreationBranchTests
+{
+    [Test]
+    public void OwnerWithoutAFunctionHasEmptyCapturedStorage()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { System.GC.KeepAlive(n); } }");
+        var captured = AnonymousFunctionCreation.OwnerCapturedStorage(MethodOf(compilation, tree, "Target"), compilation, static () => { }, Token);
+        Assert.That(captured.IsDefault, Is.False);
+        Assert.That(captured, Is.Empty);
+    }
+
+    [Test]
+    public void ExpressionBodiedIndexerCapturesItsParameter()
+    {
+        var (compilation, tree) = Compile("public sealed class C { public int this[int i] => ((System.Func<int>)(() => i))(); }");
+        var indexer = tree.GetRoot().DescendantNodes().OfType<IndexerDeclarationSyntax>().Single();
+        var getter = ((IPropertySymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(indexer)!).GetMethod!;
+        var captured = AnonymousFunctionCreation.OwnerCapturedStorage(getter, compilation, static () => { }, Token);
+        Assert.That(captured.Select(static symbol => symbol.Name).ToArray(), Is.EqualTo(IndexerCapture));
+    }
+
+    [Test]
+    public void ExpressionBodiedPropertyWithoutCapturesHasEmptyStorage()
+    {
+        var (compilation, tree) = Compile("public sealed class C { public int P => ((System.Func<int>)(() => 1))(); }");
+        var captured = AnonymousFunctionCreation.OwnerCapturedStorage(GetterOf(compilation, tree, "P"), compilation, static () => { }, Token);
+        Assert.That(captured.IsDefault, Is.False);
+        Assert.That(captured, Is.Empty);
+    }
+
+    [Test]
+    public void DestructorHasNoAnalyzableBodyAndReportsNoStorage()
+    {
+        var (compilation, tree) = Compile("public sealed class C { ~C() { System.Action a = () => { }; } }");
+        var destructor = tree.GetRoot().DescendantNodes().OfType<DestructorDeclarationSyntax>().Single();
+        var owner = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(destructor)!;
+        var captured = AnonymousFunctionCreation.OwnerCapturedStorage(owner, compilation, static () => { }, Token);
+        Assert.That(captured.IsDefault, Is.True);
+    }
+
+    [Test]
+    public void ClassIsNotAProvenSafeDelegateConstruction()
+    {
+        var (compilation, _) = Compile("public sealed class C { }");
+        var type = compilation.GetTypeByMetadataName("C")!;
+        Assert.That(DelegateConstructionPolicy.HasSafeConstruction(type, Token), Is.False);
+    }
+
+    [Test]
+    public void SourceDelegateIsAProvenSafeDelegateConstruction()
+    {
+        var (compilation, _) = Compile("public delegate void D(); public sealed class C { }");
+        var type = compilation.GetTypeByMetadataName("D")!;
+        Assert.That(DelegateConstructionPolicy.HasSafeConstruction(type, Token), Is.True);
+    }
+
+    [Test]
+    public void MethodGroupReturnIsNotAnImmediateUnexposedReturn()
+    {
+        var (compilation, tree) = Compile("public static class C { public static System.Func<int> Target() { return M; } private static int M() => 1; }");
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var creation = compilation.GetSemanticModel(tree).GetOperation(method.Body!)!.DescendantsAndSelf().OfType<IDelegateCreationOperation>().Single();
+        Assert.That(AnonymousFunctionCreation.IsUnexposedImmediateReturn(creation, MethodOf(compilation, tree, "Target"), null, Token), Is.False);
+    }
+
+    [Test]
+    public void ReferenceStorageIsRejectedWithoutACompilation()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.GC.KeepAlive(s); } }");
+        var owner = MethodOf(compilation, tree, "Target");
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), null,
+            static () => { }, Token), Is.False);
+    }
+
+    [Test]
+    public void ScalarOnlyStorageNeedsNoExposureCheck()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { System.GC.KeepAlive(n); } }");
+        var owner = MethodOf(compilation, tree, "Target");
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), compilation,
+            static () => { }, Token), Is.True);
+    }
+
+    [Test]
+    public void UnsafeOwnerIsRejectedForReferenceStorage()
+    {
+        var (compilation, tree) = Compile("public static class C { public static unsafe void Target(string s) { System.GC.KeepAlive(s); } }");
+        var owner = MethodOf(compilation, tree, "Target");
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), compilation,
+            static () => { }, Token), Is.False);
+    }
+
+    [Test]
+    public void AccessorStorageWithoutAnExposedReadIsSafe()
+    {
+        var (compilation, tree) = Compile("public sealed class C { public string this[string key] { get { System.Action a = () => { }; return key; } } }");
+        var indexer = tree.GetRoot().DescendantNodes().OfType<IndexerDeclarationSyntax>().Single();
+        var getter = ((IPropertySymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(indexer)!).GetMethod!;
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(getter, ImmutableArray.Create<ISymbol>(getter.Parameters[0]), compilation,
+            static () => { }, Token), Is.True);
+    }
+
+    [Test]
+    public void ExpressionBodiedPropertyGetterWithoutExposureIsSafe()
+    {
+        var (compilation, tree) = Compile("public sealed class C { public string P => \"\"; public static void Target(string s) { } }");
+        var getter = GetterOf(compilation, tree, "P");
+        var parameter = MethodOf(compilation, tree, "Target").Parameters[0];
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(getter, ImmutableArray.Create<ISymbol>(parameter), compilation,
+            static () => { }, Token), Is.True);
+    }
+
+    [Test]
+    public void AbstractMethodHasNoBodyToAnalyze()
+    {
+        var (compilation, tree) = Compile("public abstract class C { public abstract void Target(string s); }");
+        var owner = MethodOf(compilation, tree, "Target");
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), compilation,
+            static () => { }, Token), Is.False);
+    }
+
+    [Test]
+    public void ParenthesizedDelegateInitializerIsTrackedThroughItsLocal()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.Action a = (() => System.GC.KeepAlive(s)); System.GC.KeepAlive(a); } }");
+        var owner = MethodOf(compilation, tree, "Target");
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), compilation,
+            static () => { }, Token), Is.True);
+    }
+
+    [Test]
+    public void ParenthesizedDelegateConstructionIsTrackedThroughItsLocal()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.Action a = (new System.Action(() => System.GC.KeepAlive(s))); System.GC.KeepAlive(a); } }");
+        var owner = MethodOf(compilation, tree, "Target");
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), compilation,
+            static () => { }, Token), Is.True);
+    }
+
+    [Test]
+    public void LargeDelegateLocalSearchExhaustsItsWorkBudget()
+    {
+        var reads = string.Concat(Enumerable.Repeat("System.GC.KeepAlive(s); ", 1100));
+        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.Action a = () => { }; " + reads + "} }");
+        var owner = MethodOf(compilation, tree, "Target");
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), compilation,
+            static () => { }, Token), Is.False);
+    }
+
+    [Test]
+    public void LargeReferenceUseExhaustsItsWorkBudget()
+    {
+        var reads = string.Concat(Enumerable.Repeat("System.GC.KeepAlive(s); ", 330));
+        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { " + reads + "} }");
+        var owner = MethodOf(compilation, tree, "Target");
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), compilation,
+            static () => { }, Token), Is.False);
+    }
+
+    [Test]
+    public void LargeLocalFunctionExhaustsTheFrameCaptureBudget()
+    {
+        var declarations = string.Concat(Enumerable.Range(0, 1500).Select(static index => $"int x{index} = {index}; "));
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { void Local() { " + declarations + "} Local(); } }");
+        var body = compilation.GetSemanticModel(tree).GetOperation(MethodBody(tree, "Target"))!;
+        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token), Is.Not.Null);
+    }
+
+    [Test]
+    public void LocalFunctionCapturingAParameterExhaustsTheFrameCaptureWorkBudget()
+    {
+        // The function is never invoked, so the owner-wide reference scan finds no use and runs out of work.
+        var reads = string.Concat(Enumerable.Repeat("System.GC.KeepAlive(n); ", 250));
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { void Local() { System.GC.KeepAlive(n); } " + reads + "} }");
+        var body = compilation.GetSemanticModel(tree).GetOperation(MethodBody(tree, "Target"))!;
+        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token), Is.Not.Null);
+    }
+
+    [Test]
+    public void ConstructorLambdaThatUsesItsReceiverIsNotCaptured()
+    {
+        var (compilation, tree) = Compile("public sealed class C { int f; public C() { System.Action a = () => System.GC.KeepAlive(f); } }");
+        var model = compilation.GetSemanticModel(tree);
+        var constructor = tree.GetRoot().DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var creation = model.GetOperation(constructor)!.Descendants().OfType<IDelegateCreationOperation>().Single();
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+    }
+
+    [Test]
+    public void LargeOwnerBodyExhaustsTheCaptureWorkBudget()
+    {
+        var reads = string.Concat(Enumerable.Repeat("System.GC.KeepAlive(n); ", 1100));
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { System.Action a = () => System.GC.KeepAlive(n); " + reads + "} }");
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var creation = model.GetOperation(method)!.Descendants().OfType<IDelegateCreationOperation>().Single();
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+    }
+
+    [Test]
+    public void LargeFunctionCountExhaustsTheFrameCaptureBudget()
+    {
+        var functions = string.Concat(Enumerable.Range(0, 4100).Select(static index => $"System.Func<int> f{index} = () => 0; "));
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { " + functions + "} }");
+        var body = compilation.GetSemanticModel(tree).GetOperation(MethodBody(tree, "Target"))!;
+        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token), Is.Not.Null);
+    }
+
+    [Test]
+    public void LocalFunctionFramePlacementWithALaterLambdaIsKept()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { void Local() { System.GC.KeepAlive(n); } System.Action a = () => { }; Local(); } }");
+        var body = compilation.GetSemanticModel(tree).GetOperation(MethodBody(tree, "Target"))!;
+        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token), Is.Not.Null);
+    }
+
+    [Test]
+    public void LargeAttributedOwnerReturningItsCapturingDelegateIsNotExact()
+    {
+        // The attribute arguments lie outside the body but inside the owner's declaration. The owner-wide storage
+        // scan charges the region budget for them, so lowering must stop short of admitting the returned delegate.
+        var values = string.Join(", ", Enumerable.Repeat("0", 2100));
+        var (compilation, tree) = Compile(
+            "[System.AttributeUsage(System.AttributeTargets.Method, AllowMultiple = true)] public sealed class ProbeAttribute : System.Attribute { public ProbeAttribute(int[] values) { } } " +
+            "public static class C { [Probe(new int[] { " + values + " }), Probe(new int[] { " + values + " })] " +
+            "public static System.Func<int> Target(int n) { return () => n; } }");
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method)!) { Compilation = compilation };
+        var graph = ControlFlowGraph.Create(method, model)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, Token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [Test]
+    public void ConstructorInitializerRegionIsAnalyzedWithItsBody()
+    {
+        var (compilation, tree) = Compile("public sealed class C { public C() { } public C(int n) : this() { System.Action a = () => System.GC.KeepAlive(n); } }");
+        var constructor = tree.GetRoot().DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single(static item => item.ParameterList.Parameters.Count == 1);
+        var owner = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(constructor)!;
+        var captured = AnonymousFunctionCreation.OwnerCapturedStorage(owner, compilation, static () => { }, Token);
+        Assert.That(captured.Select(static symbol => symbol.Name).ToArray(), Is.EqualTo(ConstructorCapture));
+    }
+
+    [Test]
+    public void LoweringContextWithoutACompilationRefusesTheStorageCheck()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.GC.KeepAlive(s); } }");
+        var owner = MethodOf(compilation, tree, "Target");
+        var context = new TotalLoweringContext(new IrFactory(), owner);
+        Assert.That(context.ReferenceStorageUnreadAfterExposure(ImmutableArray.Create<ISymbol>(owner.Parameters[0]), null), Is.False);
+    }
+
+    [Test]
+    public void LocalFunctionContainingALambdaThatCapturesAParameterIsExposed()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { void Local() { System.Action b = () => System.GC.KeepAlive(n); } Local(); } }");
+        var body = compilation.GetSemanticModel(tree).GetOperation(MethodBody(tree, "Target"))!;
+        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token), Is.Not.Null);
+    }
+
+    [Test]
+    public void LocalFunctionCapturingAnOwnerLocalKeepsItsFrame()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { int x = n; void Local() { System.GC.KeepAlive(x); } System.Action a = () => { }; Local(); } }");
+        var body = compilation.GetSemanticModel(tree).GetOperation(MethodBody(tree, "Target"))!;
+        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token), Is.Not.Null);
+    }
+
+    [Test]
+    public void PrimaryConstructorStorageHasNoBodyToAnalyze()
+    {
+        var (compilation, tree) = Compile("public sealed class C(string s) { public System.Func<string> F => () => s; }");
+        var type = (INamedTypeSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().Single())!;
+        var owner = type.Constructors.Single();
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), compilation, static () => { }, Token), Is.False);
+    }
+
+    [Test]
+    public void LoweringContextRefusesStorageReadAfterItsDelegateIsExposed()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.GC.KeepAlive((System.Action)(() => System.GC.KeepAlive(s))); System.GC.KeepAlive(s); } }");
+        var owner = MethodOf(compilation, tree, "Target");
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation };
+        Assert.That(context.ReferenceStorageUnreadAfterExposure(ImmutableArray.Create<ISymbol>(owner.Parameters[0]), null), Is.False);
+    }
+
+    private static readonly string[] IndexerCapture = ["i"];
+
+    private static readonly string[] ConstructorCapture = ["n"];
+
+    private static CancellationToken Token => TestContext.CurrentContext.CancellationToken;
+
+    private static (CSharpCompilation Compilation, SyntaxTree Tree) Compile(string source)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
+        var compilation = CSharpCompilation.Create("CreationBranches", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+        return (compilation, tree);
+    }
+
+    private static IMethodSymbol MethodOf(CSharpCompilation compilation, SyntaxTree tree, string name)
+    {
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(item => item.Identifier.ValueText == name);
+        return (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(method)!;
+    }
+
+    private static BlockSyntax MethodBody(SyntaxTree tree, string name)
+    {
+        return tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(item => item.Identifier.ValueText == name).Body!;
+    }
+
+    private static IMethodSymbol GetterOf(CSharpCompilation compilation, SyntaxTree tree, string name)
+    {
+        var property = tree.GetRoot().DescendantNodes().OfType<PropertyDeclarationSyntax>().Single(item => item.Identifier.ValueText == name);
+        return ((IPropertySymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(property)!).GetMethod!;
+    }
+}

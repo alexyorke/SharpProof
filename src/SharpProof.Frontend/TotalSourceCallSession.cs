@@ -30,6 +30,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     private readonly ImmutableHashSet<IMethodSymbol>.Builder _active = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
     private readonly ImmutableHashSet<string>.Builder _activeIl = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
     private readonly ImmutableDictionary<IMethodSymbol, bool>.Builder _iterators = ImmutableDictionary.CreateBuilder<IMethodSymbol, bool>(SymbolEqualityComparer.Default);
+    private readonly Dictionary<IMethodSymbol, ImmutableArray<ISymbol>> _capturedStorage = new(SymbolEqualityComparer.Default);
     private readonly ImmutableDictionary<INamedTypeSymbol, bool>.Builder _typeInitialization = ImmutableDictionary.CreateBuilder<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
     private readonly HashSet<INamedTypeSymbol> _allocatingInitialization = new(SymbolEqualityComparer.Default);
     private int _remaining = RoslynTotalProgramLowerer.MaximumRegionSteps;
@@ -133,6 +134,19 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
+    // Each source owner is scanned once while its paid work is retained.
+    internal ImmutableArray<ISymbol> CapturedStorage(IMethodSymbol owner, Action spend)
+    {
+        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
+        spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
+        if (!_capturedStorage.TryGetValue(owner, out var captures))
+        {
+            captures = AnonymousFunctionCreation.OwnerCapturedStorage(owner, _compilation, spend, cancellationToken);
+            _capturedStorage.Add(owner, captures);
+        }
+        return captures;
+    }
+
     // The work a source callee's expansion may give back when it runs out
     // and the call becomes an unknown call instead. Work given back is never
     // given back again, so a lowering does at most this much more work than
@@ -164,6 +178,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         _recovered += spent;
         _remaining = mark.Remaining;
         ConstructionLimitExceeded = mark.Exceeded;
+        // An abandoned callee's inventory may have been paid after this mark.
+        _capturedStorage.Clear();
         return true;
     }
 

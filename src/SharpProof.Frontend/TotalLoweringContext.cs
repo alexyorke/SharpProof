@@ -406,6 +406,46 @@ internal sealed partial class TotalLoweringContext
     // parameters shares the owner frame's variables for them.
     internal TotalLoweringContext? CaptureOwner { get; set; }
 
+    private bool _ownerCapturedStorageComputed;
+    private ImmutableArray<ISymbol> _ownerCapturedStorage;
+    private HashSet<ISymbol>? _capturedScalarStorage;
+
+    internal ImmutableArray<ISymbol> OwnerCapturedStorage(Action? spend, TotalSourceCallSession? calls = null)
+    {
+        if (!_ownerCapturedStorageComputed)
+        {
+            var charge = spend ?? (static () => { });
+            _ownerCapturedStorage = calls == null ? AnonymousFunctionCreation.OwnerCapturedStorage(Target, Compilation, charge, default)
+                : calls.CapturedStorage(Target, charge);
+            if (!_ownerCapturedStorage.IsDefault)
+            {
+                _capturedScalarStorage = new HashSet<ISymbol>(_ownerCapturedStorage.Where(static symbol => CSharpOperationSemantics.IsScalar(
+                    symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)), SymbolEqualityComparer.Default);
+            }
+            _ownerCapturedStorageComputed = true;
+        }
+        return _ownerCapturedStorage;
+    }
+
+    private bool? _referenceStorageUnreadAfterExposure;
+
+    internal bool ReferenceStorageUnreadAfterExposure(ImmutableArray<ISymbol> storage, Action? spend)
+    {
+        // A local function inlined into its owner reads the owner's frame
+        // under the owner's exposure order, not its own.
+        return CaptureOwner == null && (_referenceStorageUnreadAfterExposure ??= AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(
+            Target, storage, Compilation, spend ?? (static () => { }), default));
+    }
+
+    internal bool HasCapturedScalarStorage(ISymbol symbol)
+    {
+        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
+        var type = symbol switch { ILocalSymbol local => local.Type, IParameterSymbol parameter => parameter.Type, _ => null };
+        return CSharpOperationSemantics.IsScalar(type) &&
+            (_capturedScalarStorage?.Contains(symbol) == true ||
+                CaptureOwner?.HasCapturedScalarStorage(symbol) == true);
+    }
+
     internal bool OwnsParameter(IParameterSymbol parameter)
     { parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter)); return Parameters.Any(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)); }
 

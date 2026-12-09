@@ -7,6 +7,9 @@ on:
   push:
     branches: [master]
   pull_request:
+  # The merge queue builds each queued group with this same workflow, so its
+  # required build-and-test check reports for the group before it merges.
+  merge_group:
   # Weekly: compile the Windows Z3 payload from source (in the build lane,
   # which skips its cache) and pick up new advisories and broken links.
   schedule:
@@ -117,7 +120,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: low
           deny-licenses: GPL-2.0-only, GPL-3.0-only, AGPL-1.0-only, AGPL-3.0-only

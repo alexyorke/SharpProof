@@ -53,6 +53,7 @@ internal sealed class RootParameterClosurePlan
         {
             if (block.Statements.Count > 4096)
             { return null; }
+            var preludeRemaining = 4096;
             foreach (var prelude in block.Statements.Take(block.Statements.Count - 1))
             {
                 if (prelude is not LocalDeclarationStatementSyntax { UsingKeyword.RawKind: 0, AwaitKeyword.RawKind: 0 } localDeclaration)
@@ -61,6 +62,18 @@ internal sealed class RootParameterClosurePlan
                 {
                     if (variable.Initializer == null || model.GetDeclaredSymbol(variable, cancellationToken) is not ILocalSymbol { IsConst: false, RefKind: RefKind.None } local)
                     { return null; }
+                    // A prelude function can introduce additional fields in
+                    // the returned delegate's root display class. Its frame
+                    // users are not part of the returned-function plan.
+                    foreach (var node in variable.Initializer.Value.DescendantNodesAndSelf())
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (--preludeRemaining < 0 || node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax or
+                            RefExpressionSyntax or RefTypeSyntax or FixedStatementSyntax or UnsafeStatementSyntax or PointerTypeSyntax or
+                            FunctionPointerTypeSyntax or MakeRefExpressionSyntax or RefValueExpressionSyntax ||
+                            node is ArgumentSyntax { RefKindKeyword.RawKind: not 0 })
+                        { return null; }
+                    }
                     locals.Add(local);
                     if (locals.Count > ResourceAllocationShape.MaximumFields)
                     { return null; }
@@ -73,12 +86,21 @@ internal sealed class RootParameterClosurePlan
         var anonymous = value is IDelegateCreationOperation { Target: IAnonymousFunctionOperation lambda } ? lambda : value as IAnonymousFunctionOperation;
         if (anonymous == null || anonymous.Symbol.IsAsync)
         { return null; }
+        var syntaxRemaining = 4096;
+        foreach (var node in anonymous.Syntax.DescendantNodes())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (--syntaxRemaining < 0 || node is QueryExpressionSyntax)
+            { return null; }
+        }
         var remaining = 4096;
         var functions = new List<IAnonymousFunctionOperation> { anonymous };
         foreach (var operation in anonymous.Body.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (--remaining < 0 || operation is ILocalFunctionOperation or IInstanceReferenceOperation)
+            if (--remaining < 0 || operation is ILocalFunctionOperation or IInstanceReferenceOperation ||
+                operation is IInvocationOperation { TargetMethod.MethodKind: MethodKind.LocalFunction } ||
+                operation is IMethodReferenceOperation { Method.MethodKind: MethodKind.LocalFunction })
             { return null; }
             if (operation is IAnonymousFunctionOperation nested)
             {
@@ -159,13 +181,14 @@ internal sealed class RootParameterClosurePlan
         foreach (var operation in root!.DescendantsAndSelf())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (--remaining < 0)
+            if (--remaining < 0 || operation is IInvocationOperation invocation && invocation.TargetMethod.ReducedFrom is { } reduced &&
+                reduced.Parameters.Length != 0 && reduced.Parameters[0].RefKind != RefKind.None)
             { return null; }
             var target = operation switch
             {
                 IAssignmentOperation assignment => assignment.Target,
                 IIncrementOrDecrementOperation increment => increment.Target,
-                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => argument.Value,
+                IArgumentOperation { Parameter.RefKind: not RefKind.None } argument => argument.Value,
                 _ => null
             };
             var written = target switch { ILocalReferenceOperation local => (ISymbol)local.Local, IParameterReferenceOperation parameter => parameter.Parameter, _ => null };

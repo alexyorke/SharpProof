@@ -118,6 +118,7 @@ opendirectorydownloader
 openra
 parameterless
 pdfsharpcore
+polly
 postconditions
 protoc
 prowlarr
