@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net11.0": {
+      "Argon2.Bindings": {
+        "type": "Direct",
+        "requested": "[1.21.0, )",
+        "resolved": "1.21.0",
+        "contentHash": "nORBJFsPe1bq+yjWjnr/N9k2Ab+EDpBPIjz3lozkSUuO9NeTifxVMGYNu1wVjKoPB5KNLD3Hq6tHgxGwWmUgSQ=="
+      },
+      "CommunityToolkit.HighPerformance": {
+        "type": "Direct",
+        "requested": "[8.4.2, )",
+        "resolved": "8.4.2",
+        "contentHash": "2hmtrrU18x6NL3mbuAqwy0KpnoEEJOuK6sH5RKQfD/jHijn2pqvqBUC7WGy9dgNBL9BDA7eOC0kirsNPMp2f4Q=="
+      },
+      "IGzip.Bindings": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "y401eFwqr0qlr18+WNVFTc0mPmDS29kpnmOlHmXVSvh9P52Baz8hLIFVPt0y9PXa5vaEIys4GZA+4nYVxoaIpg=="
+      },
+      "MailKit": {
+        "type": "Direct",
+        "requested": "[5.0.0, )",
+        "resolved": "5.0.0",
+        "contentHash": "PG6hnsklTzd/iK9A6j03OxDOas9mh8zOBkbPzcsLmFOODE8Hw3HTy7HAKiJvVHXNpKc3/KMVG/4QvOAKCBbGhA==",
+        "dependencies": {
+          "MimeKit.Core": "5.0.0"
+        }
+      },
+      "Microsoft.Extensions.FileSystemGlobbing": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "Ycwu/y22NK/ZyJpaFRJc4FB88mjOnsttk2AVHaKgEeShq0vodXZ4FJErpMM2Jju3r3t/2VYWrcHuIxj3ZT/aow=="
+      },
+      "ModernUO.CodeGeneratedEvents.Annotations": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "5ubZ6KteYbSOUDR8SVlnaZLLWAAOwW+1cxg4oIZKWBB4D+tgUkFV4aZS7Loh+FJuCZPqw6/2RvG50srrXKxp0A=="
+      },
+      "ModernUO.CodeGeneratedEvents.Generator": {
+        "type": "Direct",
+        "requested": "[1.0.3.2, )",
+        "resolved": "1.0.3.2",
+        "contentHash": "+3TjwpLdfJUkxnxYKX54b0hqq1hYf/HSU9JB7eDGRdj6E+I9kSk0OhfIws/0i9EbkxDJc34AOOK9aWJon7/4dg=="
+      },
+      "ModernUO.Serialization.Annotations": {
+        "type": "Direct",
+        "requested": "[4.4.0, )",
+        "resolved": "4.4.0",
+        "contentHash": "Ax5pfi7XGwvaQG6w0odmh7I/6/KJsvWzfdo2qKt4dXvake/SbMI5XsMysm8dKpphnMiWtGWZjlJ3yyxkdQKHXA=="
+      },
+      "ModernUO.Serialization.Generator": {
+        "type": "Direct",
+        "requested": "[4.4.0, )",
+        "resolved": "4.4.0",
+        "contentHash": "RQDM6w5O1NpnMO8LEZdocfa4lntVnE/NsIKKm3UlwtwB3f1D9yMhEb/W/zAK7zPuimSACwtMQT5PRLKhb07o5Q=="
+      },
+      "Nerdbank.GitVersioning": {
+        "type": "Direct",
+        "requested": "[3.10.94, )",
+        "resolved": "3.10.94",
+        "contentHash": "sn6gFIx6bwFj3Me0XGmek3gLZi/MZC8C4tRLwslXGeBcXcVxvFpZyDrQA93G8TiYgxTS7J7triKB7hj5wXzSxA=="
+      },
+      "Serilog": {
+        "type": "Direct",
+        "requested": "[4.4.2, )",
+        "resolved": "4.4.2",
+        "contentHash": "EHiwlKBDv4JwehMjA9PAFyWVLAuWaxQIwj22mDsBuNC4CQlSWNld7G4b/zI945Im/sgcW+IcBzljCGg8D9kkng=="
+      },
+      "Serilog.Sinks.Async": {
+        "type": "Direct",
+        "requested": "[2.1.0, )",
+        "resolved": "2.1.0",
+        "contentHash": "SnmRknWsSMgyo9wDXeZZCqSp48kkQYy44taSM6vcpxfiRICzSf09oLKEmVr0RCwQnfd8mJQ2WNN6nvhqf0RowQ==",
+        "dependencies": {
+          "Serilog": "4.1.0"
+        }
+      },
+      "Serilog.Sinks.Console": {
+        "type": "Direct",
+        "requested": "[6.1.1, )",
+        "resolved": "6.1.1",
+        "contentHash": "8jbqgjUyZlfCuSTaJk6lOca465OndqOz3KZP6Cryt/IqZYybyBu7GP0fE/AXBzrrQB3EBmQntBFAvMVz1COvAA==",
+        "dependencies": {
+          "Serilog": "4.0.0"
+        }
+      },
+      "System.IO.Hashing": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "U+Bv2qCYt6eONi+arSP0QIp4uTO6os6uceBsqiAwruZ+Wo2HrRhO/0tj38M9URJtS+4DhAtT3ka2TGNFYsnhyQ=="
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "G8mTjSWrwaPJ2bJRbKuI4ZqdKUYcANK0KtNH3s8/va3nXiF/Pk/yhv2R17rv5PBKJO5+ZXDyhTnZXh0W9v0J8w=="
+      },
+      "IORingGroup": {
+        "type": "Transitive",
+        "resolved": "1.2.0",
+        "contentHash": "1jmEQ9j7MLueWO3Iy56g3p+AfO9slQz474mQKsWw8kfQJ+9awD0QQ+YvfA5C065nyV5ACbHT3QASgleTF0enMQ=="
+      },
+      "MimeKit.Core": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "0RLaVyex/BjUGqiw9xtGwzyCMaBcsu33Rth61bDCeVeQaaQK7tjcy4TA+nHKTqwUdp4OGd+gnhuq2fuR+c20qA=="
+      },
+      "Serilog.Sinks.File": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "qqLAP6BHLoOLsrwC/zsAFu/D60EyCUNyeYKtXkfF1nP6wVcJIlWRrE8hSZhpjeRrHgpL53lB+BSd1iKgITJ6AA==",
+        "dependencies": {
+          "Serilog": "4.4.2"
+        }
+      },
+      "Serilog.Sinks.Map": {
+        "type": "Transitive",
+        "resolved": "2.0.0",
+        "contentHash": "bpfOs8W9r5AwZ65/7IHGDI8eBdd8FgUbLd8aCmaMNN4ZSkcHfXGUnPL+PO/wpGJzw/XQNMLx8tro5H7xf2uL1A==",
+        "dependencies": {
+          "Serilog": "4.0.0"
+        }
+      },
+      "logger": {
+        "type": "Project",
+        "dependencies": {
+          "Serilog": "[4.4.2, )",
+          "Serilog.Sinks.Async": "[2.1.0, )",
+          "Serilog.Sinks.Console": "[6.1.1, )",
+          "Serilog.Sinks.File": "[8.0.0, )",
+          "Serilog.Sinks.Map": "[2.0.0, )"
+        }
+      },
+      "server": {
+        "type": "Project",
+        "dependencies": {
+          "CommunityToolkit.HighPerformance": "[8.4.2, )",
+          "IGzip.Bindings": "[1.0.0, )",
+          "IORingGroup": "[1.2.0, )",
+          "Logger": "[1.0.0, )",
+          "ModernUO.Serialization.Annotations": "[4.4.0, )",
+          "Serilog": "[4.4.2, )",
+          "Serilog.Sinks.Async": "[2.1.0, )",
+          "Serilog.Sinks.Console": "[6.1.1, )",
+          "System.IO.Hashing": "[11.0.0, )"
+        }
+      }
+    },
+    "net11.0/linux-arm64": {
+      "Argon2.Bindings": {
+        "type": "Direct",
+        "requested": "[1.21.0, )",
+        "resolved": "1.21.0",
+        "contentHash": "nORBJFsPe1bq+yjWjnr/N9k2Ab+EDpBPIjz3lozkSUuO9NeTifxVMGYNu1wVjKoPB5KNLD3Hq6tHgxGwWmUgSQ=="
+      },
+      "IGzip.Bindings": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "y401eFwqr0qlr18+WNVFTc0mPmDS29kpnmOlHmXVSvh9P52Baz8hLIFVPt0y9PXa5vaEIys4GZA+4nYVxoaIpg=="
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "G8mTjSWrwaPJ2bJRbKuI4ZqdKUYcANK0KtNH3s8/va3nXiF/Pk/yhv2R17rv5PBKJO5+ZXDyhTnZXh0W9v0J8w=="
+      }
+    },
+    "net11.0/linux-x64": {
+      "Argon2.Bindings": {
+        "type": "Direct",
+        "requested": "[1.21.0, )",
+        "resolved": "1.21.0",
+        "contentHash": "nORBJFsPe1bq+yjWjnr/N9k2Ab+EDpBPIjz3lozkSUuO9NeTifxVMGYNu1wVjKoPB5KNLD3Hq6tHgxGwWmUgSQ=="
+      },
+      "IGzip.Bindings": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "y401eFwqr0qlr18+WNVFTc0mPmDS29kpnmOlHmXVSvh9P52Baz8hLIFVPt0y9PXa5vaEIys4GZA+4nYVxoaIpg=="
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "G8mTjSWrwaPJ2bJRbKuI4ZqdKUYcANK0KtNH3s8/va3nXiF/Pk/yhv2R17rv5PBKJO5+ZXDyhTnZXh0W9v0J8w=="
+      }
+    },
+    "net11.0/osx-arm64": {
+      "Argon2.Bindings": {
+        "type": "Direct",
+        "requested": "[1.21.0, )",
+        "resolved": "1.21.0",
+        "contentHash": "nORBJFsPe1bq+yjWjnr/N9k2Ab+EDpBPIjz3lozkSUuO9NeTifxVMGYNu1wVjKoPB5KNLD3Hq6tHgxGwWmUgSQ=="
+      },
+      "IGzip.Bindings": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "y401eFwqr0qlr18+WNVFTc0mPmDS29kpnmOlHmXVSvh9P52Baz8hLIFVPt0y9PXa5vaEIys4GZA+4nYVxoaIpg=="
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "G8mTjSWrwaPJ2bJRbKuI4ZqdKUYcANK0KtNH3s8/va3nXiF/Pk/yhv2R17rv5PBKJO5+ZXDyhTnZXh0W9v0J8w=="
+      }
+    },
+    "net11.0/osx-x64": {
+      "Argon2.Bindings": {
+        "type": "Direct",
+        "requested": "[1.21.0, )",
+        "resolved": "1.21.0",
+        "contentHash": "nORBJFsPe1bq+yjWjnr/N9k2Ab+EDpBPIjz3lozkSUuO9NeTifxVMGYNu1wVjKoPB5KNLD3Hq6tHgxGwWmUgSQ=="
+      },
+      "IGzip.Bindings": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "y401eFwqr0qlr18+WNVFTc0mPmDS29kpnmOlHmXVSvh9P52Baz8hLIFVPt0y9PXa5vaEIys4GZA+4nYVxoaIpg=="
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "G8mTjSWrwaPJ2bJRbKuI4ZqdKUYcANK0KtNH3s8/va3nXiF/Pk/yhv2R17rv5PBKJO5+ZXDyhTnZXh0W9v0J8w=="
+      }
+    },
+    "net11.0/win-arm64": {
+      "Argon2.Bindings": {
+        "type": "Direct",
+        "requested": "[1.21.0, )",
+        "resolved": "1.21.0",
+        "contentHash": "nORBJFsPe1bq+yjWjnr/N9k2Ab+EDpBPIjz3lozkSUuO9NeTifxVMGYNu1wVjKoPB5KNLD3Hq6tHgxGwWmUgSQ=="
+      },
+      "IGzip.Bindings": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "y401eFwqr0qlr18+WNVFTc0mPmDS29kpnmOlHmXVSvh9P52Baz8hLIFVPt0y9PXa5vaEIys4GZA+4nYVxoaIpg=="
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "G8mTjSWrwaPJ2bJRbKuI4ZqdKUYcANK0KtNH3s8/va3nXiF/Pk/yhv2R17rv5PBKJO5+ZXDyhTnZXh0W9v0J8w=="
+      }
+    },
+    "net11.0/win-x64": {
+      "Argon2.Bindings": {
+        "type": "Direct",
+        "requested": "[1.21.0, )",
+        "resolved": "1.21.0",
+        "contentHash": "nORBJFsPe1bq+yjWjnr/N9k2Ab+EDpBPIjz3lozkSUuO9NeTifxVMGYNu1wVjKoPB5KNLD3Hq6tHgxGwWmUgSQ=="
+      },
+      "IGzip.Bindings": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "y401eFwqr0qlr18+WNVFTc0mPmDS29kpnmOlHmXVSvh9P52Baz8hLIFVPt0y9PXa5vaEIys4GZA+4nYVxoaIpg=="
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "G8mTjSWrwaPJ2bJRbKuI4ZqdKUYcANK0KtNH3s8/va3nXiF/Pk/yhv2R17rv5PBKJO5+ZXDyhTnZXh0W9v0J8w=="
+      }
+    }
+  }
+}
