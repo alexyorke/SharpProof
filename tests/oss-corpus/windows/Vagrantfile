@@ -20,6 +20,10 @@ Vagrant.configure("2") do |config|
   # No host folders inside the guest.
   config.vm.synced_folder ".", "/vagrant", disabled: true
 
+  # Name the switch explicitly. Vagrant otherwise prompts when more than one Hyper-V switch
+  # exists, and this host also has "WSL (Hyper-V firewall)". "Default Switch" is the NAT switch.
+  config.vm.network "public_network", bridge: "Default Switch"
+
   config.vm.provider "hyperv" do |hv|
     hv.vmname = "sharpproof-windows-pilot"
     hv.memory = 8192
