@@ -1,6 +1,6 @@
 # External C# corpus submodules
 
-`tests/oss-corpus/repos/` holds 50 popular C# repositories as git submodules. They are inputs for analyzer snapshot tests. Only the gitlinks are committed: the upstream source is never copied into this repository.
+`tests/oss-corpus/repos/` holds 100 popular C# repositories as git submodules. They are inputs for analyzer snapshot tests. Only the gitlinks are committed: the upstream source is never copied into this repository. All 100 build on Linux with their locked packages.
 
 ## What is pinned
 
@@ -12,6 +12,7 @@
 | SDK image | `sdk` and `sdkDigest` in `sources.json`, written into each compose file as `image: ...@sha256:...` | `Update-OssCorpus.ps1` fails on a stale compose file |
 | NuGet packages | `tests/oss-corpus/locks/<id>/**/packages.lock.json`, which record a content hash for each package | The build service restores with `--locked-mode` |
 | NuGet audit | Disabled for every restore (`-p:NuGetAudit=false`) | Audit compares packages with the live advisory database, which changes over time, so it cannot be pinned |
+| Build hooks | `msbuildProperties`, `prepare` and `sdk` tags in `sources.json`, with the scripts under `build/` | `Update-OssCorpus.ps1` checks each hook name and property syntax |
 
 Each repository has its own `builds/<id>/compose.yaml` with two services:
 
@@ -37,9 +38,24 @@ docker compose -f tests/oss-corpus/builds/<id>/compose.yaml run --rm lock
 docker compose -f tests/oss-corpus/builds/<id>/compose.yaml run --rm build
 ```
 
+## Build hooks
+
+Each repository can set these optional fields in `sources.json`. `Update-OssCorpus.ps1 -Write` copies them into the compose file, and `build/build-project.sh` applies them in both the lock and build services.
+
+- `msbuildProperties`: a list of `Name=Value` pairs, passed to every restore and build as `-p:Name=Value`.
+  - steeltoe sets `ConfigurationSchemaGeneratorEnabled=false`. The schema generator runs on .NET 10 and needs the ASP.NET Core 10 runtime, which the image lacks.
+  - aelf sets `BuildInParallel=false`. Its two target frameworks of `AElf.Types` both regenerate `Protobuf/Generated`, and building them in parallel deletes files the other still compiles.
+  - csconsoleformat sets `TargetFramework=netstandard2.0`. See [Selection](#selection).
+- `prepare`: the name of a script in [build/prepare](build/prepare). The build copy (`/work/src`) sources it before restore, so it can change `PATH` and create files. The submodule is never modified.
+  - `git-snapshot` gives the build copy a one-commit git repository. TurnerSoftware.BuildVersioning (quickenshtein) and GitVersion (mockaco) read version information from git and fail without it.
+  - `aelf` installs `unzip` and downloads protoc 3.19.4 and `contract_csharp_plugin` v1.0.3 from their GitHub releases. Each archive must match a SHA-256 pinned in the script before it is unpacked. The plugin goes into `scripts/`, where the repository's `download_binary.sh` finds it and skips its own unverified download.
+- `sdk` may carry a distribution tag, such as `6.0.428-1-jammy-amd64`. quickenshtein uses the SDK 6 image because its BuildVersioning tool refuses to run without a .NET 5 or 6 runtime.
+
+The .NET Framework rule is not a per-repository setting. It applies to every repository. Projects that target `.NETFramework` need reference assemblies, which the Linux SDK does not ship (MSB3644). [build/netfx-reference-assemblies.targets](build/netfx-reference-assemblies.targets) adds the NuGet package `Microsoft.NETFramework.ReferenceAssemblies` 1.0.3 to each such project that does not already reference it. Legacy projects that use `packages.config` or a non-SDK project file are not covered; they cannot produce a lock file.
+
 ## Verified builds
 
-All 50 `build` services pass against the checked-in lock files, with `--locked-mode` and `Release` configuration. Each row names the solution or project files built. Full commit SHAs are in [sources.json](sources.json).
+100 `build` services pass against the checked-in lock files, with `--locked-mode` and `Release` configuration. All 100 were built with the final build scripts on 2026-12-09. Each row names the solution or project files built. Full commit SHAs are in [sources.json](sources.json).
 
 | Id | Repository | Pinned commit | SDK | Build targets |
 | --- | --- | --- | --- | --- |
@@ -93,6 +109,56 @@ All 50 `build` services pass against the checked-in lock files, with `--locked-m
 | faster | [microsoft/FASTER](https://github.com/microsoft/FASTER) | 332ea7da532a | 11.0.100 | `cs/FASTER.sln` |
 | actions-runner | [actions/runner](https://github.com/actions/runner) | 4812b901a6bf | 11.0.100 | `src/Runner.Listener/Runner.Listener.csproj`, `src/Runner.Worker/Runner.Worker.csproj` |
 | stateless | [dotnet-state-machine/stateless](https://github.com/dotnet-state-machine/stateless) | 56bc787b89bc | 11.0.100 | `Stateless.sln` |
+| nhapi | [nHapiNET/nHapi](https://github.com/nHapiNET/nHapi) | 5b3865a5aaf7 | 10.0.404 | `nHapi.sln` |
+| emailvalidation | [jstedfast/EmailValidation](https://github.com/jstedfast/EmailValidation) | e8671e2d8526 | 11.0.100 | `EmailValidation.sln` |
+| unicode-net | [neosmart/unicode.net](https://github.com/neosmart/unicode.net) | 56a5729dd1ba | 11.0.100 | `Unicode.sln` |
+| dnstube | [drittich/DnsTube](https://github.com/drittich/DnsTube) | 37a37c8131e6 | 10.0.100 | `DnsTubeService.sln` |
+| blazor-diagrams | [Blazor-Diagrams/Blazor.Diagrams](https://github.com/Blazor-Diagrams/Blazor.Diagrams) | 9088b9a11759 | 11.0.100 | `Blazor.Diagrams.sln` |
+| retina | [m-ender/retina](https://github.com/m-ender/retina) | 6a7231c5b3d1 | 11.0.100 | `Retina/Retina.sln` |
+| smidge | [Shazwazza/Smidge](https://github.com/Shazwazza/Smidge) | d129e4c61233 | 11.0.100 | `Smidge.slnx` |
+| mongodb-generic-repository | [alexandre-spieser/mongodb-generic-repository](https://github.com/alexandre-spieser/mongodb-generic-repository) | 0c20dfca3894 | 11.0.100 | `MongoDbGenericRepository/MongoDbGenericRepository.csproj` |
+| jellyfin-plugin-localrecs | [rdpharr/jellyfin-plugin-localrecs](https://github.com/rdpharr/jellyfin-plugin-localrecs) | 89190f20f5c8 | 11.0.100 | `Jellyfin.Plugin.LocalRecs.sln` |
+| dsharpplus | [DSharpPlus/DSharpPlus](https://github.com/DSharpPlus/DSharpPlus) | 95ac2634b072 | 11.0.100 | `DSharpPlus.slnx` |
+| bencodenet | [Krusen/BencodeNET](https://github.com/Krusen/BencodeNET) | 161e817295b6 | 11.0.100 | `BencodeNET.sln` |
+| mqttmultimeter | [chkr1011/mqttMultimeter](https://github.com/chkr1011/mqttMultimeter) | 6e41884b28d5 | 11.0.100 | `Source/mqttMultimeter.sln` |
+| animatedgif | [mrousavy/AnimatedGif](https://github.com/mrousavy/AnimatedGif) | 6e8b404f2e70 | 11.0.100 | `AnimatedGif/AnimatedGif.csproj`, `AnimatedGif.ImageSharp/AnimatedGif.ImageSharp.csproj` |
+| made-net | [MADE-Apps/MADE.NET](https://github.com/MADE-Apps/MADE.NET) | d126139743f4 | 10.0.200 | `MADE.NET.sln` |
+| blazorbootstrap | [vikramlearning/blazorbootstrap](https://github.com/vikramlearning/blazorbootstrap) | 070c56f4065e | 11.0.100 | `blazorbootstrap.sln` |
+| pdfsharpcore | [ststeiger/PdfSharpCore](https://github.com/ststeiger/PdfSharpCore) | d6ac8b092129 | 11.0.100 | `PdfSharpCore.sln` |
+| ha-kafka-net | [leosperry/ha-kafka-net](https://github.com/leosperry/ha-kafka-net) | 872b93716684 | 11.0.100 | `HaKafkaNet.sln` |
+| ooplesfinance-stockindicators | [Ooples-Finance-LLC/OoplesFinance.StockIndicators](https://github.com/Ooples-Finance-LLC/OoplesFinance.StockIndicators) | fe5bbe0c4f60 | 11.0.100 | `src/OoplesFinance.StockIndicators.csproj`, `tests/OoplesFinance.StockIndicators.Tests.Unit.csproj` |
+| redis-om-dotnet | [redis/redis-om-dotnet](https://github.com/redis/redis-om-dotnet) | 4c70110a1239 | 11.0.100 | `src/Redis.OM/Redis.OM.csproj`, `src/Redis.OM.Vectorizers/Redis.OM.Vectorizers.csproj`, `test/Redis.OM.Unit.Tests/Redis.OM.Unit.Tests.csproj` |
+| snapx | [SnapXL/SnapX](https://github.com/SnapXL/SnapX) | 5d6277cf8111 | 10.0.100 | `SnapX.slnx` |
+| redlock-net | [samcook/RedLock.net](https://github.com/samcook/RedLock.net) | dcfe373b3e28 | 11.0.100 | `RedLock.net.sln` |
+| wasmersharp | [migueldeicaza/WasmerSharp](https://github.com/migueldeicaza/WasmerSharp) | 19f64d409202 | 11.0.100 | `WasmerSharp/WasmerSharp.csproj`, `Tests/CoreSample/CoreSample.csproj`, `StandaloneSample/StandaloneSample.csproj` |
+| mockaco | [natenho/Mockaco](https://github.com/natenho/Mockaco) | 168cbbe5663d | 11.0.100 | `Mockaco.sln` |
+| saunter | [asyncapi/saunter](https://github.com/asyncapi/saunter) | e5b9d7b7cbb4 | 11.0.100 | `Saunter.sln` |
+| aelf | [AElfProject/AElf](https://github.com/AElfProject/AElf) | 9f729e24210c | 8.0.403 | `AElf.sln` |
+| docusign-esign-csharp-client | [docusign/docusign-esign-csharp-client](https://github.com/docusign/docusign-esign-csharp-client) | 04a3645e6b3f | 11.0.100 | `sdk/src/DocuSign.eSign/DocuSign.eSign.csproj` |
+| theresa3rd-bot | [GardenHamster/Theresa3rd-Bot](https://github.com/GardenHamster/Theresa3rd-Bot) | 07aff6b5ef48 | 11.0.100 | `Theresa3rd-Bot/Theresa3rd-Bot.sln` |
+| n-tier-architecture | [nuyonu/N-Tier-Architecture](https://github.com/nuyonu/N-Tier-Architecture) | c80d9aba51d0 | 11.0.100 | `N-Tier.sln` |
+| conductor | [danielgerlag/conductor](https://github.com/danielgerlag/conductor) | 2424672666a7 | 11.0.100 | `Conductor.sln` |
+| modernuo | [modernuo/ModernUO](https://github.com/modernuo/ModernUO) | 61fb517b0c00 | 11.0.100 | `Projects/BuildTool/BuildTool.csproj`, `ModernUO.slnx` |
+| consoleframework | [igor-kostromin/consoleframework](https://github.com/igor-kostromin/consoleframework) | b8349c7cac44 | 11.0.100 | `ConsoleFramework.sln` |
+| security-identity | [NetDevPack/Security.Identity](https://github.com/NetDevPack/Security.Identity) | c3a8391a6756 | 10.0.100 | `NetDevPack.Identity.sln` |
+| quickenshtein | [Turnerj/Quickenshtein](https://github.com/Turnerj/Quickenshtein) | b9aed9f85112 | 6.0.428-1-jammy-amd64 | `src/Quickenshtein/Quickenshtein.csproj`, `tests/Quickenshtein.Tests/Quickenshtein.Tests.csproj` |
+| opendirectorydownloader | [KoalaBear84/OpenDirectoryDownloader](https://github.com/KoalaBear84/OpenDirectoryDownloader) | f6a7709eb433 | 11.0.100 | `src/OpenDirectoryDownloader.Core/OpenDirectoryDownloader.Core.csproj`, `src/OpenDirectoryDownloader.Parsing/OpenDirectoryDownloader.Parsing.csproj`, `src/OpenDirectoryDownloader.Storage/OpenDirectoryDownloader.Storage.csproj`, `src/OpenDirectoryDownloader.GoogleDrive/OpenDirectoryDownloader.GoogleDrive.csproj`, `src/OpenDirectoryDownloader.Server/OpenDirectoryDownloader.Server.csproj`, `src/OpenDirectoryDownloader/OpenDirectoryDownloader.csproj`, `src/OpenDirectoryDownloader.Tests/OpenDirectoryDownloader.Tests.csproj` |
+| minecraft-mod-language-package | [CFPAOrg/Minecraft-Mod-Language-Package](https://github.com/CFPAOrg/Minecraft-Mod-Language-Package) | 80ab947d2d58 | 11.0.100 | `Minecraft-Mod-Language-Package.sln` |
+| rabbitmq-stream-dotnet-client | [rabbitmq/rabbitmq-stream-dotnet-client](https://github.com/rabbitmq/rabbitmq-stream-dotnet-client) | be64391df781 | 11.0.100 | `Build.csproj` |
+| fastgenericnew | [Nyrest/FastGenericNew](https://github.com/Nyrest/FastGenericNew) | 7ef6200a92d0 | 11.0.100 | `FastGenericNew.sln` |
+| eveneum | [Eveneum/Eveneum](https://github.com/Eveneum/Eveneum) | 70b52d44ee08 | 11.0.100 | `Eveneum.slnx` |
+| xmtool | [softwaiter/Xmtool](https://github.com/softwaiter/Xmtool) | cb51c674f0ae | 11.0.100 | `Xmtool.sln` |
+| kogel-dapper-extension | [kogel-net/Kogel.Dapper.Extension](https://github.com/kogel-net/Kogel.Dapper.Extension) | 6c8d64ce7f82 | 11.0.100 | `Kogel.Dapper.Extension/Kogel.Dapper.Extension.csproj`, `Kogel.Repository/Kogel.Repository.csproj`, `Kogel.Dapper.Extension.Mssql/Kogel.Dapper.Extension.Mssql.csproj`, `Kogel.Dapper.Extension.MySql/Kogel.Dapper.Extension.MySql.csproj`, `Kogel.Dapper.Extension.Oracle/Kogel.Dapper.Extension.Oracle.csproj`, `Kogel.Dapper.Extension.SQLite/Kogel.Dapper.Extension.SQLite.csproj` |
+| protobuf-net | [protobuf-net/protobuf-net](https://github.com/protobuf-net/protobuf-net) | d3112d3a3f8e | 10.0.201 | `Build.csproj` |
+| csconsoleformat | [Athari/CsConsoleFormat](https://github.com/Athari/CsConsoleFormat) | 44c47d51f4d7 | 11.0.100 | `Alba.CsConsoleFormat/Alba.CsConsoleFormat-NoXaml.csproj`, `Alba.CsConsoleFormat.ColorfulConsole/Alba.CsConsoleFormat.ColorfulConsole-NoXaml.csproj` |
+| meziantou-analyzer | [meziantou/Meziantou.Analyzer](https://github.com/meziantou/Meziantou.Analyzer) | b4eea6aa369f | 11.0.100 | `src/Meziantou.Analyzer/Meziantou.Analyzer.roslyn5.9.csproj`, `src/Meziantou.Analyzer.CodeFixers/Meziantou.Analyzer.CodeFixers.roslyn5.9.csproj`, `tests/Meziantou.Analyzer.Test/Meziantou.Analyzer.Test.roslyn5.9.csproj` |
+| websocketlistener | [vtortola/WebSocketListener](https://github.com/vtortola/WebSocketListener) | 3464f80bf6f7 | 11.0.100 | `vtortola.WebSockets/vtortola.WebSockets.csproj` |
+| grandnode2 | [grandnode/grandnode2](https://github.com/grandnode/grandnode2) | a73bf77f6aa6 | 10.0.301 | `GrandNode.slnx` |
+| steeltoe | [SteeltoeOSS/Steeltoe](https://github.com/SteeltoeOSS/Steeltoe) | 5587925863dd | 11.0.100 | `src/Steeltoe.All.slnx` |
+| btk-akademi-aspnet-core-web-api | [zcomert/btk-akademi-aspnet-core-web-api](https://github.com/zcomert/btk-akademi-aspnet-core-web-api) | 813e33b764f2 | 11.0.100 | `bsStoreApp/bsStoreApp.sln`, `bookDemo/bookDemo.sln`, `basics/HelloWebAPi/HelloWebAPi.csproj`, `basics/ProductApp/ProductApp.csproj` |
+| iotgateway | [iioter/iotgateway](https://github.com/iioter/iotgateway) | 8de442a7dec5 | 11.0.100 | `IoTGateway.slnx` |
+| sharding-core | [dotnetcore/sharding-core](https://github.com/dotnetcore/sharding-core) | 732a25dca22b | 11.0.100 | `ShardingCore.sln` |
+| aws-sdk-net-extensions-cognito | [aws/aws-sdk-net-extensions-cognito](https://github.com/aws/aws-sdk-net-extensions-cognito) | 2811871aadfd | 11.0.100 | `Amazon.Extensions.CognitoAuthentication.sln` |
 
 ## Selection
 
@@ -122,6 +188,14 @@ Build targets are the solutions or projects in `sources.json`. Where a solution 
 - `language-ext`: the core library. The WPF samples are excluded.
 - `actions-runner`: the listener and worker. The .NET Framework Windows service is excluded.
 - `jasontaylordev-cleanarchitecture`: the web project. The Aspire AppHost needs an Aspire CLI bundle that is not in the image.
+- `btk-akademi-aspnet-core-web-api`: `basics/basics.sln` is not built. Its projects use absolute `E:\` paths, which the locked restore cannot resolve (MSB3202).
+- `csconsoleformat`: only the NoXaml libraries are built, for `netstandard2.0` (set through `TargetFramework`). The .NET Framework 3.5 and netstandard1.x targets fail to compile (cause not diagnosed), and the NoXaml test project targets `netcoreapp2.0`, which is out of support.
+- `kogel-dapper-extension`: the six projects are listed instead of the solution, which references `Kogel.Dapper.Extension.MsSql.csproj`. The folder is `Mssql`, and the case mismatch fails on Linux's case-sensitive file system.
+- `meziantou-analyzer`: only the `roslyn5.9` variants. The other variants share `packages.lock.json` with them, so their lock files overwrite each other (NU1004).
+- `ooplesfinance-stockindicators`: the benchmark projects are not built; they fail with extern alias errors.
+- `protobuf-net`: `Build.csproj`, the repository's CI entry. Its `BuildToolsSmokeTests` project needs a packed local feed (NU1301).
+- `redis-om-dotnet`: the `Redis.OM.Vectorizers.AllMiniLML6V2` and `Resnet18` projects are not built. They embed model files that the checkout does not contain (CS1566).
+- `wasmersharp`: `DesktopSample` is not built. It is a .NET Framework 4.7 desktop sample.
 
 ## Adding or replacing a repository
 
@@ -134,5 +208,5 @@ Build targets are the solutions or projects in `sources.json`. Where a solution 
 
 - Builds are compile-only. Tests are not run, and the snapshot comparison is future work.
 - Lock files pin NuGet content at the time the lock service ran. If nuget.org deletes a package, the locked restore fails rather than picking another version.
-- The lock files total about 76 MB. `locks/elsa-core` (about 29 MB) and `locks/abp` (about 17 MB) account for most of it, because those solutions contain the most projects.
+- The lock files total about 96 MB. `locks/elsa-core` (about 27 MB) and `locks/abp` (about 16 MB) account for most of it, because those solutions contain the most projects.
 - Some repositories contain CRLF files that `.gitattributes` marks `eol=lf`. Git reports those checkouts as modified, but the bytes match the pinned commit.
