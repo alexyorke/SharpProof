@@ -32,5 +32,7 @@ Vagrant.configure("2") do |config|
     hv.enable_virtualization_extensions = false
   end
 
+  # Copies the build script into the guest. Run `vagrant provision --provision-with file` after editing it.
+  config.vm.provision "file", source: "build-repo.ps1", destination: "C:/oss/build-repo.ps1"
   config.vm.provision "shell", path: "provision.ps1", privileged: true
 end

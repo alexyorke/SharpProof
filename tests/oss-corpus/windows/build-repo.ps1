@@ -2,12 +2,21 @@
 # Writes one JSON object to stdout so the host can capture it with `vagrant winrm -c`.
 #
 # Example (inside the guest):
-#   C:\oss\build-repo.ps1 -Name TestStack.White -Url https://github.com/TestStack/White.git
+#   C:\oss\build-repo.ps1 -Name TestStack.White -Repo TestStack/White
+# -Repo takes owner/name and builds the HTTPS URL. -Url can replace it for a non-GitHub source.
 param(
     [Parameter(Mandatory)] [string] $Name,
-    [Parameter(Mandatory)] [string] $Url,
-    [string] $Target = ''
+    [string] $Repo = '',
+    [string] $Url = '',
+    [string] $Target = '',
+    # Extra MSBuild properties for restore and build, for example -p:FrameworkPathOverride=<reference assemblies>.
+    [string[]] $MsBuildArgs = @()
 )
+
+if (-not $Url) {
+    if (-not $Repo) { throw 'Pass -Repo owner/name or -Url.' }
+    $Url = 'https://' + 'github.com/' + $Repo + '.git'
+}
 
 $ErrorActionPreference = 'Continue'
 $root = 'C:\oss'
@@ -58,11 +67,11 @@ else {
 }
 
 $sdkVersion = (& dotnet --version 2>$null)
-$restore = & dotnet restore $Target 2>&1
+$restore = & dotnet restore $Target @MsBuildArgs 2>&1
 $restoreExit = $LASTEXITCODE
 $restore | Out-File -FilePath $log -Append -Encoding utf8
 
-$build = & dotnet build $Target -c Release --no-restore --nologo 2>&1
+$build = & dotnet build $Target -c Release --no-restore --nologo @MsBuildArgs 2>&1
 $buildExit = $LASTEXITCODE
 $build | Out-File -FilePath $log -Append -Encoding utf8
 
