@@ -206,10 +206,6 @@
 	path = tests/oss-corpus/repos/emailvalidation
 	url = https://github.com/jstedfast/EmailValidation.git
 	shallow = true
-[submodule "tests/oss-corpus/repos/gridify"]
-	path = tests/oss-corpus/repos/gridify
-	url = https://github.com/alirezanet/Gridify.git
-	shallow = true
 [submodule "tests/oss-corpus/repos/unicode-net"]
 	path = tests/oss-corpus/repos/unicode-net
 	url = https://github.com/neosmart/unicode.net.git
@@ -257,10 +253,6 @@
 [submodule "tests/oss-corpus/repos/made-net"]
 	path = tests/oss-corpus/repos/made-net
 	url = https://github.com/MADE-Apps/MADE.NET.git
-	shallow = true
-[submodule "tests/oss-corpus/repos/sharpsqlpwn"]
-	path = tests/oss-corpus/repos/sharpsqlpwn
-	url = https://github.com/lefayjey/SharpSQLPwn.git
 	shallow = true
 [submodule "tests/oss-corpus/repos/blazorbootstrap"]
 	path = tests/oss-corpus/repos/blazorbootstrap
@@ -398,3 +390,9 @@
 	path = tests/oss-corpus/repos/iotgateway
 	url = https://github.com/iioter/iotgateway.git
 	shallow = true
+[submodule "tests/oss-corpus/repos/sharding-core"]
+	path = tests/oss-corpus/repos/sharding-core
+	url = https://github.com/dotnetcore/sharding-core.git
+[submodule "tests/oss-corpus/repos/securitydriven-tinyorm"]
+	path = tests/oss-corpus/repos/securitydriven-tinyorm
+	url = https://github.com/sdrapkin/SecurityDriven.TinyORM.git

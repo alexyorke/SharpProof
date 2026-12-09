@@ -16,6 +16,12 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 }
 
+# .NET Framework targeting packs. Windows ships no reference assemblies for older frameworks, so
+# .NET Framework projects (v4.5 and later) fail with MSB3644 unless a developer pack is installed.
+foreach ($pack in @('netfx-4.0.3-devpack', 'netfx-4.5.1-devpack', 'netfx-4.8-devpack')) {
+    choco install $pack -y --no-progress
+}
+
 Invoke-WebRequest -UseBasicParsing -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile "$root\dotnet-install.ps1"
 foreach ($channel in @('8.0', '9.0', '10.0', '11.0')) {
     try {
