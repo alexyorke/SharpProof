@@ -298,7 +298,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default, out var newShape) is { } captures)
         {
             var storage = _context.OwnerCapturedStorage(Spend, Calls);
-            if (storage.IsDefault || !AdmitsCapturedStorage(storage) &&
+            // A delegate that captures nothing has no closure frame, so the
+            // reference-storage rules, which guard frames a capturing delegate
+            // can expose, do not bear on it. An incomplete inventory still
+            // refuses every conversion, as it does for capturing delegates.
+            if (storage.IsDefault || captures && !AdmitsCapturedStorage(storage) &&
                 !_context.ReferenceStorageUnreadAfterExposure(storage, Spend) &&
                 (newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(lambdaCreation, _context.Target, Spend, default)))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
