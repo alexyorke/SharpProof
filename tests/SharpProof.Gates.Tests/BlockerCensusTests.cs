@@ -12,6 +12,7 @@ public sealed class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
     private static readonly string[] UnsupportedRow = ["UnsupportedCallable"];
+    private static readonly string[] StaticPropertyRow = ["UnsupportedOperationKind: property source class static"];
     private static readonly string[] EntryKinds = ["accessor", "constructor", "conversion", "lambda", "local function", "operator"];
 
     [Test]
@@ -293,6 +294,53 @@ public sealed class BlockerCensusTests
         var (compilation, declaration) = Compile("public static class C { " + member + " }");
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    // A member of a static property's own type reads the property without
+    // admitting its type's initializer: the entry classification of the body's
+    // root, which is that type, answers for the initializer. The read stays an
+    // unknown value. A read from another type still needs the initializer admitted.
+    [Test]
+    public void OwnTypeReadOfAnEffectfulStaticPropertyLowersExactly()
+    {
+        var (compilation, declaration) = Compile("""
+            public static class C
+            {
+                public static int Count { get; } = Bump();
+                private static int Bump() { System.Console.WriteLine(); return 1; }
+                public static int M() => Count;
+            }
+            """);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void OtherTypeReadOfAnEffectfulStaticPropertyStaysRefused()
+    {
+        var (compilation, declaration) = Compile("""
+            public static class C
+            {
+                public static int Count { get; } = Bump();
+                private static int Bump() { System.Console.WriteLine(); return 1; }
+                public sealed class Reader { public static int M() => Count; }
+            }
+            """);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(StaticPropertyRow), string.Join(" ; ", labels));
+    }
+
+    // A [ThreadStatic] field holds its value per thread, so the initializer's
+    // stores reach only the thread that runs it. Its reads are not modeled as
+    // reads after the initializer.
+    [TestCase("[System.ThreadStatic] private static int _value;", false)]
+    [TestCase("private static int _value;", true)]
+    public void ThreadStaticFieldsAreNotReadAfterInitialization(string field, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        var (compilation, _) = Compile("public static class C { " + field + " public static int M() => _value; }");
+        var symbol = compilation.GetTypeByMetadataName("C")!.GetMembers("_value").OfType<IFieldSymbol>().Single();
+        Assert.That(CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(symbol), Is.EqualTo(admitted));
     }
 
     // The census reports the non-method entries the audit counts, one row per entry,

@@ -223,10 +223,18 @@ internal static partial class CSharpOperationSemantics
 
     // A static field read whose type has an initializer: the read first runs
     // that initializer, so only a caller that admits it may model the read.
+    // A [ThreadStatic] field holds a separate value on each thread, so the
+    // initializer's stores reach only the thread that runs it; such a read is
+    // not modeled this way.
     internal static bool IsStaticFieldReadAfterInitialization(IFieldSymbol field)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         return field.IsStatic && HasIndependentFieldStorage(field) && !field.IsVolatile && !field.HasConstantValue &&
+            !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
+            {
+                Name: "ThreadStaticAttribute",
+                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+            }) &&
             IsValueDomain(field.Type);
     }
 
