@@ -671,7 +671,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         // The callee's `this` is the receiver as evaluated before the
         // arguments; an unmodeled caller `this` is unknown. A struct variable
-        // is passed by reference, so it is read once the arguments ran.
+        // is passed by reference, so it is read once the arguments ran. A
+        // struct held elsewhere may be forgotten after them; see below.
         // Construction binds its fresh receiver after argument evaluation and
         // allocation below; it has no caller receiver to approximate here.
         if (constructedReceiver == null && liveReceiver == null && callee.Receiver is { } self)
@@ -765,6 +766,14 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
         }
         var arguments = argumentBuffer.ToImmutable();
+        // A member of a struct that is not called on a copy gets the place that
+        // holds it: C# takes the place before the arguments, and the member
+        // reads it when it runs. The value read above is stale if an argument
+        // stored there, so it is forgotten unless no argument can store.
+        if (receiver != null && !copiesReceiver && callee.Receiver is { } early &&
+            CSharpOperationSemantics.IsModeledStruct(method.ContainingType) && !IsUnchangingPlace(instance!) &&
+            !(callArguments.All(argument => CannotStore(argument.Value)) && (assigned == null || CannotStore(assigned))))
+        { _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, early.Entry); }
         if (liveReceiver is { } variable && callee.Receiver is { } entered)
         {
             _builder.Assign(block, site, entered.Entry, Bridge(_context.Factory.Variable(variable),
@@ -1132,12 +1141,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     { _ = shared.Add(parameter.Ordinal); }
                     admitted.Add((parameter.Ordinal, storage));
                     break;
-                case IFieldReferenceOperation { Field: { IsReadOnly: true } field }
-                    when (field.IsStatic || field.ContainingType.IsReferenceType) &&
-                        _context.Target.MethodKind is not (MethodKind.Constructor or MethodKind.StaticConstructor) && !_context.Target.IsInitOnly:
-                    admitted.Add((parameter.Ordinal, null));
-                    break;
-                case var value when !IsVariable(value):
+                case var value when IsUnchangingPlace(value):
                     admitted.Add((parameter.Ordinal, null));
                     break;
                 default:
@@ -1145,6 +1149,19 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
         }
         return admitted.Count == 0 ? null : admitted.ToImmutable();
+    }
+
+    // A place that no code stores into while a call runs, so a copy taken
+    // before the call is as good as the place: a value that is not a variable,
+    // which C# copies into a temporary, or a readonly field of a class or a
+    // static readonly field, read outside every constructor and init accessor.
+    private bool IsUnchangingPlace(IOperation value)
+    {
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
+        return value is IFieldReferenceOperation { Field: { IsReadOnly: true } field } &&
+            (field.IsStatic || field.ContainingType.IsReferenceType) &&
+            _context.Target.MethodKind is not (MethodKind.Constructor or MethodKind.StaticConstructor) && !_context.Target.IsInitOnly ||
+            !IsVariable(value);
 
         // An operation that may name storage C# can pass by reference. An
         // operation without a public kind, such as a pointer indirection,
@@ -1159,6 +1176,57 @@ internal sealed partial class RoslynTotalProgramLowerer
                 IPropertyReferenceOperation { Property.RefKind: not RefKind.None } or
                 IConditionalOperation { IsRef: true } or ISimpleAssignmentOperation { IsRef: true } ||
                 value is IConversionOperation { Conversion.IsIdentity: true, Operand: var operand } && IsVariable(operand);
+        }
+    }
+
+    // Whether evaluating `value` stores nothing, because it only reads and
+    // applies the language's own operators. Anything that may run other code,
+    // such as a call or `new`, is taken to store.
+    private bool CannotStore(IOperation value)
+    {
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
+        SpendRegion();
+        // An argument that branches, or precedes one that does, is read from a
+        // capture. Look at what the source wrote, with its conversions.
+        if (value is IFlowCaptureReferenceOperation)
+        {
+            if (_context.Compilation is not { } compilation ||
+                CompilationModelProvider.GetSemanticModel(compilation, value.Syntax.SyntaxTree)
+                    .GetOperation(value.Syntax, _cancellationToken) is not { } written || written is IFlowCaptureReferenceOperation)
+            { return false; }
+            for (var applied = written.Parent as IConversionOperation; applied != null; applied = applied.Parent as IConversionOperation)
+            {
+                if (applied.OperatorMethod != null)
+                { return false; }
+            }
+            return CannotStore(written);
+        }
+        if (value.ConstantValue.HasValue)
+        { return true; }
+        var reads = value.Type?.TypeKind != TypeKind.Dynamic && value switch
+        {
+            ILocalReferenceOperation or IParameterReferenceOperation or IInstanceReferenceOperation or
+                IFieldReferenceOperation or IArrayElementReferenceOperation or IArrayCreationOperation or
+                IArrayInitializerOperation or IDefaultValueOperation or IDeclarationExpressionOperation or
+                IDiscardOperation or ITupleOperation or IConditionalOperation => true,
+            IPropertyReferenceOperation read => OnlyReadsStorage(read.Property),
+            IConversionOperation conversion => conversion.OperatorMethod == null,
+            IUnaryOperation unary => unary.OperatorMethod == null,
+            // Concatenating anything but strings calls ToString.
+            IBinaryOperation binary => binary.OperatorMethod == null && binary.Type?.SpecialType != SpecialType.System_String,
+            ICoalesceOperation coalesce => coalesce.ValueConversion.MethodSymbol == null,
+            _ => false
+        };
+        return reads && value.ChildOperations.All(CannotStore);
+
+        bool OnlyReadsStorage(IPropertySymbol property)
+        {
+            property = RepositoryParameterGuard.NotNull(property, nameof(property));
+            return property.Name == "Length" && property.ContainingType.SpecialType is SpecialType.System_String or SpecialType.System_Array ||
+                !property.IsVirtual && !property.IsOverride && !property.IsAbstract && !property.IsExtern &&
+                property.GetMethod is { } getter && getter.DeclaringSyntaxReferences.Length == 1 &&
+                getter.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken) is
+                    Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null };
         }
     }
 

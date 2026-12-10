@@ -183,7 +183,13 @@ listing changes against an earlier one. Development history is in the Git log.
 - An instance member of a modeled struct called on a local or parameter sees
   what its arguments did to that variable: C# passes the variable by
   reference, so the callee's `this` is read once the arguments have run.
-  Before, it was read before them.
+  Before, it was read before them. A struct held elsewhere, such as a field of
+  a local struct, is also passed by reference but is read before the
+  arguments, so the member's `this` is unknown when an argument may store:
+  anything but reads and built-in operators, such as a call, an assignment or
+  `new`. A copy C# makes first, and a `readonly` field outside constructors and
+  `init` accessors, are unaffected. Before, an argument that replaced the
+  struct could leave a false claim `Proven`.
 - A class or struct constructor chained with `: this(...)` is inlined: the
   other constructor runs on the same object, with its field initializers,
   then the rest of this one. Instance field initializers no longer count as
