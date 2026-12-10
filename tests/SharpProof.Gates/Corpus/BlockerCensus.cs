@@ -38,6 +38,11 @@ internal static class BlockerCensus
         var sole = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
         var totals = new int[sources.Length];
         var roots = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
+        // The non-method entries, apart from the method rows: by kind, and by label.
+        var entryTotals = new int[sources.Length];
+        var entryKinds = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
+        var entryAny = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
+        var entrySole = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
         for (var index = 0; index < sources.Length; index++)
         {
             var whole = NativeEffectOracleGate.ExpandToWholeSource(document, sources[index], cancellationToken);
@@ -75,8 +80,65 @@ internal static class BlockerCensus
                     }
                 }
             }
+            if (!effects)
+            {
+                // The whole source with no method instrumented: each non-method entry is classified once.
+                var entries = NonMethodEntries(OpenSourceCorpusRunner.PrepareUninstrumented(whole, cancellationToken), cancellationToken);
+                foreach (var (kind, labels) in entries)
+                {
+                    entryTotals[index]++;
+                    Count(entryKinds, kind, sources.Length)[index]++;
+                    foreach (var label in labels)
+                    {
+                        Count(entryAny, label, sources.Length)[index]++;
+                    }
+                    if (labels.Length == 1)
+                    {
+                        Count(entrySole, labels[0], sources.Length)[index]++;
+                    }
+                }
+            }
         }
-        return Render(sources, totals, any, sole, effects) + (effects ? "" : RenderRoots(sources, roots));
+        return Render(sources, totals, any, sole, effects) + (effects ? "" : RenderRoots(sources, roots) +
+            RenderEntries(sources, entryTotals, entryKinds, entryAny, entrySole));
+    }
+
+    // Every non-method callable of a compilation, with the labels its own body
+    // lowers to. A non-method callable is a constructor, accessor, operator,
+    // conversion, destructor, local function, lambda or anonymous method.
+    internal static ImmutableArray<(string Kind, ImmutableArray<string> Labels)> NonMethodEntries(
+        CSharpCompilation compilation, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(compilation);
+        var entries = ImmutableArray.CreateBuilder<(string Kind, ImmutableArray<string> Labels)>();
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes())
+            {
+                if (NonCallableKind(node) is { } kind)
+                {
+                    entries.Add((kind, Blockers(compilation, node, cancellationToken)));
+                }
+            }
+        }
+        return entries.ToImmutable();
+    }
+
+    internal static string? NonCallableKind(SyntaxNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return node switch
+        {
+            ConstructorDeclarationSyntax => "constructor",
+            DestructorDeclarationSyntax => "destructor",
+            OperatorDeclarationSyntax => "operator",
+            ConversionOperatorDeclarationSyntax => "conversion",
+            AccessorDeclarationSyntax => "accessor",
+            LocalFunctionStatementSyntax => "local function",
+            LambdaExpressionSyntax => "lambda",
+            AnonymousMethodExpressionSyntax => "anonymous method",
+            _ => null,
+        };
     }
 
     // The distinct effect sites that can keep an exactly lowered body from
@@ -610,6 +672,39 @@ internal static class BlockerCensus
             .AppendJoin(", ", sources.Select((id, index) => $"{id} {totals[index]}")).Append(").\n\n");
         text.Append("Any counts methods that report the construct. Sole counts methods that report nothing else; it is an upper bound ");
         text.Append("on the gain from supporting the construct, because an abstaining operand hides blockers in sibling operands.\n\n");
+        AppendTable(text, sources, any, sole);
+        return text.ToString();
+    }
+
+    // The non-method section: the entries by kind, then the same table of labels as the methods.
+    private static string RenderEntries(
+        ImmutableArray<string> sources, int[] totals, SortedDictionary<string, int[]> kinds,
+        SortedDictionary<string, int[]> any, SortedDictionary<string, int[]> sole)
+    {
+        ArgumentNullException.ThrowIfNull(totals);
+        ArgumentNullException.ThrowIfNull(kinds);
+        var text = new StringBuilder("\n## Non-method entries\n\n");
+        text.Append("Entries: ").Append(totals.Sum().ToString(CultureInfo.InvariantCulture)).Append(" (")
+            .AppendJoin(", ", sources.Select((id, index) => $"{id} {totals[index]}")).Append(").\n\n");
+        text.Append("Constructors, accessors, operators, conversions, destructors, local functions, lambdas and anonymous methods, ");
+        text.Append("classified by the same blocker logic as the methods above. Their rows do not change the method counts.\n\n");
+        text.Append("| Kind | Entries |\n| --- | ---: |\n");
+        foreach (var (kind, counts) in kinds.OrderByDescending(static row => row.Value.Sum()).ThenBy(static row => row.Key, StringComparer.Ordinal))
+        {
+            text.Append("| ").Append(kind).Append(" | ").Append(counts.Sum().ToString(CultureInfo.InvariantCulture)).Append(" |\n");
+        }
+        text.Append('\n');
+        AppendTable(text, sources, any, sole);
+        return text.ToString();
+    }
+
+    // One row per label: how many entries are the only blocker, and how many report it.
+    private static void AppendTable(StringBuilder text, ImmutableArray<string> sources,
+        SortedDictionary<string, int[]> any, SortedDictionary<string, int[]> sole)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(any);
+        ArgumentNullException.ThrowIfNull(sole);
         text.Append("| Construct | Sole | Any | ").AppendJoin(" | ", sources.Select(static id => $"`{id}` sole")).Append(" |\n");
         text.Append("| --- | ---: | ---: |").Insert(text.Length, " ---: |", sources.Length).Append('\n');
         foreach (var row in any
@@ -627,6 +722,5 @@ internal static class BlockerCensus
             }
             text.Append(" |\n");
         }
-        return text.ToString();
     }
 }

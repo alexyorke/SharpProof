@@ -269,6 +269,19 @@ The counts below are from the baseline rerun unless another pass is named.
 
   The losses are methods that lower exactly at 4096 and report the budget exhausted at a larger cap, so the effect is not monotonic. No tested cap is free of losses, and the four losses at 32768 and above are all in ILSpy. The cap is therefore not the whole mechanism: the shared allowance, the recovery allowance, and the reserve all scale with it. The cap stays at 4096.
 
+  Full-corpus check, 50 repositories, 468,949 method records each, `origin/master` (`c9c0639ab`) against each cap. Losses and gains are exact-status changes relative to master; "Over 10 s" counts methods whose audit time reached the 10-second limit.
+
+  | Cap | Exact | Gained vs master | Lost vs master | Net | Over 10 s | Solver work |
+  | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | master | 224,255 | (control) | (control) | (control) | 6 | (control) |
+  | 4096 | 224,465 | 221 | 11 | +210 | 5 | 135,511,512 |
+  | 16384 | 225,938 | 1,798 | 115 | +1,683 | 13 | 135,419,567 |
+  | 32768 | 226,212 | 2,008 | 51 | +1,957 | 15 | 135,419,567 |
+
+  The losses do not rise steadily with the cap. At 4096 they fall in jellyfin 2, ilspy 4, openra 1 and abp 4. At 16384 they are newtonsoft-json 39, actions-runner 18, ilspy 15, litedb 8, abp 7, elsa-core 6, benchmarkdotnet 5, and smaller counts elsewhere. At 32768 they are newtonsoft-json 22 and actions-runner 15, with the rest spread over other repositories. On jellyfin, ilspy, openra and abp, the 16384 losses (26) match an earlier four-repository sweep. Of the 13 methods over 10 seconds at 16384, six are MessagePack `Collect*` methods and four are mudblazor `GenerateTheme`.
+
+  The solver-work gate passes at every cap (limit 180,994,803). The 16384 and 32768 runs report the same total, so the gate projects may not reach the cap above 16384; this has not been checked. The cap stays at 4096.
+
 Two follow-up measurements, on the 451-callable solver-work gate (`tooling perf-baseline`, reference 144,795,843, limit +25%):
 
 - At 4096, the reference code gives 163,497,630 (+12.9%).
