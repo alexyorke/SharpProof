@@ -286,6 +286,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static System.Func<int,System.Func<int>> M() { return x => { int c = x * 2; return () => c; }; }")]
     [TestCase("public static System.Func<int,int> M(int k) => x => x + k;")]
     [TestCase("public static int M(System.Collections.Generic.List<int> l) { System.Predicate<int> p = x => x > 0; return l.Count; }")]
+    [TestCase("public static int M(int[] a) { int Local() => a.Length; System.Func<int> f = () => 1; return Local() + a.Length; }")]
     public void LambdaFactoriesLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
