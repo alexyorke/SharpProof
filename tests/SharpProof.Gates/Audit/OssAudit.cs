@@ -295,7 +295,7 @@ internal static class OssAudit
             var treeRoot = tree.GetRoot(cancellationToken);
             foreach (var node in treeRoot.DescendantNodes())
             {
-                if (NonCallableKind(node) is { } kind)
+                if (BlockerCensus.NonCallableKind(node) is { } kind)
                 {
                     nonCallable[kind] = nonCallable.GetValueOrDefault(kind) + 1;
                 }
@@ -305,7 +305,7 @@ internal static class OssAudit
             // results stay apart from the method totals and labels.
             foreach (var node in treeRoot.DescendantNodes())
             {
-                if (NonCallableKind(node) is not { } kind)
+                if (BlockerCensus.NonCallableKind(node) is not { } kind)
                 {
                     continue;
                 }
@@ -670,23 +670,6 @@ internal static class OssAudit
             : throw new NotSupportedException($"The audit compiler does not support language version '{value}'.");
     }
 
-    private static string? NonCallableKind(SyntaxNode node)
-    {
-        ArgumentNullException.ThrowIfNull(node);
-        return node switch
-        {
-            ConstructorDeclarationSyntax => "constructor",
-            DestructorDeclarationSyntax => "destructor",
-            OperatorDeclarationSyntax => "operator",
-            ConversionOperatorDeclarationSyntax => "conversion",
-            AccessorDeclarationSyntax => "accessor",
-            LocalFunctionStatementSyntax => "local function",
-            LambdaExpressionSyntax => "lambda",
-            AnonymousMethodExpressionSyntax => "anonymous method",
-            _ => null,
-        };
-    }
-
     private static bool IsProductProject(string projectPath)
     {
         ArgumentNullException.ThrowIfNull(projectPath);
@@ -970,7 +953,7 @@ internal static class OssAudit
         return (end < 0 ? label : label[..end]).Trim();
     }
 
-    private static string RenderMarkdown(AuditSummary summary)
+    internal static string RenderMarkdown(AuditSummary summary)
     {
         ArgumentNullException.ThrowIfNull(summary);
         var builder = new StringBuilder();
@@ -1177,7 +1160,7 @@ internal static class OssAudit
         public int MissingInputs { get; init; }
     }
 
-    private sealed class RepositorySummary
+    internal sealed class RepositorySummary
     {
         public string Id { get; init; } = string.Empty;
 
@@ -1229,7 +1212,7 @@ internal static class OssAudit
         public int MissingInputs { get; init; }
     }
 
-    private sealed class AggregateSummary
+    internal sealed class AggregateSummary
     {
         public ImmutableArray<string> UnauditedProjects { get; init; } = [];
 
@@ -1265,7 +1248,7 @@ internal static class OssAudit
         public int MissingInputs { get; init; }
     }
 
-    private sealed class AuditSummary
+    internal sealed class AuditSummary
     {
         public IReadOnlyList<RepositorySummary> Repositories { get; init; } = [];
 
