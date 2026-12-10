@@ -14,6 +14,7 @@ public sealed class RootReferenceParameterTests
     private const string Types = """
         using SharpProof.Attributes;
         public struct Opaque<T> { public int Field; }
+        public struct Cell { public int Number; public readonly int Peek(System.Action a) { a(); return Number; } }
         public static class S
         {
             public static int F;
@@ -57,11 +58,32 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static void M(ref int x) { S.Twice(ref x); }")]
     [TestCase("[DoesNotThrow] public static int M(in int number, out int remainder) { return S.Mapped(number, 100, out remainder); }")]
     [TestCase("[ZeroAllocations] public static void M(ref int a, ref int b) { S.Set(ref a, 1); S.Set(ref b, 2); }")]
+    // A modeled struct held by ref: a store replaces the whole value, and
+    // fields are read from the value the reference holds.
+    [TestCase("[DoesNotThrow] public static void M(ref Cell x, Cell y) { x = y; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref Cell x) { return x.Number; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref Cell x, Cell y) { x = y; return x.Number; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref Cell x) { x = default; return 1 / (x.Number + 1); }")]
     public async Task ReferenceParametersAreModeled(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // A modeled struct held by ref is caller storage. The caller may pass a
+    // field of the struct as another ref parameter, so a store to either
+    // changes the other; an opaque call may store to it; and a member called
+    // on it runs on the caller's storage, not on a copy taken at the call.
+    [TestCase("[DoesNotThrow] public static int M(ref Cell x, ref int n) { n = 1; x = default; return 1 / n; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref Cell x, System.Action a) { x = default; a(); return 1 / (x.Number + 1); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref Cell x, System.Action a) { x = default; return 1 / (x.Peek(a) + 1); }")]
+    [TestCase("[DoesNotThrow] public static void M(ref Cell x) { x.Number = 1; }")]
+    public async Task ModeledReferenceStoresAreNotProven(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     // M(ref v, ref v, a) makes x five; M(ref S.F, a) does the same through a
