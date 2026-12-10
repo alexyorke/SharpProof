@@ -89,6 +89,10 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
     [TestCase("public static void M(in System.DateTime d) { }", "ContractBinding: UnsupportedTarget: In parameter of System_DateTime")]
     [TestCase("public static void M(ref System.DateTime admitted, in decimal refused) { }", "ContractBinding: UnsupportedTarget: In parameter of System_Decimal")]
+    // A modeled struct held by ref is admitted; its out and in forms keep their labels.
+    [TestCase("public struct Cell { public int Number; } public static void M(ref Cell c, Cell v) { c = v; }", "(lowers exactly)")]
+    [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "ContractBinding: UnsupportedTarget: Out parameter of struct")]
+    [TestCase("public struct Cell { public int Number; } public static void M(in Cell c) { }", "ContractBinding: UnsupportedTarget: In parameter of struct")]
     [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
     // A call whose argument does not lower is charged to that argument, not
     // to the call its statement records.

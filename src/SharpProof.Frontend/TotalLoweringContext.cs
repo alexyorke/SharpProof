@@ -295,7 +295,8 @@ internal sealed partial class TotalLoweringContext
     internal bool AdmitsOutParameters { get; set; }
 
     // The root callable of a claim admits writable ref and out parameters of
-    // a scalar, reference, type-parameter or unmodeled struct type. Each is the caller's storage, which may be
+    // a scalar, reference, type-parameter or unmodeled struct type, and a
+    // `ref` parameter of a modeled struct. Each is the caller's storage, which may be
     // a field, an element, or the same variable as another such parameter.
     // A store to one is a write the caller can see, so it counts as an
     // argument write and forgets memory; the final program pass then forgets
@@ -317,8 +318,15 @@ internal sealed partial class TotalLoweringContext
                 parameter.Type is ITypeParameterSymbol ||
                 parameter.Type.TypeKind == TypeKind.Struct &&
                     CSharpOperationSemantics.IsOpaqueDomain(parameter.Type) &&
-                    !CSharpOperationSemantics.IsModeledStruct(parameter.Type) &&
-                    CSharpOperationSemantics.ModeledNullableUnderlying(parameter.Type) == null);
+                    CSharpOperationSemantics.ModeledNullableUnderlying(parameter.Type) == null &&
+                    // A modeled struct's value is an immutable object that a
+                    // store through the reference replaces whole, which is the
+                    // store every other writable reference models. The body
+                    // reads its fields from that value. Only `ref` is admitted:
+                    // a member called on the reference runs on the caller's
+                    // storage (see TryStructReceiver), and `out` is not part of
+                    // this change.
+                    (!CSharpOperationSemantics.IsModeledStruct(parameter.Type) || parameter.RefKind == RefKind.Ref));
     }
 
     // An inlined frame whose caller passes each ref or out argument as one of
