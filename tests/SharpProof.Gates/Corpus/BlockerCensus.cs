@@ -388,6 +388,14 @@ internal static class BlockerCensus
         {
             operation = conversion;
         }
+        // A named catch variable's declaration is where Roslyn places the caught
+        // exception it binds. That value is what abstains, so name it.
+        else if (operation is IVariableDeclaratorOperation && approximated.FirstOrDefault(candidate =>
+                     candidate.Kind == OperationKind.CaughtException &&
+                     candidate.Syntax.SyntaxTree == node.SyntaxTree && candidate.Syntax.Span == node.Span) is { } caught)
+        {
+            operation = caught;
+        }
         // A declaration abstains for its initializer: name what that is.
         else if (operation is IVariableDeclaratorOperation { Initializer.Value: { } initial })
         {
