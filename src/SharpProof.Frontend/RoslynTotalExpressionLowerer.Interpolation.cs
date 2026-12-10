@@ -19,6 +19,10 @@ namespace SharpProof.Frontend;
 // The handler's ArrayPool<char>.Shared buffer is not modeled state: every
 // renter must already treat a rented array's contents and identity as
 // unspecified.
+// A string-only interpolation is also spliced by the compiler into an enclosing
+// `+` chain, so its operands join that chain's concatenation (see
+// CollectSplicedOperands). A formatted interpolation is not spliced, so it
+// lowers as a standalone operand wherever it appears.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private const int MaximumFormattedIntegerLength = 64;
@@ -34,18 +38,22 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
         }
         var parts = CSharpOperationSemantics.InterpolationParts(operation);
-        // The compiler may splice an interpolation into an enclosing `+` chain.
-        if (parts.IsDefault || CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax))
+        if (parts.IsDefault)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-        if (parts.All(static part => part is InterpolationPart.Text or InterpolationPart.String))
+        // A string-only interpolation is String.Concat over its operands, and the
+        // compiler splices it, with its holes, into an enclosing `+` chain. The
+        // chain lowers such an operand through CollectSplicedOperands, so reaching
+        // it here as a `+` operand means the splice did not happen: refuse.
+        if (CSharpOperationSemantics.StringOnlyInterpolationOperands(operation) is { IsDefault: false })
         {
-            var leaves = ImmutableArray.CreateBuilder<IOperation>(operation.Parts.Length);
-            foreach (var part in operation.Parts)
-            {
-                leaves.Add(part is IInterpolationOperation hole ? hole.Expression : ((IInterpolatedStringTextOperation)part).Text);
-            }
-            return ConcatenateLeaves(operation, leaves.MoveToImmutable(), block, depth, deferred: false);
+            if (CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax))
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            var leaves = ImmutableArray.CreateBuilder<IOperation>();
+            CollectSplicedOperands(operation, depth, leaves);
+            return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred: false);
         }
+        // A formatted interpolation is a standalone string even as a `+` operand:
+        // the compiler does not splice it, so it lowers as any other operand.
         return LowerFormattedInterpolation(operation, parts, block, depth);
     }
 

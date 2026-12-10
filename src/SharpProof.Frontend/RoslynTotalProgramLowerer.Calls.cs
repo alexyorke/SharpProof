@@ -1196,6 +1196,21 @@ internal sealed partial class RoslynTotalProgramLowerer
             copies = true;
             return true;
         }
+        // A `ref` parameter of this root is the caller's storage, which a call
+        // inside the member can change through another alias. An inlined member
+        // would read a copy taken at the call, so it is not inlined. A readonly
+        // member is then an unknown call, and a mutating one is refused.
+        var named = instance;
+        while (named is IParenthesizedOperation parenthesized)
+        { named = parenthesized.Operand; }
+        ISymbol? namedSymbol = named switch
+        {
+            IParameterReferenceOperation reference => reference.Parameter,
+            IFlowCaptureReferenceOperation capture => _context.StorageCaptureSymbol(capture.Id),
+            _ => null
+        };
+        if (namedSymbol is IParameterSymbol caller && _context.IsCallerStorageReference(caller))
+        { return false; }
         // `this` of a readonly member is the caller's storage, which a call
         // C# makes on a copy of it leaves alone.
         var copied = _expressions.IsCopiedStructReceiver(instance);

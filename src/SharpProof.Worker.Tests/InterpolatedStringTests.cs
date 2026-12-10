@@ -30,6 +30,12 @@ public sealed class InterpolatedStringTests
     [TestCase("public static string M(string s) { Contract.Requires(s == \"x\"); Contract.Ensures(Contract.Result<string>() == \"<x>\"); return $\"<{s}>\"; }")]
     [TestCase("public static string M(string s) { Contract.Ensures(Contract.Result<string>() != null); return $\"{s}\"; }")]
     [TestCase("public static string M(int x) { Contract.Ensures(Contract.Result<string>() != null); return $\"{x}\"; }")]
+    // A string-only interpolation splices into a `+` chain and nests in holes;
+    // the length of each spliced operand is bounded by its precondition.
+    [TestCase("[DoesNotThrow] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return \"a\" + $\"{s}\"; }")]
+    [TestCase("[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return \"q\" + $\"{s}{t}\"; }")]
+    [TestCase("[DoesNotThrow] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return $\"{s}\" + \"b\"; }")]
+    [TestCase("[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return $\"{$\"{s}\"}{t}\"; }")]
     public async Task AdmittedInterpolationsAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -52,6 +58,10 @@ public sealed class InterpolatedStringTests
     [TestCase("[DoesNotThrow] public static System.FormattableString M(int x) { return $\"{x}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(int x) { return \"a\" + $\"{x}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(int x) { var s = \"a\"; s += $\"{x}\"; return s; }")]
+    // The compiler splices a concatenation call in a hole of a string-only
+    // interpolation; that call is not modeled, so the body is not admitted.
+    [TestCase("[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return $\"{string.Concat(s, t)}\"; }")]
+    [TestCase("[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return \"q\" + $\"{string.Concat(s, t)}\"; }")]
     [TestCase("public static string M(int x) { Contract.Requires(x == 1); Contract.Ensures(Contract.Result<string>() == \"1\"); return $\"{x}\"; }")]
     [TestCase("public static string M(bool flag) { Contract.Ensures(Contract.Result<string>() == \"True\" || Contract.Result<string>() == \"False\"); return $\"{flag}\"; }")]
     [TestCase("public static int M(char c) { Contract.Ensures(Contract.Result<int>() == 1); return $\"{c}\".Length; }")]

@@ -12,6 +12,7 @@ public sealed class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
     private static readonly string[] UnsupportedRow = ["UnsupportedCallable"];
+    private static readonly string[] StaticPropertyRow = ["UnsupportedOperationKind: property source class static"];
     private static readonly string[] EntryKinds = ["accessor", "constructor", "conversion", "lambda", "local function", "operator"];
 
     [Test]
@@ -90,10 +91,18 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
     [TestCase("public static void M(in System.DateTime d) { }", "ContractBinding: UnsupportedTarget: In parameter of System_DateTime")]
     [TestCase("public static void M(ref System.DateTime admitted, in decimal refused) { }", "ContractBinding: UnsupportedTarget: In parameter of System_Decimal")]
+    // A modeled struct held by ref is admitted; its out and in forms keep their labels.
+    [TestCase("public struct Cell { public int Number; } public static void M(ref Cell c, Cell v) { c = v; }", "(lowers exactly)")]
+    [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "ContractBinding: UnsupportedTarget: Out parameter of struct")]
+    [TestCase("public struct Cell { public int Number; } public static void M(in Cell c) { }", "ContractBinding: UnsupportedTarget: In parameter of struct")]
     [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
     // A call whose argument does not lower is charged to that argument, not
     // to the call its statement records.
     [TestCase("static int Id(object o, int x) { return x; } public static int M(int x) { return Id(new { A = x }, x) + 1; }", "UnsupportedOperationKind: AnonymousObjectCreation of class")]
+    // A named catch variable binds the caught exception, and that value is what abstains.
+    // Roslyn places it on the declaration, so the census names the value rather than the declarator.
+    [TestCase("public static int M(int x) { try { return x; } catch (System.Exception e) { return 0; } }", "UnsupportedOperationKind: CaughtException of class")]
+    [TestCase("public static int M(int x) { try { return x; } catch (System.Exception) { return 0; } }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -121,6 +130,45 @@ public sealed class BlockerCensusTests
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Does.Contain("UnsupportedOperationKind: downcast to System_String"), string.Join(" ; ", labels));
         Assert.That(labels, Does.Not.Contain("UnsupportedOperationKind: VariableDeclarator"), string.Join(" ; ", labels));
+    }
+
+    // A foreach's enumerator calls sit on its `var` token. The effect census names
+    // them as the loop protocol, not as the declarator that token resolves to.
+    [Test]
+    public void ForeachEnumeratorEffectIsNotReportedAsVariableDeclarator()
+    {
+        var (compilation, declaration) = Compile("""
+            public static class C
+            {
+                public static int M(System.Collections.Generic.IEnumerable<int> values)
+                {
+                    foreach (var value in values)
+                    {
+                    }
+                    return 0;
+                }
+            }
+            """);
+        var sites = BlockerCensus.EffectSites(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(sites.Any(static site => site.Contains("VariableDeclarator", StringComparison.Ordinal)), Is.False,
+            string.Join(" ; ", sites));
+        Assert.That(sites.Any(static site => site.EndsWith("foreach enumerator", StringComparison.Ordinal)), Is.True,
+            string.Join(" ; ", sites));
+    }
+
+    // A using declaration or statement runs Dispose on each resource it declares, and
+    // that call sits on the declarator. The effect census names the construct that runs it.
+    [TestCase("public static int M(System.IDisposable resource) { using var held = resource; return 0; }", "using declaration dispose")]
+    [TestCase("public static int M(System.IDisposable resource) { using (var held = resource) { return 0; } }", "using statement dispose")]
+    public void UsingDisposeIsNotReportedAsVariableDeclarator(string member, string label)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile("public static class C { " + member + " }");
+        var sites = BlockerCensus.EffectSites(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(sites.Any(static site => site.Contains("VariableDeclarator", StringComparison.Ordinal)), Is.False,
+            string.Join(" ; ", sites));
+        Assert.That(sites.Any(site => site.EndsWith(label, StringComparison.Ordinal)), Is.True,
+            string.Join(" ; ", sites));
     }
 
     // A sole call into source code is charged to what refuses the call: the
@@ -259,12 +307,60 @@ public sealed class BlockerCensusTests
     [TestCase("public static System.Func<int,System.Func<int>> M() { return x => { int c = x * 2; return () => c; }; }")]
     [TestCase("public static System.Func<int,int> M(int k) => x => x + k;")]
     [TestCase("public static int M(System.Collections.Generic.List<int> l) { System.Predicate<int> p = x => x > 0; return l.Count; }")]
+    [TestCase("public static int M(int[] a) { int Local() => a.Length; System.Func<int> f = () => 1; return Local() + a.Length; }")]
     public void LambdaFactoriesLowerExactly(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         var (compilation, declaration) = Compile("public static class C { " + member + " }");
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    // A member of a static property's own type reads the property without
+    // admitting its type's initializer: the entry classification of the body's
+    // root, which is that type, answers for the initializer. The read stays an
+    // unknown value. A read from another type still needs the initializer admitted.
+    [Test]
+    public void OwnTypeReadOfAnEffectfulStaticPropertyLowersExactly()
+    {
+        var (compilation, declaration) = Compile("""
+            public static class C
+            {
+                public static int Count { get; } = Bump();
+                private static int Bump() { System.Console.WriteLine(); return 1; }
+                public static int M() => Count;
+            }
+            """);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [Test]
+    public void OtherTypeReadOfAnEffectfulStaticPropertyStaysRefused()
+    {
+        var (compilation, declaration) = Compile("""
+            public static class C
+            {
+                public static int Count { get; } = Bump();
+                private static int Bump() { System.Console.WriteLine(); return 1; }
+                public sealed class Reader { public static int M() => Count; }
+            }
+            """);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(StaticPropertyRow), string.Join(" ; ", labels));
+    }
+
+    // A [ThreadStatic] field holds its value per thread, so the initializer's
+    // stores reach only the thread that runs it. Its reads are not modeled as
+    // reads after the initializer.
+    [TestCase("[System.ThreadStatic] private static int _value;", false)]
+    [TestCase("private static int _value;", true)]
+    public void ThreadStaticFieldsAreNotReadAfterInitialization(string field, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        var (compilation, _) = Compile("public static class C { " + field + " public static int M() => _value; }");
+        var symbol = compilation.GetTypeByMetadataName("C")!.GetMembers("_value").OfType<IFieldSymbol>().Single();
+        Assert.That(CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(symbol), Is.EqualTo(admitted));
     }
 
     // The census reports the non-method entries the audit counts, one row per entry,

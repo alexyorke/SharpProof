@@ -140,8 +140,34 @@ internal static partial class CSharpOperationSemantics
                 Type.SpecialType: SpecialType.System_String
             } conversion)
         { current = conversion.Operand; }
-        return !ReferenceEquals(current, operation) && IsStringConcatenation(current) && !current.ConstantValue.HasValue
+        return !ReferenceEquals(current, operation) && IsSplicedConcatenation(current) && !current.ConstantValue.HasValue
             ? current : null;
+    }
+
+    // A string concatenation the compiler splices into an enclosing `+` chain:
+    // a binary `+`, or an interpolated string whose parts are all strings.
+    internal static bool IsSplicedConcatenation(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return IsStringConcatenation(operation) ||
+            operation is IInterpolatedStringOperation interpolated && StringOnlyInterpolationOperands(interpolated) is { IsDefault: false };
+    }
+
+    // Whether an operand is a hole of a string-only interpolation, looking
+    // through identity casts to string. The compiler splices such a hole into
+    // the interpolation's concatenation, as it does a `+` operand.
+    internal static bool IsStringOnlyInterpolationHole(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        var current = operation;
+        while (current.Parent is IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, Conversion.IsIdentity: true,
+                Type.SpecialType: SpecialType.System_String
+            } cast)
+        { current = cast; }
+        return current.Parent is IInterpolationOperation { Parent: IInterpolatedStringOperation interpolated } &&
+            StringOnlyInterpolationOperands(interpolated) is { IsDefault: false };
     }
 
     internal static IrTerm StringConcatenationAllocates(IrFactory factory, ImmutableArray<IrTerm> operands)

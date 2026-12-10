@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using SharpProof.Worker.Protocol;
 
@@ -158,6 +159,37 @@ public sealed class AnonymousFunctionCreationTests
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync("public sealed class C { private int field; [ZeroAllocations] " + member + " }");
         Assert.That(result.Outcome, Is.EqualTo(definite ? WorkerClaimOutcome.Refuted : WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    // A lambda that captures nothing has no closure frame. The owner's reads of
+    // a reference-valued captured variable after a function are refused only
+    // because a capturing delegate could expose that frame, so this lambda's
+    // conversion does not block the proof.
+    [Test]
+    public async Task NonCapturingLambdaDoesNotBlockOwnerStorageProof()
+    {
+        var result = await ResultAsync("public static class C { [EnforcePure] public static int M(int[] a) { " +
+            "int Local() => a.Length; System.Func<int> f = () => 1; return Local() + a.Length; } }");
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // The same owner with a capturing lambda keeps the reference-storage refusal.
+    [Test]
+    public async Task CapturingLambdaStillRefusesOwnerReferenceStorage()
+    {
+        var result = await ResultAsync("public static class C { [EnforcePure] public static int M(int[] a) { " +
+            "int Local() => a.Length; System.Func<int> f = () => a.Length; return Local() + a.Length; } }");
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // An owner too large to inventory refuses its lambdas, including ones that capture nothing.
+    [Test]
+    public async Task NonCapturingLambdaIsRefusedWhenTheOwnerInventoryIsIncomplete()
+    {
+        var reads = string.Concat(Enumerable.Repeat("System.GC.KeepAlive(a); ", 1100));
+        var result = await ResultAsync("public static class C { [EnforcePure] public static int M(int[] a) { " +
+            "System.Func<int> f = () => 1; " + reads + "return a.Length; } }");
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     // Building an expression tree runs library code.

@@ -733,7 +733,12 @@ internal static class TypeInitialization
         private static bool IsConstant(ITypeSymbol? type, object? value)
         {
             if (value == null)
-            { return type == null || type.IsReferenceType; }
+            {
+                // A null literal of a Nullable<T> is default(T?), which stores
+                // nothing, as a null reference does.
+                return type == null || type.IsReferenceType ||
+                    type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+            }
             return type != null && (CSharpOperationSemantics.IsScalar(type) || type.TypeKind == TypeKind.Enum ||
                 type.SpecialType is SpecialType.System_Char or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_String);
         }

@@ -52,6 +52,10 @@ internal sealed class TypeInitializerAdmissionTests
         InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Collections.Generic.HashSet<System.Type> Scalars = new() { typeof(bool), typeof(bool), typeof(Other) };",
         InitializationEffect.FreshValues)]
+    [TestCase("private static readonly int? Limit = null;", InitializationEffect.None)]
+    [TestCase("private static readonly System.DateTime? Start = null;", InitializationEffect.None)]
+    [TestCase("private static readonly Limited Default = new(null); private sealed class Limited { public Limited(int? limit) { } }",
+        InitializationEffect.FreshValues)]
     public void AdmittedShapes(string members, InitializationEffect expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);

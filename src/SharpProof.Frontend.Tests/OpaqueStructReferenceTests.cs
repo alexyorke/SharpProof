@@ -76,11 +76,64 @@ public sealed class OpaqueStructReferenceTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    [TestCase("int Target(ref Cell value) => value.Number;", "public struct Cell { public int Number; }")]
+    // A non-generic source struct of scalar fields is a modeled struct.
+    private const string ModeledCell = "public struct Cell { public int Number; public readonly int Get() => Number; public void Bump() { Number++; } }";
+
+    [TestCase("int Target(ref Cell value) => value.Number;")]
+    [TestCase("void Target(ref Cell value, Cell replacement) { value = replacement; }")]
+    [TestCase("int Target(ref Cell value, Cell replacement) { value = replacement; return value.Number; }")]
+    public void ModeledStructReferencesAreAdmittedAndLowerExactly(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, ModeledCell);
+        subject.Context.AdmitsReferenceParameters = true;
+        Assert.That(subject.Context.HasScalarSignature, Is.True);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void StoreThroughAModeledReferenceInvalidatesAliasedParameters()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(ref Cell cell, ref int field, Cell replacement) { cell = replacement; }", ModeledCell);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var instructions = lowering.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        var field = subject.Context.Parameters.Single(binding => binding.Parameter.Name == "field").Current;
+        var forgotten = instructions.OfType<IrHavocInstruction>()
+            .Where(havoc => havoc.Origin == IrHavocOrigin.Approximation)
+            .SelectMany(havoc => havoc.Variables).ToHashSet();
+        Assert.That(instructions.OfType<IrWriteInstruction>().Any(write => write.Region == IrWriteRegion.Parameter), Is.True);
+        Assert.That(instructions.OfType<IrAssignInstruction>().Any(assign => assign.Target == field &&
+            assign.Value is IrVariableTerm variable && forgotten.Contains(variable.Variable)), Is.True);
+    }
+
+    // The caller's storage is not a copy, so a member called on it is not
+    // inlined on one. A nonvirtual source member is not an opaque call either,
+    // so a call on the reference abstains, readonly or not, as does a field store.
+    [TestCase("int Target(ref Cell value) => value.Get();")]
+    [TestCase("void Target(ref Cell value) => value.Bump();")]
+    [TestCase("void Target(ref Cell value) { value.Number = 1; }")]
+    // A ref local is another name for the caller's storage; it is not lowered.
+    [TestCase("int Target(ref Cell value) { ref Cell alias = ref value; return alias.Get(); }")]
+    public void MembersAndStoresThroughAModeledReferenceAbstain(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, ModeledCell);
+        subject.Context.AdmitsReferenceParameters = true;
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    // Modeled `out` and `in` parameters, modeled nullable values and reference
+    // returns stay refused: each needs an argument this change does not make.
+    [TestCase("void Target(out Cell value) { value = default; }", ModeledCell)]
+    [TestCase("int Target(in Cell value) => value.Number;", ModeledCell)]
+    [TestCase("ref Cell Target(ref Cell value) => ref value;", ModeledCell)]
     [TestCase("int Target(ref int? value) => value.GetValueOrDefault();", "")]
     [TestCase("Cell<int> Target(in Cell<int> value) => value;", OpaqueCell)]
     [TestCase("ref Cell<int> Target(ref Cell<int> value) => ref value;", OpaqueCell)]
-    public void ModeledStructsReadonlyReferencesAndReferenceReturnsStayOutsideTheNewAdmission(string member, string type)
+    public void ModeledOutAndReadonlyReferencesAndReferenceReturnsStayRefused(string member, string type)
     {
         using var subject = TypedProgramSubject.Create(member, type);
         subject.Context.AdmitsReferenceParameters = true;
