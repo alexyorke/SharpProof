@@ -137,6 +137,19 @@ internal static class BlockerCensus
         {
             return "foreach enumerator";
         }
+        // A using declaration or statement runs Dispose on each resource it declares,
+        // and that call sits on the declarator. Name the construct that runs it.
+        if (operation is IVariableDeclaratorOperation && node is VariableDeclaratorSyntax declarator)
+        {
+            if (declarator.Parent?.Parent is UsingStatementSyntax)
+            {
+                return "using statement dispose";
+            }
+            if (declarator.Parent?.Parent is LocalDeclarationStatementSyntax declaration && declaration.UsingKeyword.IsKind(SyntaxKind.UsingKeyword))
+            {
+                return "using declaration dispose";
+            }
+        }
         return operation == null ? node.Kind().ToString() : Describe(operation, compilation);
     }
 

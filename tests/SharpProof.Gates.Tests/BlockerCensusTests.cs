@@ -150,6 +150,21 @@ public sealed class BlockerCensusTests
             string.Join(" ; ", sites));
     }
 
+    // A using declaration or statement runs Dispose on each resource it declares, and
+    // that call sits on the declarator. The effect census names the construct that runs it.
+    [TestCase("public static int M(System.IDisposable resource) { using var held = resource; return 0; }", "using declaration dispose")]
+    [TestCase("public static int M(System.IDisposable resource) { using (var held = resource) { return 0; } }", "using statement dispose")]
+    public void UsingDisposeIsNotReportedAsVariableDeclarator(string member, string label)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile("public static class C { " + member + " }");
+        var sites = BlockerCensus.EffectSites(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(sites.Any(static site => site.Contains("VariableDeclarator", StringComparison.Ordinal)), Is.False,
+            string.Join(" ; ", sites));
+        Assert.That(sites.Any(site => site.EndsWith(label, StringComparison.Ordinal)), Is.True,
+            string.Join(" ; ", sites));
+    }
+
     // A sole call into source code is charged to what refuses the call: the
     // callee type's initializer, or what blocks the callee's own body.
     [TestCase("""
