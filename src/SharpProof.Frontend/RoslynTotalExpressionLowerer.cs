@@ -445,12 +445,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // static field of its type, whose type's initializer is admitted. The
         // getter runs that initializer, which has no effect a body can observe,
         // and then reads the field as in a type with no initializer.
+        // A read in a member of the property's own type needs no admission of
+        // that type's initializer: the initializer runs under the entry
+        // classification of the body's root, which leaves its claims unknown
+        // when the initializer has an effect. The read stays an unknown value.
         if (depth < 256 && !ShadowCallSkeleton &&
             operation is IPropertyReferenceOperation { Property.IsStatic: true, Arguments.Length: 0 } initializedProperty &&
             BodyGetterField(initializedProperty) == null &&
             CSharpOperationSemantics.GetterField(initializedProperty.Property,
                 admits: CSharpOperationSemantics.IsStaticFieldReadAfterInitialization) is { } initializedBacking &&
-            TypeInitializationFree?.Invoke(initializedBacking.ContainingType) == true)
+            (TypeInitializationFree?.Invoke(initializedBacking.ContainingType) == true ||
+                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, initializedBacking.ContainingType)))
         { return FieldRead(operation, initializedBacking, null, block, depth); }
         if (depth < 256 && operation is IPropertyReferenceOperation sourceProperty &&
             BodyGetterField(sourceProperty) == null &&
