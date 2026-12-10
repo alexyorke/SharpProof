@@ -105,7 +105,7 @@
       },
       {
         "id": "Microsoft.Bcl.AsyncInterfaces",
-        "version": "10.0.10",
+        "version": "10.0.16",
         "license": "MIT",
         "entries": [
           "tools/shared/netstandard2.0/Microsoft.Bcl.AsyncInterfaces.dll"
@@ -129,7 +129,7 @@
       },
       {
         "id": "System.IO.Pipelines",
-        "version": "10.0.10",
+        "version": "10.0.16",
         "license": "MIT",
         "entries": [
           "tools/shared/netstandard2.0/System.IO.Pipelines.dll"
@@ -177,7 +177,7 @@
       },
       {
         "id": "System.Text.Encodings.Web",
-        "version": "10.0.10",
+        "version": "10.0.16",
         "license": "MIT",
         "entries": [
           "tools/shared/netstandard2.0/System.Text.Encodings.Web.dll"
@@ -185,7 +185,7 @@
       },
       {
         "id": "System.Text.Json",
-        "version": "10.0.10",
+        "version": "10.0.16",
         "license": "MIT",
         "entries": [
           "tools/shared/netstandard2.0/System.Text.Json.dll"
