@@ -70,6 +70,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // for a discard), when every one is a local or parameter of the caller
     // passed once outside every try region; null otherwise.
     internal Func<ImmutableArray<IArgumentOperation>, ImmutableArray<(int Ordinal, IrVarId? Local)>?>? OutArgumentStorage { get; init; }
+    // How a member that takes arguments reads its receiver once they ran: from
+    // Variable, or, when Unchanged, as read before them. Otherwise unknown.
+    internal Func<IInvocationOperation, (IOperation? Variable, bool Unchanged)>? ReceiverAfterArguments { get; init; }
     internal Action<IOperation, TotalLoweringContext, ImmutableArray<IrTerm>, IrBlockId>? MetadataPreconditions { get; init; }
 
     // `this` (or `base`) of a reference-type instance member is never null.

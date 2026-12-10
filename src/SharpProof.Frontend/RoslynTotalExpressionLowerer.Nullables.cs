@@ -281,10 +281,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     if (invocation.Arguments.IsEmpty)
                     { return Capture(operation, new(parts.Value, current, FrontendSubsetClassification.Exact)); }
                     var fallback = LowerBodyValue(invocation.Arguments[0].Value, current, depth + 1);
-                    return fallback.Classification.IsExact
-                        ? Capture(operation, new(_factory.Conditional(parts.HasValue, parts.Value, fallback.Value), fallback.Continuation,
-                            FrontendSubsetClassification.Exact))
-                        : Approximate(operation, fallback.Continuation, fallback.Classification.Abstention);
+                    if (!fallback.Classification.IsExact)
+                    { return Approximate(operation, fallback.Continuation, fallback.Classification.Abstention); }
+                    var self = AfterArgument(invocation, parts, fallback.Continuation, depth);
+                    return Capture(operation, new(_factory.Conditional(self.Parts.HasValue, self.Parts.Value, fallback.Value), self.Block,
+                        FrontendSubsetClassification.Exact));
                 });
             // Roslyn's null test for `??` and `?.` runs no code.
             case IIsNullOperation { Operand: var tested } when CSharpOperationSemantics.ModeledNullableUnderlying(tested.Type) is { }:
@@ -430,13 +431,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
                             var other = LowerBodyValue(argument, current, 1);
                             if (!other.Classification.IsExact)
                             { return Approximate(member, other.Continuation, other.Classification.Abstention); }
+                            var self = AfterArgument(member, parts, other.Continuation, 1);
                             var isNull = _factory.Binary(IrBinaryOperator.Equal, other.Value, _factory.Null(other.Value.Type));
                             var boxOfT = RuntimeTest(other.Value, underlying, RuntimeTypeRelations.TestKind.Box);
                             var same = _factory.Conditional(boxOfT,
-                                _factory.Binary(IrBinaryOperator.Equal, BoxRead(other.Value, underlying, _factory.Boolean(true)), parts.Value),
+                                _factory.Binary(IrBinaryOperator.Equal, BoxRead(other.Value, underlying, _factory.Boolean(true)), self.Parts.Value),
                                 _factory.Boolean(false));
-                            return Capture(member, new(_factory.Conditional(isNull, Not(parts.HasValue), And(parts.HasValue, same)),
-                                other.Continuation, FrontendSubsetClassification.Exact));
+                            return Capture(member, new(_factory.Conditional(isNull, Not(self.Parts.HasValue), And(self.Parts.HasValue, same)),
+                                self.Block, FrontendSubsetClassification.Exact));
                         };
                     }
                     if (SymbolEqualityComparer.Default.Equals(boxedType, underlying))
@@ -447,8 +449,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
                             if (!value.Classification.IsExact)
                             { return Approximate(member, value.Continuation, value.Classification.Abstention); }
                             var box = AllocateBox(boxing, boxedType, value.Value, value.Continuation);
-                            return Capture(member, new(And(parts.HasValue, _factory.Binary(IrBinaryOperator.Equal, parts.Value, value.Value)),
-                                box.Continuation, FrontendSubsetClassification.Exact));
+                            var self = AfterArgument(member, parts, box.Continuation, 1);
+                            return Capture(member, new(And(self.Parts.HasValue, _factory.Binary(IrBinaryOperator.Equal, self.Parts.Value, value.Value)),
+                                self.Block, FrontendSubsetClassification.Exact));
                         };
                     }
                     if (!SymbolEqualityComparer.Default.Equals(boxedType, member.Instance!.Type))
@@ -460,9 +463,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                         if (!other.Lowered.Classification.IsExact)
                         { return Approximate(member, other.Lowered.Continuation, other.Lowered.Classification.Abstention); }
                         var box = BoxNullable(boxing, other.Parts, other.Lowered.Continuation, underlying);
-                        return LiftedComparison(BinaryOperatorKind.Equals, parts, other.Parts) is { } equal
-                            ? Capture(member, new(equal, box.Continuation, FrontendSubsetClassification.Exact))
-                            : Approximate(member, box.Continuation, FrontendAbstention.UnsupportedOperationKind);
+                        var self = AfterArgument(member, parts, box.Continuation, 1);
+                        return LiftedComparison(BinaryOperatorKind.Equals, self.Parts, other.Parts) is { } equal
+                            ? Capture(member, new(equal, self.Block, FrontendSubsetClassification.Exact))
+                            : Approximate(member, self.Block, FrontendAbstention.UnsupportedOperationKind);
                     };
                 }
             case "GetHashCode" when member.Arguments.IsEmpty &&
@@ -479,6 +483,29 @@ internal sealed partial class RoslynTotalExpressionLowerer
             default:
                 return null;
         }
+    }
+
+    // The receiver of a member that takes an argument, as the member reads it.
+    // C# takes the receiver before the argument, and the member reads it when
+    // it runs, so `before` is stale if the argument stored into it. A local or
+    // parameter is then read again; another place that may have been stored
+    // into is unknown.
+    private (NullableParts Parts, IrBlockId Block) AfterArgument(IInvocationOperation member, NullableParts before, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var (variable, unchanged) = ReceiverAfterArguments?.Invoke(member) ?? default;
+        if (unchanged)
+        { return (before, block); }
+        if (variable != null && BodyParts(variable, block, depth + 1) is { } read)
+        {
+            block = read.Lowered.Continuation;
+            if (read.Lowered.Classification.IsExact)
+            { return (read.Parts, block); }
+        }
+        var type = member.Instance!.Type!;
+        var unknown = _context.Temporary(_context.Type(type));
+        _builder!.Havoc(block, _context.Site(member), IrHavocKind.Variables, IrHavocOrigin.Approximation, unknown);
+        return (ReferenceParts(type, _factory.Variable(unknown)), block);
     }
 
     // "" without a value; "True" or "False" for bool; otherwise the value's
