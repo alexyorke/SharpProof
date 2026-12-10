@@ -1,0 +1,125 @@
+name: OSS audit
+
+# Manual only. Each selected corpus repository is compiled in its own job, so no
+# single runner builds the whole corpus. The report job then audits every
+# extraction together with `./ci.sh oss-audit`, which is the same command as a
+# local run. It starts only after every selected extraction succeeds, because the
+# audit gate refuses a partial set.
+#
+# Outputs: an `oss-audit-dump-<id>` artifact per repository (its compile inputs),
+# and one `oss-audit-report-<run>-<attempt>` artifact (methods.jsonl, summary.json
+# and summary.md). The run summary also shows summary.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      repositories:
+        description: Comma-separated corpus ids to audit. Empty audits every repository in tests/oss-corpus/sources.json.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Select repositories
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      repositories: ${{ steps.select.outputs.repositories }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - id: select
+        env:
+          ONLY: ${{ inputs.repositories }}
+        run: |
+          # The jq program uses its own $variables, so it must stay in single quotes.
+          # shellcheck disable=SC2016
+          filter='([.sources[].id]) as $all
+            | ($only | split(",") | map(sub("^ +"; "") | sub(" +$"; "")) | map(select(. != ""))) as $want
+            | ($want - $all) as $unknown
+            | if ($unknown | length) > 0
+              then error("unknown repository ids: \($unknown | join(", "))")
+              else [$all[] | select(. as $id | ($want | length) == 0 or ($want | any(. == $id)))]
+              end'
+          repositories=$(jq -c --arg only "$ONLY" "$filter" tests/oss-corpus/sources.json)
+          echo "repositories=$repositories" >> "$GITHUB_OUTPUT"
+          echo "Auditing $(jq 'length' <<< "$repositories") repositories." >> "$GITHUB_STEP_SUMMARY"
+
+  extract:
+    name: extract ${{ matrix.repository }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        repository: ${{ fromJSON(needs.plan.outputs.repositories) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      # Only this repository's source is fetched, at the commit the superproject pins.
+      - name: Fetch the repository source
+        env:
+          REPOSITORY: ${{ matrix.repository }}
+        run: git submodule update --init --depth 1 -- "tests/oss-corpus/repos/$REPOSITORY"
+      - name: Extract the compile inputs
+        env:
+          REPOSITORY: ${{ matrix.repository }}
+        run: docker compose -f "tests/oss-corpus/builds/$REPOSITORY/compose.yaml" run --rm audit
+      - name: Upload the compile inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oss-audit-dump-${{ matrix.repository }}
+          path: artifacts/oss-audit
+          if-no-files-found: error
+          retention-days: 14
+
+  report:
+    name: audit the corpus
+    needs: [plan, extract]
+    if: ${{ needs.extract.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      COMPOSE_PROJECT_NAME: sharpproof-oss-audit-${{ github.run_id }}-${{ github.run_attempt }}
+      SHARPPROOF_CONTAINER_CPU_LIMIT: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - uses: ./.github/actions/setup-tooling
+      - name: Download the compile inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: oss-audit-dump-*
+          path: artifacts/oss-audit
+          merge-multiple: true
+      - name: ./ci.sh oss-audit
+        run: ./ci.sh oss-audit
+      - name: Show the summary
+        if: always()
+        env:
+          SUMMARY: artifacts/oss-audit-report/summary.md
+        run: |
+          if [ -f "$SUMMARY" ]; then cat "$SUMMARY" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oss-audit-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/oss-audit-report
+          if-no-files-found: warn
+          retention-days: 90

@@ -42,7 +42,7 @@
     <SystemCollectionsImmutableVersion>9.0.18</SystemCollectionsImmutableVersion>
     <SystemCompositionAttributedModelVersion>9.0.0</SystemCompositionAttributedModelVersion>
     <SystemRuntimeAuditFixtureVersion>4.3.0</SystemRuntimeAuditFixtureVersion>
-    <SystemTextJsonVersion>10.0.10</SystemTextJsonVersion>
+    <SystemTextJsonVersion>10.0.16</SystemTextJsonVersion>
   </PropertyGroup>
   <Target Name="ValidateSharpProofReleaseContext" BeforeTargets="PrepareForBuild;Pack">
     <Error Condition="'$(SHARPPROOF_CI_PACKAGE_VERSION)' != '' and !$([System.Text.RegularExpressions.Regex]::IsMatch('$(SHARPPROOF_CI_PACKAGE_VERSION)', '\A0\.0\.0-ci\.[1-9][0-9]*\.[1-9][0-9]*\z'))" Text="CI packages require a distinct 0.0.0-ci.run.attempt version." />

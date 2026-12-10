@@ -7,6 +7,14 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
+    // An omitted optional argument of a modeled nullable type takes the default
+    // null. Roslyn gives that default no constant value, unlike an explicit null.
+    internal static bool IsOmittedNullableDefault(IArgumentOperation argument)
+    {
+        return argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Value is IDefaultValueOperation &&
+            ModeledNullableUnderlying(argument.Value.Type) is not null;
+    }
+
     // Nullable<T> over a scalar (bool, an integer or an enum) or a modeled
     // readonly struct. A T? value is modeled as a reference to an immutable
     // object holding the value, and null stands for "no value": every

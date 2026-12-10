@@ -197,6 +197,14 @@ internal static class OpenSourceCorpusRunner
         return PrepareExceptionProbes(document, cancellationToken, allocations, purity, capabilities, summary)[0].Compilation;
     }
 
+    // The document's source compiled with no method instrumented, under the same
+    // fixtures as the purity probes, so non-method entries classify as the methods do.
+    internal static CSharpCompilation PrepareUninstrumented(OpenSourceCorpusDocument document, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return Prepare(document with { Methods = [] }, string.Empty, cancellationToken, includeExternalEffectsFixture: true).Compilation;
+    }
+
     // One probe compilation per source, with the corpus method IDs it declares.
     internal static ImmutableArray<(CSharpCompilation Compilation, ImmutableArray<string> MethodIds)> PrepareExceptionProbes(
         OpenSourceCorpusDocument document, CancellationToken cancellationToken,

@@ -8,6 +8,7 @@ internal enum InterpolationPart
     Character,
     Boolean,
     Integer,
+    Formatted,
     Reference
 }
 
@@ -15,9 +16,10 @@ internal static partial class CSharpOperationSemantics
 {
     // An interpolated string whose type is string, with no handler or
     // FormattableString conversion, and whose holes have no alignment or
-    // format. Each hole is a string, char, bool, built-in integer or a
-    // reference of a class, interface, array or delegate type. Default when
-    // any part is outside these shapes.
+    // format. Each hole is a string, char, bool, built-in integer, enum,
+    // built-in floating-point or decimal, Guid, DateTime, DateTimeOffset or
+    // TimeSpan, or a reference of a class, interface, array or delegate type.
+    // Default when any part is outside these shapes.
     internal static ImmutableArray<InterpolationPart> InterpolationParts(IInterpolatedStringOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -62,8 +64,24 @@ internal static partial class CSharpOperationSemantics
             default:
                 break;
         }
+        if (IsFormattedValue(type))
+        { return InterpolationPart.Formatted; }
         return type is not ITypeParameterSymbol && type.IsReferenceType &&
             type.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.Delegate
             ? InterpolationPart.Reference : null;
+    }
+
+    // An enum formats through System.Enum's ToString, and the built-in
+    // floating-point and decimal types and four System value types through
+    // their own parameterless ToString. None of those runs user code. A
+    // nullable value is not admitted: its formatting is not modeled.
+    private static bool IsFormattedValue(ITypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        if (type.TypeKind == TypeKind.Enum || type.SpecialType is SpecialType.System_Single or SpecialType.System_Double or
+            SpecialType.System_Decimal)
+        { return true; }
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
+            type.Name is "Guid" or "DateTime" or "DateTimeOffset" or "TimeSpan";
     }
 }
