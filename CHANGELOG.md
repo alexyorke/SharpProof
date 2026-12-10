@@ -122,7 +122,12 @@ listing changes against an earlier one. Development history is in the Git log.
   and `|`, boxing, `Equals` against `null` or a boxed value, and
   `GetHashCode` for `int`, `uint` and `bool`. Reading `Value` when there is
   none, and `ToString` of a non-`bool` value, stay unknown calls, so they are
-  not proven pure.
+  not proven pure. `GetValueOrDefault(fallback)` and `Equals(object)` read the
+  receiver after the argument, as C# does: a local or parameter that the
+  argument assigned is read as assigned, and any other place passed by
+  reference, such as `(b ? ref x : ref y)`, is unknown when the argument may
+  store. Before, the receiver was read first, so such an argument could leave a
+  false claim `Proven`.
 - Objects carry runtime types. Allocations and boxes in the analyzed code
   record their exact type, so `is T`, `as T`, type patterns such as
   `obj is Foo f`, unboxing, downcasts, enum boxing and `Equals(object)` are

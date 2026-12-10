@@ -1179,6 +1179,24 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
+    // For a call that the lowering models itself on a value-type receiver: a
+    // local or parameter is read once the arguments ran. The value read before
+    // them still holds when no code can store into its place or no argument can
+    // store. A branching argument leaves the receiver in a capture, so this
+    // looks at what the source wrote.
+    private (IOperation? Variable, bool Unchanged) ReceiverAfterArguments(IInvocationOperation invocation)
+    {
+        invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
+        SpendRegion();
+        if (_context.Compilation is not { } compilation ||
+            CompilationModelProvider.GetSemanticModel(compilation, invocation.Syntax.SyntaxTree)
+                .GetOperation(invocation.Syntax, _cancellationToken) is not IInvocationOperation { Instance: { } receiver } written)
+        { return default; }
+        return receiver is IParameterReferenceOperation or ILocalReferenceOperation { Local.RefKind: RefKind.None }
+            ? (receiver, false)
+            : (null, IsUnchangingPlace(receiver) || written.Arguments.All(argument => CannotStore(argument.Value)));
+    }
+
     // Whether evaluating `value` stores nothing, because it only reads and
     // applies the language's own operators. Anything that may run other code,
     // such as a call or `new`, is taken to store.
