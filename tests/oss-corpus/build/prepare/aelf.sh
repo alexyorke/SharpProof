@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by build-project.sh in the build copy (/work/src), before restore and build, when the
 # repository's sources.json entry sets prepare to "aelf". It is sourced so that the PATH change applies
 # to the commands that follow.
@@ -14,9 +15,9 @@ aelf_plugin_sha256=99dafbd01a9ed3ff9fb24f05a829ed322834b48b1b35354ab21ad2978ca1f
 aelf_tools=/opt/oss-corpus/aelf
 
 # The generator scripts download and unpack with curl and unzip, so both are needed here.
-if ! command -v unzip >/dev/null 2>&1; then
-  apt-get update -qq >/dev/null
-  apt-get install -y -qq unzip >/dev/null
+if ! command -v unzip > /dev/null 2>&1; then
+  apt-get update -qq > /dev/null
+  apt-get install -y -qq unzip > /dev/null
 fi
 
 aelf_fetch() {

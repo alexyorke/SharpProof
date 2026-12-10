@@ -43,6 +43,7 @@ cd "${work}"
 # and build services see the same tools.
 if [[ -n "${OSS_CORPUS_PREPARE:-}" ]]; then
   log "prepare ${OSS_CORPUS_PREPARE}"
+  # shellcheck source=/dev/null
   . "/corpus/prepare/${OSS_CORPUS_PREPARE}.sh"
 fi
 
@@ -128,13 +129,16 @@ case "${OSS_CORPUS_MODE}" in
       printf '%s\t%s\n' "${target}" "$?" >> /audit-out/build-status.txt
     done
     set -e
+    # Files are keyed by the hash of the path as the dump wrote it. The content comes from
+    # $2, which is the snapshot the dump hook took when the project compiled, when there is one.
     copy_by_hash() {
       local path=$1
-      local destination=$2
+      local source=$2
+      local destination=$3
       local hash
       hash=$(printf '%s' "${path}" | sha256sum | cut -d' ' -f1)
-      if [[ -f "${path}" ]]; then
-        cp -n "${path}" "${destination}/${hash}"
+      if [[ -f "${source}" ]]; then
+        cp -n "${source}" "${destination}/${hash}"
       else
         printf '%s\n' "${path}" >> /audit-out/missing.txt
       fi
@@ -143,9 +147,20 @@ case "${OSS_CORPUS_MODE}" in
       [[ -e "${dump}" ]] || continue
       while IFS= read -r line; do
         case "${line}" in
-          COMPILE=*) copy_by_hash "${line#COMPILE=}" /audit-out/files ;;
-          KEYFILE=?*) copy_by_hash "${line#KEYFILE=}" /audit-out/files ;;
-          REF=*) copy_by_hash "${line#REF=}" /audit-out/refs ;;
+          COMPILE=*)
+            compile="${line#COMPILE=}"
+            snapshot="/audit-out/compile-inputs${compile}"
+            if [[ -f "${snapshot}" ]]; then source="${snapshot}"; else source="${compile}"; fi
+            copy_by_hash "${compile}" "${source}" /audit-out/files
+            ;;
+          KEYFILE=?*)
+            key="${line#KEYFILE=}"
+            copy_by_hash "${key}" "${key}" /audit-out/files
+            ;;
+          REF=*)
+            ref="${line#REF=}"
+            copy_by_hash "${ref}" "${ref}" /audit-out/refs
+            ;;
         esac
       done < "${dump}"
     done
