@@ -131,6 +131,12 @@ internal static class BlockerCensus
         }
         var node = tree.GetRoot(cancellationToken).FindNode(location.SourceSpan, getInnermostNodeForTie: true);
         var operation = CompilationModelProvider.GetSemanticModel(compilation, tree).GetOperation(node, cancellationToken);
+        // A foreach's enumerator calls sit on its `var` token, which GetOperation
+        // resolves to the loop's declarator. Name the protocol rather than that.
+        if (operation is IVariableDeclaratorOperation { Initializer: null } && node.Parent is ForEachStatementSyntax)
+        {
+            return "foreach enumerator";
+        }
         return operation == null ? node.Kind().ToString() : Describe(operation, compilation);
     }
 

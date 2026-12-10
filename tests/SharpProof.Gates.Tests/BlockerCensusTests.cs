@@ -126,6 +126,30 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Does.Not.Contain("UnsupportedOperationKind: VariableDeclarator"), string.Join(" ; ", labels));
     }
 
+    // A foreach's enumerator calls sit on its `var` token. The effect census names
+    // them as the loop protocol, not as the declarator that token resolves to.
+    [Test]
+    public void ForeachEnumeratorEffectIsNotReportedAsVariableDeclarator()
+    {
+        var (compilation, declaration) = Compile("""
+            public static class C
+            {
+                public static int M(System.Collections.Generic.IEnumerable<int> values)
+                {
+                    foreach (var value in values)
+                    {
+                    }
+                    return 0;
+                }
+            }
+            """);
+        var sites = BlockerCensus.EffectSites(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(sites.Any(static site => site.Contains("VariableDeclarator", StringComparison.Ordinal)), Is.False,
+            string.Join(" ; ", sites));
+        Assert.That(sites.Any(static site => site.EndsWith("foreach enumerator", StringComparison.Ordinal)), Is.True,
+            string.Join(" ; ", sites));
+    }
+
     // A sole call into source code is charged to what refuses the call: the
     // callee type's initializer, or what blocks the callee's own body.
     [TestCase("""
