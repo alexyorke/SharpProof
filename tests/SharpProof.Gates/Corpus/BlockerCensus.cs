@@ -396,6 +396,15 @@ internal static class BlockerCensus
         {
             operation = caught;
         }
+        // A foreach loop's control variable has no initializer, and its `var` token
+        // is also where the enumerator's Current property sits. That property is
+        // what abstains, so name it rather than the declarator.
+        else if (operation is IVariableDeclaratorOperation { Initializer: null } && approximated.FirstOrDefault(candidate =>
+                     candidate is IPropertyReferenceOperation && candidate.Syntax.SyntaxTree == node.SyntaxTree &&
+                     candidate.Syntax.Span == node.Span) is { } current)
+        {
+            operation = current;
+        }
         // A declaration abstains for its initializer: name what that is.
         else if (operation is IVariableDeclaratorOperation { Initializer.Value: { } initial })
         {

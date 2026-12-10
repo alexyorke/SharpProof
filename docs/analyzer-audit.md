@@ -116,7 +116,7 @@ A sole blocker is the only reason a method does not lower exactly. Fixing it wou
 | `UnsupportedOperationKind: CaughtException of class` | 2,358 |
 | `UnsupportedOperationKind: new source class` | 2,264 |
 
-The `CaughtException` row is the caught value of a named catch variable. The census labelled it `VariableDeclarator` until the label was changed to name the value. The count is carried over from the run that produced this table and has not been recomputed; the next census run confirms it.
+The `CaughtException` row is the caught value of a named catch variable. The census labelled it `VariableDeclarator` until the label was changed to name the value. The 2,358 count is from the 50-repository audit that produced this table and has not been recomputed. The 16-source census (`oss-census`, 10,543 methods) reports 26 sole and 67 any for this label. The two runs cover different sources, so the 26 does not replace 2,358.
 
 ## Where the time goes
 
