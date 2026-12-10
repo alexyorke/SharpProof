@@ -94,6 +94,10 @@ public sealed class BlockerCensusTests
     // A call whose argument does not lower is charged to that argument, not
     // to the call its statement records.
     [TestCase("static int Id(object o, int x) { return x; } public static int M(int x) { return Id(new { A = x }, x) + 1; }", "UnsupportedOperationKind: AnonymousObjectCreation of class")]
+    // A named catch variable binds the caught exception, and that value is what abstains.
+    // Roslyn places it on the declaration, so the census names the value rather than the declarator.
+    [TestCase("public static int M(int x) { try { return x; } catch (System.Exception e) { return 0; } }", "UnsupportedOperationKind: CaughtException of class")]
+    [TestCase("public static int M(int x) { try { return x; } catch (System.Exception) { return 0; } }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -121,6 +125,30 @@ public sealed class BlockerCensusTests
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Does.Contain("UnsupportedOperationKind: downcast to System_String"), string.Join(" ; ", labels));
         Assert.That(labels, Does.Not.Contain("UnsupportedOperationKind: VariableDeclarator"), string.Join(" ; ", labels));
+    }
+
+    // A foreach's enumerator calls sit on its `var` token. The effect census names
+    // them as the loop protocol, not as the declarator that token resolves to.
+    [Test]
+    public void ForeachEnumeratorEffectIsNotReportedAsVariableDeclarator()
+    {
+        var (compilation, declaration) = Compile("""
+            public static class C
+            {
+                public static int M(System.Collections.Generic.IEnumerable<int> values)
+                {
+                    foreach (var value in values)
+                    {
+                    }
+                    return 0;
+                }
+            }
+            """);
+        var sites = BlockerCensus.EffectSites(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(sites.Any(static site => site.Contains("VariableDeclarator", StringComparison.Ordinal)), Is.False,
+            string.Join(" ; ", sites));
+        Assert.That(sites.Any(static site => site.EndsWith("foreach enumerator", StringComparison.Ordinal)), Is.True,
+            string.Join(" ; ", sites));
     }
 
     // A sole call into source code is charged to what refuses the call: the

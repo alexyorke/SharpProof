@@ -193,6 +193,12 @@ internal static class BlockerCensus
         }
         var node = tree.GetRoot(cancellationToken).FindNode(location.SourceSpan, getInnermostNodeForTie: true);
         var operation = CompilationModelProvider.GetSemanticModel(compilation, tree).GetOperation(node, cancellationToken);
+        // A foreach's enumerator calls sit on its `var` token, which GetOperation
+        // resolves to the loop's declarator. Name the protocol rather than that.
+        if (operation is IVariableDeclaratorOperation { Initializer: null } && node.Parent is ForEachStatementSyntax)
+        {
+            return "foreach enumerator";
+        }
         return operation == null ? node.Kind().ToString() : Describe(operation, compilation);
     }
 
@@ -449,6 +455,23 @@ internal static class BlockerCensus
                 candidate.Syntax.SyntaxTree == node.SyntaxTree && candidate.Syntax.Span == node.Span) is IConversionOperation conversion)
         {
             operation = conversion;
+        }
+        // A named catch variable's declaration is where Roslyn places the caught
+        // exception it binds. That value is what abstains, so name it.
+        else if (operation is IVariableDeclaratorOperation && approximated.FirstOrDefault(candidate =>
+                     candidate.Kind == OperationKind.CaughtException &&
+                     candidate.Syntax.SyntaxTree == node.SyntaxTree && candidate.Syntax.Span == node.Span) is { } caught)
+        {
+            operation = caught;
+        }
+        // A foreach loop's control variable has no initializer, and its `var` token
+        // is also where the enumerator's Current property sits. That property is
+        // what abstains, so name it rather than the declarator.
+        else if (operation is IVariableDeclaratorOperation { Initializer: null } && approximated.FirstOrDefault(candidate =>
+                     candidate is IPropertyReferenceOperation && candidate.Syntax.SyntaxTree == node.SyntaxTree &&
+                     candidate.Syntax.Span == node.Span) is { } current)
+        {
+            operation = current;
         }
         // A declaration abstains for its initializer: name what that is.
         else if (operation is IVariableDeclaratorOperation { Initializer.Value: { } initial })

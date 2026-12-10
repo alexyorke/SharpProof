@@ -51,6 +51,19 @@
         <SharpProofAliases>$([System.Text.RegularExpressions.Regex]::Replace('%(ReferencePath.Aliases)', '[\s;]+', ','))</SharpProofAliases>
       </_SharpProofAuditReference>
     </ItemGroup>
+    <!-- Snapshot each compile input now, while this project compiles. The copy step runs
+         after the whole solution builds, and a generated file can be missing or changed by then
+         (aelf's protobuf outputs were). The copy step prefers these snapshots, under
+         compile-inputs/ with the path as written. A failed copy only warns: the dump still
+         records the path, and the copy step falls back to the file on disk. -->
+    <Copy SourceFiles="@(Compile)"
+          DestinationFiles="@(Compile->'$(AuditOutDir)/../compile-inputs%(FullPath)')"
+          SkipUnchangedFiles="true"
+          ContinueOnError="WarnAndContinue" />
+    <Copy SourceFiles="@(_SharpProofGeneratedFile)"
+          DestinationFiles="@(_SharpProofGeneratedFile->'$(AuditOutDir)/../compile-inputs%(FullPath)')"
+          SkipUnchangedFiles="true"
+          ContinueOnError="WarnAndContinue" />
     <WriteLinesToFile File="$(_SharpProofAuditFile)"
                       Overwrite="true"
                       Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);ASSEMBLY=$(AssemblyName);KEYFILE=$(_SharpProofKeyFile);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(_SharpProofDefines);NOWARN=$(_SharpProofNoWarn);OUTPUT=$(OutputType);STARTUP=$(StartupObject);FEATURES=$(_SharpProofFeatures);INTERCEPTORS=$(_SharpProofInterceptors);INTERCEPTORSPREVIEW=$(_SharpProofInterceptorsPreview);REFERENCEALIASES=1;@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(_SharpProofAuditReference->'REF=%(FullPath)');@(_SharpProofAuditReference->'REFALIAS=%(SharpProofAliases)')" />

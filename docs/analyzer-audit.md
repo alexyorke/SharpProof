@@ -113,8 +113,10 @@ A sole blocker is the only reason a method does not lower exactly. Fixing it wou
 | `UnsupportedOperationKind: ParameterReference of class` | 3,007 |
 | `UnsupportedOperationKind: call source class instance [type-initializer]` | 2,885 |
 | `UnsupportedOperationKind: AnonymousFunction` | 2,444 |
-| `UnsupportedOperationKind: VariableDeclarator` | 2,358 |
+| `UnsupportedOperationKind: CaughtException of class` | 2,358 |
 | `UnsupportedOperationKind: new source class` | 2,264 |
+
+The `CaughtException` row is the caught value of a named catch variable. The census labelled it `VariableDeclarator` until the label was changed to name the value. The 2,358 count is from the 50-repository audit that produced this table and has not been recomputed. The 16-source census (`oss-census`, 10,543 methods) reports 26 sole and 67 any for this label. The two runs cover different sources, so the 26 does not replace 2,358.
 
 ## Where the time goes
 
@@ -199,7 +201,7 @@ The narrow `HashSet<string>` collection-expression admission, merged as #563, ga
 
 #### G7: method groups
 
-`UnsupportedOperationKind: MethodReference` blocks 5,417 methods (third pass: 2,425). Explicit construction from certain method groups is already modeled; other conversions remain unsupported. A temporary Jellyfin trace found delegate-creation operations around instance method groups in `NamingOptions.Compile` and `ApplicationHost`. These examples do not estimate frequencies. The method-group design draft (not on master) separates static, instance, cached, and captured-target behavior.
+`UnsupportedOperationKind: MethodReference` blocks 5,417 methods (third pass: 2,425). Explicit construction from certain method groups is already modeled; other conversions remain unsupported. A temporary Jellyfin trace found delegate-creation operations around instance method groups in `NamingOptions.Compile` and `ApplicationHost`. These examples do not estimate frequencies. The [method-group design](design/method-group-delegates.md) separates static, instance, cached, and captured-target behavior.
 
 A draft increment, in closed PR #553 (not merged), models selected static and non-virtual instance method groups with unknown delegate identity and possible allocation. In a matched Jellyfin run with extension methods excluded, 13 of 6,160 entries became exact and none lost exactness. A strict-baseline replay of Garnet's `Tsavorite.core [net10.0]` project found no gains and one loss among 2,990 entries: `CircularDiskReadBuffer.OnBeginRecord` exhausted its lowering work budget. A trace observed the newly admitted `ReadFromDeviceCallback` method group in its expanded call chain. A recovery prototype restored this entry but lost a different one in that project, so it is not included. The baseline corpus table does not include that increment.
 
@@ -211,7 +213,7 @@ A further increment, also in closed PR #553 (not merged), admits selected static
 
 #### G9: lambdas and anonymous functions
 
-`UnsupportedOperationKind: AnonymousFunction` blocks 2,444 methods on its own (third pass: 1,768). Some delegate conversions already lower; the anonymous-function design draft (not on master) describes the remaining shared-capture and frame-placement requirements. The audit does not classify the lambdas it counts as separate entry points; see [G12](#g12-declarations-the-audit-does-not-classify).
+`UnsupportedOperationKind: AnonymousFunction` blocks 2,444 methods on its own (third pass: 1,768). Some delegate conversions already lower; the [anonymous-function design](design/anonymous-function-delegates.md) describes the remaining shared-capture and frame-placement requirements. The audit does not classify the lambdas it counts as separate entry points; see [G12](#g12-declarations-the-audit-does-not-classify).
 
 Sampled Jellyfin methods with this sole label include `IQueryable` expression trees, which construct library objects rather than delegates. Another, `ContainsMusic`, passes a lambda to `Parallel.ForEach` that mutates a captured counter through `Interlocked.Increment`. A trace recorded flow-anonymous-function and delegate-creation operations at these examples respectively. These are examples, not a frequency breakdown; they require different models, and the method-level label does not identify every lambda's contribution.
 
