@@ -782,7 +782,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax))
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var leaves = ImmutableArray.CreateBuilder<IOperation>();
-        Collect(operation, depth);
+        CollectSplicedOperands(operation, depth, leaves);
         // A CFG-captured prefix of an enclosing `+` chain defers its allocation.
         var parent = operation.Syntax.Parent;
         while (parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax)
@@ -791,21 +791,32 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             parent is Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax binaryParent &&
             binaryParent.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddExpression);
         return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred);
+    }
 
-        void Collect(IOperation current, int nesting)
+    // The operands the compiler concatenates for a `+` chain or a string-only
+    // interpolation, in order. It splices a nested `+`, an identity cast to
+    // string, and a string-only interpolation (directly or as a hole) into the
+    // enclosing concatenation, so their operands join this one. Probed: a
+    // `+` or an interpolation in a hole, and a cast, flatten the same way.
+    private void CollectSplicedOperands(IOperation current, int nesting, ImmutableArray<IOperation>.Builder leaves)
+    {
+        Spend?.Invoke();
+        if (nesting < 256 && CSharpOperationSemantics.IsStringConcatenation(current) && !current.ConstantValue.HasValue)
         {
-            Spend?.Invoke();
-            if (nesting < 256 && CSharpOperationSemantics.IsStringConcatenation(current) && !current.ConstantValue.HasValue)
-            {
-                var binary = (IBinaryOperation)current;
-                Collect(binary.LeftOperand, nesting + 1);
-                Collect(binary.RightOperand, nesting + 1);
-            }
-            else if (nesting < 256 && CSharpOperationSemantics.IdentityCastConcatenation(current) is { } castConcatenation)
-            { Collect(castConcatenation, nesting + 1); }
-            else
-            { leaves.Add(current); }
+            var binary = (IBinaryOperation)current;
+            CollectSplicedOperands(binary.LeftOperand, nesting + 1, leaves);
+            CollectSplicedOperands(binary.RightOperand, nesting + 1, leaves);
         }
+        else if (nesting < 256 && CSharpOperationSemantics.IdentityCastConcatenation(current) is { } castConcatenation)
+        { CollectSplicedOperands(castConcatenation, nesting + 1, leaves); }
+        else if (nesting < 256 && current is IInterpolatedStringOperation { ConstantValue.HasValue: false } interpolated &&
+            CSharpOperationSemantics.StringOnlyInterpolationOperands(interpolated) is { IsDefault: false } operands)
+        {
+            foreach (var operand in operands)
+            { CollectSplicedOperands(operand, nesting + 1, leaves); }
+        }
+        else
+        { leaves.Add(current); }
     }
 
     // String.Concat over the leaves in order, as the compiler emits it for a
@@ -1908,9 +1919,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal TotalBodyValue LowerScalarCall(IInvocationOperation invocation, TotalScalarCallModel model, IrBlockId block, int depth)
     {
         // The compiler splices this call's arguments into an enclosing `+`
-        // chain, whose operand count then decides its overload and allocation.
+        // chain, or into a string-only interpolation's concatenation, whose
+        // operand count then decides its overload and allocation.
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (model.StringConcatenation && CSharpOperationSemantics.IsConcatenationOperand(invocation.Syntax))
+        if (model.StringConcatenation && (CSharpOperationSemantics.IsConcatenationOperand(invocation.Syntax) ||
+            CSharpOperationSemantics.IsStringOnlyInterpolationHole(invocation)))
         { return Approximate(invocation, block, FrontendAbstention.UnsupportedOperationKind); }
         var arguments = ImmutableArray.CreateBuilder<IrTerm>(model.ParameterCount);
         arguments.Count = model.ParameterCount;

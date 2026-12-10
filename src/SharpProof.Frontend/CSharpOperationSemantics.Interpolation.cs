@@ -45,6 +45,26 @@ internal static partial class CSharpOperationSemantics
         return parts.MoveToImmutable();
     }
 
+    // The operands of a string-only interpolation, in order: each text part and
+    // each hole expression. Default unless every part is text or a string-typed
+    // hole, which excludes formatted holes, other hole types, and FormattableString
+    // or handler conversions. The compiler lowers such an interpolation to
+    // String.Concat over these operands, and splices it, with its holes, into an
+    // enclosing `+` chain.
+    internal static ImmutableArray<IOperation> StringOnlyInterpolationOperands(IInterpolatedStringOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        var parts = InterpolationParts(operation);
+        if (parts.IsDefault || !parts.All(static part => part is InterpolationPart.Text or InterpolationPart.String))
+        { return default; }
+        var operands = ImmutableArray.CreateBuilder<IOperation>(operation.Parts.Length);
+        foreach (var part in operation.Parts)
+        {
+            operands.Add(part is IInterpolationOperation hole ? hole.Expression : ((IInterpolatedStringTextOperation)part).Text);
+        }
+        return operands.MoveToImmutable();
+    }
+
     private static InterpolationPart? HoleKind(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
