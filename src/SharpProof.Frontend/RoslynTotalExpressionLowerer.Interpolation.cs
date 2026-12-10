@@ -10,6 +10,10 @@ namespace SharpProof.Frontend;
 //   - an integer formats through the ambient culture: a call that reads
 //     ambient state and, by the culture assumption, runs no user code, cannot
 //     throw and yields at most MaximumFormattedIntegerLength characters;
+//   - an enum, a floating-point or decimal value, or a Guid, DateTime,
+//     DateTimeOffset or TimeSpan formats through its parameterless ToString:
+//     framework code, with the ambient culture read for the numeric and date
+//     types. The text's length is not bounded, so a longer result faults;
 //   - a reference calls the value's ToString (or IFormattable.ToString), which
 //     is user code: an unknown call.
 // The handler's ArrayPool<char>.Shared buffer is not modeled state: every
@@ -58,7 +62,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(parts.IsDefault, nameof(parts), "Array must be initialized.");
-        var calls = parts.Any(static part => part is InterpolationPart.Integer or InterpolationPart.Reference);
+        var calls = parts.Any(static part => part is InterpolationPart.Integer or InterpolationPart.Formatted or InterpolationPart.Reference);
         if (calls && !AllowOpaqueCalls && !ShadowCallSkeleton)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         var compilation = _context.Compilation ?? operation.SemanticModel?.Compilation;
@@ -77,7 +81,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         for (var index = 0; index < lastHoisted; index++)
         {
-            if (parts[index] is InterpolationPart.Integer or InterpolationPart.Reference)
+            if (parts[index] is InterpolationPart.Integer or InterpolationPart.Formatted or InterpolationPart.Reference)
             { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
         }
         long reserved = 0;
@@ -98,9 +102,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IMethodSymbol? format = null;
             if (kind == InterpolationPart.Integer)
             { format = ParameterlessToString(hole.Expression.Type!); }
+            else if (kind == InterpolationPart.Formatted)
+            { format = FormattedToString(hole.Expression.Type!, compilation); }
             else if (kind == InterpolationPart.Reference)
             { format = objectFormat; }
-            if (format == null && kind is InterpolationPart.Integer or InterpolationPart.Reference)
+            if (format == null && kind is InterpolationPart.Integer or InterpolationPart.Formatted or InterpolationPart.Reference)
             { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
             var value = LowerBodyValue(hole.Expression, block, depth + 1);
             if (!value.Classification.IsExact)
@@ -121,6 +127,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     break;
                 case InterpolationPart.Integer:
                     reserved += MaximumFormattedIntegerLength;
+                    nonempty = true;
+                    block = FormatHole(hole, format!, value.Value, block,
+                        IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates);
+                    break;
+                case InterpolationPart.Formatted:
+                    // The formatted text is never empty, and its length is not bounded
+                    // here: a longer result faults as a maximum-length approximation.
+                    unbounded = true;
                     nonempty = true;
                     block = FormatHole(hole, format!, value.Value, block,
                         IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates);
@@ -162,6 +176,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (ShadowCallSkeleton)
         { return block; }
         return EmitOpaqueCall(hole, format, [value], block, null, effects).Continuation;
+    }
+
+    // An enum declares no ToString of its own: it formats through System.Enum's.
+    private static IMethodSymbol? FormattedToString(ITypeSymbol type, Compilation? compilation)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        if (type.TypeKind != TypeKind.Enum)
+        { return ParameterlessToString(type); }
+        return compilation == null ? null : ParameterlessToString(compilation.GetSpecialType(SpecialType.System_Enum));
     }
 
     private static IMethodSymbol? ParameterlessToString(ITypeSymbol type)
