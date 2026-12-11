@@ -66,7 +66,8 @@ internal sealed class EffectiveContractSourceResolver
         target = ArgumentNullGuard.NotNull(target, nameof(target));
 
         target = ContractClauseInventoryBuilder.NormalizeCallable(target);
-        return implementationBody == null
+        // An anonymous function is not kept; see ContractClauseInventoryBuilder.Create.
+        return implementationBody == null && target.MethodKind != MethodKind.AnonymousFunction
             ? ImmutableInterlocked.GetOrAdd(ref _cache,
                 target,
                 value => ResolveUncached(value, cancellationToken))

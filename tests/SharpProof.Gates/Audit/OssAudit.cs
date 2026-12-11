@@ -6,6 +6,7 @@ using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -86,8 +87,17 @@ internal static class OssAudit
             RequireExtraction(id, Path.Combine(auditRoot, id));
         }
 
+        // A baseline is an earlier report copied next to the extractions.
+        var baselineRoot = Path.Combine(Path.GetDirectoryName(auditRoot)!, "oss-audit-baseline");
+        if (Directory.Exists(baselineRoot) && !File.Exists(Path.Combine(baselineRoot, "methods.jsonl")))
+        {
+            throw new FileNotFoundException($"The baseline directory {baselineRoot} has no methods.jsonl.");
+        }
+
         var reportRoot = Path.Combine(root, "artifacts", "oss-audit-report");
         _ = Directory.CreateDirectory(reportRoot);
+        // A comparison left by an earlier run does not describe this one.
+        File.Delete(Path.Combine(reportRoot, "comparison.md"));
         // Each repository writes its methods to a part file while it runs. The parts are
         // joined in the selected order afterwards, so methods.jsonl and summary.json do not
         // depend on which repository finishes first.
@@ -112,7 +122,8 @@ internal static class OssAudit
                 var id = selected[index];
                 partPaths[index] = Path.Combine(partRoot, $"{index:D3}-{id}.jsonl");
                 using var methods = new StreamWriter(partPaths[index], append: false, Utf8);
-                summaries[index] = AuditRepository(id, Path.Combine(auditRoot, id), methods, log, cancellationToken);
+                using var others = new StreamWriter(partPaths[index] + ".other", append: false, Utf8);
+                summaries[index] = AuditRepository(id, Path.Combine(auditRoot, id), methods, others, log, cancellationToken);
             });
         }
         catch (AggregateException aggregate)
@@ -124,6 +135,7 @@ internal static class OssAudit
 
         var repositories = new List<RepositorySummary>(summaries.Length);
         using (var methods = new FileStream(Path.Combine(reportRoot, "methods.jsonl"), FileMode.Create, FileAccess.Write))
+        using (var others = new FileStream(Path.Combine(reportRoot, "non-methods.jsonl"), FileMode.Create, FileAccess.Write))
         {
             for (var index = 0; index < summaries.Length; index++)
             {
@@ -132,6 +144,11 @@ internal static class OssAudit
                 using (var part = File.OpenRead(partPaths[index]))
                 {
                     await part.CopyToAsync(methods, cancellationToken).ConfigureAwait(false);
+                }
+
+                using (var part = File.OpenRead(partPaths[index] + ".other"))
+                {
+                    await part.CopyToAsync(others, cancellationToken).ConfigureAwait(false);
                 }
 
                 log.Info($"{selected[index]}: {summary.Methods} methods in {summary.Projects} projects, {summary.Exact} exact, " +
@@ -146,8 +163,42 @@ internal static class OssAudit
             JsonSerializer.Serialize(report, WriteOptions), Utf8, cancellationToken).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(reportRoot, "summary.md"),
             RenderMarkdown(report), Utf8, cancellationToken).ConfigureAwait(false);
-        log.Info("Wrote artifacts/oss-audit-report: methods.jsonl, summary.json, summary.md.");
-        return 0;
+        log.Info("Wrote artifacts/oss-audit-report: methods.jsonl, non-methods.jsonl, summary.json, summary.md.");
+        return Directory.Exists(baselineRoot)
+            ? CompareWithBaseline(baselineRoot, reportRoot, selected, log)
+            : 0;
+    }
+
+    // Writes comparison.md and fails the run when an entry the baseline lowers
+    // exactly no longer does.
+    private static int CompareWithBaseline(
+        string baselineRoot, string reportRoot, IReadOnlyCollection<string> repositories, RepositoryLogger log)
+    {
+        ArgumentNullException.ThrowIfNull(baselineRoot);
+        ArgumentNullException.ThrowIfNull(reportRoot);
+        ArgumentNullException.ThrowIfNull(repositories);
+        ArgumentNullException.ThrowIfNull(log);
+        var selected = repositories.ToHashSet(StringComparer.Ordinal);
+        var text = new StringBuilder("# Comparison with the baseline report\n\n");
+        var lost = 0;
+        foreach (var (title, file) in new[] { ("Methods", "methods.jsonl"), ("Other entries", "non-methods.jsonl") })
+        {
+            var baseline = Path.Combine(baselineRoot, file);
+            // A baseline from before non-method entries were recorded has none to compare.
+            if (!File.Exists(baseline))
+            {
+                _ = text.Append(CultureInfo.InvariantCulture, $"## {title}\n\nThe baseline has no {file}.\n\n");
+                continue;
+            }
+
+            var result = AuditComparison.Compare(File.ReadLines(baseline), File.ReadLines(Path.Combine(reportRoot, file)), selected);
+            lost += result.Lost;
+            _ = text.Append(AuditComparison.RenderMarkdown(title, result));
+            log.Info($"{title}: {result.Gained} newly exact, {result.Lost} no longer exact, {result.Added} added, {result.Removed} removed.");
+        }
+
+        File.WriteAllText(Path.Combine(reportRoot, "comparison.md"), text.ToString(), Utf8);
+        return lost == 0 ? 0 : 1;
     }
 
     private static void RequireExtraction(string id, string auditDirectory)
@@ -164,11 +215,12 @@ internal static class OssAudit
     }
 
     private static RepositorySummary AuditRepository(
-        string id, string auditDirectory, StreamWriter methods, RepositoryLogger log, CancellationToken cancellationToken)
+        string id, string auditDirectory, StreamWriter methods, StreamWriter others, RepositoryLogger log, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(auditDirectory);
         ArgumentNullException.ThrowIfNull(methods);
+        ArgumentNullException.ThrowIfNull(others);
         ArgumentNullException.ThrowIfNull(log);
         var projectsDirectory = Path.Combine(auditDirectory, "projects");
         var builds = ReadBuildStatus(Path.Combine(auditDirectory, "build-status.txt"));
@@ -205,7 +257,7 @@ internal static class OssAudit
                     continue;
                 }
 
-                var project = AuditProject(id, dump, auditDirectory, references, methods, cancellationToken);
+                var project = AuditProject(id, dump, auditDirectory, references, methods, others, cancellationToken);
                 projects.Add(project);
                 // Progress per project: a repository can take many minutes.
                 log.Info($"  {id} / {project.Name}: {project.Methods} methods, {project.Exact} exact, " +
@@ -248,6 +300,7 @@ internal static class OssAudit
         string auditDirectory,
         Dictionary<string, MetadataReference> references,
         StreamWriter methods,
+        StreamWriter others,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -255,6 +308,7 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(auditDirectory);
         ArgumentNullException.ThrowIfNull(references);
         ArgumentNullException.ThrowIfNull(methods);
+        ArgumentNullException.ThrowIfNull(others);
         var loadClock = Stopwatch.StartNew();
         var (compilation, missingReferences, missingInputs) = BuildCompilation(auditDirectory, dump, references);
         var loadMs = loadClock.Elapsed.TotalMilliseconds;
@@ -286,7 +340,7 @@ internal static class OssAudit
         {
             // Generated code is not authored code, and generated migrations are half of
             // the classification time in the first pass; it is counted, not classified.
-            if (IsGenerated(tree))
+            if (IsGenerated(compilation, tree, cancellationToken))
             {
                 generatedSkipped++;
                 continue;
@@ -312,8 +366,21 @@ internal static class OssAudit
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var entryClock = Stopwatch.StartNew();
-                var entryFound = Classify(compilation, node, cancellationToken, out _);
-                classifyMs += entryClock.Elapsed.TotalMilliseconds;
+                var entryFound = Classify(compilation, node, cancellationToken, out var entryDetail);
+                var entryMs = entryClock.Elapsed.TotalMilliseconds;
+                classifyMs += entryMs;
+                others.WriteLine(JsonSerializer.Serialize(new MethodRecord
+                {
+                    Repository = id,
+                    Project = dump.DisplayName,
+                    File = RelativePath(tree.FilePath),
+                    Line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+                    Kind = kind,
+                    Exact = entryFound is [BlockerCensus.Exact],
+                    Labels = entryFound,
+                    Milliseconds = Math.Round(entryMs, 1, MidpointRounding.AwayFromZero),
+                    Detail = entryDetail,
+                }));
                 if (entryFound is [BlockerCensus.Exact])
                 {
                     nonMethodExact[kind] = nonMethodExact.GetValueOrDefault(kind) + 1;
@@ -404,6 +471,19 @@ internal static class OssAudit
             ? $"{RelativePath(diagnostic.Location.SourceTree!.FilePath)}:{diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}"
             : "(no source location)";
         return $"{diagnostic.Id} {location}: {diagnostic.GetMessage(CultureInfo.InvariantCulture)}";
+    }
+
+    // A `generated_code` setting in the project's analyzer config decides first.
+    internal static bool IsGenerated(Compilation compilation, SyntaxTree tree, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(tree);
+        return compilation.Options.SyntaxTreeOptionsProvider?.IsGenerated(tree, cancellationToken) switch
+        {
+            GeneratedKind.MarkedGenerated => true,
+            GeneratedKind.NotGenerated => false,
+            _ => IsGenerated(tree),
+        };
     }
 
     // Generated code: audit-captured generator output, files the compiler marks
@@ -554,6 +634,24 @@ internal static class OssAudit
             checkOverflow: dump.CheckOverflow,
             nullableContextOptions: dump.Nullable)
             .WithSpecificDiagnosticOptions(suppressed);
+        // Analyzer config files set per-file severities and mark generated code.
+        var configs = new List<AnalyzerConfig>();
+        foreach (var path in dump.AnalyzerConfigs)
+        {
+            var file = HashedPath(auditDirectory, "files", path);
+            if (!File.Exists(file))
+            {
+                missingInputs++;
+                continue;
+            }
+
+            configs.Add(AnalyzerConfig.Parse(File.ReadAllText(file), path));
+        }
+
+        if (configs.Count > 0)
+        {
+            options = options.WithSyntaxTreeOptionsProvider(new AuditTreeOptions(AnalyzerConfigSet.Create(configs)));
+        }
         // An executable names its entry point, so the compiler does not have to find a single Main.
         if (dump.StartupObject.Length > 0)
         {
@@ -708,6 +806,7 @@ internal static class OssAudit
         var unsafeText = string.Empty;
         var checkedText = string.Empty;
         var compile = new List<string>();
+        var analyzerConfigs = new List<string>();
         var references = new List<string>();
         var referenceAliases = new List<ImmutableArray<string>>();
         var hasReferenceAliases = false;
@@ -794,6 +893,9 @@ internal static class OssAudit
                 case "COMPILE":
                     compile.Add(value);
                     break;
+                case "CONFIG":
+                    analyzerConfigs.Add(value);
+                    break;
                 case "REF":
                     references.Add(value);
                     break;
@@ -817,6 +919,7 @@ internal static class OssAudit
             ? NullableContextOptions.Enable
             : NullableContextOptions.Disable;
         dump.Compile = compile;
+        dump.AnalyzerConfigs = analyzerConfigs;
         if ((!hasReferenceAliases && referenceAliases.Count != 0) ||
             (hasReferenceAliases && referenceAliases.Count != references.Count))
         { throw new InvalidDataException($"Audit dump {path} has an incomplete reference-alias list."); }
@@ -1093,6 +1196,9 @@ internal static class OssAudit
 
         public IReadOnlyList<string> Compile { get; set; } = [];
 
+        // The .editorconfig and global analyzer config files the compiler read.
+        public IReadOnlyList<string> AnalyzerConfigs { get; set; } = [];
+
         public IReadOnlyList<string> References { get; set; } = [];
 
         // Entries line up with References; an empty list means an older dump.
@@ -1266,6 +1372,10 @@ internal static class OssAudit
         public int Line { get; init; }
 
         public string Method { get; init; } = string.Empty;
+
+        // The kind of a non-method entry; a method record has none.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Kind { get; init; }
 
         public bool Exact { get; init; }
 

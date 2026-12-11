@@ -27,36 +27,32 @@ internal static partial class CSharpOperationSemantics
                 creation.Initializer.ElementValues.All(IsConstantArrayElement));
     }
 
-    // A direct scalar local read cannot mutate state or fault. Keep this
-    // separate from atomic constant initializers: its value must be stored
-    // after allocation, at the point where C# evaluates that element.
-    internal static bool IsSupportedLocalArrayInitializer(IArrayCreationOperation creation, IMethodSymbol owner)
+    // An initializer of a bool, integer or enum array whose elements are not
+    // all constants: C# allocates the array, then evaluates and stores each
+    // element in order. No element is a reference, so a store cannot let an
+    // object escape into the array.
+    internal static bool IsSupportedElementwiseArrayInitializer(IArrayCreationOperation creation)
     {
-        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
-        if (creation.Type is not IArrayTypeSymbol { IsSZArray: true } array ||
-            creation.DimensionSizes.Length != 1 || creation.Initializer is not { } initializer ||
-            !IsScalar(array.ElementType) || !IsReferenceDomain(creation.Type) ||
-            creation.DimensionSizes[0].Type?.SpecialType != SpecialType.System_Int32 ||
-            creation.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: int length } ||
-            length != initializer.ElementValues.Length)
-        { return false; }
-        var hasLocal = false;
-        foreach (var element in initializer.ElementValues)
-        {
-            if (SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType))
-            {
-                if (IsConstantArrayElement(element))
-                { continue; }
-                if (element is ILocalReferenceOperation { Local.RefKind: RefKind.None } local &&
-                    SymbolEqualityComparer.Default.Equals(local.Local.ContainingSymbol, owner))
-                {
-                    hasLocal = true;
-                    continue;
-                }
-            }
-            return false;
-        }
-        return hasLocal;
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is { Type: IArrayTypeSymbol array, DimensionSizes.Length: 1, Initializer: { } initializer } &&
+            creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
+            creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
+            length == initializer.ElementValues.Length && IsElementwiseArray(array, initializer.ElementValues);
+    }
+
+    // The same for a collection expression without spreads, such as `[a, b]`.
+    internal static bool IsSupportedElementwiseArrayCollection(ICollectionExpressionOperation collection)
+    {
+        collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
+        return collection.Type is IArrayTypeSymbol array && collection.ConstructMethod == null &&
+            !collection.Elements.IsEmpty && IsElementwiseArray(array, collection.Elements);
+    }
+
+    private static bool IsElementwiseArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
+    {
+        return array.IsSZArray && IsScalar(array.ElementType) && IsReferenceDomain(array) &&
+            elements.All(element => element is not ISpreadOperation &&
+                SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
     }
 
     // An empty collection expression `[]` whose target is a class with a

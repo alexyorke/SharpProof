@@ -104,8 +104,9 @@ internal static class BlockerCensus
     }
 
     // Every non-method callable of a compilation, with the labels its own body
-    // lowers to. A non-method callable is a constructor, accessor, operator,
-    // conversion, destructor, local function, lambda or anonymous method.
+    // lowers to. A non-method callable is a constructor, accessor,
+    // expression-bodied property or indexer, operator, conversion, destructor,
+    // local function, lambda or anonymous method.
     internal static ImmutableArray<(string Kind, ImmutableArray<string> Labels)> NonMethodEntries(
         CSharpCompilation compilation, CancellationToken cancellationToken)
     {
@@ -134,6 +135,8 @@ internal static class BlockerCensus
             OperatorDeclarationSyntax => "operator",
             ConversionOperatorDeclarationSyntax => "conversion",
             AccessorDeclarationSyntax => "accessor",
+            ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax } => "expression property",
+            ArrowExpressionClauseSyntax { Parent: IndexerDeclarationSyntax } => "expression indexer",
             LocalFunctionStatementSyntax => "local function",
             LambdaExpressionSyntax => "lambda",
             AnonymousMethodExpressionSyntax => "anonymous method",
@@ -229,8 +232,10 @@ internal static class BlockerCensus
 
     // The distinct constructs one callable abstains on, or the single marker
     // for a body that lowers exactly. A callable is a method, constructor,
-    // accessor, operator, conversion or local function; any other declaration
-    // is UnsupportedCallable.
+    // accessor, expression-bodied property or indexer, operator, conversion,
+    // local function or anonymous function; any other declaration is
+    // UnsupportedCallable. An anonymous function is lowered as the analyzer
+    // lowers it for its effect claims; the worker does not verify one.
     internal static ImmutableArray<string> Blockers(
         CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken)
     {
@@ -245,12 +250,17 @@ internal static class BlockerCensus
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
-        if (!TotalSourceCallSession.IsBodyDeclaration(declaration))
+        var anonymous = declaration is AnonymousFunctionExpressionSyntax;
+        if (!anonymous && !TotalSourceCallSession.IsBodyDeclaration(declaration))
         {
             return (["UnsupportedCallable"], []);
         }
         var model = CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
-        if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method)
+        if (anonymous && TotalSourceCallSession.IsInExpressionTree(declaration, model, cancellationToken))
+        {
+            return (["UnsupportedCallable: expression tree"], []);
+        }
+        if (TotalSourceCallSession.BodySymbol(declaration, model, cancellationToken) is not { } method)
         {
             return (["UnsupportedCallable"], []);
         }
@@ -263,25 +273,57 @@ internal static class BlockerCensus
         var approximated = new List<IOperation>();
         var context = new TotalLoweringContext(new IrFactory(), method, tree => paths[tree])
         {
-            AdmitsAsync = true,
-            AdmitsOutParameters = true,
-            AdmitsReferenceParameters = true,
+            // The worker admits these; the analyzer, which alone lowers an
+            // anonymous function, does not.
+            AdmitsAsync = !anonymous,
+            AdmitsOutParameters = !anonymous,
+            AdmitsReferenceParameters = !anonymous,
+            AdmitsAnonymousFunction = anonymous,
             ApproximationObserver = approximated.Add
         };
-        context.ModelReceiver();
-        var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context, cancellationToken: cancellationToken);
-        if (!binding.IsSuccess)
+        if (!anonymous)
         {
-            return (["ContractBinding: " + binding.Failure +
-                (binding.Failure == ContractBindingFailure.UnsupportedTarget && !context.HasScalarSignature ? ": " + SignatureBlocker(method, context) : "")], []);
+            context.ModelReceiver();
         }
-        var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, cancellationToken);
-        var lowering = graph == null
-            ? null
-            : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: false);
+        // An auto-property accessor has no body to carry contract clauses; the
+        // product lowers it as a read or write of the property's storage.
+        var autoAccessor = TotalBodyLowering.AutoAccessor(declaration);
+        if (autoAccessor == null)
+        {
+            var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context, cancellationToken: cancellationToken);
+            if (!binding.IsSuccess)
+            {
+                // An extern, static abstract or unimplemented partial method
+                // has an admitted signature but nothing to lower.
+                return (["ContractBinding: " + binding.Failure +
+                    (binding.Failure != ContractBindingFailure.UnsupportedTarget ? ""
+                        : !context.HasScalarSignature ? ": " + SignatureBlocker(method, context)
+                        : HasOnlyBodylessDeclarations(method) ? ": declaration has no body" : "")], []);
+            }
+            if (anonymous && !binding.Clauses.IsEmpty)
+            {
+                return (["UnsupportedCallable: contract on an anonymous function"], []);
+            }
+        }
+        FrontendProgramLoweringResult? lowering;
+        if (autoAccessor != null)
+        {
+            lowering = RoslynProgramLowering.LowerAutoAccessor(context, autoAccessor);
+        }
+        else
+        {
+            var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, cancellationToken);
+            lowering = graph == null
+                ? null
+                : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: false);
+        }
         if (lowering == null)
         {
-            return (["UnsupportedCallable"], []);
+            // An abstract or interface accessor, or one whose value type is
+            // refused, is named as a method with that signature would be.
+            return autoAccessor != null && (!context.HasScalarSignature || method.IsAbstract)
+                ? (["ContractBinding: UnsupportedTarget: " + SignatureBlocker(method, context)], [])
+                : ([RefusedBody(declaration, method, cancellationToken)], []);
         }
         if (lowering.IsExact)
         {
@@ -309,11 +351,62 @@ internal static class BlockerCensus
             : (blockers, [.. described.Where(static item => item.Site != null).Select(static item => item.Site!)]);
     }
 
+    // Why a body that does not run exactly as written has no graph.
+    private static string RefusedBody(SyntaxNode declaration, IMethodSymbol method, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(method);
+        return declaration switch
+        {
+            AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax => "UnsupportedCallable: captures state or nests a function",
+            ConstructorDeclarationSyntax constructor => "UnsupportedCallable: " + ConstructorBlocker(constructor, method, cancellationToken),
+            _ => "UnsupportedCallable",
+        };
+    }
+
+    // The first condition of a plain constructor that this one fails; see
+    // CSharpOperationSemantics.IsPlainConstructor.
+    private static string ConstructorBlocker(ConstructorDeclarationSyntax declaration, IMethodSymbol constructor,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(constructor);
+        var type = constructor.ContainingType;
+        if (constructor.IsStatic)
+        {
+            return "static constructor";
+        }
+        if (type.IsRecord)
+        {
+            return "constructor of a record";
+        }
+        if (type.TypeKind == TypeKind.Struct && !CSharpOperationSemantics.IsModeledStruct(type))
+        {
+            return "constructor of an unmodeled struct";
+        }
+        if (type.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(cancellationToken) is TypeDeclarationSyntax { ParameterList: not null }))
+        {
+            return "constructor beside a primary constructor";
+        }
+        if (type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object)
+        {
+            return "constructor of a derived class";
+        }
+        return declaration.Initializer?.ThisOrBaseKeyword.IsKind(SyntaxKind.ThisKeyword) == true
+            ? "constructor that calls this(...)"
+            : "constructor of a type with member initializers";
+    }
+
     // The first signature feature the lowering context does not admit.
     private static string SignatureBlocker(IMethodSymbol method, TotalLoweringContext context)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(context);
+        // The analyzer lowers no async anonymous function.
+        if (method.IsAsync && method.MethodKind == MethodKind.AnonymousFunction)
+        {
+            return "async anonymous function";
+        }
         // An admitted async method fails only on what follows.
         if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method))
         {
@@ -361,16 +454,21 @@ internal static class BlockerCensus
         return HasOnlyBodylessDeclarations(method) ? "declaration has no body" : "callable shape";
     }
 
-    // True when every syntax declaration of the method is a method declaration with no body.
+    // True when every syntax declaration of the method is a method or accessor with no body.
     private static bool HasOnlyBodylessDeclarations(IMethodSymbol method)
     {
         ArgumentNullException.ThrowIfNull(method);
         var declarations = method.DeclaringSyntaxReferences
             .Select(static reference => reference.GetSyntax())
-            .OfType<MethodDeclarationSyntax>()
+            .Where(static declaration => declaration is MethodDeclarationSyntax or AccessorDeclarationSyntax)
             .ToArray();
         return declarations.Length > 0 &&
-            declarations.All(static declaration => declaration.Body == null && declaration.ExpressionBody == null);
+            declarations.All(static declaration => declaration switch
+            {
+                MethodDeclarationSyntax { Body: null, ExpressionBody: null } => true,
+                AccessorDeclarationSyntax { Body: null, ExpressionBody: null } => true,
+                _ => false,
+            });
     }
 
     // A callee type whose initializer, or an enclosing type's, has an
