@@ -450,9 +450,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             SpendRegion();
             var lowered = _expressions.LowerBodyValue(initializer, current, depth + 1);
-            if (!lowered.Classification.IsExact ||
-                !_expressions.StoreInitializer(field, receiver, initializer, lowered.Value, lowered.Continuation, fresh: fresh))
-            { throw new RegionIncompleteException(); }
+            if (!lowered.Classification.IsExact)
+            { throw new RegionIncompleteException(detail: "field initializer " + lowered.Classification.Abstention); }
+            if (!_expressions.StoreInitializer(field, receiver, initializer, lowered.Value, lowered.Continuation, fresh: fresh))
+            { throw new RegionIncompleteException(detail: "field initializer store"); }
             current = lowered.Continuation;
         }
         return current;
@@ -1363,7 +1364,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             LowerCore(graph, createFrame);
             if (_abstentions.Count != 0)
-            { throw new RegionIncompleteException(); }
+            { throw new RegionIncompleteException(detail: "callee frame abstained"); }
         }
         finally
         { _calls.Leave(_context.Target); }

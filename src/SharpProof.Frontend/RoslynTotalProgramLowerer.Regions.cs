@@ -3,12 +3,20 @@ namespace SharpProof.Frontend;
 internal sealed partial class RoslynTotalProgramLowerer
 {
     internal const int MaximumRegionSteps = 4096;
+    // The description of the operation an incomplete lowering abstains at, followed by where it gave up.
+    internal const string IncompleteSitePrefix = "candidate:cfg:";
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032", Justification = "Private bounded lowering control flow.")]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1064", Justification = "Private bounded lowering control flow never escapes the lowering session.")]
-    internal sealed class RegionIncompleteException(FrontendAbstention reason = FrontendAbstention.UnsupportedControlFlow)
+    internal sealed class RegionIncompleteException(
+        FrontendAbstention reason = FrontendAbstention.UnsupportedControlFlow,
+        string? detail = null,
+        [System.Runtime.CompilerServices.CallerMemberName] string member = "")
         : Exception
     {
         internal FrontendAbstention Reason { get; } = reason;
+        // Where the lowering gave up, so a census can tell the throw sites apart: what the site says, else the member that threw.
+        // A line number would tell sites in one member apart, but it would also change a golden with every edit above it.
+        internal string Site { get; } = detail ?? ArgumentNullGuard.NotNull(member, nameof(member));
     }
     private readonly struct RegionExceptionToken(IrExceptionKind kind, OperationId site, int ordinal)
     {
@@ -61,10 +69,17 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime or
                     ControlFlowRegionKind.Try or ControlFlowRegionKind.TryAndCatch or ControlFlowRegionKind.Catch or
                     ControlFlowRegionKind.TryAndFinally or ControlFlowRegionKind.Finally or
-                    ControlFlowRegionKind.FilterAndHandler or ControlFlowRegionKind.Filter) ||
-                region.Locals.Any(local => (local.IsImplicitlyDeclared || string.IsNullOrEmpty(local.Name)) && !IsSynchronizationLocal(graph, local) ||
-                    local.RefKind != RefKind.None || !CSharpOperationSemantics.IsValueDomain(local.Type)))
-            { throw new RegionIncompleteException(); }
+                    ControlFlowRegionKind.FilterAndHandler or ControlFlowRegionKind.Filter))
+            { throw new RegionIncompleteException(detail: "region kind " + region.Kind); }
+            foreach (var local in region.Locals)
+            {
+                if ((local.IsImplicitlyDeclared || string.IsNullOrEmpty(local.Name)) && !IsSynchronizationLocal(graph, local))
+                { throw new RegionIncompleteException(detail: "compiler local"); }
+                if (local.RefKind != RefKind.None)
+                { throw new RegionIncompleteException(detail: "ref local"); }
+                if (!CSharpOperationSemantics.IsValueDomain(local.Type))
+                { throw new RegionIncompleteException(detail: "local of " + CompilerIdentityBridge.CreateSymbolDisplay(local.Type.OriginalDefinition)); }
+            }
             if (region.Kind == ControlFlowRegionKind.Catch)
             {
                 if (graph.OriginalOperation.SemanticModel?.Compilation is not { } compilation ||
@@ -244,10 +259,12 @@ internal sealed partial class RoslynTotalProgramLowerer
     }
 
     private FrontendProgramLoweringResult IncompleteRegion(OperationId structural,
-        FrontendAbstention reason = FrontendAbstention.UnsupportedControlFlow)
+        FrontendAbstention reason = FrontendAbstention.UnsupportedControlFlow, string? site = null)
     {
         // Partial construction can leave unfinished dispatch blocks.
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
+        if (site != null)
+        { structural = _context.Factory.CreateOperation(IncompleteSitePrefix + site); }
         var closed = new IrProgramBuilder(_context.Factory);
         var start = closed.CreateBlock("incomplete:candidate");
         closed.SetEntry(start);
