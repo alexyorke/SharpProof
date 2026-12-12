@@ -22,5 +22,10 @@ internal enum CalleeExtension
     // with an alignment or a format clause.
     Interpolation = 8,
 
-    All = CaughtException | PrimaryParameter | Lock | Interpolation
+    // A type whose initializer holds only framework values that store their
+    // arguments (TimeSpan.FromSeconds of a constant, a new AsyncLocal, Lazy,
+    // SemaphoreSlim, UTF8Encoding), so that a call into the type is expanded.
+    FrameworkInitializer = 16,
+
+    All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer
 }

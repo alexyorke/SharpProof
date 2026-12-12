@@ -148,6 +148,52 @@ internal sealed class TypeInitializerAdmissionTests
             Is.EqualTo(expected));
     }
 
+    // A callee of a type whose initializer holds only framework values is expanded where it used to be an
+    // unknown call, and the expansions can leave a later call without the work it needs. The session records
+    // that it bound them, and refuses them when the lowering is repeated, so the body is as it was before
+    // they were admitted.
+    [TestCase("System.TimeSpan Wait = System.TimeSpan.FromSeconds(30);")]
+    [TestCase("System.Threading.AsyncLocal<int> Current = new();")]
+    [TestCase("System.Lazy<int> Size = new(() => 4);")]
+    [TestCase("System.Threading.SemaphoreSlim Gate = new(1, 2);")]
+    public void AnAdmittedTypeIsBoundOrRefusedAsAnExtension(string field)
+    {
+        var members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { private static readonly " + field +
+            " public int A(int n) { return n; } }";
+        using var subject = TypedProgramSubject.Create(members);
+        var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
+        var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
+        Assert.That(box, Is.Not.Null);
+        var admitting = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var refusing = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
+            refuseCalleeExtensions: CalleeExtension.FrameworkInitializer);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(admitting.HasNoTypeInitialization(box!), Is.True);
+            Assert.That(admitting.BoundExtensions, Is.EqualTo(CalleeExtension.FrameworkInitializer));
+            Assert.That(refusing.HasNoTypeInitialization(box!), Is.False);
+            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
+        }
+    }
+
+    // A type whose initializer was already admitted is not an extension: refusing them changes nothing.
+    [Test]
+    public void AnInitializerAdmittedBeforeIsNotAnExtension()
+    {
+        const string members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { private static readonly int[] Table = new int[2]; " +
+            "public int A(int n) { return n; } }";
+        using var subject = TypedProgramSubject.Create(members);
+        var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
+        var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
+        var refusing = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
+            refuseCalleeExtensions: CalleeExtension.All);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(refusing.HasNoTypeInitialization(box!), Is.True);
+            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
+        }
+    }
+
     [Test]
     public void AFrameworkObjectOfATypeParameterStaysEffectful()
     {

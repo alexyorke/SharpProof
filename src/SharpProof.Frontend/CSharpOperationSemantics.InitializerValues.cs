@@ -96,11 +96,19 @@ internal static partial class CSharpOperationSemantics
                     method.OriginalDefinition.GetDocumentationCommentId() == SearchValuesCreate &&
                     invocation.Arguments[0].ArgumentKind == ArgumentKind.Explicit && IsConstantSpan(invocation.Arguments[0].Value, compilation):
                 return InitializationEffect.FreshValues;
-            case IInvocationOperation { Instance: null } timeSpan when IsConstantTimeSpan(timeSpan, compilation):
-                return InitializationEffect.FreshValues;
             default:
                 return null;
         }
+    }
+
+    // The framework values that only store their arguments, whose admission a
+    // call into a type that holds them can leave to a retry: a constant
+    // TimeSpan. The objects they construct are IsFrameworkValueCreation.
+    internal static InitializationEffect? ExtendedFrameworkValue(IOperation value)
+    {
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
+        return value is IInvocationOperation { Instance: null } timeSpan && IsConstantTimeSpan(timeSpan, value.SemanticModel?.Compilation)
+            ? InitializationEffect.FreshValues : null;
     }
 
     // `TimeSpan.FromSeconds(30)`: a constant of modest size, and no other
