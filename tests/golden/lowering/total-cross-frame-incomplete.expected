@@ -4,5 +4,5 @@ parameter: 0 entry=v0:int[width=32,signed=True] current=v1:int[width=32,signed=T
 result: v3:int[width=32,signed=True]
 variable: v1:int[width=32,signed=True] source=x
 block: b0 incomplete:candidate
-  i0 op0 Return void source=none
-diagnostic: op0 UnsupportedControlFlow candidate:cfg
+  i0 op11 Return void source=none
+diagnostic: op11 UnsupportedControlFlow candidate:cfg:callee frame abstained
