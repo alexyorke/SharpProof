@@ -2,6 +2,8 @@
 
 The audit runs SharpProof's advisory lowering over the product code of the pinned open-source corpus in [tests/oss-corpus](../tests/oss-corpus/README.md). It reports what the analyzer cannot account for, so the next analyzer work can be ranked by evidence. It publishes no verdict. An `exact` method is one the lowering covers completely; it is not a proof that the method meets any contract.
 
+The current completion and the ranked list of what remains are on the [audit status](audit-status.md) page, which is generated from the latest audit.
+
 **Status:** the latest run covered all 100 repositories on 2026-12-11; see the [100-repository measurement](#100-repository-measurement). The detailed sections describe the seventh-pass baseline, rerun on 2026-11-30, after the Phase 1 and Phase 2 fixes. All 50 repositories were classified in one gate run: 2,572 project entries and 468,975 methods, of which 216,649 (46.2%) lower exactly. Compile errors are 729, down from 969 in the sixth pass and 16,805 in the third. Analyzer exceptions are 0. This baseline included the pre-existing uncommitted conditional-attribute experiment; it did not include the follow-up fixes described below. Counts explicitly marked as third-pass figures remain historical.
 
 ## Run it

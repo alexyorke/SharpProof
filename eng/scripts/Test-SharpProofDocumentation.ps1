@@ -60,3 +60,4 @@ foreach ($file in $files) {
     }
 }
 Write-Host "Documentation local links passed: $checked links."
+& (Join-Path $PSScriptRoot 'Update-OssAuditStatus.ps1') -Check -RepositoryRoot $RepositoryRoot
