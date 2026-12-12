@@ -40,24 +40,25 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     internal bool SourceInitializationAllocates { get; private set; }
     internal bool ConstructionLimitExceeded { get; private set; }
 
-    // A handler's exception variable binds in a callee's body only when the
-    // lowering is not a retry (RoslynProgramLowering.LowerCandidate). The root's
-    // own variables always bind; a callee whose variable does not bind runs as
-    // an unknown call, as it did before such variables were admitted.
-    internal bool CalleeCaughtExceptionsRefused { get; init; }
+    // A value the IR does not model (a handler's exception variable, a primary
+    // constructor's parameter) binds as an unconstrained one in a callee's body
+    // only when the lowering is not a retry (RoslynProgramLowering.LowerCandidate).
+    // The root's own reads always bind; a callee that has one that does not bind
+    // runs as an unknown call, as it did before such reads were admitted.
+    internal bool CalleeUnconstrainedReadsRefused { get; init; }
 
-    // Set once a callee's handler variable has bound, so a lowering that then
+    // Set once a callee's unconstrained read has bound, so a lowering that then
     // ran out of work knows that a retry without them may recover it.
-    internal bool CalleeCaughtExceptionBound { get; private set; }
+    internal bool CalleeUnconstrainedReadBound { get; private set; }
 
-    internal bool AdmitCaughtException(IMethodSymbol method)
+    internal bool AdmitUnconstrainedRead(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (SymbolEqualityComparer.Default.Equals(method, Root))
         { return true; }
-        if (CalleeCaughtExceptionsRefused)
+        if (CalleeUnconstrainedReadsRefused)
         { return false; }
-        CalleeCaughtExceptionBound = true;
+        CalleeUnconstrainedReadBound = true;
         return true;
     }
 
@@ -67,13 +68,13 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata = null,
     bool opaqueCalls = false, Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null,
     bool approximateElementReads = false, bool pinElementReads = false, bool captureResourceLoopEntries = false,
-    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, bool refuseCalleeCaughtExceptions = false)
+    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, bool refuseCalleeUnconstrainedReads = false)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         return new(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
             opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
-        { CalleeCaughtExceptionsRefused = refuseCalleeCaughtExceptions };
+        { CalleeUnconstrainedReadsRefused = refuseCalleeUnconstrainedReads };
     }
 
     // A contract-only frame for a nonvirtual callee in another assembly: its

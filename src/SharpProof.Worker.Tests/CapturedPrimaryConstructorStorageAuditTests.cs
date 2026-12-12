@@ -47,7 +47,7 @@ public sealed class CapturedPrimaryConstructorStorageAuditTests
             "23D73F425CC8F98F633863BFE5C1ABC43B9A5FBDFF2760A16663C33493FEECFD", "Reset", 2, WorkerClaimOutcome.Unknown),
         new("captured-read-control",
             "using SharpProof.Attributes; public sealed class Counter(int value) { [EnforcePure] public int Read() => value; }",
-            "15A49069EE0772CBE08B2ACE29EBCF4DC1A3C1A6AC11F1B44EA265D5A8C8422C", "Read", 1, WorkerClaimOutcome.Unknown),
+            "15A49069EE0772CBE08B2ACE29EBCF4DC1A3C1A6AC11F1B44EA265D5A8C8422C", "Read", 1, WorkerClaimOutcome.Proven),
         new("owned-method-parameter-control",
             "using SharpProof.Attributes; public sealed class Counter { [EnforcePure] public void Reset(int value) { value = 0; } }",
             "353F8BCC0CB4C2C4132CBF0163AF591B787DBE383315CB75D38539333EE1331D", "Reset", 1, WorkerClaimOutcome.Proven),
