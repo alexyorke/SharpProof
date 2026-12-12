@@ -6,6 +6,13 @@ namespace SharpProof.Frontend;
 // Entry points that lower one callable body under its TotalLoweringContext.
 internal static class RoslynProgramLowering
 {
+    private static readonly CalleeExtension[] s_retryStages =
+    [
+        CalleeExtension.Lock,
+        CalleeExtension.Lock | CalleeExtension.PrimaryParameter,
+        CalleeExtension.All
+    ];
+
     public static FrontendProgramLoweringResult LowerCandidate(ControlFlowGraph graph, TotalLoweringContext context)
     {
         context = RepositoryParameterGuard.NotNull(context, nameof(context));
@@ -97,27 +104,38 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         // Roslyn retains the original semantic-model operation, including nested CFGs.
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
-        var calls = Session(refuseCalleeUnconstrainedReads: false);
+        var calls = Session(CalleeExtension.None);
         var lowered = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
         // A callee that reads a value the IR does not model (a handler's
-        // variable, a primary constructor's parameter) is expanded where it used
-        // to be an unknown call, and that expansion can leave a later call
-        // without the work it needs. Lowering again with those reads refused in
-        // callees gives back what the body lowered to before, so no body loses
-        // exactness.
-        if (lowered.IsExact || !calls.ConstructionLimitExceeded || !calls.CalleeUnconstrainedReadBound)
+        // variable, a primary constructor's parameter) or locks through the
+        // reference assemblies is expanded where it used to be an unknown call,
+        // and that expansion can leave a later call without the work it needs.
+        // Lowering again with the newest of those refused in callees, and then
+        // with each older one, gives back what the body lowered to before the
+        // newest were admitted, so no body loses exactness.
+        if (lowered.IsExact || !(lowered.ConstructionLimitExceeded || calls.ConstructionLimitExceeded))
         { return lowered; }
-        var retried = new RoslynTotalProgramLowerer(context, cancellationToken, Session(refuseCalleeUnconstrainedReads: true))
-        { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
-        return retried.IsExact ? retried : lowered;
+        // A stage that refuses nothing the lowering bound changes nothing, and is
+        // skipped. The last refuses everything, so that a body that lowered
+        // exactly before any of them were admitted still does.
+        foreach (var refused in s_retryStages)
+        {
+            if ((refused & calls.BoundExtensions) == CalleeExtension.None)
+            { continue; }
+            var retried = new RoslynTotalProgramLowerer(context, cancellationToken, Session(refused))
+            { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
+            if (retried.IsExact)
+            { return retried; }
+        }
+        return lowered;
 
-        TotalSourceCallSession Session(bool refuseCalleeUnconstrainedReads)
+        TotalSourceCallSession Session(CalleeExtension refuseCalleeExtensions)
         {
             return TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
                 captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
-                refuseCalleeUnconstrainedReads: refuseCalleeUnconstrainedReads);
+                refuseCalleeExtensions: refuseCalleeExtensions);
         }
     }
 }
