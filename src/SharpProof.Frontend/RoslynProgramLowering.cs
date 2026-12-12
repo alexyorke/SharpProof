@@ -6,6 +6,8 @@ namespace SharpProof.Frontend;
 // Entry points that lower one callable body under its TotalLoweringContext.
 internal static class RoslynProgramLowering
 {
+    private const int EnlargedBudget = 8;
+
     private static readonly CalleeExtension[] s_retryStages =
     [
         CalleeExtension.FrameworkInitializer,
@@ -132,15 +134,22 @@ internal static class RoslynProgramLowering
             if (retried.IsExact)
             { return retried; }
         }
-        return lowered;
+        // A body that still ran out of work is lowered once more with a budget
+        // that many times as large, and the larger lowering is kept only if it
+        // is exact, so no body that lowered exactly before can lose that. The
+        // earlier measurements of a larger budget for every body lost exact
+        // bodies, because a callee that falls back keeps the work it spent.
+        var enlarged = new RoslynTotalProgramLowerer(context, cancellationToken, Session(CalleeExtension.None, EnlargedBudget))
+        { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
+        return enlarged.IsExact ? enlarged : lowered;
 
-        TotalSourceCallSession Session(CalleeExtension refuseCalleeExtensions)
+        TotalSourceCallSession Session(CalleeExtension refuseCalleeExtensions, int budgetScale = 1)
         {
             return TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
                 captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
-                refuseCalleeExtensions: refuseCalleeExtensions);
+                refuseCalleeExtensions: refuseCalleeExtensions, budgetScale: budgetScale);
         }
     }
 }
