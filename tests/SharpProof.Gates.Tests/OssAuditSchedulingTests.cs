@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using SharpProof.Gates.Audit;
+using SharpProof.Worker;
+
+namespace SharpProof.Gates.Test;
+
+// The audit schedules every project of every repository as its own unit of work, longest first, and
+// joins the parts in the order of the repositories and of each one's dumps. What a run reports must
+// not depend on how many workers it had or on which project finished first.
+[TestFixture]
+[NonParallelizable]
+public sealed class OssAuditSchedulingTests
+{
+    private const string ParallelismVariable = "SHARPPROOF_OSS_AUDIT_PARALLELISM";
+
+    private const string InputRootVariable = "SHARPPROOF_OSS_AUDIT_INPUT_ROOT";
+
+    private static readonly string[] ProjectsInOrder =
+    [
+        "One [net10.0]", "One [net8.0]", "Two [net10.0]", "Three [net10.0]", "Core [net10.0]", "Core [net9.0]", "Plugin [net10.0]",
+    ];
+
+    private static readonly int[] SkippedPerRepository = [1, 0];
+
+    [Test]
+    public async Task TheReportDoesNotDependOnTheNumberOfWorkers()
+    {
+        using var directory = new TempDirectory("oss-audit-scheduling-");
+        var root = Path.Combine(directory.FullName, "root");
+        var inputs = Path.Combine(directory.FullName, "inputs");
+        WriteManifest(root, "alpha", "beta");
+        WriteExtraction(inputs, "alpha", ("One", "net10.0"), ("One", "net8.0"), ("Two", "net10.0"), ("Skipped.Tests", "net10.0"), ("Three", "net10.0"));
+        WriteExtraction(inputs, "beta", ("Core", "net10.0"), ("Core", "net9.0"), ("Plugin", "net10.0"));
+
+        var serial = await RunAsync(root, inputs, workers: 1);
+        var parallel = await RunAsync(root, inputs, workers: 8);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(serial.Exit, Is.Zero, serial.Log);
+            Assert.That(parallel.Exit, Is.Zero, parallel.Log);
+            Assert.That(parallel.Methods, Is.EqualTo(serial.Methods), "methods.jsonl");
+            Assert.That(parallel.Others, Is.EqualTo(serial.Others), "non-methods.jsonl");
+            Assert.That(parallel.Summary, Is.EqualTo(serial.Summary), "summary.json");
+        }
+
+        // Every project is in the report, repositories in order and each one's projects in the order of their dumps.
+        var projects = serial.Methods.Select(static line => (string)JsonNode.Parse(line)!["Project"]!).Distinct().ToArray();
+        Assert.That(projects, Is.EqualTo(ProjectsInOrder));
+        Assert.That(JsonNode.Parse(serial.Summary)!["Repositories"]!.AsArray().Select(static repository => (int)repository!["SkippedNonProduct"]!).ToArray(),
+            Is.EqualTo(SkippedPerRepository));
+    }
+
+    [Test]
+    public async Task AFailingProjectFailsTheRunWithItsOwnException()
+    {
+        using var directory = new TempDirectory("oss-audit-scheduling-failure-");
+        var root = Path.Combine(directory.FullName, "root");
+        var inputs = Path.Combine(directory.FullName, "inputs");
+        WriteManifest(root, "alpha");
+        WriteExtraction(inputs, "alpha", ("One", "net10.0"), ("Two", "net10.0"));
+        await File.WriteAllTextAsync(Path.Combine(inputs, "alpha", "projects", "01-Two-net10.0.txt"), "no key and no list\n",
+            TestContext.CurrentContext.CancellationToken);
+
+        Func<Task> run = async () => _ = await RunAsync(root, inputs, workers: 4);
+        _ = Assert.ThrowsAsync<InvalidDataException>(run);
+    }
+
+    private static async Task<AuditRun> RunAsync(string root, string inputs, int workers)
+    {
+        var previousWorkers = Environment.GetEnvironmentVariable(ParallelismVariable);
+        var previousInputs = Environment.GetEnvironmentVariable(InputRootVariable);
+        using var output = new StringWriter();
+        try
+        {
+            Environment.SetEnvironmentVariable(ParallelismVariable, workers.ToString(CultureInfo.InvariantCulture));
+            Environment.SetEnvironmentVariable(InputRootVariable, inputs);
+            var exit = await OssAudit.RunAsync(root, [], new RepositoryLogger(output, output), TestContext.CurrentContext.CancellationToken);
+            var report = Path.Combine(root, "artifacts", "oss-audit-report");
+            var summary = await File.ReadAllTextAsync(Path.Combine(report, "summary.json"), TestContext.CurrentContext.CancellationToken);
+            return new AuditRun(exit, output.ToString(), Lines(Path.Combine(report, "methods.jsonl")), Lines(Path.Combine(report, "non-methods.jsonl")),
+                Strip(JsonNode.Parse(summary)!).ToJsonString());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(ParallelismVariable, previousWorkers);
+            Environment.SetEnvironmentVariable(InputRootVariable, previousInputs);
+        }
+    }
+
+    // The times differ between runs; everything else must not.
+    private static List<string> Lines(string path)
+    {
+        return [.. File.ReadLines(path).Select(static line => Strip(JsonNode.Parse(line)!).ToJsonString())];
+    }
+
+    private static JsonNode Strip(JsonNode node)
+    {
+        switch (node)
+        {
+            case JsonObject value:
+                foreach (var name in value.Select(static pair => pair.Key).Where(static key => key.EndsWith("Ms", StringComparison.Ordinal) ||
+                    key is "Milliseconds" or "SlowestMethod").ToArray())
+                {
+                    _ = value.Remove(name);
+                }
+
+                foreach (var pair in value.ToArray())
+                {
+                    if (pair.Value is { } child)
+                    {
+                        _ = Strip(child);
+                    }
+                }
+
+                break;
+            case JsonArray array:
+                foreach (var child in array.OfType<JsonNode>())
+                {
+                    _ = Strip(child);
+                }
+
+                break;
+            default:
+                break;
+        }
+
+        return node;
+    }
+
+    private static void WriteManifest(string root, params string[] ids)
+    {
+        var directory = Path.Combine(root, "tests", "oss-corpus");
+        _ = Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "sources.json"),
+            "{ \"sources\": [" + string.Join(",", ids.Select(static id => "{ \"id\": \"" + id + "\" }")) + "] }");
+    }
+
+    // Each project compiles its own file, so the repositories differ in what they report.
+    private static void WriteExtraction(string inputs, string id, params (string Name, string Framework)[] projects)
+    {
+        var repository = Path.Combine(inputs, id);
+        var dumps = Path.Combine(repository, "projects");
+        _ = Directory.CreateDirectory(dumps);
+        File.WriteAllText(Path.Combine(repository, "build-status.txt"), "build\t0\n");
+        const string corePath = "/refs/Core.dll";
+        WriteHashed(repository, "refs", corePath, File.ReadAllBytes(typeof(object).Assembly.Location));
+        for (var index = 0; index < projects.Length; index++)
+        {
+            var (name, framework) = projects[index];
+            var source = $"/work/src/{id}/{name}/{framework}/Code.cs";
+            var body = new StringBuilder(string.Create(CultureInfo.InvariantCulture, $"namespace N{index} {{ public static class C {{\n"));
+            for (var method = 0; method <= index; method++)
+            {
+                _ = body.Append(CultureInfo.InvariantCulture, $"public static int M{method}(int x) {{ return x + {method}; }}\n");
+            }
+
+            _ = body.Append("public static int Loop(int x) { var total = 0; for (var i = 0; i < x; i++) { total += i; } return total; } } }\n");
+            WriteHashed(repository, "files", source, Encoding.UTF8.GetBytes(body.ToString()));
+            File.WriteAllText(Path.Combine(dumps, $"{index:D2}-{name}-{framework}.txt"),
+                $"PROJECT=/work/src/{id}/{name}/{name}.csproj\nTFM={framework}\nASSEMBLY={name}\nLANG=default\nCOMPILE={source}\nREF={corePath}\n");
+        }
+    }
+
+    private static void WriteHashed(string repository, string folder, string logicalPath, byte[] bytes)
+    {
+        var target = Path.Combine(repository, folder);
+        _ = Directory.CreateDirectory(target);
+        File.WriteAllBytes(Path.Combine(target, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)))), bytes);
+    }
+
+    private sealed record AuditRun(int Exit, string Log, List<string> Methods, List<string> Others, string Summary);
+}
