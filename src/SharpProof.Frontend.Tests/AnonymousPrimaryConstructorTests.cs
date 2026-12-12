@@ -17,6 +17,7 @@ public sealed class AnonymousPrimaryConstructorTests
     [TestCase("public class C(int value) { public System.Func<System.Threading.Tasks.Task<int>> Target() => async () => { await System.Threading.Tasks.Task.Yield(); return value; }; }")]
     [TestCase("public class C(int value) { static void Bump(ref int x) { x++; } public System.Action Target() => () => Bump(ref value); }")]
     [TestCase("public struct Counter { public int Value; public void Bump() { Value++; } } public class C(Counter value) { public System.Action Target() => () => value.Bump(); }")]
+    [TestCase("public class C(int value) { public int Target() { System.Action action = () => value++; action(); return value; } }")]
     public void PrimaryConstructorStorageIsAReceiverCapture(string source)
     {
         var (compilation, model, method, creation) = Subject(source);
@@ -41,9 +42,8 @@ public sealed class AnonymousPrimaryConstructorTests
     }
 
     [TestCase("public class C(int value) { public System.Action Target() { int local = 0; return () => { value++; local++; }; } }")]
-    [TestCase("public class C(int value) { public int Target() { System.Action action = () => value++; action(); return value; } }")]
     [TestCase("public class C(object value) { public System.Func<object> Target(object local) => () => local ?? value; }")]
-    public void OwnedMutableCapturesAndDirectPrimaryParameterReadsRemainUnsupported(string source)
+    public void OwnedMutableCapturesAndAForeignCaptureOfAPrimaryParameterRemainUnsupported(string source)
     {
         var (compilation, model, method, _) = Subject(source);
         Assert.That(compilation.GetDiagnostics().Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);

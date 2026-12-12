@@ -353,6 +353,49 @@ public sealed class DocumentedValidationRuntimeTests
     }
 
     [Test]
+    public async Task OpenApiNullableDisagreeingWithANonNullClaimIsReported()
+    {
+        const string openApi = """
+            {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[
+              {"name":"name","in":"query","schema":{"type":"string","nullable":true}}]}}}}
+            """;
+        var diagnostics = await AnalyzeWithOpenApi(AspNetStubs + """
+
+            public static class Handlers {
+                /// <param name="name">The name, never null.</param>
+                public static object Find(string name) {
+                    return name;
+                }
+            }
+            public static class Program {
+                public static void Main() {
+                    object app = new object();
+                    app.MapGet("/items", Handlers.Find);
+                }
+            }
+            """, openApi,
+            DocumentedValidationSidecar.NonNull("name", "The name, never null.", "never null"));
+        AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule, OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[1],
+            "OpenAPI declares 'name' of GET /items nullable, but its XML documentation says it is non-null");
+    }
+
+    [Test]
+    public async Task AHandlerWithoutAnOpenApiDocumentIsNotCompared()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(AspNetStubs + """
+
+            public static class Program {
+                public static void Main() {
+                    object app = new object();
+                    app.MapGet("/items/{id}", (int id) => id);
+                }
+            }
+            """, [OpenApiRule], "strict");
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
     public async Task AMalformedOpenApiDocumentIsNotCompared()
     {
         var diagnostics = await AnalyzeWithOpenApi(AspNetStubs + """
