@@ -499,6 +499,128 @@ public sealed class DocumentedValidationRouteTests
             """;
     }
 
+    private const string FluentStubs = """
+
+        namespace Microsoft.AspNetCore.Builder
+        {
+            public static class RouteGroupExtensions
+            {
+                public static object WithTags(this object group, string tag) => group;
+                public static object MapGroup(this object app) => app;
+            }
+        }
+        """;
+
+    private const string WebJobsStubs = """
+
+        namespace Microsoft.Azure.WebJobs.Extensions.Http
+        {
+            public enum AuthorizationLevel { Anonymous, Function }
+            [System.AttributeUsage(System.AttributeTargets.Parameter)]
+            public sealed class HttpTriggerAttribute : System.Attribute
+            {
+                public HttpTriggerAttribute(AuthorizationLevel authLevel, string method) { }
+                public string Route { get; set; }
+            }
+        }
+        """;
+
+    [Test]
+    public async Task AFluentCallOnAGroupKeepsItsPrefix()
+    {
+        var diagnostics = await Analyze(
+            Stubs + FluentStubs + Program("object group = app.MapGroup(\"api\").WithTags(\"items\");\n            group.MapGet(\"/items/{id}\", Handlers.Act);"),
+            "get",
+            "/api/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{id},");
+    }
+
+    [Test]
+    public async Task AGroupNestedInAGroupBuiltAtRunTimeIsNotRecognized()
+    {
+        await AssertSilent(
+            "string prefix = \"api\";\n            object group = app.MapGroup(prefix).MapGroup(\"v1\");\n            group.MapGet(\"/items/{id}\", Handlers.Act);",
+            "get",
+            "/api/v1/items/{id}");
+    }
+
+    [Test]
+    public async Task AGroupChainBeyondTheDepthLimitIsNotRecognized()
+    {
+        var chain = string.Concat(Enumerable.Repeat(".WithTags(\"t\")", 20));
+        var diagnostics = await Analyze(
+            Stubs + FluentStubs + Program("object group = app.MapGroup(\"api\")" + chain + ";\n            group.MapGet(\"/items/{id}\", Handlers.Act);"),
+            "get",
+            "/api/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task ARegistrationThroughAConditionalAccessHasNoPrefix()
+    {
+        await AssertRoute("app?.MapGet(\"/items/{id}\", Handlers.Act);", "get", "/items/{id}", "GET /items/{id}");
+    }
+
+    [Test]
+    public async Task ARegistrationOnACallResultIsNotRecognized()
+    {
+        await AssertSilent(
+            "object Make() { return app; }\n            Make().MapGet(\"/items/{id}\", Handlers.Act);",
+            "get",
+            "/items/{id}");
+    }
+
+    [Test]
+    public async Task ARegistrationOnAParameterHasNoPrefix()
+    {
+        await AssertRoute(
+            "void Register(object builder) { builder.MapGet(\"/items/{id}\", Handlers.Act); }\n            Register(app);",
+            "get",
+            "/items/{id}",
+            "GET /items/{id}");
+    }
+
+    [Test]
+    public async Task ARegistrationOnAParameterGroupHasTheGroupsPrefix()
+    {
+        await AssertRoute(
+            "object group = app.MapGroup(\"api\");\n            void Register(object builder) { builder.MapGet(\"/items/{id}\", Handlers.Act); }\n            Register(group);",
+            "get",
+            "/items/{id}",
+            "GET /items/{id}");
+    }
+
+    [Test]
+    public async Task AGroupWithoutAPrefixIsNotRecognized()
+    {
+        var diagnostics = await Analyze(
+            Stubs + FluentStubs + Program("object group = app.MapGroup();\n            group.MapGet(\"/items/{id}\", Handlers.Act);"),
+            "get",
+            "/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task AHttpTriggerWithOneMethodStringIsAnEntry()
+    {
+        var source = WebJobsStubs + """
+
+            public static class Functions {
+                /// <param name="id">Item number.</param>
+                public static object GetItem(
+                    [Microsoft.Azure.WebJobs.Extensions.Http.HttpTrigger(Microsoft.Azure.WebJobs.Extensions.Http.AuthorizationLevel.Anonymous, "get", Route = "items/{id}")] object request,
+                    int id) {
+                    if (id < 1 || id > 90) throw new System.ArgumentOutOfRangeException(nameof(id));
+                    return id;
+                }
+            }
+            """;
+        var diagnostics = await Analyze(source, "get", "/api/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{id},");
+    }
+
     private static async Task AssertRoute(string registration, string verb, string route, string expected)
     {
         var diagnostics = await Analyze(Stubs + Program(registration), verb, route);
