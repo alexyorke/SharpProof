@@ -47,7 +47,7 @@ When an interpolated string's hole of a struct, a type parameter or a nullable, 
 
 ### Reviewed classification for the enlarged work budget
 
-A body that ran out of work is now lowered once more with eight times the budget (`docs/analysis-limits.md`, "Fixed construction bounds"). Six corpus methods that abstained with SP0047 `Advisory:Lowering:UnsupportedControlFlow` because their callee expansions used up the budget now lower completely: OSS0011, OSS0058 and OSS0129 in aalhour-c-sharp-algorithms, and OSS0472, OSS0478 and OSS0494 in Humanizer's number-to-words converters. None is proved: each stays Unknown, with SP0002 in place of SP0047. No verdict and no support label changed. The SP0002 ceiling rose by six (263 to 269) and the SP0047 ceiling fell by six (135 to 129); the total-Unknown ceiling and the supported floors are unchanged.
+A body that ran out of work is now lowered once more with eight times the budget (`docs/analysis-limits.md`, "Fixed construction bounds"). Six corpus methods that abstained with SP0047 `Advisory:Lowering:UnsupportedControlFlow` because their callee expansions used up the budget now lower completely: OSS0011, OSS0058 and OSS0129 in the C# algorithms repository, and OSS0472, OSS0478 and OSS0494 in Humanizer's number-to-words converters. None is proved: each stays Unknown, with SP0002 in place of SP0047. No verdict and no support label changed. The SP0002 ceiling rose by six (263 to 269) and the SP0047 ceiling fell by six (135 to 129); the total-Unknown ceiling and the supported floors are unchanged.
 
 ### Reviewed classification for framework values in type initializers
 
