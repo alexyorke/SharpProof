@@ -25,8 +25,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? SourceCall { get; init; }
     // Whether a type's initializer can run with no effect a body can observe.
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
-    // Whether a handler's exception variable binds in the body being lowered.
-    internal Func<bool>? UnconstrainedReadAdmitted { get; init; }
+    // Whether a feature admitted since the audit's first gaps (a handler's
+    // exception variable, a primary constructor's parameter, a lock statement
+    // found through the reference assemblies) binds in the body being lowered.
+    internal Func<bool>? ExtensionAdmitted { get; init; }
+
+    private bool AdmitExtension()
+    {
+        return ExtensionAdmitted?.Invoke() != false;
+    }
 
     // A user-defined operator declared in source, called with its operands.
     internal Func<IOperation, IMethodSymbol, ImmutableArray<IOperation>, IrBlockId, int, TotalBodyValue?>? SourceOperator { get; init; }
@@ -391,7 +398,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return new(_factory.Variable(loaded), block, FrontendSubsetClassification.Exact);
         }
         if (depth < 256 && operation is IInvocationOperation synchronization &&
-            CSharpOperationSemantics.IsMonitorAttempt(synchronization))
+            CSharpOperationSemantics.IsMonitorAttempt(synchronization, AdmitExtension))
         {
             var receiver = LowerBodyValue(synchronization.Arguments[0].Value, block, depth + 1);
             if (receiver.Classification.IsExact)
@@ -737,7 +744,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     var right = LowerBodyValue(operands.Right, left.Continuation, depth + 1);
                     return ApplyBody(operation, [left, right]);
                 }
-            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class } caught when UnconstrainedReadAdmitted?.Invoke() != false:
+            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class } caught when AdmitExtension():
                 return CaughtException(caught, block);
             default:
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);

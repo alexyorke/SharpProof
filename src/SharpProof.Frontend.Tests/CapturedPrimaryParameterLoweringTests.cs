@@ -91,7 +91,7 @@ public sealed class CapturedPrimaryParameterLoweringTests
         var expanded = new RoslynTotalProgramLowerer(expanding.Context, TestContext.CurrentContext.CancellationToken, session).Lower(expanding.Graph);
         Assert.That(expanded.IsExact, Is.False);
         Assert.That(session.ConstructionLimitExceeded, Is.True);
-        Assert.That(session.CalleeUnconstrainedReadBound, Is.True);
+        Assert.That(session.CalleeExtensionBound, Is.True);
         using var retried = TypedProgramSubject.Create(members);
         Assert.That(retried.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
     }

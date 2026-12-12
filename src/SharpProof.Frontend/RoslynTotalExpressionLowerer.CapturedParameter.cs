@@ -18,7 +18,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var parameter = read.Parameter;
-        if (UnconstrainedReadAdmitted?.Invoke() == false || _context.ReadsParameter(parameter) || parameter.RefKind != RefKind.None || !IsValueUse(read) ||
+        if (!AdmitExtension() || _context.ReadsParameter(parameter) || parameter.RefKind != RefKind.None || !IsValueUse(read) ||
             parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Constructor, IsStatic: false } constructor ||
             constructor.ContainingType is not { TypeKind: TypeKind.Class } declaring ||
             constructor.DeclaringSyntaxReferences.Length != 1 || constructor.DeclaringSyntaxReferences[0].GetSyntax() is not TypeDeclarationSyntax ||

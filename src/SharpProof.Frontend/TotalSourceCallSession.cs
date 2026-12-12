@@ -40,25 +40,27 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     internal bool SourceInitializationAllocates { get; private set; }
     internal bool ConstructionLimitExceeded { get; private set; }
 
-    // A value the IR does not model (a handler's exception variable, a primary
-    // constructor's parameter) binds as an unconstrained one in a callee's body
-    // only when the lowering is not a retry (RoslynProgramLowering.LowerCandidate).
-    // The root's own reads always bind; a callee that has one that does not bind
-    // runs as an unknown call, as it did before such reads were admitted.
-    internal bool CalleeUnconstrainedReadsRefused { get; init; }
+    // What this lowering admits beyond what it admitted before the audit's first
+    // gaps were closed binds in a callee's body only when the lowering is not a
+    // retry (RoslynProgramLowering.LowerCandidate): a value the IR does not
+    // model (a handler's exception variable, a primary constructor's parameter),
+    // and a lock statement found through the reference assemblies. The root's
+    // own always bind; a callee that has one that does not bind runs as an
+    // unknown call, as it did before.
+    internal bool CalleeExtensionsRefused { get; init; }
 
-    // Set once a callee's unconstrained read has bound, so a lowering that then
+    // Set once such a feature has bound in a callee, so a lowering that then
     // ran out of work knows that a retry without them may recover it.
-    internal bool CalleeUnconstrainedReadBound { get; private set; }
+    internal bool CalleeExtensionBound { get; private set; }
 
-    internal bool AdmitUnconstrainedRead(IMethodSymbol method)
+    internal bool AdmitExtension(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (SymbolEqualityComparer.Default.Equals(method, Root))
         { return true; }
-        if (CalleeUnconstrainedReadsRefused)
+        if (CalleeExtensionsRefused)
         { return false; }
-        CalleeUnconstrainedReadBound = true;
+        CalleeExtensionBound = true;
         return true;
     }
 
@@ -68,13 +70,13 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata = null,
     bool opaqueCalls = false, Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null,
     bool approximateElementReads = false, bool pinElementReads = false, bool captureResourceLoopEntries = false,
-    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, bool refuseCalleeUnconstrainedReads = false)
+    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, bool refuseCalleeExtensions = false)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         return new(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
             opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
-        { CalleeUnconstrainedReadsRefused = refuseCalleeUnconstrainedReads };
+        { CalleeExtensionsRefused = refuseCalleeExtensions };
     }
 
     // A contract-only frame for a nonvirtual callee in another assembly: its

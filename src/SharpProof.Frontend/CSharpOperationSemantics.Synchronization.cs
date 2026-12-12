@@ -2,9 +2,27 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
-    internal static bool IsMonitorAttempt(IInvocationOperation invocation)
+    // Whether the call is Monitor.Enter or Exit on an object. A Monitor that is not in the assembly that
+    // defines object, as against reference assemblies, is one only if the caller admits that identity,
+    // which a retry without the lock statements of a callee does not.
+    internal static bool IsMonitorAttempt(IInvocationOperation invocation, Func<bool> admitFrameworkIdentity)
     {
         ArgumentNullGuard.NotNull(invocation, nameof(invocation));
+        ArgumentNullGuard.NotNull(admitFrameworkIdentity, nameof(admitFrameworkIdentity));
+        return IsMonitorShape(invocation) &&
+            (SharesAssemblyWithObject(invocation) ||
+                IsFrameworkMonitorAssembly(invocation.TargetMethod.ContainingType.ContainingAssembly.Identity) && admitFrameworkIdentity());
+    }
+
+    private static bool SharesAssemblyWithObject(IInvocationOperation invocation)
+    {
+        var method = invocation.TargetMethod;
+        return SymbolEqualityComparer.Default.Equals(method.ContainingType.ContainingAssembly, method.Parameters[0].Type.ContainingAssembly);
+    }
+
+    // Everything about the call but where Monitor comes from.
+    private static bool IsMonitorShape(IInvocationOperation invocation)
+    {
         var method = invocation.TargetMethod;
         var owner = method.ContainingType;
         return method.IsStatic && method.ReturnsVoid && method.Name is "Enter" or "Exit" &&
@@ -12,8 +30,6 @@ internal static partial class CSharpOperationSemantics
             owner.ContainingNamespace is { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
             owner.DeclaringSyntaxReferences.Length == 0 &&
             method.Parameters.Length >= 1 && method.Parameters[0].Type.SpecialType == SpecialType.System_Object &&
-            (SymbolEqualityComparer.Default.Equals(owner.ContainingAssembly, method.Parameters[0].Type.ContainingAssembly) ||
-                IsFrameworkMonitorAssembly(owner.ContainingAssembly.Identity)) &&
             (method.Parameters.Length == 1 && invocation.Arguments.Length == 1 ||
                 invocation.IsImplicit && invocation.Syntax.AncestorsAndSelf().Any(syntax => syntax is Microsoft.CodeAnalysis.CSharp.Syntax.LockStatementSyntax) && method.Name == "Enter" &&
                 method.Parameters.Length == 2 && invocation.Arguments.Length == 2 &&

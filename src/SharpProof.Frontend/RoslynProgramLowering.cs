@@ -97,7 +97,7 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         // Roslyn retains the original semantic-model operation, including nested CFGs.
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
-        var calls = Session(refuseCalleeUnconstrainedReads: false);
+        var calls = Session(refuseCalleeExtensions: false);
         var lowered = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
         // A callee that reads a value the IR does not model (a handler's
         // variable, a primary constructor's parameter) is expanded where it used
@@ -105,19 +105,19 @@ internal static class RoslynProgramLowering
         // without the work it needs. Lowering again with those reads refused in
         // callees gives back what the body lowered to before, so no body loses
         // exactness.
-        if (lowered.IsExact || !calls.ConstructionLimitExceeded || !calls.CalleeUnconstrainedReadBound)
+        if (lowered.IsExact || !calls.ConstructionLimitExceeded || !calls.CalleeExtensionBound)
         { return lowered; }
-        var retried = new RoslynTotalProgramLowerer(context, cancellationToken, Session(refuseCalleeUnconstrainedReads: true))
+        var retried = new RoslynTotalProgramLowerer(context, cancellationToken, Session(refuseCalleeExtensions: true))
         { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
         return retried.IsExact ? retried : lowered;
 
-        TotalSourceCallSession Session(bool refuseCalleeUnconstrainedReads)
+        TotalSourceCallSession Session(bool refuseCalleeExtensions)
         {
             return TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
                 captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
-                refuseCalleeUnconstrainedReads: refuseCalleeUnconstrainedReads);
+                refuseCalleeExtensions: refuseCalleeExtensions);
         }
     }
 }

@@ -30,6 +30,23 @@ public sealed class LockStatementReferenceAssemblyTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
+    // A callee's lock statement is found through the reference assemblies only as the lowering admits
+    // it: a retry that refuses the expansions the audit's first gaps admitted leaves it an unknown call.
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void ACalleesLockStatementBindsUnlessTheRetryRefusesIt(bool refuse, bool bound)
+    {
+        const string member = "int Target(Box box, object gate, int x) { return box.Run(gate, x); } " +
+            "public sealed class Box { public int Run(object gate, int x) { lock (gate) { return x + 1; } } }";
+        var graphAndContext = Create(member, ReferencePack.Value);
+        var session = TotalSourceCallSession.CreatePrepared(graphAndContext.Graph.OriginalOperation.SemanticModel!.Compilation,
+            static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refuseCalleeExtensions: refuse);
+        var lowered = new RoslynTotalProgramLowerer(graphAndContext.Context, TestContext.CurrentContext.CancellationToken, session)
+            .Lower(graphAndContext.Graph);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(session.CalleeExtensionBound, Is.EqualTo(bound));
+    }
+
     [Test]
     public void TheMonitorIsFoundInAnAssemblyApartFromObject()
     {
