@@ -67,11 +67,28 @@ public sealed class TotalProgramSourceReplayTests
             "Target0: compiled/original disagreement")));
     }
 
+    // A handler's named exception variable lowers as an unconstrained reference, so the program is complete
+    // and a path that avoids the handler agrees with the compiled program.
     [Test]
-    public async Task ActualCatchVariableRetainsItsIncompleteProgramClassification()
+    public async Task ActualCatchVariableLowersCompletely()
     {
         const string member = "public static long Target0(long value) { " +
             "try { return 49L / value; } catch (System.Exception error) { return 0; } }";
+        var reference = ObserveActualSource([member], ["Target0"]);
+        Assert.That(reference.Values, Is.EqualTo(ImmutableArray.Create<object?>(7L)));
+        Assert.That(reference.Classifications[0].Exact, Is.True);
+        var replay = new TotalProgramSourceReplay(12353);
+        await replay.CompareBatchAsync([new(member, [7L], false)], 0, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = replay.Result;
+        Assert.That(result.Cases, Is.EqualTo(1));
+        Assert.That(result.Failures, Is.Empty);
+    }
+
+    [Test]
+    public async Task ActualLambdaRetainsItsIncompleteProgramClassification()
+    {
+        const string member = "public static long Target0(long value) { " +
+            "System.Func<long, long> divide = x => 49L / x; return divide(value); }";
         var reference = ObserveActualSource([member], ["Target0"]);
         Assert.That(reference.Values, Is.EqualTo(ImmutableArray.Create<object?>(7L)));
         Assert.That(reference.Classifications[0].Exact, Is.False);
