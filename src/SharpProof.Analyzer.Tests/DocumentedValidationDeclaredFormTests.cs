@@ -46,6 +46,15 @@ public sealed class DocumentedValidationDeclaredFormTests
     [TestCase("Contract.Requires(value != 3);", null)]
     [TestCase("Contract.Requires(Check(value));", null)]
     [TestCase("Contract.Requires(value >= 1 || value <= -1);", null)]
+    [TestCase("Contract.Requires(5 < value);", "at least 6")]
+    [TestCase("Contract.Requires(7 == value);", "7 through 7")]
+    [TestCase("Contract.Requires((value >= 1));", "at least 1")]
+    [TestCase("Contract.Requires(value >= 1); Contract.Requires(value <= 9);", "1 through 9")]
+    [TestCase("Contract.Requires(value > 0 && Check(value));", null)]
+    [TestCase("Contract.Assume(value > 3);", null)]
+    [TestCase("Contract.Requires(!(value < 1));", null)]
+    [TestCase("Contract.Requires(value is >= 1);", null)]
+    [TestCase("Contract.Requires(value == 7 || value == 8);", null)]
     public async Task IntegralRequiresClauseIsReadAsItsDeclaredBounds(string clause, string? admitted)
     {
         var diagnostics = await Analyze(IntBody.Replace("CONTRACT", clause, StringComparison.Ordinal), "value", "Any value.");
@@ -58,6 +67,36 @@ public sealed class DocumentedValidationDeclaredFormTests
         AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "its declarations and runtime guards admit " + admitted);
+    }
+
+    [TestCase("Contract.Requires(value > 5UL);", "at least 6")]
+    [TestCase("Contract.Requires(value < 10000000000000000000UL);", null)]
+    [TestCase("Contract.Requires(value > long.MaxValue);", null)]
+    public async Task AnUnsignedRequiresClauseIsReadThroughItsConstant(string clause, string? admitted)
+    {
+        var source = IntBody.Replace("int value", "uint value", StringComparison.Ordinal).Replace("return value;", "return 0;", StringComparison.Ordinal)
+            .Replace("CONTRACT", clause, StringComparison.Ordinal);
+        var diagnostics = await Analyze(source, "value", "Any value.");
+        if (admitted is null)
+        {
+            AnalyzerTestHost.AssertIds(diagnostics, []);
+            return;
+        }
+
+        AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "its declarations and runtime guards admit " + admitted);
+    }
+
+    [TestCase("Contract.Assume(Check(2));")]
+    [TestCase("Contract.Requires(Check(2));")]
+    [TestCase("Contract.Ensures(Contract.Result<int>() > 0);")]
+    public async Task AClauseThatSaysNothingOfTheParameterDoesNotBoundIt(string clause)
+    {
+        var diagnostics = await Analyze(IntBody.Replace("CONTRACT", clause, StringComparison.Ordinal), "value", "Any value.");
+        AnalyzerTestHost.AssertIds(diagnostics, [MismatchRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "neither a Positive or InRange attribute, a Contract.Requires clause, nor a runtime guard bounds it");
     }
 
     [TestCase("Contract.Requires(name != null);")]

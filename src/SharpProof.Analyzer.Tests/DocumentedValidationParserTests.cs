@@ -136,6 +136,50 @@ public sealed class DocumentedValidationParserTests
         Assert.That(document.ParameterSchemas("POST", "/items", "count"), Is.Empty);
     }
 
+    // A composition is followed three levels down, a part that is not an object is skipped, and a body that is
+    // not JSON declares nothing.
+    [Test]
+    public void CompositionIsBoundedAndOnlyAJsonBodyIsRead()
+    {
+        const string json = """
+            {"openapi":"3.0.1","paths":{
+              "/deep":{"post":{"requestBody":{"content":{"application/json":{"schema":{"allOf":[true,{"properties":{"d0":{"type":"integer"}},"allOf":[{"properties":{"d1":{"type":"integer"}},"allOf":[{"properties":{"d2":{"type":"integer"}},"allOf":[{"properties":{"d3":{"type":"integer"}},"allOf":[{"properties":{"d4":{"type":"integer"}}}]}]}]}]}]}}}}}},
+              "/xml":{"post":{"requestBody":{"content":{"application/xml":{"schema":{"type":"object","properties":{"x":{"type":"integer"}}}}}}}}
+            }}
+            """;
+        var document = OpenApiDocumentReader.Find(
+            ImmutableArray.Create<AdditionalText>(DocumentedValidationSidecar.Named("openapi.json", json)),
+            TestContext.CurrentContext.CancellationToken);
+        Assert.That(document, Is.Not.Null);
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var name in new[] { "d0", "d1", "d2" })
+            {
+                Assert.That(document!.Declarations("POST", "/deep", name, DeclarationScope.Members), Has.Length.EqualTo(1), name);
+            }
+            foreach (var name in new[] { "d3", "d4" })
+            {
+                Assert.That(document!.Declarations("POST", "/deep", name, DeclarationScope.Members), Is.Empty, name);
+            }
+            Assert.That(document!.Declarations("POST", "/xml", "x", DeclarationScope.Members), Is.Empty);
+        }
+    }
+
+    // Documentation that is not XML has no text.
+    [TestCase("not xml at all")]
+    [TestCase("<member><param name=\"a\">unclosed")]
+    [TestCase("   ")]
+    public void DocumentationThatIsNotXmlHasNoText(string documentationXml)
+    {
+        ArgumentNullException.ThrowIfNull(documentationXml);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(DocumentationText.ParameterText(documentationXml, "a"), Is.Null);
+            Assert.That(DocumentationText.ReturnText(documentationXml), Is.Null);
+            Assert.That(DocumentationText.DescriptionText(documentationXml), Is.Null);
+        }
+    }
+
     [Test]
     public void RequestBodyAllOfAndElementPropertiesAreRead()
     {
