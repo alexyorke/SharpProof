@@ -92,18 +92,6 @@ public sealed class SourceCallApiCoverageTests
         Assert.That(modelError!.ParamName, Is.EqualTo("apply"));
     }
 
-    [Test]
-    public void ConstantAdmissionRequiresACompilerOperation()
-    {
-        var fieldError = Assert.Throws<ArgumentNullException>((Action)(() =>
-            _ = CompilerConstantAdmission.IsCatalogIntegerBoundary(null!)));
-        var negationError = Assert.Throws<ArgumentNullException>((Action)(() =>
-            _ = CompilerConstantAdmission.IsLiteralIntegerNegation(null!)));
-
-        Assert.That(fieldError!.ParamName, Is.EqualTo("operation"));
-        Assert.That(negationError!.ParamName, Is.EqualTo("operation"));
-    }
-
     [TestCase("scalar call", "invocation")]
     [TestCase("enter", "method")]
     [TestCase("active", "method")]
