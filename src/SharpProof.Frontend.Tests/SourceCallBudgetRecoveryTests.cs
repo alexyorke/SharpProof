@@ -67,6 +67,31 @@ public sealed class SourceCallBudgetRecoveryTests
         Assert.That(session.Spend(1), Is.False);
     }
 
+    // The larger session the retry of a lowering that ran out of work uses
+    // starts with that many times the work, and gives back that many times as
+    // much, so it keeps the same shape.
+    [Test]
+    public void ALargerSessionStartsWithMoreWorkAndGivesBackProportionally()
+    {
+        const int scale = 8;
+        var session = new TotalSourceCallSession(Compilation(), static _ => true, null, default) { BudgetScale = scale };
+        Assert.That(session.Spend(10), Is.True);
+        var recoveries = 0;
+        while (true)
+        {
+            var mark = session.Mark();
+            Assert.That(session.Spend(scale * RoslynTotalProgramLowerer.MaximumRegionSteps), Is.False);
+            if (!session.TryRecover(mark))
+            { break; }
+            recoveries++;
+        }
+        Assert.That(recoveries, Is.EqualTo(scale * TotalSourceCallSession.MaximumRecoveredSteps / (scale * RoslynTotalProgramLowerer.MaximumRegionSteps - 10)));
+        Assert.That(session.Spend(1), Is.False);
+        var full = new TotalSourceCallSession(Compilation(), static _ => true, null, default) { BudgetScale = scale };
+        Assert.That(full.Spend(scale * RoslynTotalProgramLowerer.MaximumRegionSteps), Is.True);
+        Assert.That(full.Spend(1), Is.False);
+    }
+
     [Test]
     public void NestedMarksGiveBackTheirOwnWork()
     {
