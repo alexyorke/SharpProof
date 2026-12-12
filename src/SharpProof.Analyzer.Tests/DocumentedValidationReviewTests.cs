@@ -52,6 +52,23 @@ public sealed class DocumentedValidationReviewTests
     }
 
     [Test]
+    public async Task AnAmbiguousEntryIsReportedAndNotChecked()
+    {
+        var diagnostics = await AnalyzeWithFile(Source, Entry("ambiguous", "interval", 0, 100, "zero through one hundred"));
+        AnalyzerTestHost.AssertIds(diagnostics, [ReviewRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "Parameter 'page' has documentation the local model could not read as a validation claim:");
+    }
+
+    // Contradictory prose such as "between 5 and 1" admits nothing to compare with.
+    [Test]
+    public async Task AContradictoryClaimIsNotCompared()
+    {
+        var diagnostics = await AnalyzeWithFile(Source, Entry("accepted", "interval", 5, 1, "between 5 and 1"));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
     public async Task ARejectedEntryIsIgnored()
     {
         var diagnostics = await AnalyzeWithFile(Source, Entry("rejected", "interval", 0, 100, "zero through one hundred"));

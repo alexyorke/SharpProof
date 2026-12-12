@@ -62,12 +62,58 @@ public sealed class DocumentedValidationGuardFormTests
     [TestCase("if (value < 1) return 0;", null)]
     [TestCase("throw new System.NotSupportedException();", null)]
     [TestCase("if (value < 1) { System.Console.Write(value); throw new System.ArgumentOutOfRangeException(nameof(value)); }", null)]
+    [TestCase("if (value > long.MaxValue) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    [TestCase("if (value < long.MinValue) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    [TestCase("if (value < 1 | value > 5) throw new System.ArgumentOutOfRangeException(nameof(value));", "1 through 5")]
+    [TestCase("if (0 < value) throw new System.ArgumentOutOfRangeException(nameof(value));", "at most 0")]
+    [TestCase("if (100 >= value) throw new System.ArgumentOutOfRangeException(nameof(value));", "at least 101")]
+    [TestCase("if (5 == value) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    [TestCase("if (5 != value) throw new System.ArgumentOutOfRangeException(nameof(value));", "5 through 5")]
+    [TestCase("if ((value) < 1) throw new System.ArgumentOutOfRangeException(nameof(value));", "at least 1")]
+    [TestCase("if (value < Limit) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    [TestCase("if (!Check(value)) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    [TestCase("if (!(Check(value))) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    [TestCase("System.ArgumentOutOfRangeException.ThrowIfNegative(Other());", null)]
+    [TestCase("System.ArgumentOutOfRangeException.ThrowIfNegative(Field);", null)]
+    [TestCase("System.ArgumentOutOfRangeException.ThrowIfNegative(Prop);", null)]
+    [TestCase("System.ArgumentOutOfRangeException.ThrowIfLessThan(value, Limit);", null)]
+    [TestCase("System.Func<int> f = () => { if (value < 1) throw new System.ArgumentOutOfRangeException(nameof(value)); return 1; };", null)]
+    [TestCase("if (Prop < 1) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    [TestCase("if (value % 2 == 1) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    [TestCase("if (value is < 1 or > 5) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    [TestCase("if (value is 1) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    [TestCase("if (value < 1) { throw new System.ArgumentOutOfRangeException(nameof(value)); }", "at least 1")]
+    [TestCase("if (value < 1) throw new System.ArgumentOutOfRangeException(\"x\");", "at least 1")]
+    [TestCase("if (value < 1) throw Make();", "at least 1")]
+    [TestCase("if (value < 1) { var e = new System.ArgumentOutOfRangeException(nameof(value)); throw e; }", null)]
+    [TestCase("if (value < 1) throw new System.ArgumentOutOfRangeException(nameof(value)); else System.Console.Write(1);", null)]
+    [TestCase("if (value < 1 || Limit > 3) throw new System.ArgumentOutOfRangeException(nameof(value));", "at least 1")]
+    [TestCase("if (value.Equals(3)) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    [TestCase("if (object.ReferenceEquals(value, 3)) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
     public async Task IntegralGuardAdmitsExactlyTheValuesItLetsThrough(string guard, string? admitted)
     {
         var source = IntBody.Replace("GUARD", guard, StringComparison.Ordinal).Replace(
             "public static class Fixture {",
-            "public static class Fixture {\n    private static readonly int Limit = 1;\n    private static bool Check(int v) => v > 0;",
+            "public static class Fixture {\n    private static readonly int Limit = 1;\n    private static int Field = 1;\n    private static int Prop { get; set; }\n    private static int Other() => 1;\n    private static System.Exception Make() => new System.ArgumentException();\n    private static bool Check(int v) => v > 0;",
             StringComparison.Ordinal);
+        var diagnostics = await Analyze(source);
+        if (admitted is null)
+        {
+            AnalyzerTestHost.AssertIds(diagnostics, []);
+            return;
+        }
+
+        AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "Parameter 'value' is checked at runtime and admits " + admitted + ", but its XML documentation does not state it");
+    }
+
+    [TestCase("if (value > 5UL) throw new System.ArgumentOutOfRangeException(nameof(value));", "at most 5")]
+    [TestCase("if (value > 10000000000000000000UL) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
+    public async Task AnUnsignedGuardIsReadThroughItsConstant(string guard, string? admitted)
+    {
+        var source = IntBody.Replace("int value", "uint value", StringComparison.Ordinal).Replace("return value;", "return 0;", StringComparison.Ordinal)
+            .Replace("GUARD", guard, StringComparison.Ordinal);
         var diagnostics = await Analyze(source);
         if (admitted is null)
         {
@@ -101,6 +147,39 @@ public sealed class DocumentedValidationGuardFormTests
     {
         var diagnostics = await Analyze(NameBody.Replace("GUARD", guard, StringComparison.Ordinal));
         AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [TestCase("if (name == (string?)null) throw new System.ArgumentNullException(nameof(name));", false)]
+    [TestCase("System.ArgumentNullException.ThrowIfNull(Other());", false)]
+    [TestCase("if (Prop is null) throw new System.ArgumentNullException(nameof(name));", false)]
+    [TestCase("if (name == \"x\") throw new System.ArgumentNullException(nameof(name));", false)]
+    [TestCase("if (default(string) == name) throw new System.ArgumentNullException(nameof(name));", false)]
+    [TestCase("if (name is null || Other() is null) throw new System.ArgumentNullException(nameof(name));", true)]
+    [TestCase("if ((name) is null) throw new System.ArgumentNullException(nameof(name));", true)]
+    public async Task ANullGuardIsReadOnlyWhereItsSubjectIsTheParameter(string guard, bool admitsNonNull)
+    {
+        var source = """
+            #nullable enable
+            public static class Fixture {
+                private static string? Other() => null;
+                private static string? Prop { get; set; }
+                /// <summary>Gets a name.</summary>
+                public static int Get(string name) {
+                    GUARD
+                    return 0;
+                }
+            }
+            """.Replace("GUARD", guard, StringComparison.Ordinal);
+        var diagnostics = await Analyze(source);
+        if (!admitsNonNull)
+        {
+            AnalyzerTestHost.AssertIds(diagnostics, []);
+            return;
+        }
+
+        AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "Parameter 'name' is checked at runtime and admits non-null values, but its XML documentation does not state it");
     }
 
     [Test]

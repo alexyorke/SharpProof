@@ -421,6 +421,105 @@ public sealed class DocumentedValidationEndpointTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
+    [Test]
+    public async Task AnEndpointWithoutAnOpenApiDocumentIsNotCompared()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(Stubs + GetItem, [OpenApiRule], "strict");
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task AVersioningPrefixNamesTheVersionSegment()
+    {
+        var diagnostics = await Analyze(
+            Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.Prefix = \"ver\";") + Endpoint("Version(1); Get(\"/items/{Id}\");"),
+            "Id",
+            "get",
+            "/api/items/{Id}/ver1",
+            500);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{Id}/ver1,");
+    }
+
+    // FastEndpoints rejects a versioned route that does not contain the route template at startup.
+    [Test]
+    public async Task ARouteWithoutTheVersionTemplateContributesNoRoute()
+    {
+        var diagnostics = await Analyze(
+            Startup("c.Endpoints.RoutePrefix = \"api\"; c.Versioning.RouteTemplate = \"{version}\";") + Endpoint("Version(2); Get(\"/items/{Id}\");"),
+            "Id",
+            "get",
+            "/api/items/{Id}/v2",
+            500);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task AnOverrideThatIsNotAConstantLeavesTheRoutesUnread()
+    {
+        var diagnostics = await Analyze(
+            Startup("c.Endpoints.RoutePrefix = \"api\";") + Endpoint("Get(\"/items/{Id}\"); RoutePrefixOverride(Override);", "private static readonly string Override = \"x\";"),
+            "Id",
+            "get",
+            "/x/items/{Id}",
+            500);
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task ADataAnnotationsOptionSetInAnObjectInitializerEnablesTheAnnotations()
+    {
+        const string put = """
+            public sealed class PutItemRequest
+            {
+                [System.ComponentModel.DataAnnotations.Range(1, 1000)]
+                public int Id { get; set; }
+            }
+            public sealed class PutItemEndpoint : Endpoint<PutItemRequest>
+            {
+                public override void Configure() { Verbs(Http.PUT); Routes("/items/{Id}"); }
+                public override Task HandleAsync(PutItemRequest req, CancellationToken ct) => Task.CompletedTask;
+            }
+            """;
+        var diagnostics = await Analyze(
+            Startup("int[] values = new int[1]; values[0] = 1; var validation = new ValidationStub { EnableDataAnnotationsSupport = true };") + put,
+            "Id",
+            "put",
+            "/items/{Id}",
+            500);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 500 for 'Id' of PUT /items/{Id}, but the HTTP entry admits 1 through 1000");
+    }
+
+    [Test]
+    public async Task AVerbGivenAsAStringServesItsRoute()
+    {
+        const string put = """
+            namespace FastEndpoints
+            {
+                public abstract class StringVerbEndpoint<TRequest> : Endpoint<TRequest>
+                {
+                    protected void Verbs(params string[] methods) { }
+                }
+            }
+            public sealed class PutItemRequest
+            {
+                [System.ComponentModel.DataAnnotations.Range(1, 1000)]
+                public int Id { get; set; }
+            }
+            public sealed class PutItemEndpoint : StringVerbEndpoint<PutItemRequest>
+            {
+                public override void Configure() { Verbs("put"); Routes("/items/{Id}"); }
+                public override Task HandleAsync(PutItemRequest req, CancellationToken ct) => Task.CompletedTask;
+            }
+            """;
+        var diagnostics = await Analyze(Startup("c.Validation.EnableDataAnnotationsSupport = true;") + put, "Id", "put", "/items/{Id}", 500);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 500 for 'Id' of PUT /items/{Id}, but the HTTP entry admits 1 through 1000");
+    }
+
     private static Task<ImmutableArray<Diagnostic>> Analyze(
         string endpoint,
         string parameter,
