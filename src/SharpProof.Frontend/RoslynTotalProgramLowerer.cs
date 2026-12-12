@@ -175,6 +175,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
+            CaughtExceptionAdmitted = () => _calls?.AdmitCaughtException(_context.Target) != false,
             SourceGetter = InlineSourceGetter,
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,

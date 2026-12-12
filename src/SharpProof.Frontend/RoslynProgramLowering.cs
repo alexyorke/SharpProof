@@ -97,10 +97,25 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         // Roslyn retains the original semantic-model operation, including nested CFGs.
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
-        var calls = TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
-            cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
-            opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
-            captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee);
-        return new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
+        var calls = Session(refuseCalleeCaughtExceptions: false);
+        var lowered = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
+        // A callee whose handler variable binds is expanded where it used to be
+        // an unknown call, and that expansion can leave a later call without
+        // the work it needs. Lowering again without those expansions gives
+        // back what the body lowered to before, so no body loses exactness.
+        if (lowered.IsExact || !calls.ConstructionLimitExceeded || !calls.CalleeCaughtExceptionBound)
+        { return lowered; }
+        var retried = new RoslynTotalProgramLowerer(context, cancellationToken, Session(refuseCalleeCaughtExceptions: true))
+        { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
+        return retried.IsExact ? retried : lowered;
+
+        TotalSourceCallSession Session(bool refuseCalleeCaughtExceptions)
+        {
+            return TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
+                cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
+                opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
+                captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
+                refuseCalleeCaughtExceptions: refuseCalleeCaughtExceptions);
+        }
     }
 }

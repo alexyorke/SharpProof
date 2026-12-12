@@ -40,18 +40,40 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     internal bool SourceInitializationAllocates { get; private set; }
     internal bool ConstructionLimitExceeded { get; private set; }
 
+    // A handler's exception variable binds in a callee's body only when the
+    // lowering is not a retry (RoslynProgramLowering.LowerCandidate). The root's
+    // own variables always bind; a callee whose variable does not bind runs as
+    // an unknown call, as it did before such variables were admitted.
+    internal bool CalleeCaughtExceptionsRefused { get; init; }
+
+    // Set once a callee's handler variable has bound, so a lowering that then
+    // ran out of work knows that a retry without them may recover it.
+    internal bool CalleeCaughtExceptionBound { get; private set; }
+
+    internal bool AdmitCaughtException(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        if (SymbolEqualityComparer.Default.Equals(method, Root))
+        { return true; }
+        if (CalleeCaughtExceptionsRefused)
+        { return false; }
+        CalleeCaughtExceptionBound = true;
+        return true;
+    }
+
     internal static TotalSourceCallSession CreatePrepared(Compilation compilation,
         Func<TotalLoweringContext, bool> prepareCallee, ResolveTotalIlBody? resolveIl, CancellationToken cancellationToken,
         Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel = null,
         Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata = null,
     bool opaqueCalls = false, Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null,
     bool approximateElementReads = false, bool pinElementReads = false, bool captureResourceLoopEntries = false,
-    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null)
+    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, bool refuseCalleeCaughtExceptions = false)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         return new(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
-            opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee);
+            opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
+        { CalleeCaughtExceptionsRefused = refuseCalleeCaughtExceptions };
     }
 
     // A contract-only frame for a nonvirtual callee in another assembly: its
