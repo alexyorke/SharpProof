@@ -49,8 +49,11 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // unknown call, as it did before.
     internal CalleeExtension RefusedExtensions { get; init; }
 
-    // The features that have bound in a callee, so a lowering that then ran
-    // out of work knows which retries may recover it.
+    // The features a callee consulted, whether or not the read or statement
+    // that asked then bound, so a lowering that ran out of work knows which
+    // retries may recover it. A callee that only asked still changed what the
+    // lowering did, and lowering again without the features gives back the
+    // outcome from before they were admitted.
     internal CalleeExtension BoundExtensions { get; private set; }
 
     internal bool CalleeExtensionBound

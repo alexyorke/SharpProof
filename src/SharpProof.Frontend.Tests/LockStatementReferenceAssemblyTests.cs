@@ -63,7 +63,7 @@ public sealed class LockStatementReferenceAssemblyTests
             .Lower(graphAndContext.Graph);
         Assert.That(first.IsExact, Is.False, "the callees' expansions exceed the work");
         Assert.That(first.ConstructionLimitExceeded, Is.True);
-        Assert.That(session.BoundExtensions, Is.EqualTo(CalleeExtension.Lock));
+        Assert.That(session.BoundExtensions & CalleeExtension.Lock, Is.EqualTo(CalleeExtension.Lock));
 
         var retried = Create(member, ReferencePack.Value);
         var lowering = RoslynProgramLowering.LowerCandidate(retried.Graph, retried.Context, static _ => true, null,
