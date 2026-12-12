@@ -36,9 +36,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     // Whether a feature admitted since the audit's first gaps binds in the body
     // being lowered; a retry refuses it in a callee (TotalSourceCallSession).
-    private bool AdmitExtension()
+    private bool AdmitExtension(CalleeExtension extension)
     {
-        return _calls?.AdmitExtension(_context.Target) != false;
+        return _calls?.AdmitExtension(_context.Target, extension) != false;
     }
 
     private void StopIfAbstained()
@@ -507,7 +507,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IExpressionStatementOperation expression:
                 return Value(expression.Operation, block).Continuation;
-            case IInvocationOperation invocation when CSharpOperationSemantics.IsMonitorAttempt(invocation, AdmitExtension):
+            case IInvocationOperation invocation when CSharpOperationSemantics.IsMonitorAttempt(invocation, () => AdmitExtension(CalleeExtension.Lock)):
                 return Value(invocation, block).Continuation;
             // A compiler-generated call statement, such as the Dispose a
             // foreach or using runs in its finally, is a value discarded.

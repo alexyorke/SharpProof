@@ -187,7 +187,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         return local.IsImplicitlyDeclared && local.Type.SpecialType == SpecialType.System_Boolean &&
             graph.Blocks.Any(block => block.Operations.Any(operation =>
                 operation is null ? throw new System.ArgumentNullException(nameof(operation)) : ((operation is IExpressionStatementOperation statement ? statement.Operation : operation) is IInvocationOperation invocation &&
-                invocation.IsImplicit && CSharpOperationSemantics.IsMonitorAttempt(invocation, AdmitExtension) && invocation.Arguments.Length == 2 &&
+                invocation.IsImplicit && CSharpOperationSemantics.IsMonitorAttempt(invocation, () => AdmitExtension(CalleeExtension.Lock)) && invocation.Arguments.Length == 2 &&
                 invocation.Arguments[1].Value is ILocalReferenceOperation reference &&
                 SymbolEqualityComparer.Default.Equals(reference.Local, local))));
     }

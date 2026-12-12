@@ -47,20 +47,25 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // and a lock statement found through the reference assemblies. The root's
     // own always bind; a callee that has one that does not bind runs as an
     // unknown call, as it did before.
-    internal bool CalleeExtensionsRefused { get; init; }
+    internal CalleeExtension RefusedExtensions { get; init; }
 
-    // Set once such a feature has bound in a callee, so a lowering that then
-    // ran out of work knows that a retry without them may recover it.
-    internal bool CalleeExtensionBound { get; private set; }
+    // The features that have bound in a callee, so a lowering that then ran
+    // out of work knows which retries may recover it.
+    internal CalleeExtension BoundExtensions { get; private set; }
 
-    internal bool AdmitExtension(IMethodSymbol method)
+    internal bool CalleeExtensionBound
+    {
+        get { return BoundExtensions != CalleeExtension.None; }
+    }
+
+    internal bool AdmitExtension(IMethodSymbol method, CalleeExtension extension)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (SymbolEqualityComparer.Default.Equals(method, Root))
         { return true; }
-        if (CalleeExtensionsRefused)
+        if ((RefusedExtensions & extension) != CalleeExtension.None)
         { return false; }
-        CalleeExtensionBound = true;
+        BoundExtensions |= extension;
         return true;
     }
 
@@ -70,13 +75,13 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata = null,
     bool opaqueCalls = false, Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null,
     bool approximateElementReads = false, bool pinElementReads = false, bool captureResourceLoopEntries = false,
-    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, bool refuseCalleeExtensions = false)
+    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, CalleeExtension refuseCalleeExtensions = CalleeExtension.None)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         return new(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
             opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
-        { CalleeExtensionsRefused = refuseCalleeExtensions };
+        { RefusedExtensions = refuseCalleeExtensions };
     }
 
     // A contract-only frame for a nonvirtual callee in another assembly: its

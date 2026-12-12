@@ -28,11 +28,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // Whether a feature admitted since the audit's first gaps (a handler's
     // exception variable, a primary constructor's parameter, a lock statement
     // found through the reference assemblies) binds in the body being lowered.
-    internal Func<bool>? ExtensionAdmitted { get; init; }
+    internal Func<CalleeExtension, bool>? ExtensionAdmitted { get; init; }
 
-    private bool AdmitExtension()
+    private bool AdmitExtension(CalleeExtension extension)
     {
-        return ExtensionAdmitted?.Invoke() != false;
+        return ExtensionAdmitted?.Invoke(extension) != false;
     }
 
     // A user-defined operator declared in source, called with its operands.
@@ -398,7 +398,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return new(_factory.Variable(loaded), block, FrontendSubsetClassification.Exact);
         }
         if (depth < 256 && operation is IInvocationOperation synchronization &&
-            CSharpOperationSemantics.IsMonitorAttempt(synchronization, AdmitExtension))
+            CSharpOperationSemantics.IsMonitorAttempt(synchronization, () => AdmitExtension(CalleeExtension.Lock)))
         {
             var receiver = LowerBodyValue(synchronization.Arguments[0].Value, block, depth + 1);
             if (receiver.Classification.IsExact)
@@ -744,7 +744,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     var right = LowerBodyValue(operands.Right, left.Continuation, depth + 1);
                     return ApplyBody(operation, [left, right]);
                 }
-            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class } caught when AdmitExtension():
+            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class } caught when AdmitExtension(CalleeExtension.CaughtException):
                 return CaughtException(caught, block);
             default:
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);

@@ -1,0 +1,22 @@
+namespace SharpProof.Frontend;
+
+// What the lowering admits in a callee's body beyond what it admitted before the
+// audit's first gaps were closed, one flag per feature, in the order they were
+// added. A lowering that runs out of work may recover by lowering again
+// without the newest of them (RoslynProgramLowering.LowerCandidate).
+[Flags]
+internal enum CalleeExtension
+{
+    None = 0,
+
+    // A handler's exception variable.
+    CaughtException = 1,
+
+    // A primary constructor's parameter read in a member.
+    PrimaryParameter = 2,
+
+    // A lock statement found through the reference assemblies.
+    Lock = 4,
+
+    All = CaughtException | PrimaryParameter | Lock
+}

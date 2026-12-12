@@ -18,14 +18,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var parameter = read.Parameter;
-        if (!AdmitExtension() || _context.ReadsParameter(parameter) || parameter.RefKind != RefKind.None || !IsValueUse(read) ||
+        if (_context.ReadsParameter(parameter) || parameter.RefKind != RefKind.None || !IsValueUse(read) ||
             parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Constructor, IsStatic: false } constructor ||
             constructor.ContainingType is not { TypeKind: TypeKind.Class } declaring ||
             constructor.DeclaringSyntaxReferences.Length != 1 || constructor.DeclaringSyntaxReferences[0].GetSyntax() is not TypeDeclarationSyntax ||
             _context.Target.ContainingType is not { } owner ||
             !SymbolEqualityComparer.Default.Equals(declaring.OriginalDefinition, owner.OriginalDefinition) ||
             !(parameter.Type.TypeKind is TypeKind.Class or TypeKind.Interface || parameter.Type.SpecialType == SpecialType.System_String ||
-                CSharpOperationSemantics.IsScalar(parameter.Type)))
+                CSharpOperationSemantics.IsScalar(parameter.Type)) ||
+            // Last, so a read that is refused anyway does not count as having bound.
+            !AdmitExtension(CalleeExtension.PrimaryParameter))
         { return null; }
         var value = _context.Temporary(_context.Type(parameter.Type));
         _builder!.Havoc(block, _context.Site(read), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);

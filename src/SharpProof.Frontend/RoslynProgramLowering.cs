@@ -97,21 +97,32 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         // Roslyn retains the original semantic-model operation, including nested CFGs.
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
-        var calls = Session(refuseCalleeExtensions: false);
+        var calls = Session(CalleeExtension.None);
         var lowered = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
         // A callee that reads a value the IR does not model (a handler's
-        // variable, a primary constructor's parameter) is expanded where it used
-        // to be an unknown call, and that expansion can leave a later call
-        // without the work it needs. Lowering again with those reads refused in
-        // callees gives back what the body lowered to before, so no body loses
-        // exactness.
-        if (lowered.IsExact || !calls.ConstructionLimitExceeded || !calls.CalleeExtensionBound)
+        // variable, a primary constructor's parameter) or locks through the
+        // reference assemblies is expanded where it used to be an unknown call,
+        // and that expansion can leave a later call without the work it needs.
+        // Lowering again with the newest of those refused in callees, and then
+        // with each older one, gives back what the body lowered to before the
+        // newest were admitted, so no body loses exactness.
+        if (lowered.IsExact || !(lowered.ConstructionLimitExceeded || calls.ConstructionLimitExceeded))
         { return lowered; }
-        var retried = new RoslynTotalProgramLowerer(context, cancellationToken, Session(refuseCalleeExtensions: true))
-        { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
-        return retried.IsExact ? retried : lowered;
+        var tried = CalleeExtension.None;
+        foreach (var refused in new[] { CalleeExtension.Lock, CalleeExtension.Lock | CalleeExtension.PrimaryParameter, CalleeExtension.All })
+        {
+            var effective = refused & calls.BoundExtensions;
+            if (effective == CalleeExtension.None || effective == tried)
+            { continue; }
+            tried = effective;
+            var retried = new RoslynTotalProgramLowerer(context, cancellationToken, Session(effective))
+            { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
+            if (retried.IsExact)
+            { return retried; }
+        }
+        return lowered;
 
-        TotalSourceCallSession Session(bool refuseCalleeExtensions)
+        TotalSourceCallSession Session(CalleeExtension refuseCalleeExtensions)
         {
             return TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
