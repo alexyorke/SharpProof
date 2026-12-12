@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -42,7 +43,10 @@ internal static class OssAudit
 
     // Repositories are audited concurrently. Each one is single-threaded and independent,
     // so the bound mainly limits memory: each in-flight repository holds its own compilation.
-    private const int MaximumConcurrentRepositories = 4;
+    // One worker per processor, from 4 to 8; SHARPPROOF_OSS_AUDIT_PARALLELISM sets it exactly.
+    private const int MinimumConcurrentRepositories = 4;
+    private const int MaximumConcurrentRepositories = 8;
+    private const string ParallelismVariable = "SHARPPROOF_OSS_AUDIT_PARALLELISM";
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -112,12 +116,17 @@ internal static class OssAudit
         var partPaths = new string[selected.Length];
         var options = new ParallelOptions
         {
-            MaxDegreeOfParallelism = MaximumConcurrentRepositories,
+            MaxDegreeOfParallelism = ConcurrentRepositories(),
             CancellationToken = cancellationToken,
         };
+        // The longest repositories start first, so none is left running alone at the end. Each worker
+        // takes the next repository when it is free; the report is still joined in the selected order.
+        var costs = EstimateCosts(selected, auditRoot, Path.Combine(Path.GetDirectoryName(auditRoot)!, "oss-audit-baseline"));
+        var order = Enumerable.Range(0, selected.Length)
+            .OrderByDescending(index => costs[index]).ThenBy(static index => index).ToImmutableArray();
         try
         {
-            Parallel.For(0, selected.Length, options, index =>
+            Parallel.ForEach(Partitioner.Create(order, EnumerablePartitionerOptions.NoBuffering), options, index =>
             {
                 var id = selected[index];
                 partPaths[index] = Path.Combine(partRoot, $"{index:D3}-{id}.jsonl");
@@ -167,6 +176,71 @@ internal static class OssAudit
         return Directory.Exists(baselineRoot)
             ? CompareWithBaseline(baselineRoot, reportRoot, selected, log)
             : 0;
+    }
+
+    private static int ConcurrentRepositories()
+    {
+        return Environment.GetEnvironmentVariable(ParallelismVariable) is { Length: > 0 } text &&
+            int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var configured) && configured > 0
+            ? configured
+            : Math.Clamp(Environment.ProcessorCount, MinimumConcurrentRepositories, MaximumConcurrentRepositories);
+    }
+
+    // What each selected repository costs to audit, to order the longest first. The time an earlier
+    // report measured is the best estimate; a repository it does not list is sized by its source files.
+    private static double[] EstimateCosts(IReadOnlyList<string> selected, string auditRoot, string baselineRoot)
+    {
+        var measured = new Dictionary<string, double>(StringComparer.Ordinal);
+        var summaryPath = Path.Combine(baselineRoot, "summary.json");
+        if (File.Exists(summaryPath))
+        {
+            try
+            {
+                var earlier = JsonSerializer.Deserialize<AuditSummary>(File.ReadAllText(summaryPath, Utf8), ReadOptions);
+                foreach (var repository in earlier?.Repositories ?? [])
+                {
+                    measured[repository.Id] = repository.LoadMs + repository.DiagnosticsMs + repository.ClassifyMs;
+                }
+            }
+            catch (JsonException)
+            {
+                // An unreadable report only loses the ordering hint.
+            }
+        }
+
+        var costs = new double[selected.Count];
+        for (var index = 0; index < costs.Length; index++)
+        {
+            costs[index] = measured.TryGetValue(selected[index], out var milliseconds)
+                ? milliseconds
+                : SourceBytes(Path.Combine(auditRoot, selected[index]));
+        }
+
+        return costs;
+    }
+
+    private static double SourceBytes(string auditDirectory)
+    {
+        var bytes = 0.0;
+        var projectsDirectory = Path.Combine(auditDirectory, "projects");
+        if (!Directory.Exists(projectsDirectory))
+        {
+            return bytes;
+        }
+
+        foreach (var dumpPath in Directory.GetFiles(projectsDirectory, "*.txt"))
+        {
+            foreach (var path in ReadDump(dumpPath).Compile)
+            {
+                var file = new FileInfo(HashedPath(auditDirectory, "files", path));
+                if (file.Exists)
+                {
+                    bytes += file.Length;
+                }
+            }
+        }
+
+        return bytes;
     }
 
     // Writes comparison.md and fails the run when an entry the baseline lowers
