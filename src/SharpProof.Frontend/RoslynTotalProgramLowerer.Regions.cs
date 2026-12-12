@@ -10,14 +10,13 @@ internal sealed partial class RoslynTotalProgramLowerer
     internal sealed class RegionIncompleteException(
         FrontendAbstention reason = FrontendAbstention.UnsupportedControlFlow,
         string? detail = null,
-        [System.Runtime.CompilerServices.CallerMemberName] string member = "",
-        [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+        [System.Runtime.CompilerServices.CallerMemberName] string member = "")
         : Exception
     {
         internal FrontendAbstention Reason { get; } = reason;
-        // Where the lowering gave up, so a census can tell the throw sites apart: what the site says, else its member and line.
-        internal string Site { get; } = detail ?? ArgumentNullGuard.NotNull(member, nameof(member)) + ":" +
-            (line < 0 ? throw new System.ArgumentOutOfRangeException(nameof(line)) : line).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // Where the lowering gave up, so a census can tell the throw sites apart: what the site says, else the member that threw.
+        // A line number would tell sites in one member apart, but it would also change a golden with every edit above it.
+        internal string Site { get; } = detail ?? ArgumentNullGuard.NotNull(member, nameof(member));
     }
     private readonly struct RegionExceptionToken(IrExceptionKind kind, OperationId site, int ordinal)
     {

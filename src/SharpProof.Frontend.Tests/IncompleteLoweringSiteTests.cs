@@ -35,7 +35,7 @@ public sealed class IncompleteLoweringSiteTests
         Assert.That(description, Is.Not.Null);
         var text = factory.GetString(description!.Value);
         Assert.That(text, Does.StartWith(RoslynTotalProgramLowerer.IncompleteSitePrefix));
-        // The member that threw, then its line.
-        Assert.That(text.Substring(RoslynTotalProgramLowerer.IncompleteSitePrefix.Length), Does.Match("^[A-Za-z_][A-Za-z0-9_]*:[1-9][0-9]*$"));
+        // The member that threw.
+        Assert.That(text.Substring(RoslynTotalProgramLowerer.IncompleteSitePrefix.Length), Does.Match("^[A-Za-z_][A-Za-z0-9_]*$"));
     }
 }
