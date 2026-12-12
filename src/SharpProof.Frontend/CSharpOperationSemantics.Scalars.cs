@@ -262,12 +262,6 @@ internal static partial class CSharpOperationSemantics
             isValuePreserving;
     }
 
-    internal static bool SupportsExactIntegerIrArithmetic(SpecialType type)
-    {
-        return TryGetInteger(type, out var semantics) &&
-            semantics.SupportsExactIrArithmetic;
-    }
-
     internal static bool TryGetUnary(
         UnaryOperatorKind kind,
         out CSharpUnarySemantics semantics)
@@ -285,26 +279,10 @@ internal static partial class CSharpOperationSemantics
         return literal.Type == expectedType ? literal : null;
     }
 
-    internal static bool SupportsBuiltInOperands(
-        BinaryOperatorKind kind,
-        ITypeSymbol? left,
-        ITypeSymbol? right)
-    {
-        return kind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals) ||
-            SupportsBuiltInEquality(left) && SupportsBuiltInEquality(right);
-    }
-
     internal static bool TryGetBinary(
         BinaryOperatorKind kind,
         out CSharpBinarySemantics semantics)
     {
         return BinaryLookup.TryGetValue(kind, out semantics);
-    }
-
-    private static bool SupportsBuiltInEquality(ITypeSymbol? type)
-    {
-        return type is null or { IsReferenceType: true, TypeKind: not TypeKind.Delegate, SpecialType: not (SpecialType.System_Delegate or SpecialType.System_MulticastDelegate) } ||
-            type.SpecialType == SpecialType.System_Boolean ||
-            IsSupportedInteger(type.SpecialType);
     }
 }
