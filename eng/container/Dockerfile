@@ -1,4 +1,4 @@
-ARG DOTNET_SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:fe0fd4e93bd2fbb47c883b7a6369e5c8d3db8bf01cdc5981f6ee35fbdf3ff4fb
+ARG DOTNET_SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd
 ARG DOTNET_MINIMUM_SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:9.0.321-bookworm-slim@sha256:1dfdb27e9c2c345cb598925ccf6b13719ecfebea8467bd4745c23a3c108cdf84
 ARG DOTNET_MINIMUM_FRAMEWORK_IMAGE=mcr.microsoft.com/dotnet/sdk:8.0.428-bookworm-slim@sha256:1b955f179b02df4f0eb5fadedaa898cbe44d620a64aab52eec72c8e91d1355b5
 # MCR's 7.5 aliases still contain 7.5.0, so install the verified serviced
@@ -71,6 +71,14 @@ COPY --from=api-inventory /usr/share/dotnet/packs/Microsoft.NETCore.App.Ref/9.0.
 COPY --from=minimum-framework /usr/share/dotnet/packs/Microsoft.NETCore.App.Host.linux-x64/8.0.34 /usr/share/dotnet/packs/Microsoft.NETCore.App.Host.linux-x64/8.0.34
 # Use only the explicitly pinned PowerShell copy, not the SDK image's unused tool store.
 RUN rm -rf /usr/share/powershell
+# The SDKs bundle older libraries than their own runtime, and the 10.0.405 SDK
+# still carries them: System.Text.Json 10.0.1 in dotnet-format's .NET Framework
+# build host, which cannot run on Linux, and Microsoft.Bcl.Cryptography 10.0.2
+# in dotnet-user-jwts, which this repository never runs. Remove those unused
+# payloads rather than excuse the image scan's findings; dotnet-format's .NET
+# build host, which Format-CSharp.ps1 uses, stays.
+RUN rm -rf /usr/share/dotnet/sdk/*/DotnetTools/dotnet-user-jwts \
+        /usr/share/dotnet/sdk/*/DotnetTools/dotnet-format/BuildHost-net472
 COPY eng/container/toolchain.json /opt/sharpproof/toolchain.json
 RUN ln -s /opt/microsoft/powershell/7/pwsh /usr/local/bin/pwsh \
     && pwsh -NoLogo -NoProfile -Command '$catalog = Get-Content -LiteralPath /opt/sharpproof/toolchain.json -Raw | ConvertFrom-Json; if ((dotnet --version) -cne [string]$catalog.dotnet.sdkVersion) { throw "The base .NET SDK does not match the toolchain catalog." }; if ((dotnet --list-sdks) -notcontains ("{0} [/usr/share/dotnet/sdk]" -f $catalog.dotnet.minimumSdkVersion)) { throw "The minimum .NET SDK does not match the toolchain catalog." }; foreach ($pack in @("Microsoft.NETCore.App.Ref", "Microsoft.AspNetCore.App.Ref", "Microsoft.NETCore.App.Host.linux-x64")) { $path = Join-Path "/usr/share/dotnet/packs/$pack" ([string]$catalog.dotnet.minimumSdkFrameworkVersion); if (-not (Test-Path -LiteralPath $path -PathType Container)) { throw "The minimum-SDK framework pack is missing: $path" } }; if ((dotnet --list-runtimes) -notcontains ("Microsoft.NETCore.App {0} [/usr/share/dotnet/shared/Microsoft.NETCore.App]" -f $catalog.dotnet.testRuntimeVersion)) { throw "The test runtime does not match the toolchain catalog." }; if ($PSVersionTable.PSVersion.ToString() -cne [string]$catalog.powershell.version) { throw "PowerShell does not match the serviced archive version." }; $PSVersionTable.PSVersion.ToString()'
