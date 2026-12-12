@@ -32,23 +32,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }
 
-    // Whether the reference only supplies a value. A parent the flow graph did
-    // not keep is not known to.
+    // Whether the reference only supplies a value. A read with no parent is the
+    // value a block branches on or returns, which is a value unless the member
+    // returns by reference. An assignment target, an increment, an address, a
+    // tuple element, a ref or out argument, a ref local's initializer, a ref
+    // return and a ref conditional all use the storage, not its value.
     private bool IsValueUse(IParameterReferenceOperation read)
     {
-        return read.Parent switch
-        {
-            null => false,
-            ISimpleAssignmentOperation assignment => !assignment.IsRef && assignment.Value == read,
-            ICompoundAssignmentOperation compound => compound.Value == read,
-            ICoalesceAssignmentOperation coalesce => coalesce.Value == read,
-            IDeconstructionAssignmentOperation deconstruction => deconstruction.Value == read,
-            IIncrementOrDecrementOperation or IAddressOfOperation or ITupleOperation => false,
-            IArgumentOperation argument => argument.Parameter is { RefKind: RefKind.None },
-            IVariableInitializerOperation initializer => initializer.Parent is IVariableDeclaratorOperation { Symbol.RefKind: RefKind.None },
-            IReturnOperation => !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly,
-            IConditionalOperation { IsRef: true } => false,
-            _ => true
-        };
+        var parent = read.Parent;
+        if (parent == null)
+        { return !_context.Target.ReturnsByRef && !_context.Target.ReturnsByRefReadonly; }
+        return !(parent is IAssignmentOperation assignment && (assignment.Target == read || assignment is ISimpleAssignmentOperation { IsRef: true })) &&
+            parent is not (IIncrementOrDecrementOperation or IAddressOfOperation or ITupleOperation or IConditionalOperation { IsRef: true }) &&
+            !(parent is IArgumentOperation argument && argument.Parameter is not { RefKind: RefKind.None }) &&
+            !(parent is IVariableInitializerOperation initializer && initializer.Parent is not IVariableDeclaratorOperation { Symbol.RefKind: RefKind.None }) &&
+            !(parent is IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly));
     }
 }
