@@ -18,5 +18,14 @@ internal enum CalleeExtension
     // A lock statement found through the reference assemblies.
     Lock = 4,
 
-    All = CaughtException | PrimaryParameter | Lock
+    // An interpolation hole of a struct, a type parameter or a nullable, or one
+    // with an alignment or a format clause.
+    Interpolation = 8,
+
+    // A type whose initializer holds only framework values that store their
+    // arguments (TimeSpan.FromSeconds of a constant, a new AsyncLocal, Lazy,
+    // SemaphoreSlim, UTF8Encoding), so that a call into the type is expanded.
+    FrameworkInitializer = 16,
+
+    All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer
 }

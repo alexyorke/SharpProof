@@ -72,6 +72,14 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
+    private bool AdmitInitializerExtension()
+    {
+        if ((RefusedExtensions & CalleeExtension.FrameworkInitializer) != CalleeExtension.None)
+        { return false; }
+        BoundExtensions |= CalleeExtension.FrameworkInitializer;
+        return true;
+    }
+
     internal static TotalSourceCallSession CreatePrepared(Compilation compilation,
         Func<TotalLoweringContext, bool> prepareCallee, ResolveTotalIlBody? resolveIl, CancellationToken cancellationToken,
         Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel = null,
@@ -879,8 +887,12 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         { SourceInitializationAllocates = true; }
         // An initializer that is not only constants may still be a closed
         // computation that finishes without an observable effect.
+        // Framework values that only store their arguments are admitted as an
+        // extension, so that a lowering that runs out of work can refuse them.
         if (!eligible && _compilation is CSharpCompilation compilation &&
-            TypeInitialization.Classify(compilation, type, cancellationToken) is var effect && effect != InitializationEffect.Effectful)
+            TypeInitialization.Classify(compilation, type, cancellationToken) is var effect && effect != InitializationEffect.Effectful &&
+            (TypeInitialization.Classify(compilation, type, frameworkValues: false, cancellationToken) != InitializationEffect.Effectful ||
+                AdmitInitializerExtension()))
         {
             eligible = true;
             if (effect == InitializationEffect.FreshValues)

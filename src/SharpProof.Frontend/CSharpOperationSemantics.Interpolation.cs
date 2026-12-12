@@ -9,16 +9,21 @@ internal enum InterpolationPart
     Boolean,
     Integer,
     Formatted,
-    Reference
+    OptionalFormatted,
+    Reference,
+    Value
 }
 
 internal static partial class CSharpOperationSemantics
 {
     // An interpolated string whose type is string, with no handler or
-    // FormattableString conversion, and whose holes have no alignment or
-    // format. Each hole is a string, char, bool, built-in integer, enum,
-    // built-in floating-point or decimal, Guid, DateTime, DateTimeOffset or
-    // TimeSpan, or a reference of a class, interface, array or delegate type.
+    // FormattableString conversion. Each hole is a string, char, bool,
+    // built-in integer, enum, built-in floating-point or decimal, Guid,
+    // DateTime, DateTimeOffset or TimeSpan, a nullable of one of those, a
+    // reference of a class, interface, array or delegate type, or another
+    // value of a struct or type-parameter type that is not ref-like. Only
+    // the holes that call a formatting method may have an alignment or a
+    // format: a string, char or bool hole may not.
     // Default when any part is outside these shapes.
     internal static ImmutableArray<InterpolationPart> InterpolationParts(IInterpolatedStringOperation operation)
     {
@@ -39,8 +44,9 @@ internal static partial class CSharpOperationSemantics
                 parts.Add(InterpolationPart.Text);
                 continue;
             }
-            if (part is not IInterpolationOperation { Alignment: null, FormatString: null, Expression.Type: { } type } ||
-                HoleKind(type) is not { } kind)
+            if (part is not IInterpolationOperation { Expression.Type: { } type } hole || HoleKind(type) is not { } kind ||
+                (hole.Alignment != null || hole.FormatString != null) &&
+                kind is InterpolationPart.String or InterpolationPart.Character or InterpolationPart.Boolean)
             { return default; }
             parts.Add(kind);
         }
@@ -86,15 +92,26 @@ internal static partial class CSharpOperationSemantics
         }
         if (IsFormattedValue(type))
         { return InterpolationPart.Formatted; }
-        return type is not ITypeParameterSymbol && type.IsReferenceType &&
-            type.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.Delegate
-            ? InterpolationPart.Reference : null;
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable)
+        {
+            return HoleKind(nullable.TypeArguments[0]) is InterpolationPart.Character or InterpolationPart.Boolean or InterpolationPart.Integer or
+                InterpolationPart.Formatted ? InterpolationPart.OptionalFormatted : null;
+        }
+        if (type is not ITypeParameterSymbol && type.IsReferenceType)
+        {
+            return type.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.Delegate
+                ? InterpolationPart.Reference : null;
+        }
+        // The handler boxes a struct or a type-parameter value, so formatting
+        // runs on a copy: the type's own ToString, IFormattable or
+        // ISpanFormattable, which is user code.
+        return type is ITypeParameterSymbol { AllowsRefLikeType: false } ||
+            type is { TypeKind: TypeKind.Struct, IsRefLikeType: false } ? InterpolationPart.Value : null;
     }
 
     // An enum formats through System.Enum's ToString, and the built-in
     // floating-point and decimal types and four System value types through
-    // their own parameterless ToString. None of those runs user code. A
-    // nullable value is not admitted: its formatting is not modeled.
+    // their own parameterless ToString. None of those runs user code.
     private static bool IsFormattedValue(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));

@@ -36,6 +36,15 @@ public sealed class InterpolatedStringTests
     [TestCase("[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return \"q\" + $\"{s}{t}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return $\"{s}\" + \"b\"; }")]
     [TestCase("[DoesNotThrow] public static string M(string s, string t) { Contract.Requires(s == null || s.Length < 1000); Contract.Requires(t == null || t.Length < 1000); return $\"{$\"{s}\"}{t}\"; }")]
+    // A nullable, a format or alignment clause, a struct and a type parameter lower to
+    // an effect site and an unknown text: what does not depend on them is proven.
+    [TestCase("public static string M(int? n) { Contract.Ensures(Contract.Result<string>() != null); return $\"{n}\"; }")]
+    [TestCase("public static string M(int x) { Contract.Ensures(Contract.Result<string>() != null); return $\"{x:D4}\"; }")]
+    [TestCase("public static string M(double d) { Contract.Ensures(Contract.Result<string>() != null); return $\"{d,8:N2}\"; }")]
+    [TestCase("public struct P { public override string ToString() => \"p\"; } public static string M(P p) { Contract.Ensures(Contract.Result<string>() != null); return $\"{p}\"; }")]
+    [TestCase("public static string M<T>(T t) { Contract.Ensures(Contract.Result<string>() != null); return $\"{t}\"; }")]
+    [TestCase("public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 7); var text = $\"{p}\"; return 7; }")]
+    [TestCase("public static int M(int? n, int x) { Contract.Ensures(Contract.Result<int>() == x); var text = $\"{n:D2}\"; return x; }")]
     public async Task AdmittedInterpolationsAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -74,6 +83,28 @@ public sealed class InterpolatedStringTests
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    // A struct or type-parameter hole formats a boxed copy through user code, a
+    // nullable without a value formats as no text, and an alignment or format
+    // clause may fault or give no text: none of that is proven away.
+    [TestCase("public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{p}\"; return Count - before; }")]
+    [TestCase("public static int Count; public struct P { public int F; public override string ToString() { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{p,4}\"; return Count - before; }")]
+    [TestCase("public static int Count; public struct P : System.IFormattable { public string ToString(string f, System.IFormatProvider p) { Count++; return \"p\"; } } public static int M(P p) { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{p:X}\"; return Count - before; }")]
+    [TestCase("public static int Count; public class V { public override string ToString() { Count++; return \"v\"; } } public static int M<T>(T t) where T : V { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{t}\"; return Count - before; }")]
+    [TestCase("public static int Count; public struct P { public override string ToString() { Count++; return \"p\"; } } public static int M<T>(T t) where T : struct { Contract.Ensures(Contract.Result<int>() == 0); var before = Count; var text = $\"{t}\"; return Count - before; }")]
+    [TestCase("public struct P { public override string ToString() => \"p\"; } [DoesNotThrow] public static string M(P p) { return $\"{p}\"; }")]
+    [TestCase("public struct P { public override string ToString() => \"p\"; } [EnforcePure] public static string M(P p) { return $\"{p}\"; }")]
+    [TestCase("[DoesNotThrow] public static string M(int? n) { return $\"{n}\"; }")]
+    [TestCase("[DoesNotThrow] public static string M(System.DateTime t) { return $\"{t:yyyy}\"; }")]
+    [TestCase("[EnforcePure] public static string M(int? n) { return $\"{n}\"; }")]
+    [TestCase("public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == false); var text = $\"{n}\"; return ReferenceEquals(text, string.Empty); }")]
+    [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>() == false); var text = $\"{x:;;}\"; return ReferenceEquals(text, string.Empty); }")]
+    public async Task ValueHolesAreNotProvenAway(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
     // Formatting allocates the result; a fault after an interpolation is not

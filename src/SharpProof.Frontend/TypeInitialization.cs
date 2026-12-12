@@ -44,6 +44,7 @@ internal static class TypeInitialization
     private sealed class Results
     {
         internal ConcurrentDictionary<INamedTypeSymbol, InitializationEffect> Types { get; } = new(SymbolEqualityComparer.Default);
+        internal ConcurrentDictionary<INamedTypeSymbol, InitializationEffect> TypesWithoutFrameworkValues { get; } = new(SymbolEqualityComparer.Default);
         internal ConcurrentDictionary<IFieldSymbol, InitializedStatic?> Statics { get; } = new(SymbolEqualityComparer.Default);
         internal ConcurrentDictionary<IFieldSymbol, bool> ImmutableStatics { get; } = new(SymbolEqualityComparer.Default);
     }
@@ -60,10 +61,23 @@ internal static class TypeInitialization
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        var results = Cache.GetValue(compilation, static _ => new()).Types;
+        return Classify(compilation, type, frameworkValues: true, cancellationToken);
+    }
+
+    // With frameworkValues false, the framework values that only store their
+    // arguments (CSharpOperationSemantics.IsFrameworkValueCreation and
+    // ExtendedFrameworkValue) are refused, which gives what the classification
+    // was before they were admitted.
+    internal static InitializationEffect Classify(CSharpCompilation compilation, INamedTypeSymbol type, bool frameworkValues,
+        CancellationToken cancellationToken)
+    {
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        var cache = Cache.GetValue(compilation, static _ => new());
+        var results = frameworkValues ? cache.Types : cache.TypesWithoutFrameworkValues;
         if (results.TryGetValue(type, out var known))
         { return known; }
-        var classifier = new TypeInitializerClassifier(compilation, cancellationToken);
+        var classifier = new TypeInitializerClassifier(compilation, cancellationToken, frameworkValues);
         var effect = InitializationEffect.None;
         for (var current = type; current != null && effect != InitializationEffect.Effectful; current = current.ContainingType)
         { effect = Max(effect, classifier.Classify(current)); }
@@ -210,7 +224,7 @@ internal static class TypeInitialization
     // own initializer is being classified is a cycle, and so is Effectful:
     // the second initializer would observe the first one's statics before
     // they are set.
-    private sealed class TypeInitializerClassifier(CSharpCompilation compilation, CancellationToken cancellationToken)
+    private sealed class TypeInitializerClassifier(CSharpCompilation compilation, CancellationToken cancellationToken, bool frameworkValues = true)
     {
         // An array larger than this is not a fresh value here: a large
         // enough constant length fails with OutOfMemoryException.
@@ -505,6 +519,8 @@ internal static class TypeInitialization
             if (CSharpOperationSemantics.FrameworkInitializerValue(value) is { } framework &&
                 (framework == InitializationEffect.None || !immutableValues))
             { return framework; }
+            if (frameworkValues && !immutableValues && CSharpOperationSemantics.ExtendedFrameworkValue(value) is { } extended)
+            { return extended; }
             switch (value)
             {
                 case IParenthesizedOperation parenthesized:
@@ -862,15 +878,13 @@ internal static class TypeInitialization
             // user code. The collection is mutable, so a read of a static
             // that holds it stays an ambient read in a body.
             if (CSharpOperationSemantics.IsCallbackFreeCollectionCreation(creation, out var stored, IsLoadedTypeOf))
+            { return Stored(stored, owner, constructor); }
+            // A framework object that only stores its arguments. Its type
+            // arguments must load, as a `typeof` must.
+            if (frameworkValues && CSharpOperationSemantics.IsFrameworkValueCreation(creation, out var framework, out var delegates))
             {
-                var collected = InitializationEffect.FreshValues;
-                foreach (var value in stored)
-                {
-                    collected = Max(collected, Value(value, owner, constructor));
-                    if (collected == InitializationEffect.Effectful)
-                    { break; }
-                }
-                return collected;
+                return framework!.TypeArguments.All(argument => IsLoadedType(argument)) ? Stored(delegates, owner, constructor)
+                    : InitializationEffect.Effectful;
             }
             if (creation.Initializer != null || creation.Constructor is not { } created)
             { return InitializationEffect.Effectful; }
@@ -884,6 +898,19 @@ internal static class TypeInitialization
                 effect = Max(effect, Argument(argument, owner, constructor));
             }
             return effect == InitializationEffect.Effectful ? effect : Max(effect, Constructor(created.OriginalDefinition, owner));
+        }
+
+        // The effect of the values a new framework object stores.
+        private InitializationEffect Stored(ImmutableArray<IOperation> values, INamedTypeSymbol owner, IMethodSymbol? constructor)
+        {
+            var collected = InitializationEffect.FreshValues;
+            foreach (var value in values)
+            {
+                collected = Max(collected, Value(value, owner, constructor));
+                if (collected == InitializationEffect.Effectful)
+                { break; }
+            }
+            return collected;
         }
 
         private InitializationEffect Argument(IArgumentOperation argument, INamedTypeSymbol owner, IMethodSymbol? constructor,

@@ -8,8 +8,10 @@ internal static class RoslynProgramLowering
 {
     private static readonly CalleeExtension[] s_retryStages =
     [
-        CalleeExtension.Lock,
-        CalleeExtension.Lock | CalleeExtension.PrimaryParameter,
+        CalleeExtension.FrameworkInitializer,
+        CalleeExtension.FrameworkInitializer | CalleeExtension.Interpolation,
+        CalleeExtension.FrameworkInitializer | CalleeExtension.Interpolation | CalleeExtension.Lock,
+        CalleeExtension.FrameworkInitializer | CalleeExtension.Interpolation | CalleeExtension.Lock | CalleeExtension.PrimaryParameter,
         CalleeExtension.All
     ];
 
@@ -107,8 +109,11 @@ internal static class RoslynProgramLowering
         var calls = Session(CalleeExtension.None);
         var lowered = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
         // A callee that reads a value the IR does not model (a handler's
-        // variable, a primary constructor's parameter) or locks through the
-        // reference assemblies is expanded where it used to be an unknown call,
+        // variable, a primary constructor's parameter), locks through the
+        // reference assemblies, formats an interpolation hole of a struct, a
+        // type parameter or a nullable, or lies in a type whose initializer
+        // holds only framework values that store their arguments is expanded
+        // where it used to be an unknown call,
         // and that expansion can leave a later call without the work it needs.
         // Lowering again with the newest of those refused in callees, and then
         // with each older one, gives back what the body lowered to before the
