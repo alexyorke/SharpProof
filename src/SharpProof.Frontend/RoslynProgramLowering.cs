@@ -6,6 +6,13 @@ namespace SharpProof.Frontend;
 // Entry points that lower one callable body under its TotalLoweringContext.
 internal static class RoslynProgramLowering
 {
+    private static readonly CalleeExtension[] s_retryStages =
+    [
+        CalleeExtension.Lock,
+        CalleeExtension.Lock | CalleeExtension.PrimaryParameter,
+        CalleeExtension.All
+    ];
+
     public static FrontendProgramLoweringResult LowerCandidate(ControlFlowGraph graph, TotalLoweringContext context)
     {
         context = RepositoryParameterGuard.NotNull(context, nameof(context));
@@ -108,14 +115,14 @@ internal static class RoslynProgramLowering
         // newest were admitted, so no body loses exactness.
         if (lowered.IsExact || !(lowered.ConstructionLimitExceeded || calls.ConstructionLimitExceeded))
         { return lowered; }
-        var tried = CalleeExtension.None;
-        foreach (var refused in new[] { CalleeExtension.Lock, CalleeExtension.Lock | CalleeExtension.PrimaryParameter, CalleeExtension.All })
+        // A stage that refuses nothing the lowering bound changes nothing, and is
+        // skipped. The last refuses everything, so that a body that lowered
+        // exactly before any of them were admitted still does.
+        foreach (var refused in s_retryStages)
         {
-            var effective = refused & calls.BoundExtensions;
-            if (effective == CalleeExtension.None || effective == tried)
+            if ((refused & calls.BoundExtensions) == CalleeExtension.None)
             { continue; }
-            tried = effective;
-            var retried = new RoslynTotalProgramLowerer(context, cancellationToken, Session(effective))
+            var retried = new RoslynTotalProgramLowerer(context, cancellationToken, Session(refused))
             { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
             if (retried.IsExact)
             { return retried; }
