@@ -52,6 +52,13 @@ internal sealed class TypeInitializerAdmissionTests
         InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Collections.Generic.HashSet<System.Type> Scalars = new() { typeof(bool), typeof(bool), typeof(Other) };",
         InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = " +
+        "new() { { typeof(System.Collections.Generic.List<>), 1 }, { typeof(System.Collections.Generic.List<int>), 2 } };", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = " +
+        "new() { { typeof(int[,]), 1 }, { typeof(int[][]), 2 }, { typeof(int[]), 3 } };", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = " +
+        "new() { { typeof(Nested), 1 }, { typeof(System.Collections.Generic.KeyValuePair<Nested, int>), 2 } }; private sealed class Nested { }",
+        InitializationEffect.FreshValues)]
     [TestCase("private static readonly int? Limit = null;", InitializationEffect.None)]
     [TestCase("private static readonly System.DateTime? Start = null;", InitializationEffect.None)]
     [TestCase("private static readonly Limited Default = new(null); private sealed class Limited { public Limited(int? limit) { } }",
@@ -86,6 +93,16 @@ internal sealed class TypeInitializerAdmissionTests
     {
         System.ArgumentNullException.ThrowIfNull(members);
         Assert.That(Classify("public static class C { " + members + " }", "C"), Is.EqualTo(InitializationEffect.Effectful));
+    }
+
+    // A collection past the largest size the model admits could fail with OutOfMemoryException.
+    [TestCase(16, InitializationEffect.FreshValues)]
+    [TestCase(65537, InitializationEffect.Effectful)]
+    public void AnInitializerCollectionIsBoundedInSize(int count, InitializationEffect expected)
+    {
+        var entries = string.Join(", ", Enumerable.Range(0, count));
+        Assert.That(Classify("public static class C { private static readonly System.Collections.Generic.List<int> Items = new() { " + entries + " }; }", "C"),
+            Is.EqualTo(expected));
     }
 
     [Test]
