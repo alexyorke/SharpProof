@@ -112,7 +112,7 @@ internal static partial class CSharpOperationSemantics
         operations[OperationKind.FlowCapture] = new(TotalOperationAdmission.Structure, effectDiscovery: true);
         operations[OperationKind.FlowCaptureReference] = new(TotalOperationAdmission.Scalar, effectDiscovery: true);
         operations[OperationKind.IsNull] = new(TotalOperationAdmission.Incomplete, contractExpression: true, effectDiscovery: true);
-        operations[OperationKind.CaughtException] = new(TotalOperationAdmission.Incomplete, effectDiscovery: true);
+        operations[OperationKind.CaughtException] = new(TotalOperationAdmission.Structure, effectDiscovery: true);
         operations[OperationKind.StaticLocalInitializationSemaphore] = new(TotalOperationAdmission.Incomplete);
         operations[OperationKind.FlowAnonymousFunction] = new(TotalOperationAdmission.Incomplete);
         operations[OperationKind.CoalesceAssignment] = new(TotalOperationAdmission.Incomplete, effectDiscovery: true);

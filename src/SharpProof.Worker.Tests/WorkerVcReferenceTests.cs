@@ -234,7 +234,6 @@ public sealed class WorkerVcReferenceTests
     [TestCase("int[] Target() { Contract.Ensures(true); return []; }")]
     [TestCase("int[] Target(int[] x) { Contract.Ensures(true); return [..x]; }")]
     [TestCase("System.Collections.Generic.List<int> Target() { Contract.Ensures(true); return [1, 2]; }")]
-    [TestCase("int Target(string x) { Contract.Ensures(true); try { return x.Length; } catch (System.NullReferenceException error) { return error == null ? 1 : 0; } }")]
     public void UnsupportedReferenceOperationsRemainUnenrolled(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
