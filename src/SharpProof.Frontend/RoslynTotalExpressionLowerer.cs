@@ -239,7 +239,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IConversionOperation
             { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } collectionConversion &&
             !collectionConversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(collectionConversion.Type, converted.Type) &&
-            CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted))
+            (CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted) ||
+                CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(converted)))
         { return LowerBodyValue(converted, block, depth + 1); }
         if (depth < 256 && operation is ICollectionExpressionOperation collection &&
             CSharpOperationSemantics.IsSupportedConstantArrayCollection(collection))
@@ -253,9 +254,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && operation is IArrayCreationOperation arrayCreation && CSharpOperationSemantics.IsSupportedArrayCreation(arrayCreation))
         { return LowerArrayCreation(operation, arrayCreation, block, depth); }
-        if (depth < 256 && operation is IArrayCreationOperation localArrayCreation &&
-            CSharpOperationSemantics.IsSupportedLocalArrayInitializer(localArrayCreation, _context.Target))
-        { return LowerLocalArrayInitializer(operation, localArrayCreation, block, depth); }
+        if (depth < 256 && operation is IArrayCreationOperation elementwiseCreation &&
+            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(elementwiseCreation))
+        {
+            // The dimension is a constant equal to the element count. Lowering
+            // it keeps the expression depth limit on what it was written as.
+            var dimension = LowerBodyValue(elementwiseCreation.DimensionSizes[0], block, depth + 1);
+            return dimension.Classification.IsExact
+                ? LowerElementwiseArray(operation, elementwiseCreation.Initializer!.ElementValues, dimension.Continuation, depth)
+                : Approximate(operation, dimension.Continuation, dimension.Classification.Abstention);
+        }
+        if (depth < 256 && operation is ICollectionExpressionOperation elementwiseCollection &&
+            CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(elementwiseCollection))
+        { return LowerElementwiseArray(operation, elementwiseCollection.Elements, block, depth); }
         if (depth < 256 && CSharpOperationSemantics.IsStringConcatenation(operation))
         { return LowerStringConcatenation(operation, block, depth); }
         if (depth < 256 && operation is IInterpolatedStringOperation interpolated)

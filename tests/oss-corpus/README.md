@@ -206,7 +206,8 @@ Build targets are the solutions or projects in `sources.json`. Where a solution 
 
 ## Limits
 
-- Builds are compile-only. Tests are not run, and the snapshot comparison is future work.
+- Builds are compile-only. Tests are not run. The audit can [compare its results with an earlier report](../../docs/analyzer-audit.md#compare-with-an-earlier-run).
+- The SDK image bundles `FSharp.Core`, and a repository's own feeds can serve a different build of the same version. The build script installs the bundled copy before restoring, so the lock files match on a cold package cache.
 - Lock files pin NuGet content at the time the lock service ran. If nuget.org deletes a package, the locked restore fails rather than picking another version.
 - The lock files total about 96 MB. `locks/elsa-core` (about 27 MB) and `locks/abp` (about 16 MB) account for most of it, because those solutions contain the most projects.
 - Some repositories contain CRLF files that `.gitattributes` marks `eol=lf`. Git reports those checkouts as modified, but the bytes match the pinned commit.

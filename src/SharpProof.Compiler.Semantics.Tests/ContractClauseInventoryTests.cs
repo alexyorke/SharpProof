@@ -574,6 +574,31 @@ public sealed class ContractClauseInventoryTests
                 includeSharpProofReference: true));
     }
 
+    // A kept lambda inventory holds the semantic model of the whole enclosing
+    // method, so a method with many lambdas would exhaust memory.
+    [Test]
+    public void AnonymousFunctionResultsAreNotKept()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var compilation = CreateCompilation(
+            "public static class Target { public static System.Func<int, int> Make() => x => x; }",
+            includeSharpProofReference: true);
+        var tree = compilation.SyntaxTrees.Single();
+        var lambda = (IMethodSymbol)compilation.GetSemanticModel(tree)
+            .GetSymbolInfo(tree.GetRoot(token).DescendantNodes().OfType<LambdaExpressionSyntax>().Single(), token).Symbol!;
+        var method = compilation.GetTypeByMetadataName("Target")!.GetMembers("Make").OfType<IMethodSymbol>().Single();
+        var builder = new ContractClauseInventoryBuilder(compilation);
+        var resolver = new EffectiveContractSourceResolver(compilation, builder, token);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(builder.Create(lambda), Is.Not.SameAs(builder.Create(lambda)));
+            Assert.That(resolver.Resolve(lambda, null, token), Is.Not.SameAs(resolver.Resolve(lambda, null, token)));
+            Assert.That(builder.Create(method), Is.SameAs(builder.Create(method)));
+            Assert.That(resolver.Resolve(method, null, token), Is.SameAs(resolver.Resolve(method, null, token)));
+        }
+    }
+
     private static ContractClauseInventory CreateInventory(
         string source,
         string typeName,

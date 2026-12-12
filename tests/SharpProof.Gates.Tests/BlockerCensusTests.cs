@@ -11,9 +11,29 @@ namespace SharpProof.Gates.Test;
 public sealed class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
-    private static readonly string[] UnsupportedRow = ["UnsupportedCallable"];
     private static readonly string[] StaticPropertyRow = ["UnsupportedOperationKind: property source class static"];
-    private static readonly string[] EntryKinds = ["accessor", "constructor", "conversion", "lambda", "local function", "operator"];
+    private static readonly string[] EntryKinds =
+        ["accessor", "constructor", "conversion", "expression indexer", "expression property", "lambda", "local function", "operator"];
+    private static readonly string[] NonMethodRows =
+    [
+        "constructor = (lowers exactly)",
+        "accessor = (lowers exactly)",
+        "accessor = (lowers exactly)",
+        "accessor = (lowers exactly)",
+        "expression property = (lowers exactly)",
+        "expression indexer = (lowers exactly)",
+        "lambda = (lowers exactly)",
+        "anonymous method = (lowers exactly)",
+        "lambda = (lowers exactly)",
+        "lambda = UnsupportedCallable: captures state or nests a function",
+        "lambda = UnsupportedCallable: expression tree",
+        "lambda = ContractBinding: UnsupportedTarget: async anonymous function",
+        "accessor = ContractBinding: UnsupportedTarget: declaration has no body",
+        "constructor = UnsupportedCallable: constructor of a type with member initializers",
+        "constructor = UnsupportedCallable: constructor of a derived class",
+        "constructor = (lowers exactly)",
+        "constructor = UnsupportedCallable: constructor that calls this(...)",
+    ];
 
     [Test]
     public void NodaTimeCachedEmptyParseResultHasImmutableStorage()
@@ -103,6 +123,7 @@ public sealed class BlockerCensusTests
     // Roslyn places it on the declaration, so the census names the value rather than the declarator.
     [TestCase("public static int M(int x) { try { return x; } catch (System.Exception e) { return 0; } }", "UnsupportedOperationKind: CaughtException of class")]
     [TestCase("public static int M(int x) { try { return x; } catch (System.Exception) { return 0; } }", "(lowers exactly)")]
+    [TestCase("public static extern int M(int x);", "ContractBinding: UnsupportedTarget: declaration has no body")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -202,6 +223,19 @@ public sealed class BlockerCensusTests
         return (compilation, declaration);
     }
 
+    // `x!`, parentheses and `checked` have no operation of their own, so an
+    // expression body that starts with one is read from the expression inside.
+    [TestCase("public static string M(string s) => s!;")]
+    [TestCase("public static string M(string? s) => (s!);")]
+    [TestCase("public static int M(string? s) => checked((s!).Length)!;")]
+    public void WrappedExpressionBodiesLowerExactly(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile("public static class C { " + member + " }");
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     // Floating-point values are opaque: an integer converted into one, an
     // argument of a source helper and a field store lower
     // without modeling the value. The last method is the one tabulated.
@@ -216,10 +250,11 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
-    // Constructors and accessors are classified as methods are; a lambda is not a
-    // body declaration the census lowers, so it stays unclassified.
+    // Constructors, accessors, auto-properties, expression-bodied properties
+    // and self-contained lambdas are classified as methods are. A capturing
+    // lambda, an expression tree and an interface accessor are named as such.
     [Test]
-    public void NonMethodCallablesAreClassifiedOrStayUnclassified()
+    public void NonMethodCallablesAreClassifiedOrNamedAsRefused()
     {
         var cancellationToken = TestContext.CurrentContext.CancellationToken;
         const string source = """
@@ -228,19 +263,30 @@ public sealed class BlockerCensusTests
                 public int N;
                 public Box(int n) { N = n; }
                 public int Twice { get { return N * 2; } }
-                public System.Func<int, int> Lambda() => y => y + 1;
+                public int Auto { get; set; }
+                public int Next => N + 1;
+                public int this[int i] => N + i;
+                public System.Func<int, int> Free() => y => y + 1;
+                public System.Func<int, int> Anonymous() => delegate (int y) { return y; };
+                public System.Func<int, Box> Initialized() => y => new Box(y) { N = y };
+                public System.Func<int, int> Captured(int k) => y => y + k;
+                public System.Linq.Expressions.Expression<System.Func<int, int>> Tree() => y => y + 1;
+                public System.Func<System.Threading.Tasks.Task<int>> Later() => async () => 1;
             }
+            public interface IBox { int Size { get; } }
+            public sealed class Initial { private int n = 1; public Initial() { n++; } }
+            public sealed class Derived : System.EventArgs { public Derived() { } }
+            public sealed class Chained { public Chained(int n) { } public Chained() : this(1) { } }
             """;
         var compilation = CSharpCompilation.Create("census", [CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken)],
             TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-        var nodes = compilation.SyntaxTrees[0].GetRoot(cancellationToken).DescendantNodes().ToArray();
-        var constructor = nodes.OfType<ConstructorDeclarationSyntax>().Single();
-        var accessor = nodes.OfType<AccessorDeclarationSyntax>().Single();
-        var lambda = nodes.OfType<LambdaExpressionSyntax>().Single();
-        Assert.That(BlockerCensus.Blockers(compilation, constructor, cancellationToken), Is.EqualTo(ExactRow));
-        Assert.That(BlockerCensus.Blockers(compilation, accessor, cancellationToken), Is.EqualTo(ExactRow));
-        Assert.That(BlockerCensus.Blockers(compilation, lambda, cancellationToken), Is.EqualTo(UnsupportedRow));
+
+        var entries = BlockerCensus.NonMethodEntries(compilation, cancellationToken)
+            .Select(static entry => entry.Kind + " = " + string.Join(" ; ", entry.Labels))
+            .ToArray();
+
+        Assert.That(entries, Is.EqualTo(NonMethodRows), string.Join(Environment.NewLine, entries));
     }
 
     // An abstract declaration has no body. The census names it as such instead of as a callable
@@ -364,8 +410,9 @@ public sealed class BlockerCensusTests
     }
 
     // The census reports the non-method entries the audit counts, one row per entry,
-    // apart from the method rows: constructors, accessors, operators, conversions,
-    // lambdas and local functions, each classified by the same blocker logic.
+    // apart from the method rows: constructors, accessors, expression-bodied
+    // properties and indexers, operators, conversions, lambdas and local
+    // functions, each classified by the same blocker logic.
     [Test]
     public void NonMethodEntriesAreClassifiedByKind()
     {
@@ -381,6 +428,8 @@ public sealed class BlockerCensusTests
                 public System.Func<int, int> Lambda() => y => y + 1;
                 public int Local(int x) { int F(int y) => y + 1; return F(x); }
                 public int Method(int x) => x;
+                public int Next => n + 1;
+                public int this[int i] => i;
             }
             """;
         var compilation = CSharpCompilation.Create("census", [CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken)],
@@ -393,6 +442,6 @@ public sealed class BlockerCensusTests
             Is.EqualTo(EntryKinds));
         Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
         Assert.That(entries.Single(static entry => entry.Kind == "accessor").Labels, Is.EqualTo(ExactRow));
-        Assert.That(entries.Single(static entry => entry.Kind == "lambda").Labels, Is.EqualTo(UnsupportedRow));
+        Assert.That(entries.Single(static entry => entry.Kind == "lambda").Labels, Is.EqualTo(ExactRow));
     }
 }

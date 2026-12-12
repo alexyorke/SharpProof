@@ -132,6 +132,9 @@ internal sealed partial class TotalLoweringContext
     // is the operand of an await (AwaitsAsync), may be lowered when
     // IsAdmittedAsync holds; see RoslynTotalProgramLowerer.Async.cs.
     internal bool AdmitsAsync { get; init; }
+    // An anonymous function lowered on its own captures nothing, which
+    // TotalSourceCallSession.CreateGraph checks, so it binds as a static one does.
+    internal bool AdmitsAnonymousFunction { get; init; }
     internal bool AwaitsAsync { get; set; }
     // The frame of an async callee whose call is not awaited: its task is
     // stored, returned or passed on, so its exceptions fault that task.
@@ -269,7 +272,8 @@ internal sealed partial class TotalLoweringContext
 
     // A virtual or overriding body is lowered as written; callers dispatching
     // to it are a separate concern, so only a body-free method is excluded.
-    internal bool HasScalarSignature => (Target.IsStatic || Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
+    internal bool HasScalarSignature => (Target.IsStatic || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction ||
+        Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
         (!Target.IsAsync || (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target)) && (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
@@ -399,6 +403,11 @@ internal sealed partial class TotalLoweringContext
     internal bool OwnsBody(IOperation body)
     {
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
+        // An anonymous function declares no symbol, and its syntax starts
+        // outside its own body, so its operation names it. The same operation
+        // can also be the expression body of the method around it.
+        if (body is IAnonymousFunctionOperation anonymous && SymbolEqualityComparer.Default.Equals(Target, anonymous.Symbol))
+        { return true; }
         var model = body.SemanticModel;
         var method = model?.GetDeclaredSymbol(body.Syntax) as IMethodSymbol ??
             model?.GetEnclosingSymbol(body.Syntax.SpanStart) as IMethodSymbol;

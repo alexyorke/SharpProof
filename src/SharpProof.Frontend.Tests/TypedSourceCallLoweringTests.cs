@@ -348,7 +348,6 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { return A(x); } static int A(int value) { return B(value); } static int B(int value) { return A(value); }")]
     [TestCase("int Target(int x) { return External.Add(x); }", "static class External { static External() { System.Console.WriteLine(); } public static int Add(int x) => x + 1; }")]
     [TestCase("int Target(int x) { return External.Add(x); }", "static class External { static int state = System.Environment.TickCount; public static int Add(int x) => x + 1; }")]
-    [TestCase("int Target(int x) { return Params(x); } static int Params(params int[] value) => value[0];")]
     [TestCase("int Target(int x) { return System.Math.Abs(x); }")]
     public void UnsupportedSourceCallShapesClose(string members, string additionalSource = "")
     {
@@ -356,6 +355,24 @@ public sealed class TypedSourceCallLoweringTests
         System.ArgumentNullException.ThrowIfNull(members);
         using var subject = TypedProgramSubject.Create(members, additionalSource);
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
+    }
+
+    // The array a params call builds holds each argument as it was evaluated,
+    // in the order the arguments are written.
+    [TestCase("int Target(int x) { return First(x); } static int First(params int[] value) => value[0];", 5, 5)]
+    [TestCase("int Target(int x) { var i = x; return Join(i++, i++, i); } static int Join(int a, params int[] rest) => a * 100 + rest[0] * 10 + rest[1];", 3, 345)]
+    [TestCase("int Target(int x) { var i = x; return Join(rest: i++, a: i); } static int Join(int a, params int[] rest) => a * 10 + rest[0];", 3, 43)]
+    public void ParamsElementsReplayLikeTheRuntime(string members, int input, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members);
+        Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, [input]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
     }
 
     [Test]

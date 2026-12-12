@@ -607,10 +607,27 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             ConstructorDeclarationSyntax or LocalFunctionStatementSyntax;
     }
 
-    // The control flow graph of a body declaration, or null when its body
-    // does not run exactly as written: a constructor that also runs member
-    // initializers or a base constructor other than object's, and a local
-    // function that captures state.
+    // The method a body declaration declares. An expression-bodied property or
+    // indexer declares its getter by the arrow clause, and an anonymous
+    // function declares no symbol of its own.
+    internal static IMethodSymbol? BodySymbol(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken)
+    {
+        declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
+        model = RepositoryParameterGuard.NotNull(model, nameof(model));
+        return declaration switch
+        {
+            ArrowExpressionClauseSyntax { Parent: BasePropertyDeclarationSyntax property } =>
+                (model.GetDeclaredSymbol(property, cancellationToken) as IPropertySymbol)?.GetMethod,
+            AnonymousFunctionExpressionSyntax => model.GetSymbolInfo(declaration, cancellationToken).Symbol as IMethodSymbol,
+            _ => model.GetDeclaredSymbol(declaration, cancellationToken) as IMethodSymbol
+        };
+    }
+
+    // The control flow graph of a body declaration or anonymous function, or
+    // null when its body does not run exactly as written: a constructor that
+    // also runs member initializers or a base constructor other than object's,
+    // a local or anonymous function that captures state, and an anonymous
+    // function that is an expression tree.
     internal static ControlFlowGraph? CreateGraph(SyntaxNode declaration, IMethodSymbol method, SemanticModel model,
         CancellationToken cancellationToken, bool readOnlyCaptures = false)
     {
@@ -635,12 +652,84 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                             ? (model.GetDeclaredSymbol(property, cancellationToken) as IPropertySymbol)?.GetMethod : null);
                     return owner is null or AnonymousFunctionExpressionSyntax || ownerSymbol == null ? null
                         : CreateGraph(owner, ownerSymbol, model, cancellationToken)?.GetLocalFunctionControlFlowGraph(method, cancellationToken);
+                case AnonymousFunctionExpressionSyntax anonymous:
+                    return CreateAnonymousFunctionGraph(anonymous, model, cancellationToken);
                 default:
                     return ControlFlowGraph.Create(declaration, model, cancellationToken);
             }
         }
         catch (ArgumentException)
         { return null; }
+    }
+
+    // An anonymous function that captures nothing runs from its parameters
+    // alone, as such a local function does. One converted to an expression
+    // tree, or written inside one, is data rather than code that runs. Its
+    // graph is part of the graph of the outermost body that contains it.
+    private static ControlFlowGraph? CreateAnonymousFunctionGraph(AnonymousFunctionExpressionSyntax anonymous,
+        SemanticModel model, CancellationToken cancellationToken)
+    {
+        if (IsInExpressionTree(anonymous, model, cancellationToken) ||
+            model.GetOperation(anonymous, cancellationToken) is not IAnonymousFunctionOperation operation ||
+            Captures(operation, operation.Symbol, cancellationToken))
+        { return null; }
+        IOperation root = operation;
+        while (root.Parent is { } parent)
+        { root = parent; }
+        return FindAnonymousFunctionGraph(ControlFlowGraph.Create(root.Syntax, model, cancellationToken), anonymous, cancellationToken);
+    }
+
+    internal static bool IsInExpressionTree(SyntaxNode node, SemanticModel model, CancellationToken cancellationToken)
+    {
+        node = RepositoryParameterGuard.NotNull(node, nameof(node));
+        model = RepositoryParameterGuard.NotNull(model, nameof(model));
+        return node.AncestorsAndSelf().OfType<AnonymousFunctionExpressionSyntax>().Any(function =>
+            IsExpressionType(model.GetTypeInfo(function, cancellationToken).ConvertedType));
+    }
+
+    // System.Linq.Expressions.Expression or a type derived from it.
+    private static bool IsExpressionType(ITypeSymbol? type)
+    {
+        for (; type != null; type = type.BaseType)
+        {
+            if (type is
+                {
+                    Name: "Expression",
+                    ContainingType: null,
+                    ContainingNamespace:
+                    {
+                        Name: "Expressions",
+                        ContainingNamespace: { Name: "Linq", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                    }
+                })
+            { return true; }
+        }
+        return false;
+    }
+
+    private static ControlFlowGraph? FindAnonymousFunctionGraph(ControlFlowGraph? graph, SyntaxNode anonymous,
+        CancellationToken cancellationToken)
+    {
+        if (graph == null)
+        { return null; }
+        // Only a function whose syntax contains the anonymous function can
+        // hold its graph.
+        foreach (var block in graph.Blocks)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IEnumerable<IOperation> operations = block.BranchValue is { } value ? block.Operations.Append(value) : block.Operations;
+            foreach (var flow in operations.SelectMany(static operation => operation.DescendantsAndSelf()).OfType<IFlowAnonymousFunctionOperation>())
+            {
+                if (!flow.Syntax.Span.Contains(anonymous.Span))
+                { continue; }
+                var nested = graph.GetAnonymousFunctionControlFlowGraph(flow, cancellationToken);
+                return flow.Syntax == anonymous ? nested : FindAnonymousFunctionGraph(nested, anonymous, cancellationToken);
+            }
+        }
+        var owner = graph.LocalFunctions.FirstOrDefault(local => local.DeclaringSyntaxReferences.Any(reference =>
+            reference.SyntaxTree == anonymous.SyntaxTree && reference.Span.Contains(anonymous.Span)));
+        return owner == null ? null
+            : FindAnonymousFunctionGraph(graph.GetLocalFunctionControlFlowGraph(owner, cancellationToken), anonymous, cancellationToken);
     }
 
     // A local function that reads an enclosing local, parameter or `this`, or
@@ -659,7 +748,13 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         {
             ILocalReferenceOperation local => !SymbolEqualityComparer.Default.Equals(local.Local.ContainingSymbol, method),
             IParameterReferenceOperation parameter => !SymbolEqualityComparer.Default.Equals(parameter.Parameter.ContainingSymbol, method),
-            IInstanceReferenceOperation or ILocalFunctionOperation or IAnonymousFunctionOperation => true,
+            // An object initializer's receiver and a property pattern's input
+            // are not `this`, so a lambda may read them. A local function may
+            // not: admitting one expands it into its callers, which can then
+            // run out of work.
+            IInstanceReferenceOperation instance => method.MethodKind != MethodKind.AnonymousFunction ||
+                instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance,
+            ILocalFunctionOperation or IAnonymousFunctionOperation => true,
             IInvocationOperation invocation => LocalFunctionCaptures(body, invocation.TargetMethod, visited, cancellationToken),
             IMethodReferenceOperation reference => LocalFunctionCaptures(body, reference.Method, visited, cancellationToken),
             _ => false

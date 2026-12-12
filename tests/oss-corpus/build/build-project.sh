@@ -64,6 +64,33 @@ for property in "${repository_properties[@]+"${repository_properties[@]}"}"; do
   restore_properties+=("-p:${property}")
 done
 
+# The SDK image bundles FSharp.Core. A repository's own feeds can serve a different
+# build of the same version, and whichever source answers first wins, so a cold package
+# cache could disagree with the lock files. Install the bundled copy first.
+seed_bundled_packages() {
+  local nupkg version seed
+  for nupkg in /usr/share/dotnet/sdk/*/FSharp/library-packs/FSharp.Core.*.nupkg; do
+    [[ -e "${nupkg}" ]] || continue
+    version=$(basename "${nupkg}" .nupkg)
+    version=${version#FSharp.Core.}
+    seed=$(mktemp -d)
+    log "install the bundled FSharp.Core ${version}"
+    # Run in the seed directory, away from the repository's global.json. The SDK's own
+    # framework needs no package from a feed.
+    (
+      cd "${seed}"
+      printf '%s\n' \
+        '<Project Sdk="Microsoft.NET.Sdk">' \
+        "  <PropertyGroup><TargetFramework>net$(dotnet --version | cut -d. -f1).0</TargetFramework></PropertyGroup>" \
+        "  <ItemGroup><PackageReference Include=\"FSharp.Core\" Version=\"[${version}]\" /></ItemGroup>" \
+        '</Project>' > seed.csproj
+      dotnet restore seed.csproj --source "$(dirname "${nupkg}")" -p:NuGetAudit=false
+    )
+    rm -rf "${seed}"
+  done
+}
+seed_bundled_packages
+
 # Copies every packages.lock.json below $1 into $2, keeping the relative layout.
 copy_lock_files() {
   local from=$1
@@ -148,8 +175,8 @@ case "${OSS_CORPUS_MODE}" in
       [[ -e "${dump}" ]] || continue
       while IFS= read -r line; do
         case "${line}" in
-          COMPILE=*)
-            compile="${line#COMPILE=}"
+          COMPILE=* | CONFIG=*)
+            compile="${line#*=}"
             snapshot="/audit-out/compile-inputs${compile}"
             if [[ -f "${snapshot}" ]]; then source="${snapshot}"; else source="${compile}"; fi
             copy_by_hash "${compile}" "${source}" /audit-out/files

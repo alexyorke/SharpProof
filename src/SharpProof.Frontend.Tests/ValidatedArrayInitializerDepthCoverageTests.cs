@@ -42,7 +42,7 @@ public sealed class ValidatedArrayInitializerDepthCoverageTests
         Assert.That(receiver, Is.InstanceOf<IArrayCreationOperation>());
         var creation = (IArrayCreationOperation)receiver;
         Assert.That(creation.Initializer!.ElementValues.Single(), Is.InstanceOf<ILocalReferenceOperation>());
-        Assert.That(CSharpOperationSemantics.IsSupportedLocalArrayInitializer(creation, subject.Context.Target), Is.True);
+        Assert.That(CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation), Is.True);
 
         var lowering = subject.Lower();
         Assert.That(lowering.IsExact, Is.EqualTo(exact));
