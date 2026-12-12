@@ -73,6 +73,18 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Text.Encoding Utf8 = new System.Text.UTF8Encoding(false, true);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Lazy<int> Size = new(() => 4);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, true);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Version Floor = new(1, 2);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Version Floor = new(1, 2, 3);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Version Floor = new System.Version(0, 0, 0, 0);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(2020, 2, 29);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(2021, 12, 31, 23, 59, 59);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(0L);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(3155378975999999999L);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(637000000000000000L, System.DateTimeKind.Utc);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(1, 1, 1, 0, 0, 0, System.DateTimeKind.Local);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(1900, 2, 28);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(9999, 12, 31);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(2000, 2, 29);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, System.Threading.LazyThreadSafetyMode.PublicationOnly);",
         InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Lazy<string> Text = new(Make); private static string Make() { return \"a\"; }",
@@ -128,6 +140,31 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static bool flag = true; private static readonly System.Lazy<int> Size = new(() => 4, flag);")]
     [TestCase("private static readonly System.Lazy<int> Size = new();")]
     [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new(Ambient.Name.Length > 0);")]
+    // A version component below zero, a date or time out of range, a second of 60, ticks out of range, a kind that is not
+    // one of the three, a millisecond overload and a constructor that parses are not admitted.
+    [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(-1, 0);")]
+    [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(0, -1, 0);")]
+    [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(0, 0, 0, -5);")]
+    [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(\"1.2\");")]
+    [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(NotConstant, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2021, 2, 29);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(1900, 2, 29);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(0, 1, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(10000, 1, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 13, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 0, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 4, 31);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 0);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 1, 24, 0, 0);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 1, 0, 60, 0);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 1, 0, 0, 60);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 1, -1, 0, 0);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(-1L);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(3155378976000000000L);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(1L, (System.DateTimeKind)3);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 1, 0, 0, 0, 500);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(NotConstant, 1, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(NotConstant);")]
     [TestCase("private static readonly System.Threading.AsyncLocal<int> Current = new(static args => { });")]
     // A type argument that may not load is not admitted.
     [TestCase("private static readonly System.Threading.AsyncLocal<System.Uri> Current = new();")]
@@ -201,11 +238,19 @@ internal sealed class TypeInitializerAdmissionTests
             Is.EqualTo(InitializationEffect.Effectful));
     }
 
-    [Test]
-    public void TypeOfATypeParameterStaysEffectful()
+    // The runtime has loaded a type's own type arguments before any of its code runs, so `typeof(T)` runs
+    // no loader. A type built from T, a type parameter of another type and a collection key do not share that argument.
+    [TestCase("public static class C<T> { private static readonly System.Type Key = typeof(T); }", "C`1", InitializationEffect.FreshValues)]
+    [TestCase("public static class C<T, U> { private static readonly System.Type Key = typeof(U); }", "C`2", InitializationEffect.FreshValues)]
+    [TestCase("public class C<T> { public sealed class D { private static readonly System.Type Key = typeof(T); } }", "C`1+D", InitializationEffect.FreshValues)]
+    [TestCase("public static class C<T> { private static readonly System.Type Key = typeof(System.Collections.Generic.List<T>); }", "C`1", InitializationEffect.Effectful)]
+    [TestCase("public static class C<T> { private static readonly System.Type Key = typeof(T[]); }", "C`1", InitializationEffect.Effectful)]
+    [TestCase("public static class C<T> { private static readonly System.Collections.Generic.HashSet<System.Type> Keys = new() { typeof(T) }; }", "C`1", InitializationEffect.Effectful)]
+    [TestCase("public static class C<T> { private static readonly System.Collections.Generic.Dictionary<System.Type, int> Keys = new() { { typeof(T), 1 }, { typeof(int), 2 } }; }", "C`1", InitializationEffect.Effectful)]
+    [TestCase("public static class C { private static readonly System.Type Key = Of<int>(); private static System.Type Of<T>() => typeof(T); }", "C", InitializationEffect.Effectful)]
+    public void TypeOfATypeParameterIsAdmittedOnlyForTheTypeBeingInitialized(string source, string type, InitializationEffect expected)
     {
-        Assert.That(Classify("public static class C<T> { private static readonly System.Type Key = typeof(T); }", "C`1"),
-            Is.EqualTo(InitializationEffect.Effectful));
+        Assert.That(Classify(source, type), Is.EqualTo(expected));
     }
 
     private const string Size = """

@@ -27,6 +27,15 @@ listing changes against an earlier one. Development history is in the Git log.
   unit, a count the semaphore refuses, a mode outside the enumeration and a
   value a program can change stay refused.
 
+- Fresh values also include a `new` of `Version` over non-negative constant
+  components and of `DateTime` over constant ticks or a real calendar date and
+  time, each checked against the range its constructor accepts, and
+  `typeof(T)` of a type parameter of the type being initialized, which the
+  runtime loaded before the initializer ran. A date that does not exist, a
+  second of 60, ticks out of range, the millisecond and parsing overloads and
+  a type built from the parameter stay refused. On the 100-repository audit
+  376 more methods are exact and none stops being exact.
+
 ### Documentation validation claims
 
 - New analyzer rule SP0061 (warning). A validation a reviewer accepted from an
