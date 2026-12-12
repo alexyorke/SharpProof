@@ -1,0 +1,91 @@
+using System.Collections.Immutable;
+using NUnit.Framework;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend.Test;
+
+// A member of a class with a primary constructor reads a captured parameter from storage the compiler adds. The read is an unconstrained
+// value; a write to the parameter, or a reference to it, still abstains.
+[TestFixture]
+public sealed class CapturedPrimaryParameterLoweringTests
+{
+    private const string Dependencies = " public sealed class Dep { public int Value; public int Twice() { return Value * 2; } }";
+
+    [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(Dep dep) { public int Read() { return dep.Value; } }" + Dependencies)]
+    [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(Dep dep) { public int Read() => dep.Value; }" + Dependencies)]
+    [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(Dep dep) { public int Read() => dep.Twice(); }" + Dependencies)]
+    [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(Dep dep) { public int Read() { return dep == null ? 1 : 2; } }" + Dependencies)]
+    [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(Dep dep) { public int Read() { if (dep is null) { throw new System.ArgumentNullException(nameof(dep)); } return dep.Value; } }" + Dependencies)]
+    [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(Dep dep) { public int Read() { return Use(dep); } static int Use(Dep d) { return d.Value; } }" + Dependencies)]
+    [TestCase("int Target(Box box, int x) { return box.Read(x); } public sealed class Box(int limit) { public int Read(int x) { return x < limit ? x : limit; } }")]
+    [TestCase("bool Target(Box box) { return box.Read(); } public sealed class Box(bool enabled) { public bool Read() { return !enabled; } }")]
+    [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(string name) { public int Read() { return name.Length; } }")]
+    [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(Dep dep, int limit) { public int Read() { var d = dep; return d.Value + limit; } }" + Dependencies)]
+    public void ReadOfACapturedPrimaryConstructorParameterLowersExactly(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members);
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
+        Assert.That(instructions.OfType<IrHavocInstruction>().Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.True);
+        // An assumption in a lowered program belongs to the user, so none is added.
+        Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
+    }
+
+    [TestCase("int Target(Box<int> box) { return box.Read(); } public sealed class Box<T>(Dep dep, T value) { public int Read() { return dep.Value; } }" + Dependencies)]
+    [TestCase("int Target(Box box) { return box.Read; } public sealed class Box(Dep dep) { public int Read { get { return dep.Value; } } }" + Dependencies)]
+    public void ReadsInGenericClassesAndAccessorsLowerExactly(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members);
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.True);
+    }
+
+    // A write, a reference or any other use that could change what the next read yields is not a read.
+    [TestCase("void Target(Box box) { box.Reset(); } public sealed class Box(Dep dep) { public void Reset() { dep = null; } }" + Dependencies)]
+    [TestCase("void Target(Box box) { box.Reset(); } public sealed class Box(Dep dep) { public void Reset() { dep = new Dep(); } }" + Dependencies)]
+    [TestCase("void Target(Box box) { box.Reset(); } public sealed class Box(Dep dep) { public void Reset() { dep ??= new Dep(); } }" + Dependencies)]
+    [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { limit++; } }")]
+    [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { limit += 2; } }")]
+    [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { limit = limit + 1; } }")]
+    [TestCase("int Target(Box box) { return box.Bump(); } public sealed class Box(int limit) { public int Bump() { limit = limit + 1; return limit; } }")]
+    [TestCase("void Target(Box box) { box.Reset(); } public sealed class Box(Dep dep) { public Dep Current { get { return dep; } set { dep = value; } } public void Reset() { Current = null; } }" + Dependencies)]
+    [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { Add(ref limit); } static void Add(ref int value) { value++; } }")]
+    [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { Fill(out limit); } static void Fill(out int value) { value = 1; } }")]
+    [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { ref int alias = ref limit; alias = 1; } }")]
+    [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { int other; (limit, other) = (1, 2); } }")]
+    public void WriteToACapturedPrimaryConstructorParameterStillAbstains(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members);
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    // A struct's members read the parameter from the struct's own storage, which a copy of the struct carries.
+    [TestCase("int Target(Box box) { return box.Read(); } public struct Box(Dep dep) { public readonly int Read() { return dep.Value; } }" + Dependencies)]
+    public void StructWithAPrimaryConstructorStillAbstains(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members);
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
+    }
+
+    // A callee that reads a captured parameter is expanded where it used to be an unknown call, and its expansion can leave the calls after
+    // it without the work they need. The lowering is then repeated with such reads refused in callees, so the body is exact, as it was
+    // before the parameter could be read.
+    [TestCase(150)]
+    public void CalleeReadThatExhaustsTheWorkBudgetIsRetriedWithoutIt(int increments)
+    {
+        var padding = string.Concat(Enumerable.Repeat("n = n + 1; ", increments));
+        var calls = string.Concat(Enumerable.Repeat("b.C(n); ", 40));
+        var members = "void Target(Box b, int n) { b.A(n); " + calls + " } public sealed class Box(Dep dep) { " +
+            "public void A(int n) { var d = dep; " + padding + " } public void C(int n) { n = n + 1; } }" + Dependencies;
+        using var expanding = TypedProgramSubject.Create(members);
+        var session = TotalSourceCallSession.CreatePrepared(expanding.Graph.OriginalOperation.SemanticModel!.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var expanded = new RoslynTotalProgramLowerer(expanding.Context, TestContext.CurrentContext.CancellationToken, session).Lower(expanding.Graph);
+        Assert.That(expanded.IsExact, Is.False);
+        Assert.That(session.ConstructionLimitExceeded, Is.True);
+        Assert.That(session.CalleeUnconstrainedReadBound, Is.True);
+        using var retried = TypedProgramSubject.Create(members);
+        Assert.That(retried.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
+    }
+}

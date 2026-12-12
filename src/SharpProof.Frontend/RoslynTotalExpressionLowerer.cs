@@ -26,7 +26,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // Whether a type's initializer can run with no effect a body can observe.
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
     // Whether a handler's exception variable binds in the body being lowered.
-    internal Func<bool>? CaughtExceptionAdmitted { get; init; }
+    internal Func<bool>? UnconstrainedReadAdmitted { get; init; }
 
     // A user-defined operator declared in source, called with its operands.
     internal Func<IOperation, IMethodSymbol, ImmutableArray<IOperation>, IrBlockId, int, TotalBodyValue?>? SourceOperator { get; init; }
@@ -649,6 +649,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !CSharpOperationSemantics.IsUnmodeledDelegateEquality(userOperator) &&
             MetadataOperatorCall(userOperator, operatorMethod, block, depth) is { } operatorCall)
         { return operatorCall; }
+        if (depth < 256 && operation is IParameterReferenceOperation primaryRead &&
+            CapturedPrimaryParameter(primaryRead, block) is { } primaryValue)
+        { return primaryValue; }
         var rejected = Reject(operation, depth);
         if (rejected != FrontendAbstention.None)
         {
@@ -734,7 +737,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     var right = LowerBodyValue(operands.Right, left.Continuation, depth + 1);
                     return ApplyBody(operation, [left, right]);
                 }
-            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class } caught when CaughtExceptionAdmitted?.Invoke() != false:
+            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class } caught when UnconstrainedReadAdmitted?.Invoke() != false:
                 return CaughtException(caught, block);
             default:
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
