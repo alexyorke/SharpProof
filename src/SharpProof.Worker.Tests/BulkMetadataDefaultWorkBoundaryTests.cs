@@ -21,8 +21,10 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
     private static readonly ImmutableArray<int> MetadataInputs = [3];
     private static readonly ImmutableArray<bool> ExpectedPreconditions = [true];
 
+    // A body that ran out of the default work is lowered again with eight times
+    // the work, so what the default refused at 125 negations now completes.
     [Test]
-    public void NaturalMetadataDivisionStopsAtTheDefaultFaultWorkBoundary()
+    public void NaturalMetadataDivisionPastTheDefaultFaultWorkBoundaryLowersThroughTheRetry()
     {
         const string caller = "public static class Subject { public static int Target(int x,int y) => Library.Target(x,y); }";
         using var candidate = new MetadataTestSubject(DivisionLibrary(125), caller, includeSharpProofReference: true);
@@ -35,6 +37,25 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         var body = Resolve(candidate, references);
         AssertInstructions(body, DivisionInstructions(125), 381);
         Assert.That(body.MaximumStack, Is.EqualTo(2));
+        AssertCompleteControl(candidate, DivisionInputs, -2);
+    }
+
+    // The enlarged work is a boundary too: 1,300 negations decode, as the body is under the instruction limit,
+    // and still run out of work.
+    [Test]
+    public void NaturalMetadataDivisionStopsAtTheEnlargedFaultWorkBoundary()
+    {
+        const string caller = "public static class Subject { public static int Target(int x,int y) => Library.Target(x,y); }";
+        using var candidate = new MetadataTestSubject(DivisionLibrary(1300), caller, includeSharpProofReference: true);
+        Assert.That(candidate.Method.Invoke(null, [3, 2]), Is.EqualTo(1));
+        Assert.That(candidate.RootMethod.Invoke(null, [3, 2]), Is.EqualTo(1));
+        var fault = Assert.Throws<TargetInvocationException>(new Action(() => candidate.RootMethod.Invoke(null, [3, 0])));
+        Assert.That(fault!.InnerException, Is.InstanceOf<DivideByZeroException>());
+        AssertCallerShape(candidate.Compilation, discarded: false);
+        var references = Capture(candidate.Compilation);
+        var body = Resolve(candidate, references);
+        AssertInstructions(body, DivisionInstructions(1300), 3906);
+        Assert.That(body.MaximumStack, Is.EqualTo(2));
         AssertRejected(candidate.Compilation, references);
 
         // An odd number of unchecked negations has the same integer semantics.
@@ -45,8 +66,9 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         AssertCompleteControl(control, DivisionInputs, -2);
     }
 
+    // The clause work of 168 additions ran out of the default work; with eight times the work it completes.
     [Test]
-    public void NaturalMetadataRequiresStopsAtTheDefaultClauseWorkBoundary()
+    public void NaturalMetadataRequiresPastTheDefaultClauseWorkBoundaryLowersThroughTheRetry()
     {
         const string caller = "public static class Subject { public static int Target(int x) { Library.Target(x); return x; } }";
         using var candidate = new MetadataTestSubject(MetadataLibrary(168), caller, includeSharpProofReference: true);
@@ -57,7 +79,7 @@ public sealed class BulkMetadataDefaultWorkBoundaryTests
         var body = Resolve(candidate, references);
         AssertInstructions(body, MetadataInstructions(168), 680);
         Assert.That(body.MaximumStack, Is.EqualTo(2));
-        AssertRejected(candidate.Compilation, references);
+        AssertCompleteControl(candidate, MetadataInputs, 3);
 
         using var control = new MetadataTestSubject(MetadataLibrary(1), caller, includeSharpProofReference: true);
         Assert.That(control.Method.Invoke(null, [3]), Is.EqualTo(4));

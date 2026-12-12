@@ -34,6 +34,18 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     private readonly ImmutableDictionary<INamedTypeSymbol, bool>.Builder _typeInitialization = ImmutableDictionary.CreateBuilder<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
     private readonly HashSet<INamedTypeSymbol> _allocatingInitialization = new(SymbolEqualityComparer.Default);
     private int _remaining = RoslynTotalProgramLowerer.MaximumRegionSteps;
+    private int _scale = 1;
+
+    // How many times the usual budget this session starts with, and the allowance
+    // a fallback may give back, which grows with it. A lowering that ran out of
+    // work is repeated once with a larger session, and kept only if it is exact
+    // (RoslynProgramLowering.LowerCandidate), so the larger budget can only add.
+    internal int BudgetScale
+    {
+        get { return _scale; }
+        init { _scale = value; _remaining = checked(RoslynTotalProgramLowerer.MaximumRegionSteps * value); }
+    }
+
     internal bool SourceInitializationEffectsComplete { get; private set; } = true;
     // A callee's type initialization the body reaches constructs fresh
     // values: an effect only claims that count allocation see.
@@ -86,13 +98,14 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata = null,
     bool opaqueCalls = false, Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null,
     bool approximateElementReads = false, bool pinElementReads = false, bool captureResourceLoopEntries = false,
-    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, CalleeExtension refuseCalleeExtensions = CalleeExtension.None)
+    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, CalleeExtension refuseCalleeExtensions = CalleeExtension.None,
+    int budgetScale = 1)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         return new(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
             opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
-        { RefusedExtensions = refuseCalleeExtensions };
+        { RefusedExtensions = refuseCalleeExtensions, BudgetScale = budgetScale };
     }
 
     // A contract-only frame for a nonvirtual callee in another assembly: its
@@ -213,8 +226,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     {
         cancellationToken.ThrowIfCancellationRequested();
         var spent = mark.Remaining - _remaining;
-        var reserve = _active.Count > 1 ? RoslynTotalProgramLowerer.MaximumRegionSteps : 0;
-        if (spent < 0 || spent > MaximumRecoveredSteps - _recovered - reserve)
+        var reserve = _active.Count > 1 ? RoslynTotalProgramLowerer.MaximumRegionSteps * _scale : 0;
+        if (spent < 0 || spent > MaximumRecoveredSteps * _scale - _recovered - reserve)
         { return false; }
         _recovered += spent;
         _remaining = mark.Remaining;
