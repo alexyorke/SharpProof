@@ -126,7 +126,6 @@ public sealed class TypedExceptionSearchTests
             Is.EqualTo(new System.Numerics.BigInteger(11)));
     }
 
-    [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception e) when (e != null) { return 1; } }")]
     [TestCase("int Target(int x) { try { return 10 / x; } catch (System.Exception) when (System.Math.Abs(x) > 0) { return 1; } }")]
     public void UnsupportedFilterObjectsAndCallsStayClosed(string members)
     {

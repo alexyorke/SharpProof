@@ -567,14 +567,6 @@ internal static class BlockerCensus
         {
             operation = conversion;
         }
-        // A named catch variable's declaration is where Roslyn places the caught
-        // exception it binds. That value is what abstains, so name it.
-        else if (operation is IVariableDeclaratorOperation && approximated.FirstOrDefault(candidate =>
-                     candidate.Kind == OperationKind.CaughtException &&
-                     candidate.Syntax.SyntaxTree == node.SyntaxTree && candidate.Syntax.Span == node.Span) is { } caught)
-        {
-            operation = caught;
-        }
         // A foreach loop's control variable has no initializer, and its `var` token
         // is also where the enumerator's Current property sits. That property is
         // what abstains, so name it rather than the declarator.

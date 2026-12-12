@@ -119,9 +119,8 @@ public sealed class BlockerCensusTests
     // A call whose argument does not lower is charged to that argument, not
     // to the call its statement records.
     [TestCase("static int Id(object o, int x) { return x; } public static int M(int x) { return Id(new { A = x }, x) + 1; }", "UnsupportedOperationKind: AnonymousObjectCreation of class")]
-    // A named catch variable binds the caught exception, and that value is what abstains.
-    // Roslyn places it on the declaration, so the census names the value rather than the declarator.
-    [TestCase("public static int M(int x) { try { return x; } catch (System.Exception e) { return 0; } }", "UnsupportedOperationKind: CaughtException of class")]
+    // A named catch variable binds the caught exception, which lowers as an unconstrained reference.
+    [TestCase("public static int M(int x) { try { return x; } catch (System.Exception e) { return 0; } }", "(lowers exactly)")]
     [TestCase("public static int M(int x) { try { return x; } catch (System.Exception) { return 0; } }", "(lowers exactly)")]
     [TestCase("public static extern int M(int x);", "ContractBinding: UnsupportedTarget: declaration has no body")]
     public void LabelsNameTheBlockingConstruct(string member, string label)

@@ -80,7 +80,7 @@ NHapi has 198,622 of the methods (23%), mostly HL7 model classes that repeat a f
 | `UnsupportedOperationKind: ParameterReference of class` | 3,238 | 3,238 |
 | `UnsupportedOperationKind: new source class` | 3,073 | 3,069 |
 
-The `CaughtException` row is almost all one NHapi shape: a named catch variable passed to a logger and to the exception that is rethrown. Of the 4,036 entries with no cause named, 3,864 have no body (`extern`, `static abstract` or an unimplemented partial method), which the census now says, and the other 172 are expression bodies such as `=> value!` that now lower.
+The `CaughtException` row is almost all one NHapi shape: a named catch variable passed to a logger and to the exception that is rethrown. Of the 4,036 entries with no cause named, 3,864 have no body (`extern`, `static abstract` or an unimplemented partial method), which the census now says, and the other 172 are expression bodies such as `=> value!` that now lower. A later section lowers the variable.
 
 #### The same 100 repositories with the audit-gap changes
 
@@ -115,6 +115,25 @@ The all-entry rise is mostly a change in what the audit counts, not in what the 
 Constructors are the largest group that is still refused: 103,043 of 133,708. The census now names the reason instead of reporting an unspecified callable. As the only reason, 75,458 are constructors of a derived class, 10,281 of a type with member initializers, 3,868 that call `this(...)`, 2,672 of a struct that is not modeled, 1,104 static constructors and 1,011 constructors of a record. Each is a condition of `CSharpOperationSemantics.IsPlainConstructor`: the constructor must run exactly its own body, so a base constructor, a member initializer or a `this(...)` call that runs other code puts it outside what the lowering admits.
 
 A local function that only writes an object initializer or reads a property pattern's input is still refused as capturing `this`, as it is on master. Admitting it, which is correct, let `FindProcessStart` in Meziantou.Analyzer lower its callees in full and use up the work budget, so it stopped being exact on both target frameworks. The rule now applies to lambdas only. Admitting it for local functions gained 21 more methods and made one more MoreLINQ corpus method refuted, so it is worth doing together with a fallback that lowers a callee as an unknown call when its caller would otherwise run out of work.
+
+#### The named catch variable
+
+A handler's exception variable (`catch (Exception e)`) was refused as a `CaughtException` operation. It is now lowered as a fresh, unconstrained reference of the declared type: an `Approximation` havoc, as the object of `typeof(X)` and a downcast's test are. Nothing is assumed about it. Not even that it is not null is recorded, because an assumption in a lowered program has to be the user's own; a read of the variable that needs its null path keeps it. A proof about the rest of the method therefore holds for every value the variable could take. A counterexample that consumes the value cannot be replayed, so it is reported as unknown rather than refuted, as for the field of an auto-property. The variable's identity with a thrown object and its type stay unknown, so `throw e;`, `e == null`, `e is X` in a filter and passing `e` to a constructor or a source helper lower, and `e.Message` still needs a call the analyzer does not model.
+
+Lowering these variables expands callees that used to be refused as unknown calls, and the expansions spend the same work budget as everything else (4,096 steps per root). The first full run lost 23 methods to that: a root whose first callees used the budget up, so a later call could not be expanded. A lowering that runs out of work after a callee's variable has bound is now repeated once without the variable in any callee. The root's own variables still bind. The retry result replaces the first only when it is exact, so a body lowers exactly if it did either way.
+
+The same 100 repositories, compared entry by entry with the master run above:
+
+| Measure | Master (`6650d5008`) | With the catch variable |
+| --- | ---: | ---: |
+| Methods that lower exactly | 452,549 (52.9%) | 514,354 (60.1%) |
+| Methods that stopped being exact | | 0 |
+| Methods added or removed | | 0 |
+| All entries that lower exactly | 563,399 (29.9%) | 1,327,729 (67.0%) |
+| Methods with `CaughtException` among their reasons | 61,151 sole, more with others | 0 |
+| `(lowering work budget exhausted)` as the only reason | 21,470 | 21,357 |
+
+61,805 methods became exact. This branch also contains the changes of the previous section, which gained 605 on their own. NHapi alone has 197,996 of its 198,622 methods exact. No method carries the `CaughtException` label any more; the 22 entries whose text mentions it are methods named `CaughtException` or `OnCaughtException`.
 
 ### Seventh pass (50 repositories)
 
@@ -199,7 +218,7 @@ A sole blocker is the only reason a method does not lower exactly. Fixing it wou
 | `UnsupportedOperationKind: CaughtException of class` | 2,358 |
 | `UnsupportedOperationKind: new source class` | 2,264 |
 
-The `CaughtException` row is the caught value of a named catch variable. The census labelled it `VariableDeclarator` until the label was changed to name the value. The 2,358 count is from the 50-repository audit that produced this table and has not been recomputed. The 16-source census (`oss-census`, 10,543 methods) reports 26 sole and 67 any for this label. The two runs cover different sources, so the 26 does not replace 2,358.
+The `CaughtException` row is the caught value of a named catch variable. The census labelled it `VariableDeclarator` until the label was changed to name the value. The 2,358 count is from the 50-repository audit that produced this table and has not been recomputed. The variable now lowers; see the section on the named catch variable. The 16-source census (`oss-census`, 10,543 methods) reports 26 sole and 67 any for this label. The two runs cover different sources, so the 26 does not replace 2,358.
 
 ## Where the time goes
 
