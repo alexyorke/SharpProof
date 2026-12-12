@@ -52,6 +52,23 @@ public sealed class DocumentedValidationReviewTests
     }
 
     [Test]
+    public async Task AnAmbiguousEntryIsReportedAndNotChecked()
+    {
+        var diagnostics = await AnalyzeWithFile(Source, Entry("ambiguous", "interval", 0, 100, "zero through one hundred"));
+        AnalyzerTestHost.AssertIds(diagnostics, [ReviewRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "Parameter 'page' has documentation the local model could not read as a validation claim:");
+    }
+
+    // Contradictory prose such as "between 5 and 1" admits nothing to compare with.
+    [Test]
+    public async Task AContradictoryClaimIsNotCompared()
+    {
+        var diagnostics = await AnalyzeWithFile(Source, Entry("accepted", "interval", 5, 1, "between 5 and 1"));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
     public async Task ARejectedEntryIsIgnored()
     {
         var diagnostics = await AnalyzeWithFile(Source, Entry("rejected", "interval", 0, 100, "zero through one hundred"));
@@ -72,6 +89,32 @@ public sealed class DocumentedValidationReviewTests
     public void TheKeyMatchesTheExtractorsSha256Rule()
     {
         Assert.That(ClaimReviewSidecar.KeyFor("page", DocumentedText), Is.EqualTo(PageKey));
+    }
+
+    // Every status of an entry is read, an entry with another status is dropped, and no file reads as empty.
+    [Test]
+    public void EachStatusOfAnEntryIsReadAndAnUnknownOneIsDropped()
+    {
+        string Row(string status, string reason)
+        {
+            return "{\"key\":\"" + PageKey + "\",\"param\":\"page\",\"text\":\"" + DocumentedText + "\",\"status\":\"" + status +
+                "\",\"source_text\":\"zero through one hundred\",\"reason\":\"" + reason + "\"}";
+        }
+        var json = "[" + string.Join(",", Row("proposed", "p"), Row("rejected", "r"), Row("ambiguous", "a"), Row("withdrawn", "w")) + "]";
+        var sidecar = ClaimReviewSidecar.Read([new MemoryAdditionalText("page.sharpproof-claims.json", json)], TestContext.CurrentContext.CancellationToken);
+        var entries = sidecar.For("page", DocumentedText);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(entries.Select(static entry => (entry.Status, entry.Reason)), Is.EqualTo(new[]
+            {
+                (ReviewStatus.Proposed, "p"), (ReviewStatus.Rejected, "r"), (ReviewStatus.Ambiguous, "a")
+            }));
+            Assert.That(entries.Select(static entry => entry.SourceText), Is.All.EqualTo("zero through one hundred"));
+            Assert.That(entries.Select(static entry => entry.Claim), Is.All.Null);
+            Assert.That(sidecar.IsEmpty, Is.False);
+            Assert.That(ClaimReviewSidecar.Empty.IsEmpty, Is.True);
+            Assert.That(ClaimReviewSidecar.Empty.For("page", DocumentedText), Is.Empty);
+        }
     }
 
     private static string Entry(string status, string kind, long lower, long upper, string sourceText)
