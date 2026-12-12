@@ -507,11 +507,11 @@ internal sealed class PassiveCallableVcPlan
     internal static object? ObserveResourceLockModule(Guid module, Func<object?> observe)
     {
         ArgumentNullException.ThrowIfNull(observe);
-        // Audited .NET 10.0.15 linux-amd64 CoreLib. For nonempty resource keys,
+        // Audited .NET 10.0.16 linux-amd64 CoreLib. For nonempty resource keys,
         // SR.InternalGetResourceString enters SR._lock before all culture calls.
         // Other modules retain the existing normal-completion replay projection
         // but cannot certify this additional synchronization witness.
-        return module == new Guid("067dffbc-1eee-41f1-8a2a-41abef72f2bb") ? observe() : null;
+        return module == new Guid("dfa0074b-07cb-47a4-91f7-a52720081e9c") ? observe() : null;
     }
 
     internal static IrValue? ObserveExceptionInitialization(IrFactory factory, IrHavocRequest request, Func<string, bool> observe)

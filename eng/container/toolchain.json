@@ -3,9 +3,9 @@
   "containerContractVersion": 2,
   "platform": "linux/amd64",
   "dotnet": {
-    "sdkVersion": "10.0.404",
-    "baseImage": "mcr.microsoft.com/dotnet/sdk:10.0.404-noble",
-    "baseImageDigest": "sha256:fe0fd4e93bd2fbb47c883b7a6369e5c8d3db8bf01cdc5981f6ee35fbdf3ff4fb",
+    "sdkVersion": "10.0.405",
+    "baseImage": "mcr.microsoft.com/dotnet/sdk:10.0.405-noble",
+    "baseImageDigest": "sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd",
     "minimumSdkVersion": "9.0.321",
     "minimumSdkImage": "mcr.microsoft.com/dotnet/sdk:9.0.321-bookworm-slim",
     "minimumSdkImageDigest": "sha256:1dfdb27e9c2c345cb598925ccf6b13719ecfebea8467bd4745c23a3c108cdf84",
