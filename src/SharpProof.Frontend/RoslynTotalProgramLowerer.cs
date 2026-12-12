@@ -51,7 +51,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         if (_calls != null && !_calls.Enter(_context.Target))
-        { return IncompleteRegion(_context.Factory.CreateOperation("candidate:cfg")); }
+        { return IncompleteRegion(_context.Factory.CreateOperation("candidate:cfg"), site: "SourceCallEntry"); }
         try
         {
             LowerCore(graph);
@@ -63,7 +63,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         catch (FrontendLoweringRejectionException incomplete)
         { return IncompleteRegion(_regionStructural ?? _context.Factory.CreateOperation("candidate:cfg"), incomplete.Reason); }
         catch (RegionIncompleteException incomplete)
-        { return IncompleteRegion(_regionStructural ?? _context.Factory.CreateOperation("candidate:cfg"), incomplete.Reason); }
+        { return IncompleteRegion(_regionStructural ?? _context.Factory.CreateOperation("candidate:cfg"), incomplete.Reason, incomplete.Site); }
         finally
         { _calls?.Leave(_context.Target); }
     }

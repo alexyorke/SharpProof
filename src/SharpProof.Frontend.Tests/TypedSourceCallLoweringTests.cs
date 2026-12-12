@@ -393,7 +393,7 @@ public sealed class TypedSourceCallLoweringTests
         members.Append("return value; }");
         using var subject = TypedProgramSubject.Create(members.ToString());
         Assert.That(subject.Invoke([0]), Is.EqualTo(480));
-        Assert.That(subject.LowerSourceCalls().IsExact, Is.False, "Expansion work is shared, not reset for each frame.");
+        Assert.That(subject.LowerSourceCallsOnce().IsExact, Is.False, "Expansion work is shared, not reset for each frame.");
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();
         Assert.Throws<OperationCanceledException>((Action)(() => subject.LowerSourceCalls(canceled.Token)));

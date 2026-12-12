@@ -62,6 +62,35 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return (int)((d | System.DayOfWeek.Monday) ?? System.DayOfWeek.Sunday); }")]
     [TestCase("int Target(int x) { var d = (System.DayOfWeek)x; return (int)(d + 2) * 10 + (d - System.DayOfWeek.Tuesday); }")]
     [TestCase("int Target(int x) { var d = (System.DayOfWeek)x; d++; return (int)d; }")]
+    // A null literal operand, a constant empty or present value, patterns over the value and the type, and conversions through
+    // another nullable type.
+    [TestCase("int Target(int x) { " + Maybe + "return (n + null) ?? 5; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return (null + n) ?? 5; }")]
+    [TestCase("int Target(int x) { " + Maybe + "int? m = n + null; return m.HasValue ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return (n < null) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return (-(int?)null) ?? 5; }")]
+    [TestCase("int Target(int x) { " + Maybe + "int? m = 5; return m.Value + x; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return ((int?)3) ?? 5; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is int or null ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is int and > 1 ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is not (> 1 and < 5) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is (< 1 or > 5) and not 3 ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "n += n; return n ?? -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "n -= null; return n ?? -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "object o = x; return n.Equals(o) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n.Equals(new object()) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "int? m = x > 1 ? null : 1; return n.Equals((object)m) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return (n & null) == null ? 1 : 0; }")]
+    [TestCase("int Target(int x) { bool? p = x < 0 ? null : x > 1; return (p & null) == null ? 1 : 0; }")]
+    [TestCase("int Target(int x) { bool? p = x < 0 ? null : x > 1; return (!p) == null ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return (int?)(long?)n ?? -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return (int?)(long?)null ?? -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return checked((int?)(long?)n) ?? -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return (n ?? null) ?? -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "int? m = default; return (m ?? n) ?? -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "int? m = default(int?); return m.HasValue ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return (n ?? 0) + (n.HasValue ? n.Value : 0); }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n switch { int v when v > 2 => 1, int => 2, null => 3 }; }")]
     public void UnaryNullablesReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -3, 0, 1, 3, 6, 12 })
@@ -146,6 +175,14 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { Small? s = (Small)x; s++; return (int)(s ?? 0); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { var s = (Small)x; return (int)(s + 1); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { decimal? n = x; return n > 1 ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is int ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is int v ? ((System.Func<int>)(() => v))() : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { } v ? v : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "n += System.Environment.TickCount * 0; return n ?? -1; }")]
+    [TestCase("int Target(int x) { F = x < 0 ? null : x; F += 1; return F ?? -1; } static int? F;")]
+    [TestCase("int Target(int x) { F = x < 0 ? null : x; F++; return F ?? -1; } static int? F;")]
+    [TestCase("int Target(int x) { " + Maybe + "return n.Equals((object)(long)x) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "long? w = n; double? d = n; return d > 1 ? 1 : 0; }")]
     public void OtherNullableShapesStayClosed(string members)
     {
         using var subject = TypedProgramSubject.Create(members);

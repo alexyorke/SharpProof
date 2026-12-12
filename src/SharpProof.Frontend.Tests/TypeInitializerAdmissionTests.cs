@@ -59,6 +59,36 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = " +
         "new() { { typeof(Nested), 1 }, { typeof(System.Collections.Generic.KeyValuePair<Nested, int>), 2 } }; private sealed class Nested { }",
         InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(30);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromMinutes(5.5);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromMilliseconds(-250);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromHours(1000000);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromDays(1L);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.AsyncLocal<int> Current = new();", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, string> Names = new();",
+        InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(1);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(0, 3);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new(false);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.Encoding Utf8 = new System.Text.UTF8Encoding(false, true);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Lazy<int> Size = new(() => 4);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, true);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Version Floor = new(1, 2);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Version Floor = new(1, 2, 3);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Version Floor = new System.Version(0, 0, 0, 0);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(2020, 2, 29);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(2021, 12, 31, 23, 59, 59);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(0L);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(3155378975999999999L);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(637000000000000000L, System.DateTimeKind.Utc);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(1, 1, 1, 0, 0, 0, System.DateTimeKind.Local);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(1900, 2, 28);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(9999, 12, 31);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.DateTime Epoch = new(2000, 2, 29);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, System.Threading.LazyThreadSafetyMode.PublicationOnly);",
+        InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Lazy<string> Text = new(Make); private static string Make() { return \"a\"; }",
+        InitializationEffect.FreshValues)]
     [TestCase("private static readonly int? Limit = null;", InitializationEffect.None)]
     [TestCase("private static readonly System.DateTime? Start = null;", InitializationEffect.None)]
     [TestCase("private static readonly Limited Default = new(null); private sealed class Limited { public Limited(int? limit) { } }",
@@ -89,6 +119,56 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = new() { { typeof(System.Uri), 1 } };")]
     [TestCase("private static readonly System.Collections.Generic.HashSet<object> Keys = new() { typeof(int) };")]
     [TestCase("private static readonly System.Collections.Concurrent.ConcurrentQueue<int> Queue = new(new[] { 1 });")]
+    // A factory outside the range of its unit throws, NaN is refused, and a
+    // value the program can change is not a constant.
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(1e7);")]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(double.NaN);")]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(double.PositiveInfinity);")]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromDays(long.MinValue);")]
+    [TestCase("private static int seconds = 3; private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(seconds);")]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromTicks(5);")]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.Parse(\"00:00:05\");")]
+    // A semaphore refuses a negative or too large count and a maximum below
+    // one; a mode outside the enumeration throws; a factory that is a
+    // static's value, not a lambda or a static method, may be anything.
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(-1);")]
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(2, 1);")]
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(0, 0);")]
+    [TestCase("private static int count = 1; private static readonly System.Threading.SemaphoreSlim Gate = new(count);")]
+    [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, (System.Threading.LazyThreadSafetyMode)7);")]
+    [TestCase("private static System.Func<int> Factory = () => 4; private static readonly System.Lazy<int> Size = new(Factory);")]
+    [TestCase("private static bool flag = true; private static readonly System.Lazy<int> Size = new(() => 4, flag);")]
+    [TestCase("private static readonly System.Lazy<int> Size = new();")]
+    [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new(Ambient.Name.Length > 0);")]
+    // A version component below zero, a date or time out of range, a second of 60, ticks out of range, a kind that is not
+    // one of the three, a millisecond overload and a constructor that parses are not admitted.
+    [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(-1, 0);")]
+    [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(0, -1, 0);")]
+    [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(0, 0, 0, -5);")]
+    [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(\"1.2\");")]
+    [TestCase("private static int NotConstant = 1; private static readonly System.Version Floor = new(NotConstant, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2021, 2, 29);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(1900, 2, 29);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(0, 1, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(10000, 1, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 13, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 0, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 4, 31);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 0);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 1, 24, 0, 0);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 1, 0, 60, 0);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 1, 0, 0, 60);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 1, -1, 0, 0);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(-1L);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(3155378976000000000L);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(1L, (System.DateTimeKind)3);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(2020, 1, 1, 0, 0, 0, 500);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(NotConstant, 1, 1);")]
+    [TestCase("private static long NotConstant = 1; private static readonly System.DateTime Epoch = new(NotConstant);")]
+    [TestCase("private static readonly System.Threading.AsyncLocal<int> Current = new(static args => { });")]
+    // A type argument that may not load is not admitted.
+    [TestCase("private static readonly System.Threading.AsyncLocal<System.Uri> Current = new();")]
+    [TestCase("private static readonly System.Lazy<System.Uri> Address = new(() => null);")]
     public void NearMissesStayEffectful(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
@@ -105,11 +185,72 @@ internal sealed class TypeInitializerAdmissionTests
             Is.EqualTo(expected));
     }
 
-    [Test]
-    public void TypeOfATypeParameterStaysEffectful()
+    // A callee of a type whose initializer holds only framework values is expanded where it used to be an
+    // unknown call, and the expansions can leave a later call without the work it needs. The session records
+    // that it bound them, and refuses them when the lowering is repeated, so the body is as it was before
+    // they were admitted.
+    [TestCase("System.TimeSpan Wait = System.TimeSpan.FromSeconds(30);")]
+    [TestCase("System.Threading.AsyncLocal<int> Current = new();")]
+    [TestCase("System.Lazy<int> Size = new(() => 4);")]
+    [TestCase("System.Threading.SemaphoreSlim Gate = new(1, 2);")]
+    public void AnAdmittedTypeIsBoundOrRefusedAsAnExtension(string field)
     {
-        Assert.That(Classify("public static class C<T> { private static readonly System.Type Key = typeof(T); }", "C`1"),
+        var members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { private static readonly " + field +
+            " public int A(int n) { return n; } }";
+        using var subject = TypedProgramSubject.Create(members);
+        var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
+        var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
+        Assert.That(box, Is.Not.Null);
+        var admitting = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var refusing = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
+            refuseCalleeExtensions: CalleeExtension.FrameworkInitializer);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(admitting.HasNoTypeInitialization(box!), Is.True);
+            Assert.That(admitting.BoundExtensions, Is.EqualTo(CalleeExtension.FrameworkInitializer));
+            Assert.That(refusing.HasNoTypeInitialization(box!), Is.False);
+            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
+        }
+    }
+
+    // A type whose initializer was already admitted is not an extension: refusing them changes nothing.
+    [Test]
+    public void AnInitializerAdmittedBeforeIsNotAnExtension()
+    {
+        const string members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { private static readonly int[] Table = new int[2]; " +
+            "public int A(int n) { return n; } }";
+        using var subject = TypedProgramSubject.Create(members);
+        var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
+        var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
+        var refusing = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
+            refuseCalleeExtensions: CalleeExtension.All);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(refusing.HasNoTypeInitialization(box!), Is.True);
+            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
+        }
+    }
+
+    [Test]
+    public void AFrameworkObjectOfATypeParameterStaysEffectful()
+    {
+        Assert.That(Classify("public static class C<T> { private static readonly System.Threading.AsyncLocal<T> Current = new(); }", "C`1"),
             Is.EqualTo(InitializationEffect.Effectful));
+    }
+
+    // The runtime has loaded a type's own type arguments before any of its code runs, so `typeof(T)` runs
+    // no loader. A type built from T, a type parameter of another type and a collection key do not share that argument.
+    [TestCase("public static class C<T> { private static readonly System.Type Key = typeof(T); }", "C`1", InitializationEffect.FreshValues)]
+    [TestCase("public static class C<T, U> { private static readonly System.Type Key = typeof(U); }", "C`2", InitializationEffect.FreshValues)]
+    [TestCase("public class C<T> { public sealed class D { private static readonly System.Type Key = typeof(T); } }", "C`1+D", InitializationEffect.FreshValues)]
+    [TestCase("public static class C<T> { private static readonly System.Type Key = typeof(System.Collections.Generic.List<T>); }", "C`1", InitializationEffect.Effectful)]
+    [TestCase("public static class C<T> { private static readonly System.Type Key = typeof(T[]); }", "C`1", InitializationEffect.Effectful)]
+    [TestCase("public static class C<T> { private static readonly System.Collections.Generic.HashSet<System.Type> Keys = new() { typeof(T) }; }", "C`1", InitializationEffect.Effectful)]
+    [TestCase("public static class C<T> { private static readonly System.Collections.Generic.Dictionary<System.Type, int> Keys = new() { { typeof(T), 1 }, { typeof(int), 2 } }; }", "C`1", InitializationEffect.Effectful)]
+    [TestCase("public static class C { private static readonly System.Type Key = Of<int>(); private static System.Type Of<T>() => typeof(T); }", "C", InitializationEffect.Effectful)]
+    public void TypeOfATypeParameterIsAdmittedOnlyForTheTypeBeingInitialized(string source, string type, InitializationEffect expected)
+    {
+        Assert.That(Classify(source, type), Is.EqualTo(expected));
     }
 
     private const string Size = """

@@ -16,7 +16,10 @@ namespace SharpProof.Worker.Test;
 public sealed class RecursiveRequiresDefaultWorkContractTests
 {
     [TestCase(1, false)]
-    [TestCase(400, true)]
+    // 400 clauses ran out of the default work and lower with the enlarged work of the retry; a block of
+    // more than 4096 instructions is past the limit that stays.
+    [TestCase(400, false)]
+    [TestCase(4200, true)]
     public void ActiveRecursiveRequiresRetainTheDefaultWorkBoundary(int clauses, bool limited)
     {
         var requirements = string.Join(" ", Enumerable.Repeat("Contract.Requires(true);", clauses));
@@ -122,10 +125,9 @@ public sealed class RecursiveRequiresDefaultWorkContractTests
         else
         {
             Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
-            Assert.That(lowered.CallPreconditions, Has.Count.EqualTo(1));
-            var precondition = lowered.CallPreconditions.Values.Single().Value;
-            Assert.That(precondition, Is.InstanceOf<IrBooleanTerm>());
-            Assert.That(((IrBooleanTerm)precondition).Value, Is.True);
+            Assert.That(lowered.CallPreconditions, Has.Count.EqualTo(clauses));
+            Assert.That(lowered.CallPreconditions.Values.Select(value => value.Value),
+                Has.All.InstanceOf<IrBooleanTerm>().And.All.Matches<IrTerm>(term => ((IrBooleanTerm)term).Value));
             Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions)
                 .OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
             Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions)
