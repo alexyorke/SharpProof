@@ -12,6 +12,13 @@ internal static class CompilationModelProvider
         Compilation,
         TreeOwnershipIndex> OwnershipCache = new();
 
+    // A compilation that no analyzer driver is attached to hands out a new model on every request,
+    // and a new model binds the members it is asked about again. The models of one compilation are
+    // kept for as long as the compilation lives, as the driver's caching provider keeps them.
+    private static readonly ConditionalWeakTable<
+        Compilation,
+        ConditionalWeakTable<SyntaxTree, SemanticModel>> ModelCache = new();
+
     /// <summary>
     /// Obtains a model from the explicitly selected root compilation. A tree
     /// shared with a source reference still has this root as its known owner.
@@ -29,9 +36,7 @@ internal static class CompilationModelProvider
                 nameof(tree));
         }
 
-#pragma warning disable RS0030 // Audited root-owned compiler-host boundary.
-        return compilation.GetSemanticModel(tree, ignoreAccessibility: false);
-#pragma warning restore RS0030
+        return CachedModel(compilation, tree);
     }
 
     public static SemanticModel GetSemanticModel(
@@ -41,7 +46,6 @@ internal static class CompilationModelProvider
         compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         tree = ArgumentNullGuard.NotNull(tree, nameof(tree));
 
-#pragma warning disable RS0030 // Audited compiler-host boundary; all consumers route through this method.
         var owner = FindOwningCompilation(compilation, tree);
         if (owner == null)
         {
@@ -51,8 +55,25 @@ internal static class CompilationModelProvider
                 nameof(tree));
         }
 
-        return owner.GetSemanticModel(tree, ignoreAccessibility: false);
+        return CachedModel(owner, tree);
+    }
+
+    private static SemanticModel CachedModel(
+        Compilation owner,
+        SyntaxTree tree)
+    {
+        var models = ModelCache.GetValue(
+            owner,
+            static _ => new ConditionalWeakTable<SyntaxTree, SemanticModel>());
+        if (models.TryGetValue(tree, out var known))
+        {
+            return known;
+        }
+
+#pragma warning disable RS0030 // Audited compiler-host boundary; all consumers route through this method.
+        var created = owner.GetSemanticModel(tree, ignoreAccessibility: false);
 #pragma warning restore RS0030
+        return models.GetValue(tree, _ => created);
     }
 
     private static Compilation? FindOwningCompilation(
