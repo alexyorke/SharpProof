@@ -553,6 +553,13 @@ internal static class BlockerCensus
         if (factory.GetOperationInfo(abstention.Operation).SourceSpan is not { } span ||
             !trees.TryGetValue(span.Document, out var tree))
         {
+            // A lowering that gave up as a whole records where, as the abstaining operation's description.
+            if (factory.GetOperationInfo(abstention.Operation).Description is { } description &&
+                factory.GetString(description) is var text &&
+                text.StartsWith(RoslynTotalProgramLowerer.IncompleteSitePrefix, StringComparison.Ordinal))
+            {
+                return (string.Concat(reason, ": ", text.AsSpan(RoslynTotalProgramLowerer.IncompleteSitePrefix.Length)), null);
+            }
             return (reason, null);
         }
         var node = tree.GetRoot(cancellationToken).FindNode(new TextSpan(span.Start, span.Length), getInnermostNodeForTie: true);
