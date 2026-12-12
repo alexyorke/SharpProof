@@ -21,6 +21,10 @@ public sealed class CapturedPrimaryParameterLoweringTests
     [TestCase("bool Target(Box box) { return box.Read(); } public sealed class Box(bool enabled) { public bool Read() { return !enabled; } }")]
     [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(string name) { public int Read() { return name.Length; } }")]
     [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(Dep dep, int limit) { public int Read() { var d = dep; return d.Value + limit; } }" + Dependencies)]
+    [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(int limit) { public int Read() { return limit; } }")]
+    [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(int limit) { public int Read() { var copy = limit; return copy + 1; } }")]
+    [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(int limit) { public int Read() { int copy = limit; return copy; } }")]
+    [TestCase("int Target(Box box) { return box.Read(1); } public sealed class Box(int limit) { public int Read(int x) { return x > 0 ? limit : x; } }")]
     public void ReadOfACapturedPrimaryConstructorParameterLowersExactly(string members)
     {
         using var subject = TypedProgramSubject.Create(members);
@@ -53,6 +57,9 @@ public sealed class CapturedPrimaryParameterLoweringTests
     [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { Fill(out limit); } static void Fill(out int value) { value = 1; } }")]
     [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { ref int alias = ref limit; alias = 1; } }")]
     [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { int other; (limit, other) = (1, 2); } }")]
+    [TestCase("void Target(Box box, bool flag) { box.Reset(flag); } public sealed class Box(int limit) { public void Reset(bool flag) { limit = flag ? 1 : 2; } }")]
+    [TestCase("void Target(Box box) { box.Reset(); } public sealed class Box(Dep dep) { public void Reset() { dep = dep ?? new Dep(); } }" + Dependencies)]
+    [TestCase("int Target(Box box, bool flag) { return box.Ref(flag); } public sealed class Box(int limit) { int _other; public int Ref(bool flag) { ref int alias = ref (flag ? ref limit : ref _other); return alias; } }")]
     public void WriteToACapturedPrimaryConstructorParameterStillAbstains(string members)
     {
         using var subject = TypedProgramSubject.Create(members);
