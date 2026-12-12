@@ -18,5 +18,9 @@ internal enum CalleeExtension
     // A lock statement found through the reference assemblies.
     Lock = 4,
 
-    All = CaughtException | PrimaryParameter | Lock
+    // An interpolation hole of a struct, a type parameter or a nullable, or one
+    // with an alignment or a format clause.
+    Interpolation = 8,
+
+    All = CaughtException | PrimaryParameter | Lock | Interpolation
 }
