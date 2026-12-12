@@ -862,15 +862,13 @@ internal static class TypeInitialization
             // user code. The collection is mutable, so a read of a static
             // that holds it stays an ambient read in a body.
             if (CSharpOperationSemantics.IsCallbackFreeCollectionCreation(creation, out var stored, IsLoadedTypeOf))
+            { return Stored(stored, owner, constructor); }
+            // A framework object that only stores its arguments. Its type
+            // arguments must load, as a `typeof` must.
+            if (CSharpOperationSemantics.IsFrameworkValueCreation(creation, out var framework, out var delegates))
             {
-                var collected = InitializationEffect.FreshValues;
-                foreach (var value in stored)
-                {
-                    collected = Max(collected, Value(value, owner, constructor));
-                    if (collected == InitializationEffect.Effectful)
-                    { break; }
-                }
-                return collected;
+                return framework!.TypeArguments.All(argument => IsLoadedType(argument)) ? Stored(delegates, owner, constructor)
+                    : InitializationEffect.Effectful;
             }
             if (creation.Initializer != null || creation.Constructor is not { } created)
             { return InitializationEffect.Effectful; }
@@ -884,6 +882,19 @@ internal static class TypeInitialization
                 effect = Max(effect, Argument(argument, owner, constructor));
             }
             return effect == InitializationEffect.Effectful ? effect : Max(effect, Constructor(created.OriginalDefinition, owner));
+        }
+
+        // The effect of the values a new framework object stores.
+        private InitializationEffect Stored(ImmutableArray<IOperation> values, INamedTypeSymbol owner, IMethodSymbol? constructor)
+        {
+            var collected = InitializationEffect.FreshValues;
+            foreach (var value in values)
+            {
+                collected = Max(collected, Value(value, owner, constructor));
+                if (collected == InitializationEffect.Effectful)
+                { break; }
+            }
+            return collected;
         }
 
         private InitializationEffect Argument(IArgumentOperation argument, INamedTypeSymbol owner, IMethodSymbol? constructor,

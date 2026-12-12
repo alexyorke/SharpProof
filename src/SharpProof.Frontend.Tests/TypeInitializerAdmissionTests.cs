@@ -59,6 +59,24 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = " +
         "new() { { typeof(Nested), 1 }, { typeof(System.Collections.Generic.KeyValuePair<Nested, int>), 2 } }; private sealed class Nested { }",
         InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(30);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromMinutes(5.5);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromMilliseconds(-250);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromHours(1000000);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromDays(1L);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.AsyncLocal<int> Current = new();", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, string> Names = new();",
+        InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(1);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(0, 3);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new(false);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.Encoding Utf8 = new System.Text.UTF8Encoding(false, true);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Lazy<int> Size = new(() => 4);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, true);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, System.Threading.LazyThreadSafetyMode.PublicationOnly);",
+        InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Lazy<string> Text = new(Make); private static string Make() { return \"a\"; }",
+        InitializationEffect.FreshValues)]
     [TestCase("private static readonly int? Limit = null;", InitializationEffect.None)]
     [TestCase("private static readonly System.DateTime? Start = null;", InitializationEffect.None)]
     [TestCase("private static readonly Limited Default = new(null); private sealed class Limited { public Limited(int? limit) { } }",
@@ -89,6 +107,31 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = new() { { typeof(System.Uri), 1 } };")]
     [TestCase("private static readonly System.Collections.Generic.HashSet<object> Keys = new() { typeof(int) };")]
     [TestCase("private static readonly System.Collections.Concurrent.ConcurrentQueue<int> Queue = new(new[] { 1 });")]
+    // A factory outside the range of its unit throws, NaN is refused, and a
+    // value the program can change is not a constant.
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(1e7);")]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(double.NaN);")]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(double.PositiveInfinity);")]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromDays(long.MinValue);")]
+    [TestCase("private static int seconds = 3; private static readonly System.TimeSpan Timeout = System.TimeSpan.FromSeconds(seconds);")]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.FromTicks(5);")]
+    [TestCase("private static readonly System.TimeSpan Timeout = System.TimeSpan.Parse(\"00:00:05\");")]
+    // A semaphore refuses a negative or too large count and a maximum below
+    // one; a mode outside the enumeration throws; a factory that is a
+    // static's value, not a lambda or a static method, may be anything.
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(-1);")]
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(2, 1);")]
+    [TestCase("private static readonly System.Threading.SemaphoreSlim Gate = new(0, 0);")]
+    [TestCase("private static int count = 1; private static readonly System.Threading.SemaphoreSlim Gate = new(count);")]
+    [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, (System.Threading.LazyThreadSafetyMode)7);")]
+    [TestCase("private static System.Func<int> Factory = () => 4; private static readonly System.Lazy<int> Size = new(Factory);")]
+    [TestCase("private static bool flag = true; private static readonly System.Lazy<int> Size = new(() => 4, flag);")]
+    [TestCase("private static readonly System.Lazy<int> Size = new();")]
+    [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new(Ambient.Name.Length > 0);")]
+    [TestCase("private static readonly System.Threading.AsyncLocal<int> Current = new(static args => { });")]
+    // A type argument that may not load is not admitted.
+    [TestCase("private static readonly System.Threading.AsyncLocal<System.Uri> Current = new();")]
+    [TestCase("private static readonly System.Lazy<System.Uri> Address = new(() => null);")]
     public void NearMissesStayEffectful(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
@@ -103,6 +146,13 @@ internal sealed class TypeInitializerAdmissionTests
         var entries = string.Join(", ", Enumerable.Range(0, count));
         Assert.That(Classify("public static class C { private static readonly System.Collections.Generic.List<int> Items = new() { " + entries + " }; }", "C"),
             Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void AFrameworkObjectOfATypeParameterStaysEffectful()
+    {
+        Assert.That(Classify("public static class C<T> { private static readonly System.Threading.AsyncLocal<T> Current = new(); }", "C`1"),
+            Is.EqualTo(InitializationEffect.Effectful));
     }
 
     [Test]

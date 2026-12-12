@@ -6,6 +6,18 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Type initializers
+
+- Fresh values now also include `TimeSpan.FromDays`, `FromHours`, `FromMinutes`,
+  `FromSeconds` and `FromMilliseconds` of a constant of modest size, and a `new`
+  of `AsyncLocal<T>`, `ConditionalWeakTable<TKey, TValue>`, `SemaphoreSlim` over
+  accepted constants, `UTF8Encoding` over constant flags, and `Lazy<T>` over a
+  lambda or a static method. Their constructors only store their arguments, so
+  a type that holds them as static fields no longer stops its callers and its
+  own methods at an effectful initializer. A constant outside the range of its
+  unit, a count the semaphore refuses, a mode outside the enumeration and a
+  value a program can change stay refused.
+
 ### Documentation validation claims
 
 - New analyzer rule SP0061 (warning). A validation a reviewer accepted from an
