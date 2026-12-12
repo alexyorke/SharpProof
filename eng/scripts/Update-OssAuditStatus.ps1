@@ -236,7 +236,7 @@ else {
     $commitId = $Commit
     if ($commitId -eq '') { $commitId = (& git -C $RepositoryRoot rev-parse --short HEAD).Trim() }
     $snapshot = New-Snapshot $Report $commitId
-    Write-TextFile $snapshotPath (($snapshot | ConvertTo-Json -Depth 6) + "`n")
+    Write-TextFile $snapshotPath ((($snapshot | ConvertTo-Json -Depth 6).Replace("`r`n", "`n")) + "`n")
     $snapshot = Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json
 }
 Write-TextFile $outputPath (ConvertTo-StatusMarkdown $snapshot $backlog)
