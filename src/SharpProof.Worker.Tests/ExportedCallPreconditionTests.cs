@@ -69,6 +69,81 @@ public sealed class ExportedCallPreconditionTests
         }
         """;
 
+    // Terms of every shape an exported clause can hold, in a nested namespace.
+    private const string RichSource = """
+        using SharpProof.Attributes;
+        namespace Outer.Inner
+        {
+            public static class Rich
+            {
+                public static int Wide(int n)
+                {
+                    Contract.Requires((long)n > 0L);
+                    return n;
+                }
+                public static int Pick(bool flag, int n)
+                {
+                    Contract.Requires(flag ? n > 0 : n < 0);
+                    return n;
+                }
+                public static int Word(string text)
+                {
+                    Contract.Requires(text == "ok");
+                    return 0;
+                }
+                public static int First(int[] values)
+                {
+                    Contract.Requires(values != null && values.Length > 0 && values[0] > 0);
+                    return 0;
+                }
+            }
+        }
+        """;
+
+    private const string CallShapesSource = """
+        using SharpProof.Attributes;
+        public sealed class Bag
+        {
+            public int this[int index]
+            {
+                get
+                {
+                    Contract.Requires(index >= 0);
+                    return index;
+                }
+            }
+            public int Capacity
+            {
+                set
+                {
+                    Contract.Requires(value > 0);
+                }
+            }
+            public int Add(int amount)
+            {
+                Contract.Requires(amount > 0);
+                return amount;
+            }
+            public static int Make(int amount)
+            {
+                Contract.Requires(amount > 0);
+                return amount;
+            }
+        }
+        """;
+
+    private const string OtherSource = """
+        using SharpProof.Attributes;
+        public static class Other
+        {
+            public static int Take(int n)
+            {
+                Contract.Requires(n > 5);
+                return n;
+            }
+        }
+        """;
+
     private sealed record Library(PortableExecutableReference Reference, string Export, string ImagePath);
 
     private static readonly string[] s_exportedCallables =
@@ -94,18 +169,18 @@ public sealed class ExportedCallPreconditionTests
     // Emits the library and its reference assembly, and stamps its export the
     // way the MSBuild step does. `stamp` may rewrite the stamped text.
     private static Library Build(TempDirectory directory, string source = LibrarySource, string? exportSource = null,
-        Func<string, string>? stamp = null)
+        Func<string, string>? stamp = null, string assemblyName = "RemoteLibrary")
     {
         System.ArgumentNullException.ThrowIfNull(directory);
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = Compile("RemoteLibrary", Path.Combine(directory.FullName, "Library.cs"), source);
-        var implementation = Path.Combine(directory.FullName, "RemoteLibrary.dll");
-        var reference = Path.Combine(directory.FullName, "RemoteLibrary.ref.dll");
+        var compilation = Compile(assemblyName, Path.Combine(directory.FullName, "Library.cs"), source);
+        var implementation = Path.Combine(directory.FullName, assemblyName + ".dll");
+        var reference = Path.Combine(directory.FullName, assemblyName + ".ref.dll");
         using (var stream = File.Create(implementation))
         { Assert.That(compilation.Emit(stream).Success, Is.True); }
         using (var stream = File.Create(reference))
         { Assert.That(compilation.Emit(stream, options: new EmitOptions(metadataOnly: true)).Success, Is.True); }
-        var exporting = exportSource == null ? compilation : Compile("RemoteLibrary", Path.Combine(directory.FullName, "Library.cs"), exportSource);
+        var exporting = exportSource == null ? compilation : Compile(assemblyName, Path.Combine(directory.FullName, "Library.cs"), exportSource);
         var export = CompilerContractsExportProducer.Create(exporting, "net10.0", TestContext.CurrentContext.CancellationToken);
         var stamped = new CompilerStampedContractsExport
         {
@@ -131,12 +206,13 @@ public sealed class ExportedCallPreconditionTests
         };
     }
 
-    private static CompilerManifestArtifact Artifact(string source, Library library)
+    private static CompilerManifestArtifact Artifact(string source, params Library[] libraries)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        System.ArgumentNullException.ThrowIfNull(library);
-        var compilation = Compile("Consumer", "Consumer.cs", source, library.Reference);
-        ImmutableArray<AdditionalText> files = [new MemoryAdditionalText("/library/obj/SharpProof/contracts-export.json", library.Export)];
+        System.ArgumentNullException.ThrowIfNull(libraries);
+        var compilation = Compile("Consumer", "Consumer.cs", source, [.. libraries.Select(static library => library.Reference)]);
+        ImmutableArray<AdditionalText> files = [.. libraries.Select(static (library, index) =>
+            (AdditionalText)new MemoryAdditionalText("/library" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/obj/SharpProof/contracts-export.json", library.Export))];
         var exports = CompilerContractExports.Load(compilation, files, "/project", TestContext.CurrentContext.CancellationToken);
         var discovery = new ClaimManifestBuilder(compilation) { ContractExports = exports }.Build();
         return CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0", WorkerFeatureSet.All, discovery,
@@ -423,6 +499,178 @@ public sealed class ExportedCallPreconditionTests
         }
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(forged, TestContext.CurrentContext.CancellationToken);
         Assert.Throws<JsonException>(new Action(() => CompilerManifestArtifactJson.DeserializePrepared(json, out _, cancellationToken: TestContext.CurrentContext.CancellationToken)));
+    }
+
+    [TestCase("Rich.Wide(0)", false)]
+    [TestCase("Rich.Wide(1)", true)]
+    [TestCase("Rich.Pick(true, 0)", false)]
+    [TestCase("Rich.Pick(true, 1)", true)]
+    [TestCase("Rich.Pick(false, -1)", true)]
+    [TestCase("Rich.Word(\"no\")", false)]
+    [TestCase("Rich.Word(\"ok\")", true)]
+    public async Task AnExportedClauseOfEveryTermShapeIsCheckedAtTheCall(string call, bool proven)
+    {
+        System.ArgumentNullException.ThrowIfNull(call);
+        var outcome = proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted;
+        using var directory = new TempDirectory("sharpproof-exported-call-");
+        var artifact = Artifact("using SharpProof.Attributes;\nusing Outer.Inner;\npublic static class Consumer {\n    public static int Caller() { return " + call + "; }\n}\n",
+            Build(directory, RichSource));
+        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(claims.Select(static row => row.Result.Outcome), Is.All.EqualTo(outcome),
+                () => string.Join("; ", claims.Select(static row => row.Result.Outcome + "/" + row.Result.Reason)));
+            Assert.That(claims, Is.Not.Empty);
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+        }
+    }
+
+    [TestCase("public static int Caller(int[] values) { Contract.Requires(values != null && values.Length > 0 && values[0] > 0); return Rich.First(values); }", true)]
+    [TestCase("public static int Caller(int[] values) { Contract.Requires(values != null && values.Length > 0); return Rich.First(values); }", false)]
+    public async Task AnExportedClauseOverASequenceReadsItsLengthAndElements(string caller, bool proven)
+    {
+        System.ArgumentNullException.ThrowIfNull(caller);
+        var outcome = proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted;
+        using var directory = new TempDirectory("sharpproof-exported-call-");
+        var artifact = Artifact("using SharpProof.Attributes;\nusing Outer.Inner;\npublic static class Consumer {\n    " + caller + "\n}\n", Build(directory, RichSource));
+        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(claims, Is.Not.Empty);
+            Assert.That(claims.Select(static row => row.Result.Outcome), Does.Contain(outcome),
+                () => string.Join("; ", claims.Select(static row => row.Result.Outcome + "/" + row.Result.Reason)));
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+        }
+    }
+
+    // Two exports for one assembly are ambiguous, so neither is trusted.
+    // A call is found by the callee's name: through a conditional access, an indexer, a property setter.
+    [TestCase("public static int Caller(Bag bag) { return bag?.Add(0) ?? 0; }", 1)]
+    [TestCase("public static int Caller(Bag bag) { return bag[-1]; }", 1)]
+    [TestCase("public static int Caller(Bag bag) { bag.Capacity = 0; return 0; }", 1)]
+    [TestCase("public static int Caller(Bag bag) { return bag[1] + bag.Add(1); }", 2)]
+    // The name alone is not a call: a method group is not checked, and is not counted as a call site either.
+    [TestCase("public static int Caller() { System.Func<int, int> make = Bag.Make; return make(0); }", 0)]
+    public async Task ACallFoundThroughItsNameHasItsPreconditionChecked(string caller, int clauses)
+    {
+        System.ArgumentNullException.ThrowIfNull(caller);
+        using var directory = new TempDirectory("sharpproof-exported-call-");
+        var artifact = Artifact(Consumer(caller), Build(directory, CallShapesSource));
+        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(claims, Has.Length.EqualTo(clauses), () => string.Join("; ", claims.Select(static row => row.Result.Outcome + "/" + row.Result.Reason)));
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+        }
+    }
+
+    [Test]
+    public async Task AConstructorNamedThroughTheGlobalAliasIsCheckedAtTheCall()
+    {
+        using var directory = new TempDirectory("sharpproof-exported-call-");
+        var artifact = Artifact(Consumer("public static int Caller() { return new global::Counter(-1).Value; }"), Build(directory));
+        var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
+        Assert.That(claims.Select(static row => row.Result.Outcome), Is.EquivalentTo(new[] { WorkerClaimOutcome.Refuted }));
+    }
+
+    [Test]
+    public void TwoExportsForOneAssemblyAreUncheckedAndCounted()
+    {
+        using var directory = new TempDirectory("sharpproof-exported-call-");
+        var library = Build(directory);
+        var artifact = Artifact(Consumer("public static int Caller() { return Remote.Take(0); }"), library, library);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Targets(artifact), Is.Empty);
+            Assert.That(artifact.Compilation.ContractExports.IsDefaultOrEmpty, Is.True);
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        }
+    }
+
+    [Test]
+    public async Task ExportsOfTwoAssembliesAreCheckedAtTheirOwnCalls()
+    {
+        using var first = new TempDirectory("sharpproof-exported-call-");
+        using var second = new TempDirectory("sharpproof-exported-call-");
+        var artifact = Artifact(Consumer("public static int Near() { return Remote.Take(0); }\n    public static int Far() { return Other.Take(3); }"),
+            Build(first), Build(second, OtherSource, assemblyName: "OtherLibrary"));
+        var response = await Verify(artifact);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(artifact.Compilation.ContractExports, Has.Length.EqualTo(2));
+            Assert.That(CallClaims(response, "Consumer.Near").Select(static row => (row.Claim.CallPrecondition!.ExportedBy, row.Result.Outcome)),
+                Is.EquivalentTo(new[] { ("RemoteLibrary", WorkerClaimOutcome.Refuted), ("RemoteLibrary", WorkerClaimOutcome.Proven) }));
+            Assert.That(CallClaims(response, "Consumer.Far").Select(static row => (row.Claim.CallPrecondition!.ExportedBy, row.Result.Outcome)),
+                Is.EquivalentTo(new[] { ("OtherLibrary", WorkerClaimOutcome.Refuted) }));
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+        }
+    }
+
+    // An export whose clause cannot be read back is never checked, and its call is counted.
+    [TestCase("parameters")]
+    [TestCase("graph")]
+    public void AnExportWhoseClauseCannotBeReadBackIsUncheckedAndCounted(string damage)
+    {
+        System.ArgumentNullException.ThrowIfNull(damage);
+        using var directory = new TempDirectory("sharpproof-exported-call-");
+        var library = Build(directory, stamp: json =>
+        {
+            var stamped = JsonSerializer.Deserialize<CompilerStampedContractsExport>(json, WorkerProtocolJson.SharedOptions)!;
+            var callables = stamped.Export.Callables.Select(callable => callable.DocumentationId != "M:Remote.Take(System.Int32)" ? callable
+                : callable with
+                {
+                    Requires = damage == "parameters" ? callable.Requires! with { Parameters = [] }
+                        : callable.Requires! with { Graph = new PortableIrGraph() }
+                }).ToImmutableArray();
+            return JsonSerializer.Serialize(stamped with { Export = stamped.Export with { Callables = callables } }, WorkerProtocolJson.SharedOptions);
+        });
+        var artifact = Artifact(Consumer("public static int Caller() { return Remote.Take(0); }"), library);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Targets(artifact), Is.Empty);
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        }
+    }
+
+    // A clause the callee's own frame cannot bind, or that the export codec cannot carry, leaves the callable
+    // exported as incomplete: its calls are unchecked, never checked against a part of its contract.
+    private const string ShapesSource = """
+        using SharpProof.Attributes;
+        public static class Shapes
+        {
+            public static int Clock(int n) { Contract.Requires(System.Environment.TickCount > n); return n; }
+            public static int Text(int n) { Contract.Requires(n.ToString().Length > 0); return n; }
+            public static int Helped(int n) { Contract.Requires(n > 0); Contract.Requires(Helper(n)); return n; }
+            private static bool Helper(int n) { return n > 1; }
+            public static int OnlyHelped(int n) { Contract.Requires(Helper(n)); return n; }
+            public static int Real(double n) { Contract.Requires(n > 0.5); return 0; }
+            public static int Money(decimal n) { Contract.Requires(n > 0.5m); return 0; }
+            public static int Throws(int n) { if (n < 0) { throw new System.ArgumentException("x"); } Contract.Requires(n > 0); return n; }
+            public static int Kind(object o) { Contract.Requires(o is string); return 0; }
+            public static int Plain(int n) { Contract.Requires(unchecked(n + 1) > 0); return 0; }
+        }
+        """;
+
+    [TestCase("Clock(System.Int32)", false)]
+    [TestCase("Text(System.Int32)", false)]
+    [TestCase("Helped(System.Int32)", false)]
+    [TestCase("OnlyHelped(System.Int32)", false)]
+    [TestCase("Real(System.Double)", false)]
+    [TestCase("Money(System.Decimal)", false)]
+    [TestCase("Throws(System.Int32)", false)]
+    [TestCase("Kind(System.Object)", false)]
+    [TestCase("Plain(System.Int32)", true)]
+    public void AClauseThatCannotBeExportedLeavesTheCallableIncomplete(string callable, bool complete)
+    {
+        System.ArgumentNullException.ThrowIfNull(callable);
+        using var directory = new TempDirectory("sharpproof-exported-call-");
+        var export = CompilerContractsExportJson.TryDeserializeStamped(Build(directory, ShapesSource).Export)!.Export;
+        var exported = export.Callables.Single(row => row.DocumentationId == "M:Shapes." + callable);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exported.Complete, Is.EqualTo(complete));
+            Assert.That(exported.Requires is not null, Is.EqualTo(complete));
+        }
     }
 
     [Test]
