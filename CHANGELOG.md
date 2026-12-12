@@ -6,6 +6,15 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Work budget
+
+- A body that still runs out of work after the callee-extension retries is
+  lowered once more with eight times the budget, and the larger lowering
+  replaces the first only when it is exact, so no body that lowered exactly
+  before can lose that. On eight repositories that hold most of the exhausted
+  bodies it makes 2,922 more methods exact (of 8,022 that ran out of work) and
+  none fewer, and no method takes more than 3 seconds.
+
 ### Type initializers
 
 - Fresh values now also include `TimeSpan.FromDays`, `FromHours`, `FromMinutes`,
