@@ -58,7 +58,15 @@ internal static partial class CSharpOperationSemantics
         "M:System.Text.UTF8Encoding.#ctor(System.Boolean,System.Boolean)",
         "M:System.Lazy`1.#ctor(System.Func{`0})",
         "M:System.Lazy`1.#ctor(System.Func{`0},System.Boolean)",
-        "M:System.Lazy`1.#ctor(System.Func{`0},System.Threading.LazyThreadSafetyMode)");
+        "M:System.Lazy`1.#ctor(System.Func{`0},System.Threading.LazyThreadSafetyMode)",
+        "M:System.Version.#ctor(System.Int32,System.Int32)",
+        "M:System.Version.#ctor(System.Int32,System.Int32,System.Int32)",
+        "M:System.Version.#ctor(System.Int32,System.Int32,System.Int32,System.Int32)",
+        "M:System.DateTime.#ctor(System.Int64)",
+        "M:System.DateTime.#ctor(System.Int64,System.DateTimeKind)",
+        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32)",
+        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32)",
+        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.DateTimeKind)");
 
     private const string SearchValuesCreate = "M:System.Buffers.SearchValues.Create(System.ReadOnlySpan{System.Char})";
 
@@ -160,6 +168,7 @@ internal static partial class CSharpOperationSemantics
         { return false; }
         var stored = ImmutableArray.CreateBuilder<IOperation>();
         var counts = new List<int>();
+        var numbers = new List<long>();
         foreach (var argument in creation.Arguments)
         {
             if (argument.ArgumentKind != ArgumentKind.Explicit || argument.Parameter is not { RefKind: RefKind.None } parameter)
@@ -174,12 +183,17 @@ internal static partial class CSharpOperationSemantics
             // A thread-safety mode is one of three values.
             var accepted = parameter.Type.TypeKind == TypeKind.Enum ? constant is 0 or 1 or 2
                 : parameter.Type.SpecialType == SpecialType.System_Boolean ? constant is bool
+                : parameter.Type.SpecialType == SpecialType.System_Int64 ? constant is int or long
                 : constant is int;
             if (!accepted)
             { return false; }
             if (constant is int count && parameter.Type.TypeKind != TypeKind.Enum)
             { counts.Add(count); }
+            if (parameter.Type.TypeKind != TypeKind.Enum && constant is int or long)
+            { numbers.Add(Convert.ToInt64(constant, System.Globalization.CultureInfo.InvariantCulture)); }
         }
+        if (!NumbersAreAccepted(id, numbers))
+        { return false; }
         // A semaphore refuses a negative initial count, one above its maximum
         // and a maximum below one.
         if (id.StartsWith("M:System.Threading.SemaphoreSlim", StringComparison.Ordinal) &&
@@ -188,6 +202,37 @@ internal static partial class CSharpOperationSemantics
         delegates = stored.ToImmutable();
         return true;
     }
+
+    // What a Version or DateTime constructor accepts. Each refuses a value out
+    // of range with an exception, so the constants must be in range: a Version
+    // component is not negative; a DateTime is 0 to 3155378975999999999 ticks,
+    // or a year 1 to 9999, a month 1 to 12, a day of that month, an hour 0 to
+    // 23 and a minute and second 0 to 59 (a second of 60 would depend on the
+    // operating system's leap-second support). The two kinds that name a time
+    // zone are checked with the enumeration.
+    private static bool NumbersAreAccepted(string id, List<long> numbers)
+    {
+        if (id.StartsWith("M:System.Version.", StringComparison.Ordinal))
+        { return numbers.All(static number => number >= 0); }
+        if (!id.StartsWith("M:System.DateTime.", StringComparison.Ordinal))
+        { return true; }
+        if (numbers.Count == 1)
+        { return numbers[0] >= 0 && numbers[0] <= MaximumDateTimeTicks; }
+        if (numbers.Count is not (3 or 6))
+        { return false; }
+        var (year, month, day) = (numbers[0], numbers[1], numbers[2]);
+        return year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= DaysInMonth((int)year, (int)month) &&
+            (numbers.Count == 3 || numbers[3] >= 0 && numbers[3] <= 23 && numbers[4] >= 0 && numbers[4] <= 59 && numbers[5] >= 0 && numbers[5] <= 59);
+
+        static int DaysInMonth(int year, int month)
+        {
+            return month == 2 ? (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28)
+                : month is 4 or 6 or 9 or 11 ? 30 : 31;
+        }
+    }
+
+    // DateTime.MaxValue.Ticks.
+    private const long MaximumDateTimeTicks = 3155378975999999999L;
 
     // `"..."` converted to ReadOnlySpan<char> by the framework conversion.
     private static bool IsConstantSpan(IOperation value, Compilation? compilation)

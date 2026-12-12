@@ -564,7 +564,7 @@ internal static class TypeInitialization
                 // object, which the runtime makes once per type; it runs no
                 // type initializer. A type of this assembly or of the core
                 // library always loads.
-                case ITypeOfOperation typeOf when !immutableValues && IsLoadedTypeOf(typeOf):
+                case ITypeOfOperation typeOf when !immutableValues && (IsOwnTypeParameter(typeOf, owner, constructor) || IsLoadedTypeOf(typeOf)):
                     return InitializationEffect.FreshValues;
                 case IObjectCreationOperation creation when !immutableValues:
                     return Creation(creation, owner, constructor);
@@ -611,6 +611,28 @@ internal static class TypeInitialization
             { return null; }
             // The compiler-implemented getter, not synchronized.
             return CSharpOperationSemantics.StaticGetOnlyAutoPropertyField(definition);
+        }
+
+        // `typeof(T)` of a type parameter of the type being initialized, or of the
+        // class whose constructor runs. The runtime made that type, and loaded the
+        // type arguments it was made with, before any of its code runs, so the
+        // operand names a type that is already loaded; the instruction loads no
+        // other type and runs no code. A generic argument may equal any other type,
+        // so a collection key does not use this.
+        private static bool IsOwnTypeParameter(ITypeOfOperation typeOf, INamedTypeSymbol owner, IMethodSymbol? constructor)
+        {
+            return typeOf.TypeOperand is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } parameter &&
+                (Declares(owner, parameter) || constructor != null && Declares(constructor.ContainingType, parameter));
+
+            static bool Declares(INamedTypeSymbol type, ITypeParameterSymbol parameter)
+            {
+                for (var current = type.OriginalDefinition; current != null; current = current.ContainingType)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, current))
+                    { return true; }
+                }
+                return false;
+            }
         }
 
         // `typeof` of a type that always loads.
