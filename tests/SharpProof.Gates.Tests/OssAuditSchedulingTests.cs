@@ -139,7 +139,10 @@ public sealed class OssAuditSchedulingTests
             Environment.SetEnvironmentVariable(ParallelismVariable, workers.ToString(CultureInfo.InvariantCulture));
             Environment.SetEnvironmentVariable(InputRootVariable, inputs);
             Environment.SetEnvironmentVariable(OneFrameworkVariable, oneFramework ? "1" : null);
-            var exit = await OssAudit.RunAsync(root, [], new RepositoryLogger(output, output), TestContext.CurrentContext.CancellationToken);
+            // Projects finish on several threads and each logs a line. The gate passes
+            // Console.Out, which is synchronized; a bare StringWriter is not.
+            using var log = TextWriter.Synchronized(output);
+            var exit = await OssAudit.RunAsync(root, [], new RepositoryLogger(log, log), TestContext.CurrentContext.CancellationToken);
             var report = Path.Combine(root, "artifacts", "oss-audit-report");
             var summary = await File.ReadAllTextAsync(Path.Combine(report, "summary.json"), TestContext.CurrentContext.CancellationToken);
             return new AuditRun(exit, output.ToString(), Lines(Path.Combine(report, "methods.jsonl")), Lines(Path.Combine(report, "non-methods.jsonl")),
