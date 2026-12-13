@@ -138,11 +138,9 @@ internal static partial class CSharpOperationSemantics
         for (var index = 0; index < invocation.Arguments.Length; index++)
         {
             var argument = invocation.Arguments[index];
-            if (argument.Parameter is not { RefKind: RefKind.None } parameter || parameter.Ordinal != index)
-            { return false; }
-            var admitted = index == 0
+            var admitted = argument.Parameter is { RefKind: RefKind.None } parameter && parameter.Ordinal == index && (index == 0
                 ? argument.ArgumentKind == ArgumentKind.Explicit && IsSmallNumber(argument.Value.ConstantValue)
-                : argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Value.ConstantValue is { HasValue: true, Value: 0 or 0L };
+                : argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Value.ConstantValue is { HasValue: true, Value: 0 or 0L });
             if (!admitted)
             { return false; }
         }
@@ -175,14 +173,9 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsSmallNumber(Optional<object?> constant)
     {
-        return constant.HasValue && constant.Value switch
-        {
-            int number => Math.Abs((long)number) <= MaximumTimeSpanUnits,
-            long number => number >= -(long)MaximumTimeSpanUnits && number <= (long)MaximumTimeSpanUnits,
-            double number => Math.Abs(number) <= MaximumTimeSpanUnits,
-            float number => Math.Abs(number) <= MaximumTimeSpanUnits,
-            _ => false
-        };
+        // Every admitted value converts to double exactly enough to compare with the bound.
+        return constant.HasValue && constant.Value is int or long or double or float &&
+            Math.Abs(Convert.ToDouble(constant.Value, System.Globalization.CultureInfo.InvariantCulture)) <= MaximumTimeSpanUnits;
     }
 
     // A framework object whose constructor only stores its arguments. type is
@@ -200,7 +193,8 @@ internal static partial class CSharpOperationSemantics
         { return false; }
         if (id.StartsWith("M:System.Text.RegularExpressions.Regex.", StringComparison.Ordinal))
         { return patterns && IsBoundRegex(type, creation.SemanticModel?.Compilation) && IsConstantRegex(creation); }
-        if (!IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation))
+        if (!IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation) ||
+            !creation.Arguments.All(static argument => argument is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None }))
         { return false; }
         var stored = ImmutableArray.CreateBuilder<IOperation>();
         var counts = new List<int>();
@@ -208,8 +202,7 @@ internal static partial class CSharpOperationSemantics
         var texts = new List<string>();
         foreach (var argument in creation.Arguments)
         {
-            if (argument.ArgumentKind != ArgumentKind.Explicit || argument.Parameter is not { RefKind: RefKind.None } parameter)
-            { return false; }
+            var parameter = argument.Parameter!;
             if (parameter.Type.TypeKind == TypeKind.Delegate)
             {
                 stored.Add(argument.Value);
@@ -256,10 +249,9 @@ internal static partial class CSharpOperationSemantics
         { return numbers.All(static number => number >= 0); }
         if (!id.StartsWith("M:System.DateTime.", StringComparison.Ordinal))
         { return true; }
-        if (numbers.Count == 1)
-        { return numbers[0] >= 0 && numbers[0] <= MaximumDateTimeTicks; }
+        // Every other listed DateTime constructor takes ticks alone.
         if (numbers.Count is not (3 or 6 or 7))
-        { return false; }
+        { return numbers.Count == 1 && numbers[0] >= 0 && numbers[0] <= MaximumDateTimeTicks; }
         var (year, month, day) = (numbers[0], numbers[1], numbers[2]);
         return year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= DaysInMonth((int)year, (int)month) &&
             (numbers.Count == 3 || numbers[3] >= 0 && numbers[3] <= 23 && numbers[4] >= 0 && numbers[4] <= 59 && numbers[5] >= 0 && numbers[5] <= 59 &&
@@ -308,9 +300,7 @@ internal static partial class CSharpOperationSemantics
         var compilation = creation.SemanticModel?.Compilation;
         foreach (var argument in creation.Arguments)
         {
-            if (argument.ArgumentKind != ArgumentKind.Explicit || argument.Parameter is not { RefKind: RefKind.None } parameter)
-            { return false; }
-            var accepted = parameter.Ordinal switch
+            var accepted = argument is { ArgumentKind: ArgumentKind.Explicit, Parameter: { RefKind: RefKind.None } parameter } && parameter.Ordinal switch
             {
                 0 => argument.Value.ConstantValue is { HasValue: true, Value: string pattern } && RegexPatternSubset.Accepts(pattern),
                 1 => argument.Value.ConstantValue is { HasValue: true, Value: int options } && (options & ~AdmittedRegexOptions) == 0,
@@ -410,9 +400,8 @@ internal static partial class CSharpOperationSemantics
                 "System.Threading.Tasks" or
                 "System.Text.Encoding.Extensions" =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
-            // SearchValues' reference assembly.
-            "System.Memory" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
-            "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
+            // netstandard and SearchValues' reference assembly.
+            "System.Memory" or "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
             _ => false
         };
     }
