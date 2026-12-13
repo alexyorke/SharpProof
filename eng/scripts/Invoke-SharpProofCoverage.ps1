@@ -139,27 +139,67 @@ if ($Part -ne 'Merge') {
 
     # Reduce this run's reports to repository-relative line hits, so shards
     # collected in different task workspaces merge by file and line.
-    $covered = [Collections.Generic.Dictionary[string, bool]]::new([StringComparer]::Ordinal)
-    $sourcePrefix = $repositoryRoot.Replace('\', '/').TrimEnd('/') + '/'
-    foreach ($report in Get-ChildItem -LiteralPath $results -Recurse -Filter '*.cobertura.xml' -File) {
-        [xml]$document = Get-Content -LiteralPath $report.FullName -Raw
-        $sources = @($document.SelectNodes('//sources/source') |
-                ForEach-Object { ([string]$_.InnerText).Replace('\', '/').TrimEnd('/') + '/' })
-        foreach ($class in $document.SelectNodes('//class')) {
-            $file = ([string]$class.filename).Replace('\', '/')
-            if (-not $file.StartsWith('/') -and $sources.Count -gt 0) { $file = $sources[0] + $file }
-            if (-not $file.StartsWith($sourcePrefix + 'src/', [StringComparison]::Ordinal)) { continue }
-            $file = $file.Substring($sourcePrefix.Length)
-            foreach ($line in $class.SelectNodes('lines/line')) {
-                $key = $file + ':' + [string]$line.number
-                $hit = [long]$line.hits -gt 0
-                $covered[$key] = $hit -or ($covered.ContainsKey($key) -and $covered[$key])
+    $reports = @(Get-ChildItem -LiteralPath $results -Recurse -Filter '*.cobertura.xml' -File)
+    # The reports run to hundreds of megabytes: a streaming reader reads them
+    # in seconds, where a document walked line by line here takes about a minute.
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Xml;
+
+public static class SharpProofCoberturaReport
+{
+    // Adds one report's lines under sourcePrefix + "src/", and those that ran,
+    // keyed by the path after sourcePrefix. A class lists its lines again
+    // under each method; only the class's own list is read.
+    public static void Read(string report, string sourcePrefix, HashSet<string> seen, HashSet<string> hit)
+    {
+        using var reader = XmlReader.Create(report, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore });
+        string source = null;
+        string file = null;
+        var inSource = false;
+        var inMethods = false;
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.Text && inSource && source == null)
+            { source = reader.Value.Replace('\\', '/').TrimEnd('/') + "/"; }
+            if (reader.NodeType == XmlNodeType.EndElement)
+            {
+                inSource = false;
+                if (reader.Name == "methods") { inMethods = false; }
+                continue;
+            }
+            if (reader.NodeType != XmlNodeType.Element) { continue; }
+            if (reader.Name == "source") { inSource = !reader.IsEmptyElement; }
+            else if (reader.Name == "methods") { inMethods = !reader.IsEmptyElement; }
+            else if (reader.Name == "class")
+            {
+                file = reader.GetAttribute("filename").Replace('\\', '/');
+                if (!file.StartsWith("/", StringComparison.Ordinal) && source != null) { file = source + file; }
+                file = file.StartsWith(sourcePrefix + "src/", StringComparison.Ordinal) ? file.Substring(sourcePrefix.Length) : null;
+            }
+            else if (reader.Name == "line" && !inMethods && file != null)
+            {
+                var key = file + ":" + reader.GetAttribute("number");
+                seen.Add(key);
+                if (long.Parse(reader.GetAttribute("hits")) > 0) { hit.Add(key); }
             }
         }
     }
-    if ($covered.Count -eq 0) { throw 'Coverage collection produced no source lines.' }
-    $lines = @($covered.GetEnumerator() | Sort-Object Key | ForEach-Object { $_.Key + "`t" + [int]$_.Value })
+}
+'@
+    $sourcePrefix = $repositoryRoot.Replace('\', '/').TrimEnd('/') + '/'
+    $seenLines = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $hitLines = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($report in $reports) {
+        [SharpProofCoberturaReport]::Read($report.FullName, $sourcePrefix, $seenLines, $hitLines)
+    }
+    if ($seenLines.Count -eq 0) { throw 'Coverage collection produced no source lines.' }
+    $lines = @($seenLines | Sort-Object | ForEach-Object { $_ + "`t" + [int]$hitLines.Contains($_) })
     [IO.File]::WriteAllLines((Join-Path $results 'lines.tsv'), [string[]]$lines, [Text.UTF8Encoding]::new($false))
+    # lines.tsv is all that is read from here on. Remove the reports, about a
+    # gigabyte of them, so the task does not copy them out of the container.
+    foreach ($report in $reports) { Remove-Item -LiteralPath $report.FullName -Force }
 }
 
 if ($Part -notin @('All', 'Merge')) { return }

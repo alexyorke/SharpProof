@@ -335,12 +335,27 @@ if (-not $ArchitectureOnly) {
     # The corpus task reserves the verifier pool and its host; coverage
     # reserves every slot. Other shards retain upstream process isolation.
     $gatesDescriptorBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
-    $gatesDescriptorBuilder.Add(([ordered]@{
-                Name                         = 'gates-corpus'
-                Filter                       = "($gatesCorpusFilter)&($semanticFilter)"
-                Slots                        = $(if ($coverageEnabled) { $parallelism } else { [Math]::Min($parallelism, 3) })
-                DefaultEstimatedMilliseconds = 250000L
-            }).AsReadOnly())
+    # The corpus tests run one after another and leave most of a wide machine
+    # idle, so a coverage run there overlaps the two halves CI runs as separate
+    # jobs, each on half of the slots.
+    if ($coverageEnabled -and $TaskGroup -eq 'All' -and $parallelism -ge 16) {
+        foreach ($half in @(@('gates-corpus', '~'), @('gates-corpus-rest', '!~'))) {
+            $gatesDescriptorBuilder.Add(([ordered]@{
+                        Name                         = $half[0]
+                        Filter                       = "($gatesCorpusFilter)&(FullyQualifiedName$($half[1])SharpProof.Gates.Test.CorpusSnapshotWorkflowTests.)&($semanticFilter)"
+                        Slots                        = [int][Math]::Floor($parallelism / 2)
+                        DefaultEstimatedMilliseconds = 250000L
+                    }).AsReadOnly())
+        }
+    }
+    else {
+        $gatesDescriptorBuilder.Add(([ordered]@{
+                    Name                         = 'gates-corpus'
+                    Filter                       = "($gatesCorpusFilter)&($semanticFilter)"
+                    Slots                        = $(if ($coverageEnabled) { $parallelism } else { [Math]::Min($parallelism, 3) })
+                    DefaultEstimatedMilliseconds = 250000L
+                }).AsReadOnly())
+    }
     for ($index = 0; $index -lt $gatesRemainderShardFilters.Length; $index++) {
         $gatesDescriptorBuilder.Add(([ordered]@{
                     Name                         = $gatesRemainderTaskNames[$index]
