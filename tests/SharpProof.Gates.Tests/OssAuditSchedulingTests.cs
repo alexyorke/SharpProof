@@ -24,6 +24,13 @@ public sealed class OssAuditSchedulingTests
 
     private const string InputRootVariable = "SHARPPROOF_OSS_AUDIT_INPUT_ROOT";
 
+    private const string OneFrameworkVariable = "SHARPPROOF_OSS_AUDIT_ONE_FRAMEWORK";
+
+    private static readonly string[] NewestFrameworkProjects =
+    [
+        "One [net10.0]", "Two [net10.0]", "Three [net10.0]", "Core [net10.0]", "Plugin [net10.0]",
+    ];
+
     private static readonly string[] ProjectsInOrder =
     [
         "One [net10.0]", "One [net8.0]", "Two [net10.0]", "Three [net10.0]", "Core [net10.0]", "Core [net9.0]", "Plugin [net10.0]",
@@ -61,6 +68,52 @@ public sealed class OssAuditSchedulingTests
     }
 
     [Test]
+    public async Task OneFrameworkPerProjectAuditsTheNewestAndComparesOnlyThose()
+    {
+        using var directory = new TempDirectory("oss-audit-one-framework-");
+        var root = Path.Combine(directory.FullName, "root");
+        var inputs = Path.Combine(directory.FullName, "inputs");
+        WriteManifest(root, "alpha", "beta");
+        WriteExtraction(inputs, "alpha", ("One", "net10.0"), ("One", "net8.0"), ("Two", "net10.0"), ("Skipped.Tests", "net10.0"), ("Three", "net10.0"));
+        WriteExtraction(inputs, "beta", ("Core", "net10.0"), ("Core", "net9.0"), ("Plugin", "net10.0"));
+        var full = await RunAsync(root, inputs, workers: 4);
+        var report = Path.Combine(root, "artifacts", "oss-audit-report");
+        var baseline = Path.Combine(directory.FullName, "oss-audit-baseline");
+        _ = Directory.CreateDirectory(baseline);
+        foreach (var file in new[] { "methods.jsonl", "non-methods.jsonl" })
+        {
+            File.Copy(Path.Combine(report, file), Path.Combine(baseline, file));
+        }
+
+        var quick = await RunAsync(root, inputs, workers: 4, oneFramework: true);
+
+        var projects = quick.Methods.Select(static line => (string)JsonNode.Parse(line)!["Project"]!).Distinct().ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(quick.Exit, Is.Zero, quick.Log);
+            Assert.That(projects, Is.EqualTo(NewestFrameworkProjects));
+            // The frameworks the run skipped are not reported as lost or removed.
+            Assert.That(quick.Log, Does.Contain("Methods: 0 newly exact, 0 no longer exact, 0 added, 0 removed."));
+            Assert.That(quick.Summary, Does.Contain("\"OneFrameworkPerProject\":true"));
+            Assert.That(full.Summary, Does.Not.Contain("OneFrameworkPerProject"));
+        }
+    }
+
+    [TestCase("net8.0", "net10.0", "net10.0")]
+    [TestCase("net48", "netstandard2.0", "netstandard2.0")]
+    [TestCase("netstandard2.1", "netcoreapp3.1", "netcoreapp3.1")]
+    [TestCase("net461", "net48", "net48")]
+    [TestCase("net48", "net8.0-windows", "net8.0-windows")]
+    public void TheNewestFrameworkOfAProjectIsChosen(string first, string second, string chosen)
+    {
+        var dumps = new[] { first, second }
+            .Select(static framework => new OssAudit.ProjectDump { Project = "/work/A/A.csproj", TargetFramework = framework })
+            .ToArray();
+
+        Assert.That(OssAudit.OnePerProject(dumps).Select(static dump => dump.TargetFramework), Is.EqualTo(new[] { chosen }));
+    }
+
+    [Test]
     public async Task AFailingProjectFailsTheRunWithItsOwnException()
     {
         using var directory = new TempDirectory("oss-audit-scheduling-failure-");
@@ -75,8 +128,9 @@ public sealed class OssAuditSchedulingTests
         _ = Assert.ThrowsAsync<InvalidDataException>(run);
     }
 
-    private static async Task<AuditRun> RunAsync(string root, string inputs, int workers)
+    private static async Task<AuditRun> RunAsync(string root, string inputs, int workers, bool oneFramework = false)
     {
+        var previousFramework = Environment.GetEnvironmentVariable(OneFrameworkVariable);
         var previousWorkers = Environment.GetEnvironmentVariable(ParallelismVariable);
         var previousInputs = Environment.GetEnvironmentVariable(InputRootVariable);
         using var output = new StringWriter();
@@ -84,6 +138,7 @@ public sealed class OssAuditSchedulingTests
         {
             Environment.SetEnvironmentVariable(ParallelismVariable, workers.ToString(CultureInfo.InvariantCulture));
             Environment.SetEnvironmentVariable(InputRootVariable, inputs);
+            Environment.SetEnvironmentVariable(OneFrameworkVariable, oneFramework ? "1" : null);
             var exit = await OssAudit.RunAsync(root, [], new RepositoryLogger(output, output), TestContext.CurrentContext.CancellationToken);
             var report = Path.Combine(root, "artifacts", "oss-audit-report");
             var summary = await File.ReadAllTextAsync(Path.Combine(report, "summary.json"), TestContext.CurrentContext.CancellationToken);
@@ -94,6 +149,7 @@ public sealed class OssAuditSchedulingTests
         {
             Environment.SetEnvironmentVariable(ParallelismVariable, previousWorkers);
             Environment.SetEnvironmentVariable(InputRootVariable, previousInputs);
+            Environment.SetEnvironmentVariable(OneFrameworkVariable, previousFramework);
         }
     }
 

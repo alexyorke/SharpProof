@@ -16,6 +16,8 @@ docker compose -f tests/oss-corpus/builds/<id>/compose.yaml run --rm audit
 pwsh -File eng/scripts/Invoke-SharpProof.ps1 oss-audit -OssSource <id>[,<id>...]
 ```
 
+For a rough check while working, add `-OssOneFramework`. It audits only the newest target framework of each project, and compares only those projects with a baseline. Other frameworks compile different code, so it can miss a change, and its totals are not the corpus figures; `Update-OssAuditStatus.ps1` refuses its report. Run the full audit before relying on a result.
+
 Run step 1 for one repository at a time. Two extractions that write the same `artifacts/oss-audit/<id>` directory at once fail in the audit's `find -delete` and leave partial output. In an earlier gate run, 27 of the 50 repositories had no dumps for this reason.
 
 The gate writes `artifacts/oss-audit-report/`, which Git ignores:

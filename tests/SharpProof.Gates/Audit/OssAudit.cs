@@ -51,6 +51,10 @@ internal static class OssAudit
     private const int MaximumConcurrentProjects = 16;
     private const string ParallelismVariable = "SHARPPROOF_OSS_AUDIT_PARALLELISM";
 
+    // Set to 1 to audit one target framework of each project, the newest, as a rough check while
+    // working. Each framework compiles different code, so its totals are not the corpus figures.
+    private const string OneFrameworkVariable = "SHARPPROOF_OSS_AUDIT_ONE_FRAMEWORK";
+
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     private const string FrameworkFacadeAlias = "__SharpProofAuditFacade";
@@ -117,6 +121,7 @@ internal static class OssAudit
 
         _ = Directory.CreateDirectory(partRoot);
         var plans = new RepositoryPlan[selected.Length];
+        var oneFramework = Environment.GetEnvironmentVariable(OneFrameworkVariable) == "1";
         var options = new ParallelOptions
         {
             MaxDegreeOfParallelism = ConcurrentProjects(),
@@ -129,9 +134,15 @@ internal static class OssAudit
         {
             _ = Parallel.For(0, selected.Length, options, index =>
             {
-                plans[index] = PlanRepository(index, selected[index], Path.Combine(auditRoot, selected[index]), partRoot, costs[index], log,
-                    cancellationToken);
+                plans[index] = PlanRepository(index, selected[index], Path.Combine(auditRoot, selected[index]), partRoot, costs[index], oneFramework,
+                    log, cancellationToken);
             });
+            if (oneFramework)
+            {
+                log.Info($"One target framework per project: {plans.Sum(static plan => plan.OtherFrameworks)} others not audited. " +
+                    "These totals are not the corpus figures.");
+            }
+
             var order = plans.SelectMany(static plan => plan.Projects)
                 .OrderByDescending(static project => project.Cost)
                 .ThenBy(static project => project.Repository).ThenBy(static project => project.Position).ToImmutableArray();
@@ -183,14 +194,17 @@ internal static class OssAudit
 
         Directory.Delete(partRoot, recursive: true);
 
-        var report = new AuditSummary { Repositories = repositories, Total = Aggregate(repositories) };
+        var report = new AuditSummary { Repositories = repositories, Total = Aggregate(repositories), OneFrameworkPerProject = oneFramework };
         await File.WriteAllTextAsync(Path.Combine(reportRoot, "summary.json"),
             JsonSerializer.Serialize(report, WriteOptions), Utf8, cancellationToken).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(reportRoot, "summary.md"),
             RenderMarkdown(report), Utf8, cancellationToken).ConfigureAwait(false);
         log.Info("Wrote artifacts/oss-audit-report: methods.jsonl, non-methods.jsonl, summary.json, summary.md.");
+        var audited = oneFramework
+            ? plans.SelectMany(static plan => plan.Projects.Select(project => (plan.Id, project.Dump.DisplayName))).ToHashSet()
+            : null;
         return Directory.Exists(baselineRoot)
-            ? CompareWithBaseline(baselineRoot, reportRoot, selected, log)
+            ? CompareWithBaseline(baselineRoot, reportRoot, selected, audited, log)
             : 0;
     }
 
@@ -262,7 +276,8 @@ internal static class OssAudit
     // Writes comparison.md and fails the run when an entry the baseline lowers
     // exactly no longer does.
     private static int CompareWithBaseline(
-        string baselineRoot, string reportRoot, IReadOnlyCollection<string> repositories, RepositoryLogger log)
+        string baselineRoot, string reportRoot, IReadOnlyCollection<string> repositories, IReadOnlySet<(string, string)>? projects,
+        RepositoryLogger log)
     {
         ArgumentNullException.ThrowIfNull(baselineRoot);
         ArgumentNullException.ThrowIfNull(reportRoot);
@@ -281,7 +296,7 @@ internal static class OssAudit
                 continue;
             }
 
-            var result = AuditComparison.Compare(File.ReadLines(baseline), File.ReadLines(Path.Combine(reportRoot, file)), selected);
+            var result = AuditComparison.Compare(File.ReadLines(baseline), File.ReadLines(Path.Combine(reportRoot, file)), selected, projects);
             lost += result.Lost;
             _ = text.Append(AuditComparison.RenderMarkdown(title, result));
             log.Info($"{title}: {result.Gained} newly exact, {result.Lost} no longer exact, {result.Added} added, {result.Removed} removed.");
@@ -308,7 +323,8 @@ internal static class OssAudit
     // the audit reports of the others. A project carries a share of the repository's estimated cost
     // by its compile inputs, which orders the projects of all repositories longest first.
     private static RepositoryPlan PlanRepository(
-        int repository, string id, string auditDirectory, string partRoot, double cost, RepositoryLogger log, CancellationToken cancellationToken)
+        int repository, string id, string auditDirectory, string partRoot, double cost, bool oneFramework, RepositoryLogger log,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(auditDirectory);
@@ -328,10 +344,17 @@ internal static class OssAudit
 
         var partDirectory = Path.Combine(partRoot, $"{repository:D3}-{id}");
         _ = Directory.CreateDirectory(partDirectory);
-        foreach (var dumpPath in Directory.GetFiles(projectsDirectory, "*.txt").Order(StringComparer.Ordinal))
+        var dumps = Directory.GetFiles(projectsDirectory, "*.txt").Order(StringComparer.Ordinal).Select(ReadDump).ToList();
+        if (oneFramework)
+        {
+            var all = dumps.Count;
+            dumps = [.. OnePerProject(dumps)];
+            plan.OtherFrameworks = all - dumps.Count;
+        }
+
+        foreach (var dump in dumps)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var dump = ReadDump(dumpPath);
             if (!IsProductProject(dump.Project))
             {
                 plan.Skipped++;
@@ -371,6 +394,30 @@ internal static class OssAudit
         }
 
         return plan;
+    }
+
+    // One dump of each project file, for the newest framework it builds, in the order of the dumps.
+    internal static IEnumerable<ProjectDump> OnePerProject(IReadOnlyList<ProjectDump> dumps)
+    {
+        ArgumentNullException.ThrowIfNull(dumps);
+        var chosen = dumps.GroupBy(static dump => dump.Project, StringComparer.Ordinal)
+            .Select(static group => group.OrderByDescending(static dump => FrameworkRank(dump.TargetFramework)).First())
+            .ToHashSet();
+        return dumps.Where(chosen.Contains);
+    }
+
+    // .NET ranks above .NET Core, .NET Standard and then .NET Framework; within one, the higher
+    // version. A platform suffix such as -windows does not change the rank.
+    private static (int Family, Version Version) FrameworkRank(string framework)
+    {
+        var name = framework.Split('-')[0];
+        var (family, number) = name.StartsWith("netstandard", StringComparison.Ordinal) ? (1, name["netstandard".Length..])
+            : name.StartsWith("netcoreapp", StringComparison.Ordinal) ? (2, name["netcoreapp".Length..])
+            : name.StartsWith("net", StringComparison.Ordinal) ? (name.Contains('.', StringComparison.Ordinal) ? 3 : 0, name["net".Length..])
+            : (0, string.Empty);
+        // A .NET Framework moniker writes its version without dots: net461 is 4.6.1.
+        var dotted = number.Contains('.', StringComparison.Ordinal) ? number : string.Join('.', number.ToCharArray());
+        return (family, Version.TryParse(dotted, out var version) ? version : new Version(0, 0));
     }
 
     private static RepositorySummary SummarizeRepository(RepositoryPlan plan)
@@ -1174,6 +1221,11 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(summary);
         var builder = new StringBuilder();
         _ = builder.AppendLine("# OSS audit summary").AppendLine();
+        if (summary.OneFrameworkPerProject)
+        {
+            _ = builder.AppendLine("One target framework per project. These are not the corpus figures.").AppendLine();
+        }
+
         _ = builder.AppendLine("| Repository | Projects | Methods | Exact | Not exact | Compile errors | Missing refs | Failed builds |");
         _ = builder.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
         foreach (var repository in summary.Repositories)
@@ -1292,6 +1344,8 @@ internal static class OssAudit
         public ImmutableArray<BuildStatus> Builds { get; init; } = [];
 
         public int Skipped { get; set; }
+
+        public int OtherFrameworks { get; set; }
 
         public List<string> Unaudited { get; } = [];
 
@@ -1507,6 +1561,9 @@ internal static class OssAudit
         public IReadOnlyList<RepositorySummary> Repositories { get; init; } = [];
 
         public AggregateSummary Total { get; init; } = new();
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool OneFrameworkPerProject { get; init; }
     }
 
     private sealed class MethodRecord
