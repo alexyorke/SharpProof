@@ -109,12 +109,12 @@ public sealed class BlockerCensusTests
     [TestCase("public static async System.Threading.Tasks.Task<int[][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of array")]
     [TestCase("public static void M(ref System.DateTime d) { }", "(lowers exactly)")]
     [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
-    [TestCase("public static void M(in System.DateTime d) { }", "ContractBinding: UnsupportedTarget: In parameter of System_DateTime")]
-    [TestCase("public static void M(ref System.DateTime admitted, in decimal refused) { }", "ContractBinding: UnsupportedTarget: In parameter of System_Decimal")]
-    // A modeled struct held by ref is admitted; its out and in forms keep their labels.
+    [TestCase("public static void M(in System.DateTime d) { }", "(lowers exactly)")]
+    [TestCase("public static void M(ref System.DateTime admitted, in int? refused) { }", "ContractBinding: UnsupportedTarget: In parameter of nullable")]
+    // A modeled struct held by ref or in is admitted; its out form keeps its label.
     [TestCase("public struct Cell { public int Number; } public static void M(ref Cell c, Cell v) { c = v; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "ContractBinding: UnsupportedTarget: Out parameter of struct")]
-    [TestCase("public struct Cell { public int Number; } public static void M(in Cell c) { }", "ContractBinding: UnsupportedTarget: In parameter of struct")]
+    [TestCase("public struct Cell { public int Number; } public static void M(in Cell c) { }", "(lowers exactly)")]
     // A format clause on an integer lowers; one on a char still names the interpolation.
     [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "(lowers exactly)")]
     [TestCase("public static int M(char c) { var text = $\"{c,3}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]

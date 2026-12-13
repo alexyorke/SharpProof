@@ -1303,6 +1303,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         };
         if (namedSymbol is IParameterSymbol caller && _context.IsCallerStorageReference(caller))
         { return false; }
+        // So is an `in` parameter's storage, which a readonly member reads
+        // live. C# calls any other member on a copy, which is not modeled.
+        if (namedSymbol is IParameterSymbol { RefKind: RefKind.In })
+        { return false; }
         // `this` of a readonly member is the caller's storage, which a call
         // C# makes on a copy of it leaves alone.
         var copied = _expressions.IsCopiedStructReceiver(instance);
