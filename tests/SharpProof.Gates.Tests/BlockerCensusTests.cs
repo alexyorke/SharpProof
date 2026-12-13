@@ -115,7 +115,9 @@ public sealed class BlockerCensusTests
     [TestCase("public struct Cell { public int Number; } public static void M(ref Cell c, Cell v) { c = v; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "ContractBinding: UnsupportedTarget: Out parameter of struct")]
     [TestCase("public struct Cell { public int Number; } public static void M(in Cell c) { }", "ContractBinding: UnsupportedTarget: In parameter of struct")]
-    [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
+    // A format clause on an integer lowers; one on a char still names the interpolation.
+    [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "(lowers exactly)")]
+    [TestCase("public static int M(char c) { var text = $\"{c,3}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
     // A call whose argument does not lower is charged to that argument, not
     // to the call its statement records.
     [TestCase("static int Id(object o, int x) { return x; } public static int M(int x) { return Id(new { A = x }, x) + 1; }", "UnsupportedOperationKind: AnonymousObjectCreation of class")]

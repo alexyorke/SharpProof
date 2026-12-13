@@ -221,6 +221,43 @@ internal sealed class CommandPresentationFormattingTests
         Assert.That(witness.GetProperty("location").GetProperty("length").GetInt32(), Is.EqualTo(2));
     }
 
+    // A call-precondition claim names its callee without the assembly identity, which carries a
+    // version, and records where the clause came from: a source clause has no extra row, one read
+    // from metadata, declared by the caller or exported by another project each add their own.
+    [Test]
+    public void ExplainNamesTheCalleeAndWhereItsClauseCameFrom()
+    {
+        using var fixture = new StoredEvidenceFixture();
+        var response = fixture.Response;
+        var source = response.Manifest.Claims[0] with
+        {
+            Kind = WorkerClaimKind.CallPrecondition,
+            CallPrecondition = new() { Callee = "Library, Version=1.2.3.4::M:Library.Api.Run(System.Int32)", ClauseOrdinal = 2 }
+        };
+        response.Manifest.Claims = [source];
+        var claimed = CommandPresentation.CreateExplain(response, null, 0, string.Empty);
+        var plain = claimed.Outcomes.Single(static outcome => outcome.Kind == "claim").Details;
+        Assert.That(plain.Single(static detail => detail.Name == "callee").Value, Is.EqualTo("M:Library.Api.Run(System.Int32)"));
+        Assert.That(plain.Single(static detail => detail.Name == "calleeClause").Value, Is.EqualTo("2"));
+        Assert.That(plain.Select(static detail => detail.Name), Does.Not.Contain("calleeAttribute").And.Not.Contain("callerDeclared").And.Not.Contain("exportedBy"));
+
+        var described = source with
+        {
+            CallPrecondition = source.CallPrecondition! with
+            {
+                MetadataClause = new() { Assembly = "Library, Version=1.2.3.4", Member = "M:Library.Api.Run(System.Int32)", Parameter = 0, Attribute = "NotNull" },
+                CallerDeclared = true,
+                ExportedBy = "Exporter"
+            }
+        };
+        response.Manifest.Claims = [described];
+        var detailed = CommandPresentation.CreateExplain(response, null, 0, string.Empty);
+        var rows = detailed.Outcomes.Single(static outcome => outcome.Kind == "claim").Details.ToDictionary(static detail => detail.Name, static detail => detail.Value, StringComparer.Ordinal);
+        Assert.That(rows["calleeAttribute"], Is.EqualTo("[NotNull] on parameter 0 in Library"));
+        Assert.That(rows["callerDeclared"], Is.EqualTo("true"));
+        Assert.That(rows["exportedBy"], Is.EqualTo("Exporter"));
+    }
+
     [Test]
     public void ClaimFilterKeepsItsCallableAndRunErrorsWithoutOtherClaimRows()
     {

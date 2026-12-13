@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -40,9 +41,15 @@ internal static class OssAudit
     // methods; the per-method limit keeps every other result.
     private static readonly TimeSpan MethodTimeLimit = TimeSpan.FromSeconds(10);
 
-    // Repositories are audited concurrently. Each one is single-threaded and independent,
-    // so the bound mainly limits memory: each in-flight repository holds its own compilation.
-    private const int MaximumConcurrentRepositories = 4;
+    // Projects are audited concurrently, each repository's projects among them: one repository
+    // builds the same project for several target frameworks and would otherwise bound the whole
+    // run. Each project is single-threaded and independent, so the bound mainly limits memory:
+    // each in-flight project holds its own compilation, and a worker above the processor count
+    // makes the per-method time limit measure the wait instead of the method.
+    // One worker per processor, from 4 to 16; SHARPPROOF_OSS_AUDIT_PARALLELISM sets it exactly.
+    private const int MinimumConcurrentProjects = 4;
+    private const int MaximumConcurrentProjects = 16;
+    private const string ParallelismVariable = "SHARPPROOF_OSS_AUDIT_PARALLELISM";
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -98,9 +105,10 @@ internal static class OssAudit
         _ = Directory.CreateDirectory(reportRoot);
         // A comparison left by an earlier run does not describe this one.
         File.Delete(Path.Combine(reportRoot, "comparison.md"));
-        // Each repository writes its methods to a part file while it runs. The parts are
-        // joined in the selected order afterwards, so methods.jsonl and summary.json do not
-        // depend on which repository finishes first.
+        // Each project writes its methods to a part file while it runs. The parts are joined in
+        // the selected order afterwards, repositories in order and each one's projects in the
+        // order of their dumps, so methods.jsonl and summary.json do not depend on which
+        // project finishes first.
         var partRoot = Path.Combine(reportRoot, "methods-parts");
         if (Directory.Exists(partRoot))
         {
@@ -108,22 +116,36 @@ internal static class OssAudit
         }
 
         _ = Directory.CreateDirectory(partRoot);
-        var summaries = new RepositorySummary[selected.Length];
-        var partPaths = new string[selected.Length];
+        var plans = new RepositoryPlan[selected.Length];
         var options = new ParallelOptions
         {
-            MaxDegreeOfParallelism = MaximumConcurrentRepositories,
+            MaxDegreeOfParallelism = ConcurrentProjects(),
             CancellationToken = cancellationToken,
         };
+        // The longest projects start first, so none is left running alone at the end. Each worker
+        // takes the next project when it is free; the report is still joined in the selected order.
+        var costs = EstimateCosts(selected, auditRoot, Path.Combine(Path.GetDirectoryName(auditRoot)!, "oss-audit-baseline"));
         try
         {
-            Parallel.For(0, selected.Length, options, index =>
+            _ = Parallel.For(0, selected.Length, options, index =>
             {
-                var id = selected[index];
-                partPaths[index] = Path.Combine(partRoot, $"{index:D3}-{id}.jsonl");
-                using var methods = new StreamWriter(partPaths[index], append: false, Utf8);
-                using var others = new StreamWriter(partPaths[index] + ".other", append: false, Utf8);
-                summaries[index] = AuditRepository(id, Path.Combine(auditRoot, id), methods, others, log, cancellationToken);
+                plans[index] = PlanRepository(index, selected[index], Path.Combine(auditRoot, selected[index]), partRoot, costs[index], log,
+                    cancellationToken);
+            });
+            var order = plans.SelectMany(static plan => plan.Projects)
+                .OrderByDescending(static project => project.Cost)
+                .ThenBy(static project => project.Repository).ThenBy(static project => project.Position).ToImmutableArray();
+            Parallel.ForEach(Partitioner.Create(order, EnumerablePartitionerOptions.NoBuffering), options, project =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var plan = plans[project.Repository];
+                using var methods = new StreamWriter(project.PartPath, append: false, Utf8);
+                using var others = new StreamWriter(project.PartPath + ".other", append: false, Utf8);
+                var summary = AuditProject(plan.Id, project.Dump, plan.AuditDirectory, plan.References, methods, others, cancellationToken);
+                project.Summary = summary;
+                // Progress per project: a repository can take many minutes.
+                log.Info($"  {plan.Id} / {summary.Name}: {summary.Methods} methods, {summary.Exact} exact, " +
+                    $"{summary.GeneratedSkipped} generated trees skipped, {summary.LoadMs / 1000:F1}s load, {summary.ClassifyMs / 1000:F1}s classify.");
             });
         }
         catch (AggregateException aggregate)
@@ -133,22 +155,25 @@ internal static class OssAudit
             throw;
         }
 
-        var repositories = new List<RepositorySummary>(summaries.Length);
+        var repositories = new List<RepositorySummary>(plans.Length);
         using (var methods = new FileStream(Path.Combine(reportRoot, "methods.jsonl"), FileMode.Create, FileAccess.Write))
         using (var others = new FileStream(Path.Combine(reportRoot, "non-methods.jsonl"), FileMode.Create, FileAccess.Write))
         {
-            for (var index = 0; index < summaries.Length; index++)
+            for (var index = 0; index < plans.Length; index++)
             {
-                var summary = summaries[index];
+                var summary = SummarizeRepository(plans[index]);
                 repositories.Add(summary);
-                using (var part = File.OpenRead(partPaths[index]))
+                foreach (var project in plans[index].Projects)
                 {
-                    await part.CopyToAsync(methods, cancellationToken).ConfigureAwait(false);
-                }
+                    using (var part = File.OpenRead(project.PartPath))
+                    {
+                        await part.CopyToAsync(methods, cancellationToken).ConfigureAwait(false);
+                    }
 
-                using (var part = File.OpenRead(partPaths[index] + ".other"))
-                {
-                    await part.CopyToAsync(others, cancellationToken).ConfigureAwait(false);
+                    using (var part = File.OpenRead(project.PartPath + ".other"))
+                    {
+                        await part.CopyToAsync(others, cancellationToken).ConfigureAwait(false);
+                    }
                 }
 
                 log.Info($"{selected[index]}: {summary.Methods} methods in {summary.Projects} projects, {summary.Exact} exact, " +
@@ -167,6 +192,71 @@ internal static class OssAudit
         return Directory.Exists(baselineRoot)
             ? CompareWithBaseline(baselineRoot, reportRoot, selected, log)
             : 0;
+    }
+
+    private static int ConcurrentProjects()
+    {
+        return Environment.GetEnvironmentVariable(ParallelismVariable) is { Length: > 0 } text &&
+            int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var configured) && configured > 0
+            ? configured
+            : Math.Clamp(Environment.ProcessorCount, MinimumConcurrentProjects, MaximumConcurrentProjects);
+    }
+
+    // What each selected repository costs to audit, to order the longest first. The time an earlier
+    // report measured is the best estimate; a repository it does not list is sized by its source files.
+    private static double[] EstimateCosts(IReadOnlyList<string> selected, string auditRoot, string baselineRoot)
+    {
+        var measured = new Dictionary<string, double>(StringComparer.Ordinal);
+        var summaryPath = Path.Combine(baselineRoot, "summary.json");
+        if (File.Exists(summaryPath))
+        {
+            try
+            {
+                var earlier = JsonSerializer.Deserialize<AuditSummary>(File.ReadAllText(summaryPath, Utf8), ReadOptions);
+                foreach (var repository in earlier?.Repositories ?? [])
+                {
+                    measured[repository.Id] = repository.LoadMs + repository.DiagnosticsMs + repository.ClassifyMs;
+                }
+            }
+            catch (JsonException)
+            {
+                // An unreadable report only loses the ordering hint.
+            }
+        }
+
+        var costs = new double[selected.Count];
+        for (var index = 0; index < costs.Length; index++)
+        {
+            costs[index] = measured.TryGetValue(selected[index], out var milliseconds)
+                ? milliseconds
+                : SourceBytes(Path.Combine(auditRoot, selected[index]));
+        }
+
+        return costs;
+    }
+
+    private static double SourceBytes(string auditDirectory)
+    {
+        var bytes = 0.0;
+        var projectsDirectory = Path.Combine(auditDirectory, "projects");
+        if (!Directory.Exists(projectsDirectory))
+        {
+            return bytes;
+        }
+
+        foreach (var dumpPath in Directory.GetFiles(projectsDirectory, "*.txt"))
+        {
+            foreach (var path in ReadDump(dumpPath).Compile)
+            {
+                var file = new FileInfo(HashedPath(auditDirectory, "files", path));
+                if (file.Exists)
+                {
+                    bytes += file.Length;
+                }
+            }
+        }
+
+        return bytes;
     }
 
     // Writes comparison.md and fails the run when an entry the baseline lowers
@@ -214,64 +304,87 @@ internal static class OssAudit
         }
     }
 
-    private static RepositorySummary AuditRepository(
-        string id, string auditDirectory, StreamWriter methods, StreamWriter others, RepositoryLogger log, CancellationToken cancellationToken)
+    // The projects of one repository that the audit compiles, in the order of their dumps, and what
+    // the audit reports of the others. A project carries a share of the repository's estimated cost
+    // by its compile inputs, which orders the projects of all repositories longest first.
+    private static RepositoryPlan PlanRepository(
+        int repository, string id, string auditDirectory, string partRoot, double cost, RepositoryLogger log, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(auditDirectory);
-        ArgumentNullException.ThrowIfNull(methods);
-        ArgumentNullException.ThrowIfNull(others);
+        ArgumentNullException.ThrowIfNull(partRoot);
         ArgumentNullException.ThrowIfNull(log);
-        var projectsDirectory = Path.Combine(auditDirectory, "projects");
-        var builds = ReadBuildStatus(Path.Combine(auditDirectory, "build-status.txt"));
-        var projects = new List<ProjectSummary>();
-        var unaudited = new List<string>();
-        var skipped = 0;
-        // Projects of one repository reference the same assemblies; each is loaded once.
-        var references = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
-        if (Directory.Exists(projectsDirectory))
-        {
-            foreach (var dumpPath in Directory.GetFiles(projectsDirectory, "*.txt").Order(StringComparer.Ordinal))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var dump = ReadDump(dumpPath);
-                if (!IsProductProject(dump.Project))
-                {
-                    skipped++;
-                    continue;
-                }
-
-                if (!IsCSharpProject(dump.Project))
-                {
-                    unaudited.Add($"{dump.DisplayName}: not a C# project ({Path.GetExtension(dump.Project)})");
-                    log.Error($"  {id} / {dump.DisplayName}: not audited, not a C# project.");
-                    continue;
-                }
-
-                // A language version the audit compiler cannot represent is reported, not
-                // audited under a substituted version.
-                if (!LanguageVersionFacts.TryParse(dump.LanguageVersion, out _))
-                {
-                    unaudited.Add($"{dump.DisplayName}: language version '{dump.LanguageVersion}' is not supported by the audit compiler");
-                    log.Error($"  {id} / {dump.DisplayName}: not audited, language version '{dump.LanguageVersion}' is not supported.");
-                    continue;
-                }
-
-                var project = AuditProject(id, dump, auditDirectory, references, methods, others, cancellationToken);
-                projects.Add(project);
-                // Progress per project: a repository can take many minutes.
-                log.Info($"  {id} / {project.Name}: {project.Methods} methods, {project.Exact} exact, " +
-                    $"{project.GeneratedSkipped} generated trees skipped, {project.LoadMs / 1000:F1}s load, {project.ClassifyMs / 1000:F1}s classify.");
-            }
-        }
-
-        return new RepositorySummary
+        var plan = new RepositoryPlan
         {
             Id = id,
+            AuditDirectory = auditDirectory,
+            Builds = ReadBuildStatus(Path.Combine(auditDirectory, "build-status.txt")),
+        };
+        var projectsDirectory = Path.Combine(auditDirectory, "projects");
+        if (!Directory.Exists(projectsDirectory))
+        {
+            return plan;
+        }
+
+        var partDirectory = Path.Combine(partRoot, $"{repository:D3}-{id}");
+        _ = Directory.CreateDirectory(partDirectory);
+        foreach (var dumpPath in Directory.GetFiles(projectsDirectory, "*.txt").Order(StringComparer.Ordinal))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var dump = ReadDump(dumpPath);
+            if (!IsProductProject(dump.Project))
+            {
+                plan.Skipped++;
+                continue;
+            }
+
+            if (!IsCSharpProject(dump.Project))
+            {
+                plan.Unaudited.Add($"{dump.DisplayName}: not a C# project ({Path.GetExtension(dump.Project)})");
+                log.Error($"  {id} / {dump.DisplayName}: not audited, not a C# project.");
+                continue;
+            }
+
+            // A language version the audit compiler cannot represent is reported, not
+            // audited under a substituted version.
+            if (!LanguageVersionFacts.TryParse(dump.LanguageVersion, out _))
+            {
+                plan.Unaudited.Add($"{dump.DisplayName}: language version '{dump.LanguageVersion}' is not supported by the audit compiler");
+                log.Error($"  {id} / {dump.DisplayName}: not audited, language version '{dump.LanguageVersion}' is not supported.");
+                continue;
+            }
+
+            var position = plan.Projects.Count;
+            plan.Projects.Add(new ProjectWork
+            {
+                Repository = repository,
+                Position = position,
+                Dump = dump,
+                PartPath = Path.Combine(partDirectory, $"{position:D5}.jsonl"),
+            });
+        }
+
+        var inputs = plan.Projects.Sum(static project => project.Dump.Compile.Count + 1.0);
+        foreach (var project in plan.Projects)
+        {
+            project.Cost = cost * (project.Dump.Compile.Count + 1.0) / inputs;
+        }
+
+        return plan;
+    }
+
+    private static RepositorySummary SummarizeRepository(RepositoryPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var projects = plan.Projects.Select(static project => project.Summary
+            ?? throw new InvalidOperationException("A planned project was not audited.")).ToList();
+        return new RepositorySummary
+        {
+            Id = plan.Id,
             Projects = projects.Count,
-            SkippedNonProduct = skipped,
-            UnauditedProjects = [.. unaudited],
-            FailedBuilds = builds.Count(static build => build.Status != 0),
+            SkippedNonProduct = plan.Skipped,
+            UnauditedProjects = [.. plan.Unaudited],
+            FailedBuilds = plan.Builds.Count(static build => build.Status != 0),
             Methods = projects.Sum(static project => project.Methods),
             Exact = projects.Sum(static project => project.Exact),
             CompileErrors = projects.Sum(static project => project.CompileErrors),
@@ -298,7 +411,7 @@ internal static class OssAudit
         string id,
         ProjectDump dump,
         string auditDirectory,
-        Dictionary<string, MetadataReference> references,
+        IDictionary<string, MetadataReference> references,
         StreamWriter methods,
         StreamWriter others,
         CancellationToken cancellationToken)
@@ -563,7 +676,7 @@ internal static class OssAudit
     }
 
     internal static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
-        string auditDirectory, ProjectDump dump, Dictionary<string, MetadataReference> references)
+        string auditDirectory, ProjectDump dump, IDictionary<string, MetadataReference> references)
     {
         ArgumentNullException.ThrowIfNull(auditDirectory);
         ArgumentNullException.ThrowIfNull(dump);
@@ -743,7 +856,7 @@ internal static class OssAudit
     }
 
     // The analyzer's own contract attributes, loaded once per repository.
-    private static MetadataReference ContractAttributesReference(Dictionary<string, MetadataReference> references)
+    private static MetadataReference ContractAttributesReference(IDictionary<string, MetadataReference> references)
     {
         ArgumentNullException.ThrowIfNull(references);
         var file = typeof(global::SharpProof.Attributes.Contract).Assembly.Location;
@@ -1165,6 +1278,41 @@ internal static class OssAudit
     internal sealed class CorpusSource
     {
         public string Id { get; init; } = string.Empty;
+    }
+
+    // A repository's inputs as the audit plans them. Projects are audited in any order and joined
+    // by Position. The repository's concurrent projects share References, each file loaded once or,
+    // in a race, twice with one kept.
+    private sealed class RepositoryPlan
+    {
+        public string Id { get; init; } = string.Empty;
+
+        public string AuditDirectory { get; init; } = string.Empty;
+
+        public ImmutableArray<BuildStatus> Builds { get; init; } = [];
+
+        public int Skipped { get; set; }
+
+        public List<string> Unaudited { get; } = [];
+
+        public List<ProjectWork> Projects { get; } = [];
+
+        public ConcurrentDictionary<string, MetadataReference> References { get; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed class ProjectWork
+    {
+        public int Repository { get; init; }
+
+        public int Position { get; init; }
+
+        public ProjectDump Dump { get; init; } = new();
+
+        public string PartPath { get; init; } = string.Empty;
+
+        public double Cost { get; set; }
+
+        public ProjectSummary? Summary { get; set; }
     }
 
     internal sealed class ProjectDump

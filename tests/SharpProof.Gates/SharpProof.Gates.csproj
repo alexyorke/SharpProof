@@ -2,6 +2,11 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- The 100-repository audit runs up to 16 workers in this process, and each
+         allocates heavily. Workstation collection stops every worker for one
+         thread's collection, which left 16 workers using about 4 cores and doubled
+         every project's time; one heap and collector thread per core keeps them busy. -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\eng\testing\RepositoryRoot.cs"

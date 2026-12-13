@@ -144,6 +144,87 @@ internal sealed class ContractBinderTests
                 : ContractBindingFailure.CompanionSignatureMismatch));
     }
 
+    // A default value matches by its exact bits: a float's sign of zero and a decimal's scale
+    // are part of it, though the values compare equal.
+    [TestCase("float", "-0.0f", "0.0f", false)]
+    [TestCase("float", "0.0f", "-0.0f", false)]
+    [TestCase("float", "-0.0f", "-0.0f", true)]
+    [TestCase("float", "float.NaN", "float.NaN", true)]
+    [TestCase("float", "1.5f", "2.5f", false)]
+    [TestCase("decimal", "1.0m", "1.00m", false)]
+    [TestCase("decimal", "1.00m", "1.0m", false)]
+    [TestCase("decimal", "1.0m", "1.0m", true)]
+    [TestCase("decimal", "-1.5m", "-1.5m", true)]
+    [TestCase("decimal", "1.5m", "2.5m", false)]
+    public void FloatAndDecimalDefaultBitsControlCompanionResolution(
+        string type,
+        string targetDefault,
+        string companionDefault,
+        bool expectedSuccess)
+    {
+        System.ArgumentNullException.ThrowIfNull(type);
+        System.ArgumentNullException.ThrowIfNull(companionDefault);
+        System.ArgumentNullException.ThrowIfNull(targetDefault);
+        var subject = ContractSubject.Create(
+            $$"""
+            using SharpProof.Attributes;
+            public interface Target {
+                void Read({{type}} value = {{targetDefault}});
+            }
+            [ContractFor(typeof(Target))]
+            public static class TargetContracts {
+                public static void Read(
+                    Target receiver,
+                    {{type}} value = {{companionDefault}}) {
+                }
+            }
+            """);
+
+        var result = subject.Bind("Target", "Read");
+
+        Assert.That(result.IsSuccess, Is.EqualTo(expectedSuccess));
+        Assert.That(
+            result.Failure,
+            Is.EqualTo(expectedSuccess
+                ? ContractBindingFailure.None
+                : ContractBindingFailure.CompanionSignatureMismatch));
+    }
+
+    // Only a class or an interface, or an unbound generic of one, can be the target of a companion.
+    [TestCase("Cls", true, false)]
+    [TestCase("Itf", true, false)]
+    [TestCase("Generic<>", true, true)]
+    [TestCase("Generic<int>", true, false)]
+    [TestCase("Val", false, false)]
+    [TestCase("Enm", false, false)]
+    [TestCase("Del", false, false)]
+    [TestCase("int[]", false, false)]
+    [TestCase("int", false, false)]
+    public void OnlyAClassOrInterfaceIsACompanionTarget(string target, bool expectedTarget, bool expectedOpen)
+    {
+        System.ArgumentNullException.ThrowIfNull(target);
+        var subject = ContractSubject.Create(
+            $$"""
+            using SharpProof.Attributes;
+            public class Cls { }
+            public interface Itf { }
+            public class Generic<T> { }
+            public struct Val { }
+            public enum Enm { A }
+            public delegate void Del();
+            [ContractFor(typeof({{target}}))]
+            public static class Companion { }
+            """);
+
+        var attribute = subject.Compilation.GetTypeByMetadataName("Companion")!.GetAttributes().Single();
+
+        Assert.That(ContractForSymbolMatcher.TryGetTarget(attribute, out var resolved), Is.EqualTo(expectedTarget));
+        if (expectedTarget)
+        {
+            Assert.That(resolved.IsOpen, Is.EqualTo(expectedOpen));
+        }
+    }
+
     [Test]
     public void FunctionPointerConventionOrderBindsExactCompanion()
     {
@@ -1565,7 +1646,7 @@ internal sealed class ContractBinderTests
             _binder = new ContractBinder(compilation);
         }
 
-        private CSharpCompilation Compilation
+        internal CSharpCompilation Compilation
         {
             get;
         }

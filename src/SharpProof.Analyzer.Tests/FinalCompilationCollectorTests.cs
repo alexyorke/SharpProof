@@ -969,6 +969,49 @@ public sealed class FinalCompilationCollectorTests
         }
     }
 
+    // The project's own export of its callables' Requires is written next to the capture, for the projects that reference it.
+    [Test]
+    public async Task TheCollectorWritesThisProjectsContractsExport()
+    {
+        using var workspace = new CollectorWorkspace();
+        var path = workspace.SealPath("with-export");
+        var exportPath = workspace.SealPath("exported-contracts");
+        var compilation = CreateCompilation(
+            """
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static int Take(int value) {
+                    Contract.Requires(value > 0);
+                    return value;
+                }
+            }
+            """);
+        var diagnostics = await AnalyzeCollectorAsync(compilation,
+            Options(path).SetItem("build_property._SharpProofContractsExportPath", exportPath));
+        var export = await File.ReadAllTextAsync(exportPath, TestContext.CurrentContext.CancellationToken);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(diagnostics, Is.Empty);
+            Assert.That(File.Exists(path), Is.True);
+            Assert.That(export, Does.Contain("M:Subject.Take(System.Int32)"));
+        }
+    }
+
+    [Test]
+    public async Task ATrustSettingThatIsNotABooleanIsReportedAndNothingIsWritten()
+    {
+        using var workspace = new CollectorWorkspace();
+        var path = workspace.SealPath("bad-trust");
+        var diagnostics = await AnalyzeCollectorAsync(CreateCompilation(),
+            Options(path).SetItem("build_property.SharpProofTrustExceptionMessages", "maybe"));
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(diagnostics.Select(static diagnostic => diagnostic.GetMessage(CultureInfo.InvariantCulture)),
+                Has.Some.Contain("SharpProofTrustExceptionMessages must be true or false."));
+            Assert.That(File.Exists(path), Is.False);
+        }
+    }
+
     [Test]
     public async Task RuntimeEnabledGhostContractsPreventArtifactEmission()
     {

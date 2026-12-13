@@ -479,6 +479,22 @@ internal sealed class ApiSpecValidationTests
         }
     }
 
+    // A record's init accessor accepts what its constructor refuses, so a null operand or constant can
+    // be forged with a `with` expression; the table validates it where it would have been read.
+    [Test]
+    public void NullsForgedPastTheConstructorsCannotEnterTrustedSpecTables()
+    {
+        var operand = new SpecUnaryDeclaration(IrUnaryOperator.Not, new SpecBooleanDeclaration(true), IrTypeKind.Boolean) with { Operand = null! };
+        var text = new SpecStringDeclaration("forged") with { Value = null! };
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(() => ApiSpecTable.Create([Declaration("forged-operand", null, SpecNullness.NotApplicable, SpecCardinality.NotApplicable, [operand])]),
+                Throws.ArgumentException.With.Message.Contains("cannot contain null"));
+            Assert.That(() => ApiSpecTable.Create([Declaration("forged-string", null, SpecNullness.NotApplicable, SpecCardinality.NotApplicable, [Equal(text, text)])]),
+                Throws.ArgumentException.With.Message.Contains("String constants cannot be null"));
+        }
+    }
+
     [Test]
     public void UnknownPublicSpecTermCannotEnterTrustedSpecTables()
     {

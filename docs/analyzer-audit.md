@@ -384,6 +384,8 @@ The counts below are from the baseline rerun unless another pass is named.
 
   The losses do not rise steadily with the cap. At 4096 they fall in jellyfin 2, ilspy 4, openra 1 and abp 4. At 16384 they are newtonsoft-json 39, actions-runner 18, ilspy 15, litedb 8, abp 7, elsa-core 6, benchmarkdotnet 5, and smaller counts elsewhere. At 32768 they are newtonsoft-json 22 and actions-runner 15, with the rest spread over other repositories. On jellyfin, ilspy, openra and abp, the 16384 losses (26) match an earlier four-repository sweep. Of the 13 methods over 10 seconds at 16384, six are MessagePack `Collect*` methods and four are mudblazor `GenerateTheme`.
 
+  Raising the cap for every body is not adopted. Repeating only the bodies that ran out of work at eight times the budget, and keeping the result only when it is exact, cannot lose a body: on abp, docusign-esign-csharp-client, elsa-core, litedb, newtonsoft-json, orleans, pdfsharpcore and semantic-kernel (214,335 methods) it made 2,922 of 8,022 exhausted methods exact (docusign 1,782, pdfsharpcore 432, newtonsoft-json 230, abp 189, litedb 115, elsa-core 88, semantic-kernel 51, orleans 35) and lost none; 32 times made 3,075 and took 9.5 seconds for one method.
+
   The solver-work gate passes at every cap (limit 180,994,803). The 16384 and 32768 runs report the same total, so the gate projects may not reach the cap above 16384; this has not been checked. The cap stays at 4096.
 
 Two follow-up measurements, on the 451-callable solver-work gate (`tooling perf-baseline`, reference 144,795,843, limit +25%):
