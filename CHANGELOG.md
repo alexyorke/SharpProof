@@ -21,6 +21,10 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ### Unknown calls
 
+- A call into another type whose initializer does real work now lowers as an
+  unknown call when that type declares a static constructor. It was refused
+  outright. On the 100-repository audit this makes 1,805 more methods exact and
+  none fewer.
 - A call with an expanded `params` array, which every `ILogger.Log...` call is,
   now lowers as an unknown call. It was refused outright. On the 100-repository
   audit this makes 7,021 more methods exact and none fewer.

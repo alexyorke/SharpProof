@@ -8,24 +8,24 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-13, code at `dc4e81a6a` |
+| Snapshot | 2026-12-13, code at `b46a78e02` |
 | Repositories | 100 |
-| Methods that lower exactly | 538,817 of 855,133 (63.0%) |
-| All entries that lower exactly | 1,355,921 of 1,980,813 (68.5%) |
-| Methods that do not | 316,316 |
-| Of those, blocked by one reason | 241,574 (76.4%) |
-| Since 2026-12-13 (`9a409e732`), methods exact | +2,189 |
-| Since 2026-12-13 (`9a409e732`), all entries exact | +2,325 |
+| Methods that lower exactly | 540,622 of 855,133 (63.2%) |
+| All entries that lower exactly | 1,357,883 of 1,980,813 (68.6%) |
+| Methods that do not | 314,511 |
+| Of those, blocked by one reason | 240,608 (76.5%) |
+| Since 2026-12-13 (`dc4e81a6a`), methods exact | +1,805 |
+| Since 2026-12-13 (`dc4e81a6a`), all entries exact | +1,962 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 855,133 | 538,817 | 63.0% |
-| accessor | 682,677 | 644,306 | 94.4% |
-| lambda | 193,391 | 63,385 | 32.8% |
-| constructor | 133,708 | 30,842 | 23.1% |
-| expression property | 97,248 | 73,142 | 75.2% |
-| local function | 11,316 | 1,876 | 16.6% |
-| operator | 4,418 | 2,117 | 47.9% |
+| method | 855,133 | 540,622 | 63.2% |
+| accessor | 682,677 | 644,330 | 94.4% |
+| lambda | 193,391 | 63,461 | 32.8% |
+| constructor | 133,708 | 30,858 | 23.1% |
+| expression property | 97,248 | 73,175 | 75.2% |
+| local function | 11,316 | 1,883 | 16.6% |
+| operator | 4,418 | 2,118 | 47.9% |
 | conversion | 2,175 | 1,024 | 47.1% |
 | expression indexer | 458 | 403 | 88.0% |
 | destructor | 246 | 0 | 0.0% |
@@ -37,34 +37,34 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 | Item | Status | Methods | Share of methods that do not lower | Where it stands |
 | --- | --- | ---: | ---: | --- |
-| Static fields and type initializers (`static-state`) | design | 28,091 | 8.9% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work is refused, and with it the whole body. Framework values are admitted (#638, #641, #642, #644). Treating such a call as an unknown call is being measured; it assumes the initializer changes nothing the method relies on, unless limited to types with an explicit static constructor. |
-| Lowering work budget exhausted (`work-budget`) | open | 17,631 | 5.6% | A body that runs out is lowered again with callee features refused, then with eight times the budget (#640). Raising the 4,096-step cap for every body was measured and not adopted (docs/analysis-limits.md). Next: measure where the budget goes per root. |
-| Struct values: assignment, tuples, defaults and member reads (`struct-values`) | open | 17,338 | 5.5% | Only modeled structs are lowered; the rest need a value model. |
-| Parameters and returns the contract binding refuses (`contract-targets`) | open | 12,437 | 3.9% | In, out and ref parameters of structs, by-reference combinations, async iterators and async returns. Each needs an aliasing argument. |
-| Lambdas and anonymous methods (`anonymous-functions`) | design | 11,636 | 3.7% | Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs. |
-| Calls to source methods that did not expand (`source-calls`) | open | 11,014 | 3.5% | Split by suffix: ref/out arguments, same-type recursion, generics, throws. |
-| Assignments, compound assignments and increments of storage the IR does not model (`assignments`) | open | 7,942 | 2.5% | Nullable, floating-point, class and string targets. |
-| Method groups converted to delegates (`method-references`) | design | 6,844 | 2.2% | Same captured-storage design as lambdas. An earlier attempt (#553) had six false proofs. |
-| Calls to framework and package methods without a model (`framework-calls`) | open | 5,926 | 1.9% | Each API needs an effect or specification model; rank by count. Calls with an expanded `params` array, `ILogger.Log...` among them, lower now. |
-| Creating an instance of a source type (`new-source-types`) | open | 5,051 | 1.6% | Constructors of a derived class are the largest group of refused constructors (docs/analyzer-audit.md). |
-| Collection expressions and array creation (`collections-and-arrays`) | open | 4,735 | 1.5% |  |
-| Type, declaration, property and switch patterns (`patterns`) | open | 3,895 | 1.2% |  |
-| Reads of a primary constructor's parameter in a member (`captured-parameters`) | open | 3,806 | 1.2% | PR #620. Class, interface, string and scalar reads lower as unconstrained values. Arrays, delegates, type parameters and nullables are not admitted. Why some class and interface reads are still refused has not been investigated. |
-| Creating framework types and types from other assemblies (`framework-value-types`) | open | 2,894 | 0.9% | ValueTask, DateTime, KeyValuePair and String constructors, and types of referenced projects. |
-| Property and field reads of source classes (`class-members`) | open | 2,890 | 0.9% | Reads that did not lower and are not static state. Capture the refusing case before choosing a fix. |
-| Locals and parameters of types the IR does not hold (`unmodeled-locals`) | open | 2,172 | 0.7% | Pointers, arrays, dynamic, ref locals and structs. |
-| Conversions and defaults of a type parameter (`type-parameters`) | open | 2,097 | 0.7% |  |
+| Static fields and type initializers (`static-state`) | design | 26,790 | 8.5% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644). |
+| Lowering work budget exhausted (`work-budget`) | open | 17,634 | 5.6% | A body that runs out is lowered again with callee features refused, then with eight times the budget (#640). Raising the 4,096-step cap for every body was measured and not adopted (docs/analysis-limits.md). Next: measure where the budget goes per root. |
+| Struct values: assignment, tuples, defaults and member reads (`struct-values`) | open | 17,410 | 5.5% | Only modeled structs are lowered; the rest need a value model. |
+| Parameters and returns the contract binding refuses (`contract-targets`) | open | 12,437 | 4.0% | In, out and ref parameters of structs, by-reference combinations, async iterators and async returns. Each needs an aliasing argument. |
+| Lambdas and anonymous methods (`anonymous-functions`) | design | 11,687 | 3.7% | Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs. |
+| Calls to source methods that did not expand (`source-calls`) | open | 11,080 | 3.5% | Split by suffix: ref/out arguments, same-type recursion, generics, throws. |
+| Assignments, compound assignments and increments of storage the IR does not model (`assignments`) | open | 7,974 | 2.5% | Nullable, floating-point, class and string targets. |
+| Method groups converted to delegates (`method-references`) | design | 6,848 | 2.2% | Same captured-storage design as lambdas. An earlier attempt (#553) had six false proofs. |
+| Calls to framework and package methods without a model (`framework-calls`) | open | 6,007 | 1.9% | Each API needs an effect or specification model; rank by count. Calls with an expanded `params` array, `ILogger.Log...` among them, lower now. |
+| Creating an instance of a source type (`new-source-types`) | open | 5,057 | 1.6% | Constructors of a derived class are the largest group of refused constructors (docs/analyzer-audit.md). |
+| Collection expressions and array creation (`collections-and-arrays`) | open | 4,760 | 1.5% |  |
+| Type, declaration, property and switch patterns (`patterns`) | open | 3,920 | 1.2% |  |
+| Reads of a primary constructor's parameter in a member (`captured-parameters`) | open | 3,811 | 1.2% | PR #620. Class, interface, string and scalar reads lower as unconstrained values. Arrays, delegates, type parameters and nullables are not admitted. Why some class and interface reads are still refused has not been investigated. |
+| Creating framework types and types from other assemblies (`framework-value-types`) | open | 2,906 | 0.9% | ValueTask, DateTime, KeyValuePair and String constructors, and types of referenced projects. |
+| Property and field reads of source classes (`class-members`) | open | 2,791 | 0.9% | Reads that did not lower and are not static state. Capture the refusing case before choosing a fix. |
+| Locals and parameters of types the IR does not hold (`unmodeled-locals`) | open | 2,184 | 0.7% | Pointers, arrays, dynamic, ref locals and structs. |
+| Conversions and defaults of a type parameter (`type-parameters`) | open | 2,102 | 0.7% |  |
 | Floating-point arithmetic and comparison (`floating-point`) | open | 2,094 | 0.7% | Needs a decision on how NaN, infinities and rounding are modeled. |
-| Event references and assignments (`events`) | open | 1,944 | 0.6% |  |
-| Anonymous object creation (`anonymous-objects`) | open | 1,875 | 0.6% |  |
-| String operations the IR does not model (`strings`) | open | 1,813 | 0.6% | Compound assignment, indexers from the end, as and downcast tests, and literals the lowering refuses. |
-| Interpolated strings and string concatenation (`interpolated-strings`) | open | 1,524 | 0.5% | Capture the refusing stack first (RoslynTotalExpressionLowerer.Interpolation.cs), then fix the dominant case. |
-| Spans and from-end indexers (`spans`) | open | 1,153 | 0.4% |  |
-| Unspecified control flow and statements (`control-flow`) | open | 1,087 | 0.3% | Each label names its throw site; fix the largest first. |
+| Event references and assignments (`events`) | open | 1,947 | 0.6% |  |
+| Anonymous object creation (`anonymous-objects`) | open | 1,876 | 0.6% |  |
+| String operations the IR does not model (`strings`) | open | 1,843 | 0.6% | Compound assignment, indexers from the end, as and downcast tests, and literals the lowering refuses. |
+| Interpolated strings and string concatenation (`interpolated-strings`) | open | 1,526 | 0.5% | Capture the refusing stack first (RoslynTotalExpressionLowerer.Interpolation.cs), then fix the dominant case. |
+| Spans and from-end indexers (`spans`) | open | 1,158 | 0.4% |  |
 | Downcasts, unboxing and conversions (`conversions`) | open | 1,067 | 0.3% |  |
-| Field initializers run while constructing a source object (`field-initializers`) | open | 1,043 | 0.3% | A constructor call runs the field initializers; one that does not lower, or a store the IR does not model, refuses the body. |
+| Unspecified control flow and statements (`control-flow`) | open | 1,063 | 0.3% | Each label names its throw site; fix the largest first. |
+| Field initializers run while constructing a source object (`field-initializers`) | open | 1,054 | 0.3% | A constructor call runs the field initializers; one that does not lower, or a store the IR does not model, refuses the body. |
 | Operators on nullable, object and decimal values (`operators`) | open | 872 | 0.3% |  |
-| Await expressions that do not lower (`await-values`) | open | 774 | 0.2% | `await using` and `await foreach` lower since #645; `await foreach` over `ConfigureAwait(...)` still abstains on its struct enumerator. |
+| Await expressions that do not lower (`await-values`) | open | 783 | 0.2% | `await using` and `await foreach` lower since #645; `await foreach` over `ConfigureAwait(...)` still abstains on its struct enumerator. |
 | LINQ query syntax (`queries`) | open | 335 | 0.1% |  |
 
 ## Settled
@@ -76,18 +76,18 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 ## Not yet triaged
 
-2,022 methods are blocked only by a reason no backlog item claims, and 9,223 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
+1,989 methods are blocked only by a reason no backlog item claims, and 9,254 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
 
 | Reason | Methods |
 | --- | ---: |
-| `UnsupportedOperationKind: InstanceReference of struct` | 214 |
-| `UnsupportedType: Literal of System_Int32` | 187 |
+| `UnsupportedOperationKind: InstanceReference of struct` | 217 |
+| `UnsupportedType: Literal of System_Int32` | 192 |
 | `UnsupportedOperationKind: SizeOf of System_Int32` | 95 |
 | `UnsupportedType: call System.TimeSpan static` | 87 |
 | `UnsupportedOperationKind: conversion to interface` | 84 |
 | `UnsupportedOperationKind: ArrayInitializer` | 82 |
 | `UnsupportedMutation: CompoundAssignment of delegate` | 80 |
-| `UnsupportedMutation: CompoundAssignment of System_Double` | 68 |
+| `UnsupportedMutation: CompoundAssignment of System_Double` | 70 |
 | `UnsupportedOperationKind: field source interface static` | 67 |
 | `UnsupportedType: SimpleAssignment of class` | 65 |
 | `UnsupportedType: call System.DateTime instance` | 61 |
@@ -98,9 +98,9 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | `UnsupportedOperationKind: DynamicInvocation of class` | 54 |
 | `UnsupportedType: property System.DateTime static` | 46 |
 | `UnsupportedType: Unary of struct` | 43 |
+| `UnsupportedType: property source interface` | 39 |
 | `UnsupportedOperationKind: RecursivePattern` | 36 |
 | `UnsupportedOperationKind: conversion to System_Object` | 35 |
-| `UnsupportedType: property source interface` | 35 |
 | `UnsupportedType: call System.Linq.Enumerable static generic` | 34 |
 | `UnsupportedType: DefaultValue of System_DateTime` | 34 |
 | `UnsupportedType: property Microsoft.CodeAnalysis.ITypeSymbol` | 34 |

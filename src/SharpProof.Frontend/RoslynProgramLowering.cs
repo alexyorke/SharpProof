@@ -14,8 +14,8 @@ internal static class RoslynProgramLowering
     // which is how it lowered before that admission.
     private static readonly CalleeExtension[] s_newest =
     [
-        CalleeExtension.LongConcatenation, CalleeExtension.ExpandedParams, CalleeExtension.AsyncDisposal,
-        CalleeExtension.PatternInitializer
+        CalleeExtension.UnknownInitializer, CalleeExtension.LongConcatenation, CalleeExtension.ExpandedParams,
+        CalleeExtension.AsyncDisposal, CalleeExtension.PatternInitializer
     ];
 
     private static readonly CalleeExtension[] s_retryStages =
@@ -193,7 +193,8 @@ internal static class RoslynProgramLowering
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
                 captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
-                refuseCalleeExtensions: refuseCalleeExtensions, budgetScale: budgetScale);
+                refuseCalleeExtensions: refuseCalleeExtensions, budgetScale: budgetScale,
+                unknownInitializerCalls: context.AdmitsUnknownInitializerCalls);
         }
     }
 }

@@ -100,6 +100,22 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
+    // Whether to try a call into a type with an explicit static constructor as
+    // an unknown call. Such a constructor runs exactly at the type's first use
+    // (it has no beforefieldinit), so its effects belong at the call and not
+    // earlier. The extension is bound before that attempt, so that a lowering
+    // that refuses it spends none of the attempt's work.
+    internal bool MayRunUnknownInitializer(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        if (!OpaqueCalls || !UnknownInitializerCalls ||
+            (RefusedExtensions & CalleeExtension.UnknownInitializer) != CalleeExtension.None ||
+            !type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared))
+        { return false; }
+        BoundExtensions |= CalleeExtension.UnknownInitializer;
+        return true;
+    }
+
     internal static TotalSourceCallSession CreatePrepared(Compilation compilation,
         Func<TotalLoweringContext, bool> prepareCallee, ResolveTotalIlBody? resolveIl, CancellationToken cancellationToken,
         Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel = null,
@@ -107,13 +123,13 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     bool opaqueCalls = false, Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null,
     bool approximateElementReads = false, bool pinElementReads = false, bool captureResourceLoopEntries = false,
     Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, CalleeExtension refuseCalleeExtensions = CalleeExtension.None,
-    int budgetScale = 1)
+    int budgetScale = 1, bool unknownInitializerCalls = false)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         return new(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
             opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
-        { RefusedExtensions = refuseCalleeExtensions, BudgetScale = budgetScale };
+        { RefusedExtensions = refuseCalleeExtensions, BudgetScale = budgetScale, UnknownInitializerCalls = unknownInitializerCalls };
     }
 
     // A contract-only frame for a nonvirtual callee in another assembly: its
@@ -157,6 +173,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // Claim lowering admits unmodeled metadata calls as opaque calls. Shadow
     // and metadata-Requires lowering keep rejecting them.
     internal bool OpaqueCalls { get; } = opaqueCalls;
+    private bool UnknownInitializerCalls { get; init; }
     internal Func<IMethodSymbol, IrOpaqueCallEffects?>? OpaqueEffects { get; } = opaqueEffects;
     internal bool ApproximateElementReads { get; } = approximateElementReads;
     // Element reads are assigned where they occur, so later stores cannot
@@ -361,7 +378,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         ImmutableArray<IArgumentOperation> arguments, out TotalLoweringContext? frame, out ControlFlowGraph? graph,
         bool assigned = false, bool contractOnly = false, bool constructorInitializers = false, ImmutableArray<IOperation> operands = default,
         bool referenceArguments = false, bool exactTarget = false, bool readOnlyArguments = false,
-        ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false)
+        ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false,
+        bool unknownInitializer = false)
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -413,7 +431,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                     SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType)) ||
             // A dispatched member runs this body only when the caller resolved
             // it as the call's exact target.
-            !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract || method.IsAsync && !asynchronous || method.IsExtern ||
+            !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract || method.IsAsync && !asynchronous && !unknownInitializer || method.IsExtern ||
             method.ReducedFrom != null || method.ReturnsByRef || method.ReturnsByRefReadonly ||
             method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
             method.Parameters.Where((parameter, ordinal) =>
@@ -517,7 +535,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             }
             _iterators[method.OriginalDefinition] = iterator;
         }
-        if (contractOnly && !IsActive(method) && !iterator &&
+        if (contractOnly && !unknownInitializer && !IsActive(method) && !iterator &&
             !(method.MethodKind == MethodKind.Constructor && !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken)))
         { return false; }
         // A callee declared in the caller's own type runs under the initializer
@@ -526,9 +544,14 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // earlier frame, covers it. Constructed types are compared as written
         // (C<int> does not share an initializer with C<string>), and an
         // enclosing type does not qualify: its initializer need not have run.
-        if (!SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType) &&
-                !HasNoTypeInitialization(method.ContainingType) ||
-            !Spend(method.Parameters.Length * 3 + 1))
+        var sameType = SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType);
+        if (unknownInitializer
+            ? sameType || HasNoTypeInitialization(method.ContainingType)
+            : !sameType && !HasNoTypeInitialization(method.ContainingType))
+        { return false; }
+        if (unknownInitializer)
+        { SourceInitializationEffectsComplete = false; }
+        if (!Spend(method.Parameters.Length * 3 + 1))
         { return false; }
         // Source operations bind to declaration symbols. Reconcile parameter and
         // result storage from validated arguments before binding contracts or bodies.
@@ -644,8 +667,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         if (prepareCallee == null || !prepareCallee(frame))
         { frame = null; return false; }
         // An iterator checks its preconditions only once enumerated, so a
-        // call cannot be checked against them.
-        if (iterator && !frame.SourceCallPreconditions.IsEmpty)
+        // call cannot be checked against them. A static constructor may run
+        // between the check and the callee, so neither can a call that runs one.
+        if ((iterator || unknownInitializer) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
         if (contractOnly)
         { return true; }
