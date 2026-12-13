@@ -56,8 +56,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             var leaves = ImmutableArray.CreateBuilder<IOperation>();
-            CollectSplicedOperands(operation, depth, leaves);
-            return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred: false);
+            var handled = CollectSplicedOperands(operation, depth, leaves);
+            return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred: false, handled);
         }
         // A formatted interpolation is a standalone string even as a `+` operand:
         // the compiler does not splice it, so it lowers as any other operand.

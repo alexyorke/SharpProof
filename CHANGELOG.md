@@ -6,6 +6,14 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### String concatenation
+
+- A concatenation of five or more operands now lowers as an unknown string. It
+  was refused outright.
+- Fixed a wrong proof: an interpolation of more than four parts, such as
+  `$"{a}{""}{""}{""}{""}"`, was proved to be the same object as `a`. The
+  compiler builds it with a handler, which makes a new string.
+
 ### Unknown calls
 
 - A call with an expanded `params` array, which every `ILogger.Log...` call is,
