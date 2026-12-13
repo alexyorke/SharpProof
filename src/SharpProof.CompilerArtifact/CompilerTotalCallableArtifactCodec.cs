@@ -23,9 +23,8 @@ internal static class CompilerTotalCallableArtifactCodec
         { return null; }
         var artifact = EncodeCore(preparation.Program.Factory, preparation.Program, preparation.Parameters, preparation.Result,
             preparation.Clauses, preparation.IsBodyAbstraction, preparation.CallPreconditions, cancellationToken);
-        if (!artifact.Graph!.Terms.All(term => SupportedTermEvidence(artifact.Graph, term)))
-        { return null; }
-        return artifact with
+        // A program with a term the worker cannot read has no artifact.
+        return !artifact.Graph!.Terms.All(term => SupportedTermEvidence(artifact.Graph, term)) ? null : artifact with
         {
             EffectsCompleteAtEntry = preparation.EffectsCompleteAtEntry,
             EntryConstructsFreshValues = preparation.EntryConstructsFreshValues,
@@ -50,9 +49,8 @@ internal static class CompilerTotalCallableArtifactCodec
         if (preparation == null)
         { return null; }
         var artifact = EncodeCore(preparation.Factory, null, preparation.Parameters, null, preparation.Clauses, false, default, cancellationToken);
-        if (!artifact.Graph!.Terms.All(term => SupportedTermEvidence(artifact.Graph, term)))
-        { return null; }
-        return artifact with { HasReceiver = preparation.HasReceiver };
+        return !artifact.Graph!.Terms.All(term => SupportedTermEvidence(artifact.Graph, term))
+            ? null : artifact with { HasReceiver = preparation.HasReceiver };
     }
 
     // Opaque values are owned instance field reads or immutable framework

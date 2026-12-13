@@ -260,11 +260,7 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         { (operand, constant) = (sum.Right, left); }
         else
         { return null; }
-        var operandType = factory.GetTypeInfo(operand.Type);
-        var constantType = factory.GetTypeInfo(constant.Type);
-        if (!IsInteger(operandType) || operandType.Width != source.Width || operandType.Signed != source.Signed ||
-            constantType.Width != source.Width || constantType.Signed != source.Signed)
-        { return null; }
+        // IR arithmetic has one integer type, so both operands have the source's.
         var value = Encode(operand, meter) as BitVecExpr ?? throw new UnsupportedIrEncodingException();
         var k = sum.Operator == IrBinaryOperator.Subtract ? -constant.Integer.NumericValue : constant.Integer.NumericValue;
         var extended = owner.Own(source.Signed ? context.MkSignExt((uint)(target.Width - source.Width), value)

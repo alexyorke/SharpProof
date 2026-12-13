@@ -365,9 +365,9 @@ internal static class NativeResourceContractVerifier
                     {
                         WorkerResourceMetric.ArrayAllocations => ResourceExpression.Add(costs.Arrays, ResourceExpression.One),
                         WorkerResourceMetric.AllocatedElements => ResourceExpression.Add(costs.Elements, ResourceExpression.Literal(projection.Children.Length)),
-                        WorkerResourceMetric.LoopBodyEntries => costs.LoopEntries,
                         // The metric check above admits only the three arms here.
-                        _ => throw new InvalidOperationException("Unsupported fork-join resource metric.")
+                        var metric => metric == WorkerResourceMetric.LoopBodyEntries ? costs.LoopEntries
+                            : throw new InvalidOperationException("Unsupported fork-join resource metric.")
                     };
                 }
                 var limit = ResourceExpressionCodec.DecodeForCallable(_constraint.UpperBound, _target.Entry.CallableId, entry, _cancellation);

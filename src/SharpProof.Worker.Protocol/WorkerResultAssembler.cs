@@ -42,13 +42,10 @@ internal static class WorkerResultAssembler
     {
         ArgumentNullGuard.NotNull(response, nameof(response));
         ArgumentNullGuard.NotNull(costs, nameof(costs));
-        if (response.Summary is null)
-        {
-            throw new System.IO.InvalidDataException("The worker response summary is missing.");
-        }
+        var summary = response.Summary ?? throw new System.IO.InvalidDataException("The worker response summary is missing.");
         return response with
         {
-            Summary = response.Summary with
+            Summary = summary with
             {
                 Costs = new WorkerCostReport
                 {

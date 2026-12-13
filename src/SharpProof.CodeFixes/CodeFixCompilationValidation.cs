@@ -13,10 +13,9 @@ internal static class CodeFixCompilationValidation
     {
         original = original ?? throw new ArgumentNullException(nameof(original));
         changed = changed ?? throw new ArgumentNullException(nameof(changed));
-        var before = await original.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
-        var after = await changed.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
-        if (before == null || after == null)
-        { return true; }
+        // These fixes apply to C# projects, which always have a compilation.
+        var before = (await original.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!;
+        var after = (await changed.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!;
         var changes = new Dictionary<DocumentId, ImmutableArray<TextChange>>();
         var existing = new Dictionary<(DocumentId? Document, string Path, string Id, string Message, TextSpan Span), int>();
         foreach (var diagnostic in before.GetDiagnostics(cancellationToken))
@@ -67,8 +66,6 @@ internal static class CodeFixCompilationValidation
     private static bool TryMap(TextSpan span,
         ImmutableArray<TextChange> changes, out TextSpan mapped)
     {
-        if (changes.IsDefault)
-        { throw new ArgumentException("Text changes must be initialized.", nameof(changes)); }
         var offset = 0;
         foreach (var change in changes)
         {

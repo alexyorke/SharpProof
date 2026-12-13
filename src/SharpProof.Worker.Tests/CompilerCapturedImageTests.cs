@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
+using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
 
 namespace SharpProof.Worker.Test;
@@ -41,7 +42,7 @@ public sealed class CompilerCapturedImageTests
         {
             method = method.Construct(compilation.GetSpecialType(SpecialType.System_String));
         }
-        var captured = change == "deleted"
+        var captured = change is "deleted" or "replaced"
             ? CompilerCompilationCapture.CaptureReferences(compilation.References,
                 CompilerCompilationCapture.ReferenceCaptureLimits.Default, token)
             : default(ImmutableArray<CompilerReferenceSnapshot>?);
@@ -74,8 +75,8 @@ public sealed class CompilerCapturedImageTests
         File.Delete(path);
         File.WriteAllBytes(path, Image("public static class Remote { public static string Plain() => \"" + new string('x', 4000) + "\"; }"));
 
-        Assert.That(() => CompilerCompilationCapture.CaptureReferences(compilation.References,
-            CompilerCompilationCapture.ReferenceCaptureLimits.Default, token), Throws.InstanceOf<InvalidDataException>());
+        Assert.Catch<InvalidDataException>(new Action(() => CompilerCompilationCapture.CaptureReferences(compilation.References,
+            CompilerCompilationCapture.ReferenceCaptureLimits.Default, token)));
     }
 
     // A digest cut short must not leave its state to the next one.
@@ -85,8 +86,8 @@ public sealed class CompilerCapturedImageTests
         byte[] bytes = [1, 2, 3];
         var expected = CompilerCompilationCapture.Hash(new MemoryStream(bytes), TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(() => CompilerCompilationCapture.Hash(new MemoryStream(bytes), new CancellationToken(canceled: true)),
-            Throws.InstanceOf<OperationCanceledException>());
+        Assert.Catch<OperationCanceledException>(new Action(() =>
+            CompilerCompilationCapture.Hash(new MemoryStream(bytes), new CancellationToken(canceled: true))));
         Assert.That(CompilerCompilationCapture.Hash(new MemoryStream(bytes), TestContext.CurrentContext.CancellationToken), Is.EqualTo(expected));
     }
 

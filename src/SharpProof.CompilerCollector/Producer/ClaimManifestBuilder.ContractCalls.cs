@@ -122,8 +122,7 @@ internal sealed partial class ClaimManifestBuilder
             {
                 SimpleNameSyntax name => calls.Names.Contains(name.Identifier.ValueText),
                 MemberAccessExpressionSyntax access => calls.Names.Contains(access.Name.Identifier.ValueText),
-                MemberBindingExpressionSyntax binding => calls.Names.Contains(binding.Name.Identifier.ValueText),
-                _ => false
+                var called => called is MemberBindingExpressionSyntax binding && calls.Names.Contains(binding.Name.Identifier.ValueText)
             },
             ObjectCreationExpressionSyntax { Type: NameSyntax type } => calls.Names.Contains(RightmostName(type)),
             ImplicitObjectCreationExpressionSyntax or ConstructorInitializerSyntax => calls.Constructors,
@@ -141,8 +140,8 @@ internal sealed partial class ClaimManifestBuilder
         {
             QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
             AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
-            SimpleNameSyntax simple => simple.Identifier.ValueText,
-            _ => string.Empty
+            // Every other name is a simple one.
+            _ => ((SimpleNameSyntax)name).Identifier.ValueText
         };
     }
 

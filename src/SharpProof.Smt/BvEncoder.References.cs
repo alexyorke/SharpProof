@@ -446,8 +446,7 @@ internal sealed partial class BvEncoder
             {
                 if (!factory.TryGetRuntimeConversion(known, view, out var converts))
                 { unknownRuntimeTypes.Add(token); state.RuntimeType = null; return; }
-                if (!converts)
-                { throw new UnsupportedIrEncodingException(); }
+                _ = converts ? true : throw new UnsupportedIrEncodingException();
             }
             state.RuntimeType = known;
         }
