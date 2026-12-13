@@ -91,7 +91,7 @@ internal static class EffectContractDiagnostics
         ArgumentNullGuard.NotNull(location, nameof(location));
         return [.. EffectClaimDeclarations.Declare(method, session.Semantics, cancellationToken)
             .Select(static claim => new EffectClaimEvaluation(claim.Kind, claim.Attributes,
-                claim.Outcome, claim.Reason, claim.Certainty, claim.Evidence, null,
+                claim.Outcome, claim.Certainty, claim.Evidence,
                 claim.Constraint, null, Location.None, []))];
     }
 
@@ -191,10 +191,10 @@ internal static class EffectContractDiagnostics
     private static string? EntryEffectGap(CSharpCompilation compilation, IMethodSymbol method, AdvisoryEffectAnalysis analysis,
         bool admitFreshValues, CancellationToken cancellationToken)
     {
-        if (!analysis.SourceInitializationEffectsComplete || analysis.SourceInitializationAllocates && !admitFreshValues)
-        { return "CalleeTypeInitializer"; }
-        var gap = EntryInitialization.FindEffectGap(compilation, method.ContainingType, cancellationToken, admitFreshValues);
-        return gap == EntryInitializationGap.None ? null : gap.ToString();
+        var calleeGap = !analysis.SourceInitializationEffectsComplete || analysis.SourceInitializationAllocates && !admitFreshValues;
+        var gap = calleeGap ? EntryInitializationGap.None
+            : EntryInitialization.FindEffectGap(compilation, method.ContainingType, cancellationToken, admitFreshValues);
+        return calleeGap ? "CalleeTypeInitializer" : gap == EntryInitializationGap.None ? null : gap.ToString();
     }
 
     private static string SiteText(Location location)

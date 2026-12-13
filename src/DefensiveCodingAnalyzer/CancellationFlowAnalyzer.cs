@@ -273,15 +273,13 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
                     ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default), 0, cancellationToken));
         }
 
-        // A query expression calls its operators without invocation syntax.
-        if (invocation.Syntax is not InvocationExpressionSyntax syntax)
-        {
-            return false;
-        }
+        // A query expression calls its operators without invocation syntax, so there
+        // is no argument list to extend and no token name is offered for one.
+        var syntax = invocation.Syntax as InvocationExpressionSyntax;
 
         // Ask the compiler to bind the actual call with an added named token.
         // This preserves inference, ref kinds, accessibility and receiver rules.
-        var tokenNames = semanticModel.GetMemberGroup(syntax.Expression, cancellationToken)
+        var tokenNames = (syntax is null ? [] : semanticModel.GetMemberGroup(syntax.Expression, cancellationToken))
             .OfType<IMethodSymbol>().SelectMany(static method => method.Parameters)
             .Where(parameter => SymbolEqualityComparer.Default.Equals(parameter.Type, tokenType))
             .Select(static parameter => parameter.Name).Distinct(StringComparer.Ordinal);
@@ -298,7 +296,7 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
                 SyntaxFactory.Identifier(default, SyntaxKind.IdentifierToken, "@" + name, name, default));
             var argument = SyntaxFactory.Argument(SyntaxFactory.DefaultExpression(tokenName))
                 .WithNameColon(SyntaxFactory.NameColon(parameterName));
-            var replacement = syntax.WithArgumentList(syntax.ArgumentList.AddArguments(argument));
+            var replacement = syntax!.WithArgumentList(syntax.ArgumentList.AddArguments(argument));
             var binding = semanticModel.GetSpeculativeSymbolInfo(syntax.SpanStart, replacement, SpeculativeBindingOption.BindAsExpression);
             if (binding.Symbol is IMethodSymbol bound &&
                 semanticModel.IsAccessible(syntax.SpanStart, bound) &&

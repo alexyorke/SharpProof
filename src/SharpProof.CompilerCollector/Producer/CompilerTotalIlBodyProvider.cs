@@ -65,8 +65,7 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
         if (Authenticate(method, cancellationToken) is not { } image)
         { return null; }
         using var pe = new PEReader(image.Bytes);
-        if (!pe.HasMetadata)
-        { return null; }
+        // The authenticated bytes are a captured metadata module; anything else fails to read, which the caller catches.
         var reader = pe.GetMetadataReader();
         if (!CompilerCompilationCapture.MetadataEquals(image.Backing.GetMetadataReader(), reader) ||
             reader.GetGuid(reader.GetModuleDefinition().Mvid).ToString("D") != image.Authority.Mvid ||

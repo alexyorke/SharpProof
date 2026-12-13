@@ -554,14 +554,10 @@ internal static class DocumentedValidationAnalyzer
         Action<Diagnostic> report,
         Reasons reasons)
     {
-        if (evidence.Unknown || !IntegralDomain.TryGet(type, out var minimum, out var maximum))
-        {
-            return;
-        }
-
         // Contradictory prose such as "between 5 and 1" admits nothing to compare,
         // so it is not reported as a mismatch.
-        if (!TryDocumented(intervalClaims, minimum, maximum, out var documentedLower, out var documentedUpper))
+        if (evidence.Unknown || !IntegralDomain.TryGet(type, out var minimum, out var maximum) ||
+            !TryDocumented(intervalClaims, minimum, maximum, out var documentedLower, out var documentedUpper))
         {
             return;
         }

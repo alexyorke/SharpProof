@@ -877,6 +877,50 @@ public sealed class CancellationFlowAnalyzerTests
         Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == CancellationFlowAnalyzer.DroppedTokenId), Is.EqualTo(1));
     }
 
+    // A query operator is called without invocation syntax, so no overload is suggested for it.
+    [Test]
+    public async Task AQueryOperatorIsNotADroppedToken()
+    {
+        const string source = """
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            public static class Sample
+            {
+                public static Task<int> RunAsync(int[] values, CancellationToken token)
+                {
+                    token.ThrowIfCancellationRequested();
+                    return Task.FromResult((from value in values select value + 1).Count());
+                }
+            }
+            """;
+
+        Assert.That(await Analyze(source, validateCompilation: true), Is.Empty);
+    }
+
+    // Source that does not compile can name an array in its own initializer.
+    [Test]
+    public async Task ATokenArrayNamedInItsOwnInitializerIsFollowedOnce()
+    {
+        const string source = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            public static class Sample
+            {
+                public static Task RunAsync(CancellationToken token)
+                {
+                    CancellationToken[] tokens = tokens;
+                    using var source = CancellationTokenSource.CreateLinkedTokenSource(tokens);
+                    return Task.Delay(1, source.Token);
+                }
+            }
+            """;
+
+        var diagnostics = await Analyze(source);
+
+        Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Does.Contain(CancellationFlowAnalyzer.DroppedTokenId));
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> Analyze(string source,
         string filePath = "input.cs", bool testProject = false, bool isExe = false, bool validateCompilation = false)
     {
