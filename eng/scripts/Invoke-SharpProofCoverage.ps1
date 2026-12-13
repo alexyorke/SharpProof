@@ -139,13 +139,7 @@ if ($Part -ne 'Merge') {
 
     # Reduce this run's reports to repository-relative line hits, so shards
     # collected in different task workspaces merge by file and line.
-    # VSTest leaves an identical second copy of each report. Keep one, so the
-    # export does not carry both.
-    $reports = @(foreach ($copies in Get-ChildItem -LiteralPath $results -Recurse -Filter '*.cobertura.xml' -File |
-            Get-FileHash -Algorithm SHA256 | Group-Object Hash) {
-            $copies.Group | Select-Object -Skip 1 | ForEach-Object { Remove-Item -LiteralPath $_.Path -Force }
-            $copies.Group[0].Path
-        })
+    $reports = @(Get-ChildItem -LiteralPath $results -Recurse -Filter '*.cobertura.xml' -File)
     # The reports run to hundreds of megabytes: a streaming reader reads them
     # in seconds, where a document walked line by line here takes about a minute.
     Add-Type -TypeDefinition @'
@@ -198,11 +192,14 @@ public static class SharpProofCoberturaReport
     $seenLines = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $hitLines = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($report in $reports) {
-        [SharpProofCoberturaReport]::Read($report, $sourcePrefix, $seenLines, $hitLines)
+        [SharpProofCoberturaReport]::Read($report.FullName, $sourcePrefix, $seenLines, $hitLines)
     }
     if ($seenLines.Count -eq 0) { throw 'Coverage collection produced no source lines.' }
     $lines = @($seenLines | Sort-Object | ForEach-Object { $_ + "`t" + [int]$hitLines.Contains($_) })
     [IO.File]::WriteAllLines((Join-Path $results 'lines.tsv'), [string[]]$lines, [Text.UTF8Encoding]::new($false))
+    # lines.tsv is all that is read from here on. Remove the reports, about a
+    # gigabyte of them, so the task does not copy them out of the container.
+    foreach ($report in $reports) { Remove-Item -LiteralPath $report.FullName -Force }
 }
 
 if ($Part -notin @('All', 'Merge')) { return }
