@@ -93,7 +93,7 @@ public sealed class CollectionInitializerTests
     [TestCase("private static readonly " + Generic + "List<int> Items = new() { System.Environment.ProcessorCount };")]
     [TestCase("private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, int> Map = new(2, 8);")]
     [TestCase("private static readonly System.Collections.Generic.SortedDictionary<int, int> Map = new();")]
-    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a+\");")]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"(?i)a+\");")]
     [TestCase("private static readonly Bag Items = new() { 1 };")]
     [TestCase("[System.ThreadStatic] private static " + Generic + "List<int> items = new();")]
     public async Task OtherCollectionsLeavePurityUnknown(string members)

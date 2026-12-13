@@ -73,6 +73,11 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Text.Encoding Utf8 = new System.Text.UTF8Encoding(false, true);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Lazy<int> Size = new(() => 4);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Lazy<int> Size = new(() => 4, true);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"^\\\\d{3}-[a-z]+$\");", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new System.Text.RegularExpressions.Regex(\"(?<name>[^/]+)\", System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"\\\\s+\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromSeconds(1));", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a|b\", System.Text.RegularExpressions.RegexOptions.Multiline, System.Text.RegularExpressions.Regex.InfiniteMatchTimeout);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.Singleline, System.Threading.Timeout.InfiniteTimeSpan);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(1970, 1, 1, 0, 0, 0, 0, System.DateTimeKind.Utc);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.DateTime Epoch = new System.DateTime(2020, 1, 1, 23, 59, 59, 999);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly System.Version Floor = new(\"1.0\");", InitializationEffect.FreshValues)]
@@ -210,6 +215,17 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly string Full = typeof(int).FullName;")]
     [TestCase("private static readonly string Name = typeof(int).Assembly.FullName;")]
     [TestCase("private static readonly System.Threading.AsyncLocal<int> Current = new(static args => { });")]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"(\");")]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"\\\\q\");")]
+    [TestCase("private static string pattern = \"a\"; private static readonly System.Text.RegularExpressions.Regex Pattern = new(pattern);")]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.RightToLeft);")]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.ECMAScript);")]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", (System.Text.RegularExpressions.RegexOptions)1024);")]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromSeconds(0));")]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromSeconds(-1));")]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromDays(100));")]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromMilliseconds(0.5));")]
+    [TestCase("private static System.TimeSpan limit = System.TimeSpan.FromSeconds(1); private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, limit);")]
     // A type argument that may not load is not admitted.
     [TestCase("private static readonly System.Threading.AsyncLocal<System.Uri> Current = new();")]
     [TestCase("private static readonly System.Lazy<System.Uri> Address = new(() => null);")]
@@ -273,6 +289,50 @@ internal sealed class TypeInitializerAdmissionTests
             Assert.That(refusing.HasNoTypeInitialization(box!), Is.True);
             Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
         }
+    }
+
+    // A constant Regex is the newest admission, so it can be refused while the older ones still bind.
+    [Test]
+    public void ARegexTypeIsBoundAsTheNewestExtension()
+    {
+        const string members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { " +
+            "private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a+\"); public int A(int n) { return n; } }";
+        using var subject = TypedProgramSubject.Create(members);
+        var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
+        var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
+        Assert.That(box, Is.Not.Null);
+        var admitting = Session(CalleeExtension.None);
+        var refusing = Session(CalleeExtension.PatternInitializer);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(admitting.HasNoTypeInitialization(box!), Is.True);
+            Assert.That(admitting.BoundExtensions, Is.EqualTo(CalleeExtension.FrameworkInitializer | CalleeExtension.PatternInitializer));
+            Assert.That(refusing.HasNoTypeInitialization(box!), Is.False);
+            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
+        }
+
+        TotalSourceCallSession Session(CalleeExtension refused)
+        {
+            return TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken,
+                opaqueCalls: true, refuseCalleeExtensions: refused);
+        }
+    }
+
+    // Helper.Deep cannot call into Box while Box's Regex is refused, so it is an unknown call. Expanding it
+    // runs out of work inside Read, which takes a reference and so has no unknown call to fall back to. Refusing
+    // every framework value would lose Clock.Out, which only lowers when its type is admitted.
+    [Test]
+    public void ABodyTheRegexAdmissionWouldLoseLowersAsBefore()
+    {
+        var members = "int Target(int n) { Clock.Out(out var x); " + string.Concat(Enumerable.Repeat("Read(ref n); ", 4)) + "return x + n; } " +
+            "static void Read(ref int value) { value = Helper.Deep(value); } " +
+            "public static class Clock { private static readonly System.TimeSpan Wait = System.TimeSpan.FromSeconds(1); " +
+            "public static void Out(out int value) { value = 1; } } " +
+            "public static class Helper { public static int Deep(int n) { " + string.Concat(Enumerable.Repeat("n = Box.A(n); ", 60)) + "return n; } } " +
+            "public static class Box { private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a+\"); " +
+            "public static int A(int n) { " + string.Concat(Enumerable.Repeat("n = n + 1; ", 200)) + "return n; } }";
+        using var subject = TypedProgramSubject.Create(members);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
     }
 
     [Test]
