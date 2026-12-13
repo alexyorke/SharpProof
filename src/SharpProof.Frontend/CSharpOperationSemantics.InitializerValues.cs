@@ -66,7 +66,12 @@ internal static partial class CSharpOperationSemantics
         "M:System.DateTime.#ctor(System.Int64,System.DateTimeKind)",
         "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32)",
         "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32)",
-        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.DateTimeKind)");
+        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.DateTimeKind)",
+        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32)",
+        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.DateTimeKind)",
+        "M:System.Version.#ctor(System.String)",
+        "M:System.Net.Http.HttpMethod.#ctor(System.String)",
+        "M:System.Net.Http.HttpRequestOptionsKey`1.#ctor(System.String)");
 
     private const string SearchValuesCreate = "M:System.Buffers.SearchValues.Create(System.ReadOnlySpan{System.Char})";
 
@@ -115,7 +120,8 @@ internal static partial class CSharpOperationSemantics
     internal static InitializationEffect? ExtendedFrameworkValue(IOperation value)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
-        return value is IInvocationOperation { Instance: null } timeSpan && IsConstantTimeSpan(timeSpan, value.SemanticModel?.Compilation)
+        return value is IInvocationOperation { Instance: null } call && (IsConstantTimeSpan(call, value.SemanticModel?.Compilation) ||
+            IsConstantTaskResult(call, value.SemanticModel?.Compilation))
             ? InitializationEffect.FreshValues : null;
     }
 
@@ -138,6 +144,30 @@ internal static partial class CSharpOperationSemantics
             { return false; }
         }
         return true;
+    }
+
+    // `Type.Namespace`, and `Name`, which `Type` inherits from `MemberInfo`. On the
+    // runtime type that `typeof` returns they read the type's metadata.
+    internal static bool IsTypeNameProperty(IPropertySymbol property, Compilation? compilation)
+    {
+        property = RepositoryParameterGuard.NotNull(property, nameof(property));
+        return property.Name switch
+        {
+            "Namespace" => IsBoundFrameworkType(property.ContainingType, "System.Type", compilation),
+            "Name" => IsBoundFrameworkType(property.ContainingType, "System.Type", compilation) ||
+                IsBoundFrameworkType(property.ContainingType, "System.Reflection.MemberInfo", compilation),
+            _ => false
+        };
+    }
+
+    // `Task.FromResult(true)`: a completed task that stores a constant of a built-in
+    // type, which only allocates.
+    private static bool IsConstantTaskResult(IInvocationOperation invocation, Compilation? compilation)
+    {
+        return invocation.TargetMethod is { IsStatic: true, Name: "FromResult", TypeArguments.Length: 1 } method &&
+            method.TypeArguments[0].SpecialType != SpecialType.None && invocation.Arguments.Length == 1 &&
+            invocation.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, Value.ConstantValue.HasValue: true } &&
+            IsBoundFrameworkType(method.ContainingType, "System.Threading.Tasks.Task", compilation);
     }
 
     private static bool IsSmallNumber(Optional<object?> constant)
@@ -169,6 +199,7 @@ internal static partial class CSharpOperationSemantics
         var stored = ImmutableArray.CreateBuilder<IOperation>();
         var counts = new List<int>();
         var numbers = new List<long>();
+        var texts = new List<string>();
         foreach (var argument in creation.Arguments)
         {
             if (argument.ArgumentKind != ArgumentKind.Explicit || argument.Parameter is not { RefKind: RefKind.None } parameter)
@@ -184,15 +215,18 @@ internal static partial class CSharpOperationSemantics
             var accepted = parameter.Type.TypeKind == TypeKind.Enum ? constant is 0 or 1 or 2
                 : parameter.Type.SpecialType == SpecialType.System_Boolean ? constant is bool
                 : parameter.Type.SpecialType == SpecialType.System_Int64 ? constant is int or long
+                : parameter.Type.SpecialType == SpecialType.System_String ? constant is string
                 : constant is int;
             if (!accepted)
             { return false; }
             if (constant is int count && parameter.Type.TypeKind != TypeKind.Enum)
             { counts.Add(count); }
+            if (constant is string text)
+            { texts.Add(text); }
             if (parameter.Type.TypeKind != TypeKind.Enum && constant is int or long)
             { numbers.Add(Convert.ToInt64(constant, System.Globalization.CultureInfo.InvariantCulture)); }
         }
-        if (!NumbersAreAccepted(id, numbers))
+        if (!NumbersAreAccepted(id, numbers) || !TextsAreAccepted(id, texts))
         { return false; }
         // A semaphore refuses a negative initial count, one above its maximum
         // and a maximum below one.
@@ -218,17 +252,37 @@ internal static partial class CSharpOperationSemantics
         { return true; }
         if (numbers.Count == 1)
         { return numbers[0] >= 0 && numbers[0] <= MaximumDateTimeTicks; }
-        if (numbers.Count is not (3 or 6))
+        if (numbers.Count is not (3 or 6 or 7))
         { return false; }
         var (year, month, day) = (numbers[0], numbers[1], numbers[2]);
         return year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= DaysInMonth((int)year, (int)month) &&
-            (numbers.Count == 3 || numbers[3] >= 0 && numbers[3] <= 23 && numbers[4] >= 0 && numbers[4] <= 59 && numbers[5] >= 0 && numbers[5] <= 59);
+            (numbers.Count == 3 || numbers[3] >= 0 && numbers[3] <= 23 && numbers[4] >= 0 && numbers[4] <= 59 && numbers[5] >= 0 && numbers[5] <= 59 &&
+                (numbers.Count == 6 || numbers[6] >= 0 && numbers[6] <= 999));
 
         static int DaysInMonth(int year, int month)
         {
             return month == 2 ? (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28)
                 : month is 4 or 6 or 9 or 11 ? 30 : 31;
         }
+    }
+
+    // What a Version, HttpMethod or HttpRequestOptionsKey constructor accepts
+    // of a string. A version text is two to four components of up to nine
+    // digits, which every parser reads as an int. A method name is a non-empty
+    // HTTP token: letters, digits and the symbols RFC 9110 allows. Any string
+    // is a valid key, and the constant is not null.
+    private static bool TextsAreAccepted(string id, List<string> texts)
+    {
+        if (texts.Count == 0)
+        { return true; }
+        if (id.StartsWith("M:System.Version.", StringComparison.Ordinal))
+        {
+            var parts = texts[0].Split('.');
+            return parts.Length is >= 2 and <= 4 && parts.All(static part => part.Length is >= 1 and <= 9 && part.All(static c => c is >= '0' and <= '9'));
+        }
+        if (id.StartsWith("M:System.Net.Http.HttpMethod.", StringComparison.Ordinal))
+        { return texts[0].Length > 0 && texts[0].All(static c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' || "!#$%&'*+-.^_`|~".IndexOf(c) >= 0); }
+        return true;
     }
 
     // DateTime.MaxValue.Ticks.
@@ -278,7 +332,8 @@ internal static partial class CSharpOperationSemantics
             "mscorlib" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
             // The reference assemblies of AsyncLocal and SemaphoreSlim, and of
             // UTF8Encoding.
-            "System.Runtime" or "System.Linq" or "System.Collections" or "System.Collections.Concurrent" or "System.Threading" or
+            "System.Runtime" or "System.Linq" or "System.Collections" or "System.Collections.Concurrent" or "System.Threading" or "System.Net.Http" or
+                "System.Threading.Tasks" or
                 "System.Text.Encoding.Extensions" =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
             // SearchValues' reference assembly.
