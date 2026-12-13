@@ -341,6 +341,16 @@ internal static partial class CSharpOperationSemantics
         });
     }
 
+    // A getter of a property with a backing field that does more than return
+    // that field.
+    internal static bool IsComputingFieldGetter(IMethodSymbol getter)
+    {
+        getter = RepositoryParameterGuard.NotNull(getter, nameof(getter));
+        return getter.AssociatedSymbol is IPropertySymbol property && !ReturnsItsBackingField(getter) &&
+            property.ContainingType.GetMembers().OfType<IFieldSymbol>()
+                .Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+    }
+
     // The expression a getter's whole body returns.
     private static Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? ReturnedExpression(SyntaxNode getter)
     {

@@ -46,6 +46,11 @@ internal enum CalleeExtension
     // incomplete.
     UnknownInitializer = 512,
 
+    // The body of a C# 14 `field` getter that does more than return the field.
+    // Refused, the getter runs as an unknown call, so that a body whose
+    // expansion fails still lowers.
+    FieldGetterBody = 1024,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
-        ExpandedParams | LongConcatenation | UnknownInitializer
+        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody
 }

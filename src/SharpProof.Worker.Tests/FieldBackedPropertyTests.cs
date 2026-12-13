@@ -39,6 +39,29 @@ public sealed class FieldBackedPropertyTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
+    // This getter's body does not lower (it passes a lambda), so it runs as an
+    // unknown call: nothing is known about its value or what it changed.
+    private const string Unexpanded = "public sealed class Box { public static int N; public string S => " +
+        "field ??= string.Concat(System.Linq.Enumerable.Select(new[] { 1 }, item => (N++).ToString())); }";
+
+    private const string UnexpandedCount = "public sealed class Box { public int Count => " +
+        "field += System.Linq.Enumerable.Count(new[] { 1 }, item => item > 0); }";
+
+    [TestCase("int before = Box.N; var s = c.S; return Box.N == before;")]
+    [TestCase("return c.S == c.S;")]
+    public async Task AnUnexpandedGetterIsAnUnknownCall(string body)
+    {
+        var claim = await VerifyAsync(body, "Box c", Unexpanded);
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
+    }
+
+    [Test]
+    public async Task ABodyThatReadsAnUnexpandedGetterStillLowers()
+    {
+        var claim = await VerifyAsync("var n = c.Count; return n == n;", "Box c", UnexpandedCount);
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> VerifyAsync(
         string body,
         string parameters = "string value, System.Action<string> mutate",
