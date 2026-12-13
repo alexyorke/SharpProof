@@ -6,6 +6,12 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### By-reference parameters
+
+- A method with an `in` parameter of a struct or type parameter now lowers, as
+  one with an `in` scalar or reference parameter already did. It was refused at
+  contract binding.
+
 ### String concatenation
 
 - A concatenation of five or more operands now lowers as an unknown string. It
