@@ -19,30 +19,30 @@
       "title": "Lowering work budget exhausted",
       "status": "open",
       "patterns": [ "^\\(lowering work budget exhausted\\)$" ],
-      "note": "Raising the 4,096-step cap was measured and not adopted (docs/analysis-limits.md). A callee that runs out already becomes an unknown call, and a retry covers handler variables. Next: measure where the budget goes per root before changing a cap."
+      "note": "A body that runs out is lowered again with callee features refused, then with eight times the budget (#640). Raising the 4,096-step cap for every body was measured and not adopted (docs/analysis-limits.md). Next: measure where the budget goes per root."
     },
     {
       "id": "caught-exception",
       "title": "A handler's exception variable",
-      "status": "in-progress",
+      "status": "done",
       "pr": "#618",
       "patterns": [ "CaughtException" ],
-      "note": "Lowers as an unconstrained reference. Was the sole blocker of 61,151 methods, 95% of them in NHapi."
+      "note": "Lowers as an unconstrained reference."
     },
     {
       "id": "captured-parameters",
       "title": "Reads of a primary constructor's parameter in a member",
-      "status": "in-progress",
-      "branch": "fix/primary-constructor-parameter-reads",
+      "status": "open",
       "patterns": [ "^UnsupportedOperationKind: ParameterReference of" ],
-      "note": "A read is an unconstrained value; a write or a reference to the parameter still abstains. Two reads of one parameter are not related."
+      "note": "Class, interface, string and scalar reads lower as unconstrained values. Arrays, delegates, type parameters and nullables are not admitted. Why some class and interface reads are still refused has not been investigated.",
+      "pr": "#620"
     },
     {
       "id": "static-state",
       "title": "Static fields and type initializers",
       "status": "design",
       "patterns": [ "^UnsupportedOperationKind: (field|property) source class static", "\\[type-initializer\\]" ],
-      "note": "docs/design/type-initializer-effects.md. Effectful initializers stay refused; the census suffix is syntactic, so instrument the real refusal points first."
+      "note": "docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work is refused, and with it the whole body. Framework values are admitted (#638, #641, #642, #644). Treating such a call as an unknown call is being measured; it assumes the initializer changes nothing the method relies on, unless limited to types with an explicit static constructor."
     },
     {
       "id": "anonymous-functions",
@@ -55,15 +55,33 @@
       "id": "method-references",
       "title": "Method groups converted to delegates",
       "status": "design",
-      "patterns": [ "^UnsupportedOperationKind: MethodReference" ],
+      "patterns": [ "^UnsupportedOperationKind: MethodReference", "^UnsupportedOperationKind: DelegateCreation" ],
       "note": "Same captured-storage design as lambdas. An earlier attempt (#553) had six false proofs."
+    },
+    {
+      "id": "field-initializers",
+      "title": "Field initializers run while constructing a source object",
+      "status": "open",
+      "patterns": [ "^UnsupportedControlFlow: field initializer" ],
+      "note": "A constructor call runs the field initializers; one that does not lower, or a store the IR does not model, refuses the body."
+    },
+    {
+      "id": "unmodeled-locals",
+      "title": "Locals and parameters of types the IR does not hold",
+      "status": "open",
+      "patterns": [
+        "^UnsupportedControlFlow: (local of|ref local)",
+        "^UnsupportedType: (LocalReference|ParameterReference)",
+        "^UnsupportedOperationKind: LocalReference"
+      ],
+      "note": "Pointers, arrays, dynamic, ref locals and structs."
     },
     {
       "id": "control-flow",
       "title": "Unspecified control flow and statements",
       "status": "open",
-      "patterns": [ "^UnsupportedControlFlow$", "^UnsupportedStatement" ],
-      "note": "The label covers about 45 throw sites. Split it by site before fixing any."
+      "patterns": [ "^UnsupportedControlFlow", "^UnsupportedStatement" ],
+      "note": "Each label names its throw site; fix the largest first."
     },
     {
       "id": "contract-targets",
@@ -106,11 +124,41 @@
       "note": "Split by suffix: ref/out arguments, same-type recursion, generics, throws."
     },
     {
+      "id": "spans",
+      "title": "Spans and from-end indexers",
+      "status": "open",
+      "patterns": [
+        "ReadOnlySpan",
+        "System\\.Span",
+        "System\\.MemoryExtensions",
+        "ImplicitIndexerReference"
+      ],
+      "note": ""
+    },
+    {
+      "id": "await-values",
+      "title": "Await expressions that do not lower",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: Await of" ],
+      "note": "`await using` and `await foreach` lower since #645; `await foreach` over `ConfigureAwait(...)` still abstains on its struct enumerator."
+    },
+    {
+      "id": "queries",
+      "title": "LINQ query syntax",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: TranslatedQuery" ],
+      "note": ""
+    },
+    {
       "id": "framework-calls",
       "title": "Calls to framework and package methods without a model",
       "status": "open",
-      "patterns": [ "^UnsupportedOperationKind: call ", "^UnsupportedInvocationShape" ],
-      "note": "Each API needs an effect or specification model; rank by count and model the top ones."
+      "patterns": [
+        "^UnsupportedOperationKind: call ",
+        "^UnsupportedOperationKind: property (?!source )",
+        "^UnsupportedInvocationShape"
+      ],
+      "note": "Each API needs an effect or specification model; rank by count. LoggerExtensions calls are the largest and have not been investigated."
     },
     {
       "id": "collections-and-arrays",
@@ -128,23 +176,30 @@
     },
     {
       "id": "patterns",
-      "title": "Type and is-patterns",
+      "title": "Type, declaration, property and switch patterns",
       "status": "open",
-      "patterns": [ "^UnsupportedOperationKind: (IsPattern|type pattern)" ],
+      "patterns": [ "^UnsupportedOperationKind: (IsPattern|type pattern|SwitchExpressionArm|PropertyPatternClause|DeclarationPattern)" ],
       "note": ""
     },
     {
       "id": "assignments",
-      "title": "Assignments to storage the IR does not model",
+      "title": "Assignments, compound assignments and increments of storage the IR does not model",
       "status": "open",
-      "patterns": [ "^UnsupportedOperationKind: SimpleAssignment of" ],
+      "patterns": [
+        "^UnsupportedOperationKind: SimpleAssignment of",
+        "^UnsupportedOperationKind: (CoalesceAssignment|CompoundAssignment|Increment|Decrement) of (?!System_String)"
+      ],
       "note": "Nullable, floating-point, class and string targets."
     },
     {
       "id": "class-members",
       "title": "Property and field reads of source classes",
       "status": "open",
-      "patterns": [ "^UnsupportedOperationKind: (property|field) source class$", "^UnsupportedType: field source class" ],
+      "patterns": [
+        "^UnsupportedOperationKind: (property|field) source class$",
+        "^UnsupportedType: field source class",
+        "^(InvalidOperation|UnsupportedType): (property|field) source class"
+      ],
       "note": "Reads that did not lower and are not static state. Capture the refusing case before choosing a fix."
     },
     {
@@ -162,11 +217,22 @@
       "note": ""
     },
     {
-      "id": "framework-value-types",
-      "title": "Creating framework value types and tasks",
+      "id": "conversions",
+      "title": "Downcasts, unboxing and conversions",
       "status": "open",
-      "patterns": [ "^UnsupportedOperationKind: new System\\." ],
-      "note": "ValueTask, DateTime, KeyValuePair and String constructors."
+      "patterns": [
+        "^UnsupportedOperationKind: downcast to (?!System_String)",
+        "^UnsupportedType: (unboxing|conversion)",
+        "^ConversionMayChangeValue"
+      ],
+      "note": ""
+    },
+    {
+      "id": "framework-value-types",
+      "title": "Creating framework types and types from other assemblies",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: new (?!source )" ],
+      "note": "ValueTask, DateTime, KeyValuePair and String constructors, and types of referenced projects."
     },
     {
       "id": "strings",
@@ -180,6 +246,13 @@
       "title": "Anonymous object creation",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: AnonymousObjectCreation" ],
+      "note": ""
+    },
+    {
+      "id": "operators",
+      "title": "Operators on nullable, object and decimal values",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: (binary|unary) " ],
       "note": ""
     }
   ]
