@@ -123,7 +123,15 @@ internal static class RoslynProgramLowering
         // what it bound.
         var tried = new List<(CalleeExtension Refused, int Budget, CalleeExtension Bound,
             (CalleeExtension Bound, bool RanOut)? Abstention)>();
-        return LowerAsBefore(CalleeExtension.None, 0);
+        var expanded = LowerAsBefore(CalleeExtension.None, 0);
+        if (expanded.IsExact || (bound & CalleeExtension.ExpandedCallee) == CalleeExtension.None)
+        { return expanded; }
+        // Last, the source callees run as unknown calls. Only a body that did
+        // not lower exactly with them expanded gets here.
+        var (unexpanded, _) = Attempt(CalleeExtension.ExpandedCallee, 1, true);
+        if (!unexpanded.IsExact && unexpanded.ConstructionLimitExceeded)
+        { (unexpanded, _) = Attempt(CalleeExtension.ExpandedCallee, EnlargedBudget, true); }
+        return unexpanded.IsExact ? unexpanded : expanded;
 
         FrontendProgramLoweringResult LowerAsBefore(CalleeExtension refused, int admission)
         {

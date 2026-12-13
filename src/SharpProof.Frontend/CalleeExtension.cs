@@ -51,6 +51,10 @@ internal enum CalleeExtension
     // expansion fails still lowers.
     FieldGetterBody = 1024,
 
+    // Source callees expanded by their bodies. It is not part of All: refusing
+    // it runs them as unknown calls instead, which only the last retry does.
+    ExpandedCallee = 2048,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody
 }

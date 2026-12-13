@@ -6,6 +6,15 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Source calls
+
+- A body that did not lower with its source callees expanded, most often
+  because the expansions used up the lowering work budget, is now lowered once
+  more with them run as unknown calls, after their preconditions are checked.
+  Nothing such a call may change is assumed. On the 100-repository audit this
+  makes 1,114 more methods and 53 more other bodies exact and none fewer. The
+  analyzer is unchanged.
+
 ### Properties
 
 - Fixed wrong verdicts for a C# 14 `field` getter with a body. A read of
