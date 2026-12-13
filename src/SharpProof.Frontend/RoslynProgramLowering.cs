@@ -8,6 +8,12 @@ internal static class RoslynProgramLowering
 {
     private const int EnlargedBudget = 8;
 
+    // Newest first. Each expands callees that were unknown calls before, which
+    // can use up work or reach an operation that does not lower. A body that
+    // bound one and is not exact is lowered again with it refused throughout,
+    // which is how it lowered before that admission.
+    private static readonly CalleeExtension[] s_newest = [CalleeExtension.AsyncDisposal, CalleeExtension.PatternInitializer];
+
     private static readonly CalleeExtension[] s_retryStages =
     [
         CalleeExtension.FrameworkInitializer,
@@ -108,16 +114,19 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         // Roslyn retains the original semantic-model operation, including nested CFGs.
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
-        // Admitting a type that holds a constant Regex expands calls that were
-        // unknown, which can use up work or reach an operation that does not
-        // lower. A body that bound one and is not exact is lowered again with
-        // that admission refused throughout, which is how it lowered before.
         var bound = CalleeExtension.None;
-        var newest = LowerStaged(CalleeExtension.None);
-        if (newest.IsExact || (bound & CalleeExtension.PatternInitializer) == CalleeExtension.None)
-        { return newest; }
-        var previous = LowerStaged(CalleeExtension.PatternInitializer);
-        return previous.IsExact ? previous : newest;
+        return LowerAsBefore(CalleeExtension.None, 0);
+
+        FrontendProgramLoweringResult LowerAsBefore(CalleeExtension refused, int admission)
+        {
+            if (admission == s_newest.Length)
+            { return LowerStaged(refused); }
+            var newest = LowerAsBefore(refused, admission + 1);
+            if (newest.IsExact || (bound & s_newest[admission]) == CalleeExtension.None)
+            { return newest; }
+            var previous = LowerAsBefore(refused | s_newest[admission], admission + 1);
+            return previous.IsExact ? previous : newest;
+        }
 
         FrontendProgramLoweringResult LowerStaged(CalleeExtension always)
         {

@@ -81,15 +81,45 @@ public sealed class AsyncLoweringTests
         Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-resume").And.Contain("await"));
     }
 
+    // `await using` and `await foreach` call DisposeAsync and MoveNextAsync and await what they return.
+    [TestCase("async System.Threading.Tasks.Task Target(System.IAsyncDisposable d) { await using (d) { } }", "DisposeAsync")]
+    [TestCase("async System.Threading.Tasks.Task Target(System.IAsyncDisposable d) { await using var e = d; }", "DisposeAsync")]
+    [TestCase("async System.Threading.Tasks.Task Target(System.Collections.Generic.IAsyncEnumerable<int> s) { await foreach (var x in s) { } }", "MoveNextAsync")]
+    [TestCase("async System.Threading.Tasks.Task Target(System.Collections.Generic.IAsyncEnumerable<int> s) { await foreach (var x in s) { } }", "DisposeAsync")]
+    public void AsyncDisposalIsAnUnknownCallThatIsAwaited(string member, string called)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        System.ArgumentNullException.ThrowIfNull(called);
+        using var subject = TypedProgramSubject.Create(member, Helpers, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(";", lowering.Abstentions.Select(static item => item.Reason)));
+        var members = OpaqueMembers(subject, lowering);
+        Assert.That(members.Any(name => name.Contains(called, StringComparison.Ordinal)), Is.True);
+        Assert.That(members, Does.Contain("await"));
+    }
+
+    // Inner.Big is an unknown call while its `await using` is refused. Expanding it many times runs out of work,
+    // and refusing every extension at once would lose Clock.Out, which only lowers when its type is admitted.
+    [Test]
+    public void ABodyTheAsyncDisposalAdmissionWouldLoseLowersAsBefore()
+    {
+        var member = "async System.Threading.Tasks.Task<int> Target(System.IAsyncDisposable d, int n) { Clock.Out(out var x); " +
+            string.Concat(Enumerable.Repeat("n = await Big.Run(d, n); ", 60)) + "return x + n; } " +
+            "public static class Clock { private static readonly System.TimeSpan Wait = System.TimeSpan.FromSeconds(1); " +
+            "public static void Out(out int value) { value = 1; } } " +
+            "public static class Big { public static async System.Threading.Tasks.Task<int> Run(System.IAsyncDisposable d, int n) { " +
+            "await using var e = d; " + string.Concat(Enumerable.Repeat("n = n + 1; ", 200)) + "return n; } }";
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(";", lowering.Abstentions.Select(static item => item.Reason)));
+    }
+
     // Without the root's admission, without opaque calls, or for a shape
     // whose builder or receiver differs, the body is not lowered.
     [TestCase("async System.Threading.Tasks.Task<int> Target(int x) { return x + 1; }", false, true)]
     [TestCase("async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task t) { await t; }", true, false)]
     [TestCase("async void Target(int x) { }", true, true)]
     [TestCase("async System.Collections.Generic.IAsyncEnumerable<int> Target(int x) { yield return x; }", true, true)]
-    [TestCase("async System.Threading.Tasks.Task Target(System.Collections.Generic.IAsyncEnumerable<int> s) { await foreach (var x in s) { } }", true, true)]
-    [TestCase("async System.Threading.Tasks.Task Target(System.IAsyncDisposable d) { await using (d) { } }", true, true)]
-    [TestCase("async System.Threading.Tasks.Task Target(System.IAsyncDisposable d) { await using var e = d; }", true, true)]
     public void UnadmittedAsyncShapesDoNotLowerExactly(string member, bool admitsAsync, bool opaqueCalls)
     {
         System.ArgumentNullException.ThrowIfNull(member);
