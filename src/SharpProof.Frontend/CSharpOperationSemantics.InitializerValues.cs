@@ -189,18 +189,19 @@ internal static partial class CSharpOperationSemantics
     // the object's constructed type; delegates receives the delegates it
     // stores, which the caller must still admit. Every other argument is a
     // constant that this checks against what the constructor accepts.
-    internal static bool IsFrameworkValueCreation(IObjectCreationOperation creation, out INamedTypeSymbol? type,
+    internal static bool IsFrameworkValueCreation(IObjectCreationOperation creation, bool patterns, out INamedTypeSymbol? type,
         out ImmutableArray<IOperation> delegates)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         type = creation.Type as INamedTypeSymbol;
         delegates = ImmutableArray<IOperation>.Empty;
         if (creation.Initializer != null || creation.Constructor is not { } constructor || type == null ||
-            constructor.OriginalDefinition.GetDocumentationCommentId() is not { } id || !InitializerValueConstructors.Contains(id) ||
-            !IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation))
+            constructor.OriginalDefinition.GetDocumentationCommentId() is not { } id || !InitializerValueConstructors.Contains(id))
         { return false; }
         if (id.StartsWith("M:System.Text.RegularExpressions.Regex.", StringComparison.Ordinal))
-        { return IsConstantRegex(creation); }
+        { return patterns && IsBoundRegex(type, creation.SemanticModel?.Compilation) && IsConstantRegex(creation); }
+        if (!IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation))
+        { return false; }
         var stored = ImmutableArray.CreateBuilder<IOperation>();
         var counts = new List<int>();
         var numbers = new List<long>();
@@ -326,13 +327,24 @@ internal static partial class CSharpOperationSemantics
     // or make the constructor refuse constructs.
     private const int AdmittedRegexOptions = 1 | 2 | 4 | 8 | 16 | 512;
 
+    // The framework's Regex. Its assembly is checked here rather than with the
+    // other framework assemblies, so that admitting it changes nothing else.
+    private static bool IsBoundRegex(ITypeSymbol? type, Compilation? compilation)
+    {
+        return type is INamedTypeSymbol { DeclaringSyntaxReferences.IsEmpty: true } named &&
+            compilation?.GetTypeByMetadataName("System.Text.RegularExpressions.Regex") is { } bound &&
+            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
+            bound.ContainingAssembly.Identity is { Name: "System.Text.RegularExpressions" } identity &&
+            identity.PublicKeyToken.SequenceEqual(MicrosoftToken);
+    }
+
     // An infinite timeout, or a constant TimeSpan of at least one millisecond and
     // at most int.MaxValue - 1 milliseconds.
     private static bool IsAcceptedMatchTimeout(IOperation value, Compilation? compilation)
     {
         if (value is IFieldReferenceOperation { Field: { IsStatic: true } field })
         {
-            return field.Name == "InfiniteMatchTimeout" && IsBoundFrameworkType(field.ContainingType, "System.Text.RegularExpressions.Regex", compilation) ||
+            return field.Name == "InfiniteMatchTimeout" && IsBoundRegex(field.ContainingType, compilation) ||
                 field.Name == "InfiniteTimeSpan" && IsBoundFrameworkType(field.ContainingType, "System.Threading.Timeout", compilation);
         }
         if (value is not IInvocationOperation { Instance: null } call || !IsConstantTimeSpan(call, compilation) ||
@@ -395,7 +407,7 @@ internal static partial class CSharpOperationSemantics
             // The reference assemblies of AsyncLocal and SemaphoreSlim, and of
             // UTF8Encoding.
             "System.Runtime" or "System.Linq" or "System.Collections" or "System.Collections.Concurrent" or "System.Threading" or "System.Net.Http" or
-                "System.Threading.Tasks" or "System.Text.RegularExpressions" or
+                "System.Threading.Tasks" or
                 "System.Text.Encoding.Extensions" =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
             // SearchValues' reference assembly.

@@ -83,6 +83,10 @@ This rests on one assumption about the host. `Regex`'s own type initializer read
 
 Matching is not modeled. `IsMatch`, `Match`, `Replace` and the rest stay opaque calls, so no claim is proven from what a pattern matches.
 
+Admitting such a type expands calls that were unknown before. A body that
+used this admission and is not exact is lowered again without it, so the
+admission does not make a body stop being exact.
+
 ## Output paths and concurrency
 
 Verifier targets place default compiler manifest, request, result, and cache paths beneath the project's intermediate `SharpProof` directory. Invocation paths under `runs` isolate active builds. Configured publication paths are normalized and validated; multitarget builds project them into target-framework-specific paths.

@@ -291,6 +291,50 @@ internal sealed class TypeInitializerAdmissionTests
         }
     }
 
+    // A constant Regex is the newest admission, so it can be refused while the older ones still bind.
+    [Test]
+    public void ARegexTypeIsBoundAsTheNewestExtension()
+    {
+        const string members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { " +
+            "private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a+\"); public int A(int n) { return n; } }";
+        using var subject = TypedProgramSubject.Create(members);
+        var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
+        var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
+        Assert.That(box, Is.Not.Null);
+        var admitting = Session(CalleeExtension.None);
+        var refusing = Session(CalleeExtension.PatternInitializer);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(admitting.HasNoTypeInitialization(box!), Is.True);
+            Assert.That(admitting.BoundExtensions, Is.EqualTo(CalleeExtension.FrameworkInitializer | CalleeExtension.PatternInitializer));
+            Assert.That(refusing.HasNoTypeInitialization(box!), Is.False);
+            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
+        }
+
+        TotalSourceCallSession Session(CalleeExtension refused)
+        {
+            return TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken,
+                opaqueCalls: true, refuseCalleeExtensions: refused);
+        }
+    }
+
+    // Helper.Deep cannot call into Box while Box's Regex is refused, so it is an unknown call. Expanding it
+    // runs out of work inside Read, which takes a reference and so has no unknown call to fall back to. Refusing
+    // every framework value would lose Clock.Out, which only lowers when its type is admitted.
+    [Test]
+    public void ABodyTheRegexAdmissionWouldLoseLowersAsBefore()
+    {
+        var members = "int Target(int n) { Clock.Out(out var x); " + string.Concat(Enumerable.Repeat("Read(ref n); ", 4)) + "return x + n; } " +
+            "static void Read(ref int value) { value = Helper.Deep(value); } " +
+            "public static class Clock { private static readonly System.TimeSpan Wait = System.TimeSpan.FromSeconds(1); " +
+            "public static void Out(out int value) { value = 1; } } " +
+            "public static class Helper { public static int Deep(int n) { " + string.Concat(Enumerable.Repeat("n = Box.A(n); ", 60)) + "return n; } } " +
+            "public static class Box { private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a+\"); " +
+            "public static int A(int n) { " + string.Concat(Enumerable.Repeat("n = n + 1; ", 200)) + "return n; } }";
+        using var subject = TypedProgramSubject.Create(members);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
+    }
+
     [Test]
     public void AFrameworkObjectOfATypeParameterStaysEffectful()
     {
