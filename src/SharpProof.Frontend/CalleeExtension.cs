@@ -34,5 +34,9 @@ internal enum CalleeExtension
     // An `await foreach` or `await using` in a source async callee.
     AsyncDisposal = 64,
 
-    All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal
+    // An unknown call with an expanded `params` array.
+    ExpandedParams = 128,
+
+    All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
+        ExpandedParams
 }
