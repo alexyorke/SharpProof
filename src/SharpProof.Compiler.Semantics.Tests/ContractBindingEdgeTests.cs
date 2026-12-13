@@ -1,0 +1,126 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using NUnit.Framework;
+using SharpProof.Frontend;
+using SharpProof.Ir;
+using SharpProof.Testing;
+
+namespace SharpProof.Compiler.Semantics.Test;
+
+// Contract shapes at the edge of what binding accepts.
+[TestFixture]
+public sealed class ContractBindingEdgeTests
+{
+    [Test]
+    public void EachIntrinsicHasItsOwnInvalidSignature()
+    {
+        var classifications = new[]
+        {
+            ContractIntrinsicViolationClassification.InvalidSignature(ContractIntrinsic.Result),
+            ContractIntrinsicViolationClassification.InvalidSignature(ContractIntrinsic.Old),
+            ContractIntrinsicViolationClassification.InvalidSignature(ContractIntrinsic.ValueAtReturn)
+        };
+
+        Assert.That(classifications.Distinct().Count(), Is.EqualTo(3));
+    }
+
+    // A clause may name a local its own condition declares.
+    [Test]
+    public void AClauseThatDeclaresALocalBinds()
+    {
+        var result = Bind("using SharpProof.Attributes; public static class C { public static void M(object value) { " +
+            "Contract.Requires(value is int number && number > 0); } }");
+
+        Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
+    }
+
+    // An attribute of the contract's name that this compilation declares itself is not the trusted one.
+    [Test]
+    public void ALookalikeClosedAttributeIsRejected()
+    {
+        var result = Bind("namespace SharpProof.Attributes { [System.AttributeUsage(System.AttributeTargets.Parameter)] " +
+            "public sealed class PositiveAttribute : System.Attribute { } } " +
+            "public static class C { public static void M([SharpProof.Attributes.Positive] int value) { } }");
+
+        Assert.That(result.Failure, Is.EqualTo(ContractBindingFailure.InvalidClosedAttribute));
+    }
+
+    [Test]
+    public void ASourceAttributeConditionPastTheDisplayLimitIsNotQuoted()
+    {
+        var compilation = TestCompilation.Create("DisplayLimit",
+            "using SharpProof.Attributes; public static class C { public static void M([Positive] int value) { } }");
+        var parameter = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single().Parameters.Single();
+        var attribute = parameter.GetAttributes().Single();
+        var validation = ClosedContractAttributeValidator.Validate(attribute, parameter.Type, parameter.RefKind,
+            ContractApiSymbols.TryCreate(compilation)!.Selections, includeUnsigned64: true);
+
+        var text = ClosedContractAttributeBinding.FormatDiagnosticText(attribute, validation,
+            new string('n', ClosedContractAttributeBinding.MaximumDiagnosticConditionLength));
+
+        Assert.That(text, Is.EqualTo("[condition exceeds the display limit]"));
+    }
+
+    // A primary constructor with a contract attribute has no body that checks it, so it is not called.
+    [Test]
+    public void APrimaryConstructorWithAttributesIsNotCalled()
+    {
+        var compilation = TestCompilation.Create("PrimaryAttributes",
+            "using SharpProof.Attributes; public sealed class C([Positive] int x) { public int X => x; } " +
+            "public static class Caller { public static C Make() => new C(1); }");
+        var tree = compilation.SyntaxTrees.Single();
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, TestContext.CurrentContext.CancellationToken)!;
+        var context = new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!);
+
+        var lowered = TotalBodyLowering.Lower(compilation, graph, context, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+
+        Assert.That(lowered.Program.Blocks, Is.Not.Empty);
+    }
+
+    // A nested companion of an open generic type is specialized layer by layer, outer types first.
+    [Test]
+    public void ACompanionNestedInANonGenericTypeBinds()
+    {
+        var compilation = TestCompilation.Create("NestedCompanion",
+            "using SharpProof.Attributes; public sealed class Box<T> { public int Read(bool condition) => 0; } " +
+            "public static class Contracts { [ContractFor(typeof(Box<>))] public static class BoxContracts<T> { " +
+            "public static int Read(Box<T> receiver, bool condition) { Contract.Requires(condition); return 0; } } } " +
+            "public static class Caller { public static int Call(Box<int> box, bool flag) => box.Read(flag); }");
+        var tree = compilation.SyntaxTrees.Single();
+        var invocation = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Last();
+        var target = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(invocation).Symbol!;
+
+        var result = new ContractBinder(compilation).Bind(target);
+
+        Assert.That(result.IsSuccess, Is.True, result.Failure.ToString());
+    }
+
+    // Without the contract API no companion can apply, and a callee without source has none written for it.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ACalleeTheBinderCannotReadIsNotBound(bool source)
+    {
+        var compilation = TestCompilation.Create("Unbindable", "public static class C { public static void M() { } }",
+            includeSharpProofReference: false);
+        var factory = new IrFactory();
+        var binder = new TotalContractBinder(compilation, factory);
+        var metadata = compilation.GetSpecialType(SpecialType.System_Object).GetMembers("ReferenceEquals").OfType<IMethodSymbol>().Single();
+
+        var result = source
+            ? binder.BindTotalSourceRequires(new TotalLoweringContext(factory, metadata), TestContext.CurrentContext.CancellationToken)
+            : binder.BindTotalCompanionRequires(new TotalLoweringContext(factory, metadata), TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(result.Failure, Is.EqualTo(source ? ContractBindingFailure.UnsupportedTarget : ContractBindingFailure.ContractApiUnavailable));
+    }
+
+    private static ContractBindingResult Bind(string source)
+    {
+        System.ArgumentNullException.ThrowIfNull(source);
+        var compilation = TestCompilation.Create("ContractEdge", source);
+        var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();
+        return new ContractBinder(compilation).Bind(method);
+    }
+}

@@ -29,10 +29,6 @@ internal sealed partial class ContractClauseInventory
     private static int ComputeHasValidClause(
         ImmutableArray<ContractClauseOccurrence> clauses)
     {
-        if (clauses.IsDefault)
-        {
-            return -1;
-        }
         foreach (var clause in clauses)
         {
             if (clause is null)
