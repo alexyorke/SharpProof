@@ -13,6 +13,10 @@ listing changes against an earlier one. Development history is in the Git log.
 - Fixed a wrong proof: an interpolation of more than four parts, such as
   `$"{a}{""}{""}{""}{""}"`, was proved to be the same object as `a`. The
   compiler builds it with a handler, which makes a new string.
+- Fixed wrong `ZeroAllocations` proofs. Where a later operand had control flow,
+  such as `?:`, part of a chain inside an interpolation hole, or wrapped in `!`
+  or `unchecked`, was counted apart from the concatenation the compiler folds it
+  into, which allocates.
 
 ### Unknown calls
 

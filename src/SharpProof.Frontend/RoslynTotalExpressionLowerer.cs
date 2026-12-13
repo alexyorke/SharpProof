@@ -813,21 +813,24 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return Approximate(operation, block, rejected); }
         if (operation.ConstantValue is { HasValue: true, Value: string text })
         { return Capture(operation, new(_factory.String(text), block, FrontendSubsetClassification.Exact)); }
-        // A cast-wrapped chain lowered on its own here was not collected by an
-        // enclosing chain (e.g. a CFG capture), but the compiler still splices it.
-        if (operation.Parent != null && CSharpOperationSemantics.IdentityCastConcatenation(operation.Parent) != null &&
-            CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax))
+        // The compiler splices this chain into an enclosing `+` chain, or into an
+        // interpolation whose holes are all strings, which then decides the
+        // overload and the allocation. A cast-wrapped chain lowered on its own
+        // here was not collected by that concatenation (e.g. a CFG capture).
+        var spliced = CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax) || IsSplicedHole(operation);
+        if (spliced && operation.Parent != null && CSharpOperationSemantics.IdentityCastConcatenation(operation.Parent) != null)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var leaves = ImmutableArray.CreateBuilder<IOperation>();
         var handled = CollectSplicedOperands(operation, depth, leaves);
-        // A CFG-captured prefix of an enclosing `+` chain defers its allocation.
-        var parent = operation.Syntax.Parent;
-        while (parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax)
-        { parent = parent.Parent; }
-        var deferred = operation.Parent is IFlowCaptureOperation &&
-            parent is Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax binaryParent &&
-            binaryParent.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddExpression);
+        // A CFG-captured part of an enclosing concatenation defers its allocation.
+        var deferred = operation.Parent is IFlowCaptureOperation && spliced;
         return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred, handled);
+    }
+
+    private bool IsSplicedHole(IOperation operation)
+    {
+        return CSharpOperationSemantics.IsSplicedHole(operation.Syntax,
+            _context.Compilation ?? operation.SemanticModel?.Compilation);
     }
 
     // The operands the compiler concatenates for a `+` chain or a string-only
@@ -2061,7 +2064,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // operand count then decides its overload and allocation.
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (model.StringConcatenation && (CSharpOperationSemantics.IsConcatenationOperand(invocation.Syntax) ||
-            CSharpOperationSemantics.IsStringOnlyInterpolationHole(invocation)))
+            CSharpOperationSemantics.IsStringOnlyInterpolationHole(invocation) || IsSplicedHole(invocation)))
         { return Approximate(invocation, block, FrontendAbstention.UnsupportedOperationKind); }
         var arguments = ImmutableArray.CreateBuilder<IrTerm>(model.ParameterCount);
         arguments.Count = model.ParameterCount;

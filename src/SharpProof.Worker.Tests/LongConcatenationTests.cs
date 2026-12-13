@@ -24,7 +24,17 @@ public sealed class LongConcatenationTests
         "return (" + Padded + " + \"\").Length;",
         "return ((string)(" + Padded + ") + e).Length;",
         "return ((" + Padded + " + e) + (x == 5 ? e : e)).Length;",
-        "return $\"{" + Padded + "}\".Length;"
+        "return $\"{" + Padded + "}\".Length;",
+        // A later hole with control flow captures the earlier chain, which the
+        // compiler still splices into the outer one.
+        "return $\"{a + e}{e}{e}{(x == 5 ? e : e)}\".Length;",
+        "return $\"{a + e + e}{e}{(x == 5 ? e : e)}\".Length;",
+        "return $\"{$\"{a}{e}{e}\"}{e}{(x == 5 ? e : e)}\".Length;",
+        "return ((a + e + e)! + (x == 5 ? e : e) + e + e).Length;",
+        "return (unchecked(a + e + e) + (x == 5 ? e : e) + e + e).Length;",
+        "return (unchecked($\"{a}{e}{e}\") + (x == 5 ? e : e) + e + e).Length;",
+        "return $\"{(string)(a + e + e)}{e}{(x == 5 ? e : e)}\".Length;",
+        "return $\"{string.Concat(a, e)}{e}{e}{(x == 5 ? e : e)}\".Length;"
     ];
 
     [TestCase(0)]
@@ -33,20 +43,55 @@ public sealed class LongConcatenationTests
     [TestCase(3)]
     [TestCase(4)]
     [TestCase(5)]
+    [TestCase(6)]
+    [TestCase(7)]
+    [TestCase(8)]
+    [TestCase(9)]
+    [TestCase(10)]
+    [TestCase(11)]
+    [TestCase(12)]
+    [TestCase(13)]
     public async Task HandlerAndArrayStringsCannotProveZeroAllocations(int index)
     {
         if (index < 0)
         { throw new System.ArgumentException("Value must be initialized.", nameof(index)); }
 
-        var source = "using SharpProof.Attributes; public static class C { [ZeroAllocations] public static int Target(int x) { " +
-            Letter + s_allocating[index] + " } }";
+        var source = ZeroAllocations(s_allocating[index]);
         Assert.That(AllocatedBytes(source), Is.GreaterThan(0));
+        var native = await VerifyAllocationsAsync(source);
+        Assert.That(native.Outcome, Is.Not.TypeOf<ProvenOutcome>(), native.Reason.ToString());
+    }
+
+    // Four operands or fewer keep the sole nonempty one, however the chain is
+    // split by a later operand with control flow.
+    [TestCase("return $\"{a + e}{(x == 5 ? e : e)}\".Length;")]
+    [TestCase("return (unchecked(a + e) + (x == 5 ? e : e)).Length;")]
+    [TestCase("return ((a + e)! + (x == 5 ? e : e) + e).Length;")]
+    [TestCase("return $\"{a}{\"\"}{\"\"}{\"\"}\".Length;")]
+    public async Task ShortSplicedChainsStillProveZeroAllocations(string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        var source = ZeroAllocations(body);
+        Assert.That(AllocatedBytes(source), Is.Zero);
+        var native = await VerifyAllocationsAsync(source);
+        Assert.That(native.Outcome, Is.TypeOf<ProvenOutcome>(), native.Reason.ToString());
+    }
+
+    private static string ZeroAllocations(string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        return "using SharpProof.Attributes; public static class C { [ZeroAllocations] public static int Target(int x) { " +
+            Letter + body + " } }";
+    }
+
+    private static async Task<PassiveCallableCheckResult> VerifyAllocationsAsync(string source)
+    {
+        System.ArgumentNullException.ThrowIfNull(source);
         var json = CompilerManifestArtifactJson.SerializeProducerValidated(CompilerTotalCallableArtifactTests.CreateArtifact(source),
             cancellationToken: TestContext.CurrentContext.CancellationToken);
         CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var native = await NativeEffectSiteVerifier.VerifyAsync(preparations.Single(), new WorkerBudgets(),
+        return await NativeEffectSiteVerifier.VerifyAsync(preparations.Single(), new WorkerBudgets(),
             cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(native.Outcome, Is.Not.TypeOf<ProvenOutcome>(), native.Reason.ToString());
     }
 
     // The handler copies the one operand left into a new string.
@@ -63,6 +108,7 @@ public sealed class LongConcatenationTests
     [TestCase("string a", "var s = $\"{a}{\"\"}{\"\"}{\"\"}{\"\"}\"; return s != null ? 1 : 0;")]
     [TestCase("string a", "object r = $\"{a}{\"\"}{\"\"}{\"\"}\"; return a == null || r == (object)a ? 1 : 0;")]
     [TestCase("string a, string b, string c", "var s = a + b + c + a + b + c; return 1;")]
+    [TestCase("string a, string b", "var s = $\"{a + b}{(a == null ? a : b)}\"; return s != null ? 1 : 0;")]
     [TestCase("string a, string b", "if (a == null) { throw new System.ArgumentException($\"x {a} y {b} z\"); } return 1;")]
     public async Task LongChainsLower(string parameters, string body)
     {
