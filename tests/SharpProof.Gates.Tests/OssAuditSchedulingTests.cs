@@ -139,7 +139,10 @@ public sealed class OssAuditSchedulingTests
             Environment.SetEnvironmentVariable(ParallelismVariable, workers.ToString(CultureInfo.InvariantCulture));
             Environment.SetEnvironmentVariable(InputRootVariable, inputs);
             Environment.SetEnvironmentVariable(OneFrameworkVariable, oneFramework ? "1" : null);
-            var exit = await OssAudit.RunAsync(root, [], new RepositoryLogger(output, output), TestContext.CurrentContext.CancellationToken);
+            // Projects finish on several threads and each logs a line. The gate passes
+            // Console.Out, which is synchronized; a bare StringWriter is not.
+            using var log = TextWriter.Synchronized(output);
+            var exit = await OssAudit.RunAsync(root, [], new RepositoryLogger(log, log), TestContext.CurrentContext.CancellationToken);
             var report = Path.Combine(root, "artifacts", "oss-audit-report");
             var summary = await File.ReadAllTextAsync(Path.Combine(report, "summary.json"), TestContext.CurrentContext.CancellationToken);
             return new AuditRun(exit, output.ToString(), Lines(Path.Combine(report, "methods.jsonl")), Lines(Path.Combine(report, "non-methods.jsonl")),
@@ -201,7 +204,8 @@ public sealed class OssAuditSchedulingTests
             "{ \"sources\": [" + string.Join(",", ids.Select(static id => "{ \"id\": \"" + id + "\" }")) + "] }");
     }
 
-    // Each project compiles its own file, so the repositories differ in what they report.
+    // Each project compiles its own files, so the repositories differ in what they report, and a
+    // project has several, whose results must be joined in their order.
     private static void WriteExtraction(string inputs, string id, params (string Name, string Framework)[] projects)
     {
         var repository = Path.Combine(inputs, id);
@@ -222,8 +226,17 @@ public sealed class OssAuditSchedulingTests
 
             _ = body.Append("public static int Loop(int x) { var total = 0; for (var i = 0; i < x; i++) { total += i; } return total; } } }\n");
             WriteHashed(repository, "files", source, Encoding.UTF8.GetBytes(body.ToString()));
+            var others = new StringBuilder();
+            for (var file = 0; file < 8; file++)
+            {
+                var other = $"/work/src/{id}/{name}/{framework}/Other{file}.cs";
+                WriteHashed(repository, "files", other, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
+                    $"namespace N{index} {{ public static class D{file} {{ public static int M(int x) {{ return x * {file}; }} }} }}\n")));
+                _ = others.Append(CultureInfo.InvariantCulture, $"COMPILE={other}\n");
+            }
+
             File.WriteAllText(Path.Combine(dumps, $"{index:D2}-{name}-{framework}.txt"),
-                $"PROJECT=/work/src/{id}/{name}/{name}.csproj\nTFM={framework}\nASSEMBLY={name}\nLANG=default\nCOMPILE={source}\nREF={corePath}\n");
+                $"PROJECT=/work/src/{id}/{name}/{name}.csproj\nTFM={framework}\nASSEMBLY={name}\nLANG=default\nCOMPILE={source}\n{others}REF={corePath}\n");
         }
     }
 
