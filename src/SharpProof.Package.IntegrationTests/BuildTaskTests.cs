@@ -832,6 +832,10 @@ public sealed class BuildTaskTests
             var childDeadline = elapsed.Elapsed + TimeSpan.FromMilliseconds(expectedTimeout + 10_000);
             while (IsProcessRunning(processId) && elapsed.Elapsed < childDeadline && !execution.IsCompleted)
             { await System.Threading.Tasks.Task.Delay(10); }
+            // The task can return before the kernel has finished ending the child it killed.
+            var settled = elapsed.Elapsed + TimeSpan.FromSeconds(5);
+            while (IsProcessRunning(processId) && elapsed.Elapsed < settled)
+            { await System.Threading.Tasks.Task.Delay(10); }
             Assert.That(IsProcessRunning(processId), Is.False, "The ready verifier child must stop by its process deadline.");
             Assert.That(await execution.WaitAsync(TimeSpan.FromMilliseconds(
                 WorkerLauncherDefaults.ResultPublicationTimeoutMilliseconds + 5_000)), Is.True);
