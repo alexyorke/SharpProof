@@ -23,6 +23,13 @@ listing changes against an earlier one. Development history is in the Git log.
   constant of a built-in type, and `Name` or `Namespace` of a `typeof`. On the
   100-repository audit 139 more methods are exact and none stops being exact.
 
+- A static `Regex` built from a constant pattern in a recognized subset, with
+  options that change no syntax and an accepted or default match timeout, is
+  now a fresh value, so it no longer stops the type's methods at an effectful
+  initializer. This assumes the host does not set
+  `REGEX_DEFAULT_MATCH_TIMEOUT` to an invalid value. Invalid, unrecognized and
+  non-constant patterns stay refused.
+
 - Fresh values now also include `TimeSpan.FromDays`, `FromHours`, `FromMinutes`,
   `FromSeconds` and `FromMilliseconds` of a constant of modest size, and a `new`
   of `AsyncLocal<T>`, `ConditionalWeakTable<TKey, TValue>`, `SemaphoreSlim` over
