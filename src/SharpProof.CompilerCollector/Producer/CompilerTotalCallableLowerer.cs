@@ -78,6 +78,7 @@ internal static class CompilerTotalCallableLowerer
             CaptureCallFrames = true,
             AdmitsOutParameters = true,
             AdmitsReferenceParameters = true,
+            AdmitsUnknownInitializerCalls = true,
             CaptureResourceLoopEntries = target.EffectClaims.Any(claim => claim.HasValidConstraint && claim.Entry.EffectContractKind == WorkerEffectContractKind.ResourceUpperBound)
         };
         context.ModelReceiver();

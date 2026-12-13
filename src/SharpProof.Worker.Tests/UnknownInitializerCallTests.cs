@@ -68,6 +68,28 @@ public sealed class UnknownInitializerCallTests
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
+    // The constructor may throw, so a violation after the call is not reported
+    // as one: it would need a replay that reaches it.
+    [Test]
+    public async Task AViolationAfterAThrowingConstructorIsNotRefuted()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Throws {
+                static Throws() => throw new System.Exception();
+                public static void Run() { }
+            }
+            public static class C {
+                private static void Positive(int value) { Contract.Requires(value > 0); }
+                public static void M() { Throws.Run(); Positive(-1); }
+            }
+            """;
+        using var project = new ShadowTestProject(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.ClaimResults.Select(static result => result.Outcome), Does.Not.Contain(WorkerClaimOutcome.Refuted));
+    }
+
     private static async Task<WorkerClaimResult> VerifyAsync(string body)
     {
         var source = Declarations + "public static class C { public static int M(Box b) { " +

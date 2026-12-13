@@ -197,6 +197,11 @@ internal sealed partial class TotalLoweringContext
     // shadow lowering of dead code.
     internal bool CaptureCallFrames { get; init; }
     internal bool CaptureResourceLoopEntries { get; init; }
+    // The verifier replays a counterexample before it reports one, so it may
+    // lower a call into a type with an explicit static constructor as an
+    // unknown call. The analyzer reports violations without a replay, and that
+    // constructor may throw, so it keeps refusing such a call.
+    internal bool AdmitsUnknownInitializerCalls { get; init; }
     internal object Origin { get; } = new();
     internal TotalLoweringContext CreateFrame(IMethodSymbol target)
     {

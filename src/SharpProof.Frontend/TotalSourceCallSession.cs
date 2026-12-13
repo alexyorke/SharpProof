@@ -108,7 +108,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     internal bool MayRunUnknownInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        if (!OpaqueCalls || (RefusedExtensions & CalleeExtension.UnknownInitializer) != CalleeExtension.None ||
+        if (!OpaqueCalls || !UnknownInitializerCalls ||
+            (RefusedExtensions & CalleeExtension.UnknownInitializer) != CalleeExtension.None ||
             !type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared))
         { return false; }
         BoundExtensions |= CalleeExtension.UnknownInitializer;
@@ -122,13 +123,13 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     bool opaqueCalls = false, Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null,
     bool approximateElementReads = false, bool pinElementReads = false, bool captureResourceLoopEntries = false,
     Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, CalleeExtension refuseCalleeExtensions = CalleeExtension.None,
-    int budgetScale = 1)
+    int budgetScale = 1, bool unknownInitializerCalls = false)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         return new(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
             opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
-        { RefusedExtensions = refuseCalleeExtensions, BudgetScale = budgetScale };
+        { RefusedExtensions = refuseCalleeExtensions, BudgetScale = budgetScale, UnknownInitializerCalls = unknownInitializerCalls };
     }
 
     // A contract-only frame for a nonvirtual callee in another assembly: its
@@ -172,6 +173,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // Claim lowering admits unmodeled metadata calls as opaque calls. Shadow
     // and metadata-Requires lowering keep rejecting them.
     internal bool OpaqueCalls { get; } = opaqueCalls;
+    private bool UnknownInitializerCalls { get; init; }
     internal Func<IMethodSymbol, IrOpaqueCallEffects?>? OpaqueEffects { get; } = opaqueEffects;
     internal bool ApproximateElementReads { get; } = approximateElementReads;
     // Element reads are assigned where they occur, so later stores cannot

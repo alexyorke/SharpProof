@@ -193,7 +193,8 @@ internal static class RoslynProgramLowering
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
                 captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
-                refuseCalleeExtensions: refuseCalleeExtensions, budgetScale: budgetScale);
+                refuseCalleeExtensions: refuseCalleeExtensions, budgetScale: budgetScale,
+                unknownInitializerCalls: context.AdmitsUnknownInitializerCalls);
         }
     }
 }

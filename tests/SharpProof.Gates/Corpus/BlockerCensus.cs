@@ -278,6 +278,7 @@ internal static class BlockerCensus
             AdmitsAsync = !anonymous,
             AdmitsOutParameters = !anonymous,
             AdmitsReferenceParameters = !anonymous,
+            AdmitsUnknownInitializerCalls = !anonymous,
             AdmitsAnonymousFunction = anonymous,
             ApproximationObserver = approximated.Add
         };
