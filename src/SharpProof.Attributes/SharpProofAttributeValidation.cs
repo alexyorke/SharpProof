@@ -33,11 +33,6 @@ internal static class SharpProofAttributeValidation
 
     private static long Union(Type flags)
     {
-        if (flags is null)
-        {
-            throw new ArgumentNullException(nameof(flags));
-        }
-
         long union = 0;
         foreach (var value in Enum.GetValues(flags))
         {

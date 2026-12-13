@@ -472,8 +472,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             int v => v,
             uint v => v,
             long v => v,
-            ulong v => v,
             char v => v,
+            // Only ulong is left.
             _ => (ulong)value
         };
     }

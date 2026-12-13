@@ -750,11 +750,9 @@ internal static class CompilerTotalCallableLowerer
         if (!companion.IsSuccess)
         { return false; }
         var attributes = binder.BindTotalMetadataRequires(frame, cancellationToken);
-        if (!attributes.IsSuccess)
-        { return false; }
-        var image = attributes.Clauses.IsEmpty ? null : images.ResolveParameterAttributes(frame.Target, cancellationToken);
-        var clauses = attributes.Clauses.IsEmpty
-            ? ImmutableArray<TotalMetadataPrecondition>.Empty
+        var image = !attributes.IsSuccess || attributes.Clauses.IsEmpty ? null : images.ResolveParameterAttributes(frame.Target, cancellationToken);
+        var clauses = !attributes.IsSuccess ? null
+            : attributes.Clauses.IsEmpty ? ImmutableArray<TotalMetadataPrecondition>.Empty
             : PairedPreconditions(frame, attributes.Clauses, image, image?.ParameterAttributes ?? default, cancellationToken);
         if (clauses == null)
         { return false; }
