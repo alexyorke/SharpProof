@@ -5,7 +5,7 @@
   "engines": { "node": ">=22.18.0" },
   "dependencies": {
     "markdownlint": "0.42.2",
-    "cspell": "10.5.2"
+    "cspell": "10.7.0"
   },
   "overrides": {
     "katex": "0.18.11",
