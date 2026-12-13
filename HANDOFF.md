@@ -87,3 +87,15 @@ The report lands in `<worktree>/artifacts/oss-audit-report`. Copy its `methods.j
 - 53 old worktrees were removed on 2026-12-13. Those left belong to the main checkout, four Claude sessions and the open PRs at the time. No branch was deleted.
 - Modified corpus submodule working trees and `audit-summary-2.txt` in the main session worktree. Leave them uncommitted.
 - WSL on the original machine is set to 28 processors.
+
+## Update 2026-12-13 (later)
+
+- alexyorke/SharpProof#659 merged.
+- alexyorke/SharpProof#660 (bare `default` literal and omitted struct arguments): corpus gate
+  expectations updated and pushed, auto-merge on. Confirm it merged.
+- Branch `gap/struct-field-stores` (WIP, no PR): plain stores into nullable and unmodeled struct
+  fields. Targeted tests pass. Audit against master: +2,371 methods, +3,804 other entries, but
+  **2 lost**: protobuf-net `src/protobuf-net/Meta/RuntimeTypeModel.cs:1390` `Compile` (two target
+  frameworks) now reports `AuditTimeout: 10s`. No losses are accepted, so find out whether it is
+  load noise or real extra work before opening a PR. Then run the corpus gates and the Frontend,
+  Worker and Analyzer suites, merge master and refresh the audit status page.
