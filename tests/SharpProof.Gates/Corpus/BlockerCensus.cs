@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -26,6 +27,24 @@ internal static class BlockerCensus
     private const string ByReference = "(by-reference signature; effect sites not tabulated)";
 
     private const string NotExact = "(does not lower exactly)";
+
+    // A project's files are numbered once, not once for each of its methods.
+    private static readonly ConditionalWeakTable<Compilation, DocumentMaps> Documents = new();
+
+    private sealed class DocumentMaps
+    {
+        internal DocumentMaps(Compilation compilation)
+        {
+            ArgumentNullException.ThrowIfNull(compilation);
+            Paths = compilation.SyntaxTrees.Select(static (tree, ordinal) => (tree, ordinal))
+                .ToImmutableDictionary(static item => item.tree, static item => item.ordinal.ToString(CultureInfo.InvariantCulture));
+            Trees = Paths.ToImmutableDictionary(static item => item.Value, static item => item.Key, StringComparer.Ordinal);
+        }
+
+        internal ImmutableDictionary<SyntaxTree, string> Paths { get; }
+
+        internal ImmutableDictionary<string, SyntaxTree> Trees { get; }
+    }
     private const string NoSite = "(no purity-relevant effect site)";
 
     // effects: tabulate the purity-relevant effect sites of the bodies that
@@ -264,8 +283,8 @@ internal static class BlockerCensus
         {
             return (["UnsupportedCallable"], []);
         }
-        var paths = compilation.SyntaxTrees.Select(static (tree, ordinal) => (tree, ordinal))
-            .ToImmutableDictionary(static item => item.tree, static item => item.ordinal.ToString(CultureInfo.InvariantCulture));
+        var documents = Documents.GetValue(compilation, static value => new DocumentMaps(value));
+        var paths = documents.Paths;
         // As the compiler collector does: `this` of an instance member is an
         // input, and the method's own by-reference parameters are admitted.
         // The approximated operations name which operand an abstention
@@ -336,7 +355,7 @@ internal static class BlockerCensus
         {
             return ([WorkBudget], []);
         }
-        var trees = paths.ToImmutableDictionary(static item => item.Value, static item => item.Key, StringComparer.Ordinal);
+        var trees = documents.Trees;
         var described = lowering.Abstentions
             .Select(abstention => Describe(abstention, context.Factory, trees, approximated, compilation, cancellationToken))
             .Select(item => item.Label == nameof(FrontendAbstention.UnsupportedStatement) &&

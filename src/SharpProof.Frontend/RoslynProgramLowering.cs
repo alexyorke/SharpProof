@@ -121,7 +121,8 @@ internal static class RoslynProgramLowering
         var bound = CalleeExtension.None;
         // Every lowering tried for this body: what it refused, its budget and
         // what it bound.
-        var tried = new List<(CalleeExtension Refused, int Budget, CalleeExtension Bound)>();
+        var tried = new List<(CalleeExtension Refused, int Budget, CalleeExtension Bound,
+            (CalleeExtension Bound, bool RanOut)? Abstention)>();
         return LowerAsBefore(CalleeExtension.None, 0);
 
         FrontendProgramLoweringResult LowerAsBefore(CalleeExtension refused, int admission)
@@ -168,11 +169,18 @@ internal static class RoslynProgramLowering
         // A retry counts only when it is exact, so it stops at its first
         // abstention. Refusing a feature changes nothing in a lowering that
         // never bound it, so a retry that only adds such features to an earlier
-        // one would repeat it, and is not run.
+        // one would repeat it, and is not run. Nor is one that would reach an
+        // earlier attempt's first abstention: lowering is deterministic, so a
+        // retry that refuses all that attempt did, with at least its budget,
+        // does what it did until it consults a feature it newly refuses, or
+        // the attempt runs out of work.
         FrontendProgramLoweringResult? Retry(CalleeExtension refused, int budgetScale)
         {
             if (tried.Exists(attempt => attempt.Budget == budgetScale && (attempt.Refused & ~refused) == CalleeExtension.None &&
-                    (refused & ~attempt.Refused & attempt.Bound) == CalleeExtension.None))
+                    (refused & ~attempt.Refused & attempt.Bound) == CalleeExtension.None) ||
+                tried.Exists(attempt => attempt.Abstention is { RanOut: false } first && attempt.Budget <= budgetScale &&
+                    (attempt.Refused & ~refused) == CalleeExtension.None &&
+                    (refused & ~attempt.Refused & first.Bound) == CalleeExtension.None))
             { return null; }
             var (retried, _) = Attempt(refused, budgetScale, true);
             return retried.IsExact ? retried : null;
@@ -181,9 +189,10 @@ internal static class RoslynProgramLowering
         (FrontendProgramLoweringResult Result, TotalSourceCallSession Calls) Attempt(CalleeExtension refused, int budgetScale, bool stop)
         {
             var calls = Session(refused, budgetScale);
-            var result = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stop }.Lower(graph);
+            var lowerer = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stop };
+            var result = lowerer.Lower(graph);
             bound |= calls.BoundExtensions;
-            tried.Add((refused, budgetScale, calls.BoundExtensions));
+            tried.Add((refused, budgetScale, calls.BoundExtensions, lowerer.FirstAbstention));
             return (result, calls);
         }
 

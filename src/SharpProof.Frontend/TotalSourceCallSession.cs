@@ -51,6 +51,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // values: an effect only claims that count allocation see.
     internal bool SourceInitializationAllocates { get; private set; }
     internal bool ConstructionLimitExceeded { get; private set; }
+    // Whether any step failed, even one whose work was later given back.
+    // Until then a lowering does what it would do with a larger budget.
+    internal bool EverRanOut { get; private set; }
 
     // What this lowering admits beyond what it admitted before the audit's first
     // gaps were closed binds in a callee's body only when the lowering is not a
@@ -208,7 +211,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (amount < 0 || amount > _remaining)
-        { _remaining = 0; ConstructionLimitExceeded = true; return false; }
+        { _remaining = 0; ConstructionLimitExceeded = true; EverRanOut = true; return false; }
         _remaining -= amount;
         return true;
     }

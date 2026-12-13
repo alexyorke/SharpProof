@@ -49,8 +49,9 @@ listing changes against an earlier one. Development history is in the Git log.
   before can lose that. On eight repositories that hold most of the exhausted
   bodies it makes 2,922 more methods exact (of 8,022 that ran out of work) and
   none fewer, and no method takes more than 3 seconds.
-- A retry that would repeat an earlier lowering is no longer run, so a body
-  that runs out of work takes less time to analyze. What lowers is unchanged.
+- A retry that would repeat an earlier lowering, or stop where an earlier one
+  did, is no longer run, so a body that runs out of work takes less time to
+  analyze. What lowers is unchanged.
 
 ### Type initializers
 
