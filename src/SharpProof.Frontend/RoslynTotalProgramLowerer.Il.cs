@@ -9,6 +9,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var arguments = ImmutableArray.CreateBuilder<IrTerm>(body.Method.Parameters.Length);
         arguments.Count = body.Method.Parameters.Length;
         var preconditions = _calls?.MetadataRequiresEnabled == true ? null : PrepareMetadataCallee(body.Method);
+        var entry = block;
         foreach (var argument in invocation.Arguments)
         {
             SpendRegion();
@@ -16,7 +17,15 @@ internal sealed partial class RoslynTotalProgramLowerer
             var value = _expressions.LowerBodyValue(argument.Value, block, depth + 1);
             block = value.Continuation;
             if (!value.Classification.IsExact)
-            { return null; }
+            {
+                // Returning null leaves the call to be lowered as an unknown
+                // call, which lowers every argument again from the caller's
+                // block. That needs the block still open, and arguments that
+                // store nothing: otherwise an effect would run twice.
+                return block == entry && invocation.Arguments.All(written => CannotStore(written.Value)) ? null
+                    : new(body.Method.ReturnsVoid ? _context.Factory.Boolean(false)
+                        : CSharpOperationSemantics.DefaultValue(_context.Factory, _context.Type(body.Method.ReturnType)), block, value.Classification);
+            }
             if (_calls?.MetadataRequiresEnabled == true || preconditions != null)
             {
                 var captured = _context.Temporary(value.Value.Type);

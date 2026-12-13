@@ -124,6 +124,23 @@ public sealed class WorkerVcMetadataCallTests
         }
         """;
 
+    // A nested expanded call splits the caller's block before the next argument stops the outer call being
+    // expanded. Nothing may then be lowered into the block that was split.
+    [Test]
+    public void AnArgumentThatStopsAnExpansionAfterTheBlockSplitDoesNotCrash()
+    {
+        using var subject = new MetadataTestSubject(LibrarySource, """
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static int Target(int x) {
+                    Contract.Ensures(Contract.Result<int>() == 0);
+                    return Library.Pack(Library.Div(x), (int)(double)x);
+                }
+            }
+            """);
+        Assert.That(subject.CreateArtifact().Callables, Is.Not.Empty);
+    }
+
     [TestCase(IncrementSource, 3, 4)]
     [TestCase(ArgumentSource, 3, 33)]
     [TestCase(ReverseArgumentSource, 3, 43)]
