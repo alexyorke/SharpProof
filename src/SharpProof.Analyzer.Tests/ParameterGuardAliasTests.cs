@@ -32,6 +32,7 @@ public sealed class ParameterGuardAliasTests
     [TestCase("var other = \"x\"; return other!.Length;")]
     [TestCase("var alias = Make(text); return alias!.Length;")]
     [TestCase("var alias = text as object; return alias!.GetHashCode();")]
+    [TestCase("var alias = text; var box = new int[1]; box[0] = 1; alias = null; return alias!.Length;")]
     public async Task AnUncheckedOrUnrelatedAliasIsNotTheParameterBeingDereferenced(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
