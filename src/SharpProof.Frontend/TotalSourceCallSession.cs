@@ -503,7 +503,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 argument.ArgumentKind == ArgumentKind.ParamArray && !parameter.IsParams ||
                 argument.ArgumentKind == ArgumentKind.DefaultValue &&
                     (!parameter.HasExplicitDefaultValue ||
-                     !argument.Value.ConstantValue.HasValue && !CSharpOperationSemantics.IsOmittedNullableDefault(argument)))
+                     !argument.Value.ConstantValue.HasValue && !CSharpOperationSemantics.IsOmittedOpaqueDefault(argument)))
             { return false; }
             if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
                 (parameter.Type is not IArrayTypeSymbol { IsSZArray: true } constructed ||

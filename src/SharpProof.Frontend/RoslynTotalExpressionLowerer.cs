@@ -507,11 +507,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             return read;
         }
-        if (depth < 256 && (operation.ConstantValue.HasValue || AllowOpaqueCalls && operation is IDefaultValueOperation) &&
+        // `default` is the value `default(T)` is, inside a conversion.
+        var isDefault = operation is IDefaultValueOperation ||
+            !operation.ConstantValue.HasValue && IsDefaultLiteral(operation);
+        if (depth < 256 && (operation.ConstantValue.HasValue || AllowOpaqueCalls && isDefault) &&
             CSharpOperationSemantics.IsOpaqueDomain(operation.Type) &&
-            !(operation is IDefaultValueOperation && _context.KnownScalarType(operation.Type) != null) &&
-            !(operation is IDefaultValueOperation && _context.SpecializesToNullDefault(operation.Type)) &&
-            !(operation is IDefaultValueOperation && CSharpOperationSemantics.IsModeledStruct(operation.Type)))
+            !(isDefault && _context.KnownScalarType(operation.Type) != null) &&
+            !(isDefault && _context.SpecializesToNullDefault(operation.Type)) &&
+            !(isDefault && CSharpOperationSemantics.IsModeledStruct(operation.Type)))
         {
             // Opaque constants and defaults have no effects; their values remain unknown.
             var constant = _context.Temporary(_context.Type(operation.Type));
@@ -2349,9 +2352,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IDefaultValueOperation when CSharpOperationSemantics.IsModeledStruct(operation.Type) =>
                 _factory.Null(_context.Type(operation.Type)),
             // So does a `default` literal converted to one.
-            IConversionOperation { OperatorMethod: null, Operand: IDefaultValueOperation } literal when
-                CSharpOperationSemantics.IsModeledStruct(operation.Type) && literal.Language == LanguageNames.CSharp &&
-                Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(literal).IsDefaultLiteral =>
+            IConversionOperation when CSharpOperationSemantics.IsModeledStruct(operation.Type) && IsDefaultLiteral(operation) =>
                 _factory.Null(_context.Type(operation.Type)),
             IParameterReferenceOperation parameter => _factory.Variable(_context.Variable(parameter.Parameter, state)),
             ILocalReferenceOperation local when local.Local.HasConstantValue => CSharpOperationSemantics.Literal(_factory, local.Type!, local.Local.ConstantValue),
@@ -2362,6 +2363,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _ => null
         };
         return value != null;
+    }
+
+    private static bool IsDefaultLiteral(IOperation operation)
+    {
+        return operation is IConversionOperation { OperatorMethod: null, Operand: IDefaultValueOperation } literal &&
+            literal.Language == LanguageNames.CSharp &&
+            Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(literal).IsDefaultLiteral;
     }
 
     // A caller local or parameter that a ref or out argument can be written

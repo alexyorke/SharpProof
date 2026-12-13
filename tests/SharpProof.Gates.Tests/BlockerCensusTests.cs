@@ -125,6 +125,15 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M(int x) { try { return x; } catch (System.Exception e) { return 0; } }", "(lowers exactly)")]
     [TestCase("public static int M(int x) { try { return x; } catch (System.Exception) { return 0; } }", "(lowers exactly)")]
     [TestCase("public static extern int M(int x);", "ContractBinding: UnsupportedTarget: declaration has no body")]
+    // The `default` literal lowers where `default(T)` does.
+    [TestCase("public static System.Guid M() { return default; }", "(lowers exactly)")]
+    [TestCase("public static System.DateTime M() => default;", "(lowers exactly)")]
+    [TestCase("public static bool M(System.Guid g) => g == default;", "(lowers exactly)")]
+    [TestCase("public static void M(ref System.Guid g) { g = default; }", "(lowers exactly)")]
+    [TestCase("public static System.Threading.Tasks.Task M() => System.Threading.Tasks.Task.Delay(1, default);", "(lowers exactly)")]
+    [TestCase("public static T M<T>() => default!;", "(lowers exactly)")]
+    [TestCase("public static void Take<T>(int x, T value = default!) { } public static void M() { Take<System.Guid>(1); }", "(lowers exactly)")]
+    [TestCase("public static void Take(int x, System.Guid g = default) { } public static void M() { Take(1); }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
