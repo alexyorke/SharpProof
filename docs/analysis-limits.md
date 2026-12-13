@@ -75,6 +75,18 @@ String content and length are state. A non-interned string can change through `M
 
 The rule is conservative. It assumes no interning, immutability, or alias freedom for strings, and it adds no trust premise. The cost is that string-heavy methods which call opaque writers lose exactness. Literal comparisons are not exempt. Calls that are not opaque keep their existing treatment. Regression tests: `StringStateAcrossUnknownCallTests` and `StringStateTrustedBoundaryTests` in `SharpProof.Worker.Tests`. The trusted-boundary test reproduces the unsound proof this rule closes: on the parent of the guard commit (6335469df), a trusted writer's literal comparison was proven, and master declines it.
 
+## Regular expressions in type initializers
+
+A static `Regex` built from constants is a fresh value in a type initializer when the pattern is in the recognized subset, the options change no syntax and any match timeout is one the constructor accepts. `SEMANTICS.md` lists the subset.
+
+This rests on one assumption about the host. `Regex`'s own type initializer reads the `REGEX_DEFAULT_MATCH_TIMEOUT` application context value once, for every constructor, including those given an explicit timeout. If a host sets it to something that is not a `TimeSpan`, or to a `TimeSpan` out of range, every use of `Regex` in the process throws `TypeInitializationException`. The analyzer assumes the host does not do that; it does not check the value, so a claim about a type that holds a static `Regex` does not cover such a host.
+
+Matching is not modeled. `IsMatch`, `Match`, `Replace` and the rest stay opaque calls, so no claim is proven from what a pattern matches.
+
+Admitting such a type expands calls that were unknown before. A body that
+used this admission and is not exact is lowered again without it, so the
+admission does not make a body stop being exact.
+
 ## Output paths and concurrency
 
 Verifier targets place default compiler manifest, request, result, and cache paths beneath the project's intermediate `SharpProof` directory. Invocation paths under `runs` isolate active builds. Configured publication paths are normalized and validated; multitarget builds project them into target-framework-specific paths.

@@ -84,11 +84,19 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
-    private bool AdmitInitializerExtension()
+    // Whether an initializer that is admitted with every framework value binds:
+    // one that needs some of them is an extension, so that a lowering that
+    // fails can refuse it.
+    private bool AdmitInitializer(CSharpCompilation compilation, INamedTypeSymbol type)
     {
-        if ((RefusedExtensions & CalleeExtension.FrameworkInitializer) != CalleeExtension.None)
+        if (TypeInitialization.Classify(compilation, type, InitializerValues.Constants, cancellationToken) != InitializationEffect.Effectful)
+        { return true; }
+        var needed = TypeInitialization.Classify(compilation, type, InitializerValues.Framework, cancellationToken) != InitializationEffect.Effectful
+            ? CalleeExtension.FrameworkInitializer
+            : CalleeExtension.FrameworkInitializer | CalleeExtension.PatternInitializer;
+        if ((RefusedExtensions & needed) != CalleeExtension.None)
         { return false; }
-        BoundExtensions |= CalleeExtension.FrameworkInitializer;
+        BoundExtensions |= needed;
         return true;
     }
 
@@ -904,8 +912,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // extension, so that a lowering that runs out of work can refuse them.
         if (!eligible && _compilation is CSharpCompilation compilation &&
             TypeInitialization.Classify(compilation, type, cancellationToken) is var effect && effect != InitializationEffect.Effectful &&
-            (TypeInitialization.Classify(compilation, type, frameworkValues: false, cancellationToken) != InitializationEffect.Effectful ||
-                AdmitInitializerExtension()))
+            AdmitInitializer(compilation, type))
         {
             eligible = true;
             if (effect == InitializationEffect.FreshValues)

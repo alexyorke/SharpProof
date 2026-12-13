@@ -71,7 +71,10 @@ internal static partial class CSharpOperationSemantics
         "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.DateTimeKind)",
         "M:System.Version.#ctor(System.String)",
         "M:System.Net.Http.HttpMethod.#ctor(System.String)",
-        "M:System.Net.Http.HttpRequestOptionsKey`1.#ctor(System.String)");
+        "M:System.Net.Http.HttpRequestOptionsKey`1.#ctor(System.String)",
+        "M:System.Text.RegularExpressions.Regex.#ctor(System.String)",
+        "M:System.Text.RegularExpressions.Regex.#ctor(System.String,System.Text.RegularExpressions.RegexOptions)",
+        "M:System.Text.RegularExpressions.Regex.#ctor(System.String,System.Text.RegularExpressions.RegexOptions,System.TimeSpan)");
 
     private const string SearchValuesCreate = "M:System.Buffers.SearchValues.Create(System.ReadOnlySpan{System.Char})";
 
@@ -186,15 +189,18 @@ internal static partial class CSharpOperationSemantics
     // the object's constructed type; delegates receives the delegates it
     // stores, which the caller must still admit. Every other argument is a
     // constant that this checks against what the constructor accepts.
-    internal static bool IsFrameworkValueCreation(IObjectCreationOperation creation, out INamedTypeSymbol? type,
+    internal static bool IsFrameworkValueCreation(IObjectCreationOperation creation, bool patterns, out INamedTypeSymbol? type,
         out ImmutableArray<IOperation> delegates)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         type = creation.Type as INamedTypeSymbol;
         delegates = ImmutableArray<IOperation>.Empty;
         if (creation.Initializer != null || creation.Constructor is not { } constructor || type == null ||
-            constructor.OriginalDefinition.GetDocumentationCommentId() is not { } id || !InitializerValueConstructors.Contains(id) ||
-            !IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation))
+            constructor.OriginalDefinition.GetDocumentationCommentId() is not { } id || !InitializerValueConstructors.Contains(id))
+        { return false; }
+        if (id.StartsWith("M:System.Text.RegularExpressions.Regex.", StringComparison.Ordinal))
+        { return patterns && IsBoundRegex(type, creation.SemanticModel?.Compilation) && IsConstantRegex(creation); }
+        if (!IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation))
         { return false; }
         var stored = ImmutableArray.CreateBuilder<IOperation>();
         var counts = new List<int>();
@@ -287,6 +293,74 @@ internal static partial class CSharpOperationSemantics
 
     // DateTime.MaxValue.Ticks.
     private const long MaximumDateTimeTicks = 3155378975999999999L;
+
+    // `new Regex(pattern)`, with options and a match timeout: a constant pattern
+    // that RegexPatternSubset accepts, options that select no other syntax, and a
+    // constant timeout the constructor accepts. The constructor then only parses
+    // the pattern into its own objects.
+    //
+    // One assumption covers every overload: the host does not set the
+    // REGEX_DEFAULT_MATCH_TIMEOUT application context value to something invalid.
+    // Regex's own type initializer reads it once, and an invalid value makes every
+    // use of Regex in the process throw.
+    private static bool IsConstantRegex(IObjectCreationOperation creation)
+    {
+        var compilation = creation.SemanticModel?.Compilation;
+        foreach (var argument in creation.Arguments)
+        {
+            if (argument.ArgumentKind != ArgumentKind.Explicit || argument.Parameter is not { RefKind: RefKind.None } parameter)
+            { return false; }
+            var accepted = parameter.Ordinal switch
+            {
+                0 => argument.Value.ConstantValue is { HasValue: true, Value: string pattern } && RegexPatternSubset.Accepts(pattern),
+                1 => argument.Value.ConstantValue is { HasValue: true, Value: int options } && (options & ~AdmittedRegexOptions) == 0,
+                _ => IsAcceptedMatchTimeout(argument.Value, compilation)
+            };
+            if (!accepted)
+            { return false; }
+        }
+        return true;
+    }
+
+    // IgnoreCase, Multiline, ExplicitCapture, Compiled, Singleline and
+    // CultureInvariant. The others change the syntax the pattern is read with,
+    // or make the constructor refuse constructs.
+    private const int AdmittedRegexOptions = 1 | 2 | 4 | 8 | 16 | 512;
+
+    // The framework's Regex. Its own assembly is named here rather than with the
+    // other framework assemblies, so that admitting it changes nothing else.
+    private static bool IsBoundRegex(ITypeSymbol? type, Compilation? compilation)
+    {
+        return type is INamedTypeSymbol named &&
+            compilation?.GetTypeByMetadataName("System.Text.RegularExpressions.Regex") is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
+            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
+            (IsFrameworkSymbol(bound) || bound.ContainingAssembly.Identity is { Name: "System.Text.RegularExpressions" } identity &&
+                identity.PublicKeyToken.SequenceEqual(MicrosoftToken));
+    }
+
+    // An infinite timeout, or a constant TimeSpan of at least one millisecond and
+    // at most int.MaxValue - 1 milliseconds.
+    private static bool IsAcceptedMatchTimeout(IOperation value, Compilation? compilation)
+    {
+        if (value is IFieldReferenceOperation { Field: { IsStatic: true } field })
+        {
+            return field.Name == "InfiniteMatchTimeout" && IsBoundRegex(field.ContainingType, compilation) ||
+                field.Name == "InfiniteTimeSpan" && IsBoundFrameworkType(field.ContainingType, "System.Threading.Timeout", compilation);
+        }
+        if (value is not IInvocationOperation { Instance: null } call || !IsConstantTimeSpan(call, compilation) ||
+            call.Arguments[0].Value.ConstantValue.Value is not { } constant)
+        { return false; }
+        var unit = call.TargetMethod.Name switch
+        {
+            "FromDays" => 86_400_000d,
+            "FromHours" => 3_600_000d,
+            "FromMinutes" => 60_000d,
+            "FromSeconds" => 1_000d,
+            _ => 1d
+        };
+        var milliseconds = Convert.ToDouble(constant, System.Globalization.CultureInfo.InvariantCulture) * unit;
+        return milliseconds >= 1 && milliseconds <= int.MaxValue - 1;
+    }
 
     // `"..."` converted to ReadOnlySpan<char> by the framework conversion.
     private static bool IsConstantSpan(IOperation value, Compilation? compilation)

@@ -108,40 +108,59 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         // Roslyn retains the original semantic-model operation, including nested CFGs.
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
-        var calls = Session(CalleeExtension.None);
-        var lowered = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
-        // A callee that reads a value the IR does not model (a handler's
-        // variable, a primary constructor's parameter), locks through the
-        // reference assemblies, formats an interpolation hole of a struct, a
-        // type parameter or a nullable, or lies in a type whose initializer
-        // holds only framework values that store their arguments is expanded
-        // where it used to be an unknown call,
-        // and that expansion can leave a later call without the work it needs.
-        // Lowering again with the newest of those refused in callees, and then
-        // with each older one, gives back what the body lowered to before the
-        // newest were admitted, so no body loses exactness.
-        if (lowered.IsExact || !(lowered.ConstructionLimitExceeded || calls.ConstructionLimitExceeded))
-        { return lowered; }
-        // A stage that refuses nothing the lowering bound changes nothing, and is
-        // skipped. The last refuses everything, so that a body that lowered
-        // exactly before any of them were admitted still does.
-        foreach (var refused in s_retryStages)
+        // Admitting a type that holds a constant Regex expands calls that were
+        // unknown, which can use up work or reach an operation that does not
+        // lower. A body that bound one and is not exact is lowered again with
+        // that admission refused throughout, which is how it lowered before.
+        var bound = CalleeExtension.None;
+        var newest = LowerStaged(CalleeExtension.None);
+        if (newest.IsExact || (bound & CalleeExtension.PatternInitializer) == CalleeExtension.None)
+        { return newest; }
+        var previous = LowerStaged(CalleeExtension.PatternInitializer);
+        return previous.IsExact ? previous : newest;
+
+        FrontendProgramLoweringResult LowerStaged(CalleeExtension always)
         {
-            if ((refused & calls.BoundExtensions) == CalleeExtension.None)
-            { continue; }
-            var retried = new RoslynTotalProgramLowerer(context, cancellationToken, Session(refused))
+            var calls = Session(always);
+            var lowered = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
+            bound |= calls.BoundExtensions;
+            // A callee that reads a value the IR does not model (a handler's
+            // variable, a primary constructor's parameter), locks through the
+            // reference assemblies, formats an interpolation hole of a struct, a
+            // type parameter or a nullable, or lies in a type whose initializer
+            // holds only framework values that store their arguments is expanded
+            // where it used to be an unknown call,
+            // and that expansion can leave a later call without the work it needs.
+            // Lowering again with the newest of those refused in callees, and then
+            // with each older one, gives back what the body lowered to before the
+            // newest were admitted, so no body loses exactness.
+            if (lowered.IsExact || !(lowered.ConstructionLimitExceeded || calls.ConstructionLimitExceeded))
+            { return lowered; }
+            // A stage that refuses nothing the lowering bound changes nothing, and is
+            // skipped. The last refuses everything, so that a body that lowered
+            // exactly before any of them were admitted still does.
+            foreach (var refused in s_retryStages)
+            {
+                if ((refused & calls.BoundExtensions) == CalleeExtension.None)
+                { continue; }
+                var retry = Session(refused | always);
+                var retried = new RoslynTotalProgramLowerer(context, cancellationToken, retry)
+                { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
+                bound |= retry.BoundExtensions;
+                if (retried.IsExact)
+                { return retried; }
+            }
+            // A body that still ran out of work is lowered once more with a budget
+            // that many times as large, and the larger lowering is kept only if it
+            // is exact, so no body that lowered exactly before can lose that. The
+            // earlier measurements of a larger budget for every body lost exact
+            // bodies, because a callee that falls back keeps the work it spent.
+            var larger = Session(always, EnlargedBudget);
+            var enlarged = new RoslynTotalProgramLowerer(context, cancellationToken, larger)
             { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
-            if (retried.IsExact)
-            { return retried; }
+            bound |= larger.BoundExtensions;
+            return enlarged.IsExact ? enlarged : lowered;
         }
-        // A body that still ran out of work is lowered once more with a budget
-        // that many times as large, and the larger lowering is kept only if it
-        // is exact, so no body that lowered exactly before can lose that. The
-        // earlier measurements of a larger budget for every body lost exact
-        // bodies, because a callee that falls back keeps the work it spent.
-        var enlarged = new RoslynTotalProgramLowerer(context, cancellationToken, Session(CalleeExtension.None, EnlargedBudget))
-        { StopAtFirstAbstention = stopAtFirstAbstention }.Lower(graph);
-        return enlarged.IsExact ? enlarged : lowered;
 
         TotalSourceCallSession Session(CalleeExtension refuseCalleeExtensions, int budgetScale = 1)
         {

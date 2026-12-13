@@ -27,5 +27,9 @@ internal enum CalleeExtension
     // SemaphoreSlim, UTF8Encoding), so that a call into the type is expanded.
     FrameworkInitializer = 16,
 
-    All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer
+    // The same with a constant Regex among those values. It is newer than the
+    // rest, so it can be refused alone.
+    PatternInitializer = 32,
+
+    All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer
 }
