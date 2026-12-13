@@ -912,8 +912,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // cannot tell that the prefix used a handler.
         if (operands.Count > MaximumConcatenationOperands || operands.Count == 0 || deferred && handled)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+        // In a callee the long form is an extension: a retry that refuses it
+        // leaves the chain unsupported, as it was before it was admitted.
+        var buffered = handled || operands.Count > 4;
+        if (buffered && !AdmitExtension(CalleeExtension.LongConcatenation))
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         // A deferred prefix only carries its operands to the root.
-        if ((handled || operands.Count > 4) && !deferred)
+        if (buffered && !deferred)
         { return BufferedConcatenation(operation, operands.ToImmutable(), block); }
         // The compiler emits one non-constant operand as `operand ?? ""`, not
         // as String.Concat: a distinct empty operand keeps its own reference.

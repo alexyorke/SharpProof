@@ -37,6 +37,10 @@ internal enum CalleeExtension
     // An unknown call with an expanded `params` array.
     ExpandedParams = 128,
 
+    // A concatenation of five or more operands, or one built by an
+    // interpolated string handler, lowered as an unknown string.
+    LongConcatenation = 256,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
-        ExpandedParams
+        ExpandedParams | LongConcatenation
 }
