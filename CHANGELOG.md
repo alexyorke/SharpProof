@@ -28,7 +28,8 @@ listing changes against an earlier one. Development history is in the Git log.
   now a fresh value, so it no longer stops the type's methods at an effectful
   initializer. This assumes the host does not set
   `REGEX_DEFAULT_MATCH_TIMEOUT` to an invalid value. Invalid, unrecognized and
-  non-constant patterns stay refused.
+  non-constant patterns stay refused. On the 100-repository audit 770 more
+  methods are exact and none stops being exact.
 
 - Fresh values now also include `TimeSpan.FromDays`, `FromHours`, `FromMinutes`,
   `FromSeconds` and `FromMilliseconds` of a constant of modest size, and a `new`
