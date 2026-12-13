@@ -125,15 +125,58 @@ public sealed class OpaqueStructReferenceTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // Modeled `out` and `in` parameters, modeled nullable values and reference
-    // returns stay refused: each needs an argument this change does not make.
-    [TestCase("void Target(out Cell value) { value = default; }", ModeledCell)]
+    // An `in` parameter of a struct or type parameter is read-only: the body
+    // reads its caller's value until a write that may alias it.
     [TestCase("int Target(in Cell value) => value.Number;", ModeledCell)]
+    [TestCase("Cell<int> Target(in Cell<int> value) => value;", OpaqueCell)]
+    [TestCase("T Target<T>(in T value) => value;", "")]
+    [TestCase("int Target(in int value) => Other(in value); static int Other(in int item) => item;", "")]
+    public void ReadOnlyStructAndTypeParameterReferencesLowerExactly(string member, string type)
+    {
+        using var subject = TypedProgramSubject.Create(member, type);
+        subject.Context.AdmitsReferenceParameters = true;
+        Assert.That(subject.Context.HasScalarSignature, Is.True);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void AWriteForgetsAReadOnlyStructReference()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(in Cell cell, ref int field) { field = 1; }", ModeledCell);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var instructions = lowering.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        var cell = subject.Context.Parameters.Single(binding => binding.Parameter.Name == "cell").Current;
+        var forgotten = instructions.OfType<IrHavocInstruction>()
+            .Where(havoc => havoc.Origin == IrHavocOrigin.Approximation)
+            .SelectMany(havoc => havoc.Variables).ToHashSet();
+        Assert.That(instructions.OfType<IrAssignInstruction>().Any(assign => assign.Target == cell &&
+            assign.Value is IrVariableTerm variable && forgotten.Contains(variable.Variable)), Is.True);
+    }
+
+    // A readonly member would read the caller's storage live, and C# calls any
+    // other on a copy.
+    [TestCase("int Target(in Cell value) => value.Get();")]
+    [TestCase("void Target(in Cell value) => value.Bump();")]
+    public void MembersOnAReadOnlyStructReferenceAbstain(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member, ModeledCell);
+        subject.Context.AdmitsReferenceParameters = true;
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    // Modeled `out` parameters, modeled nullable values and reference returns
+    // stay refused: each needs an argument this change does not make.
+    [TestCase("void Target(out Cell value) { value = default; }", ModeledCell)]
     [TestCase("ref Cell Target(ref Cell value) => ref value;", ModeledCell)]
     [TestCase("int Target(ref int? value) => value.GetValueOrDefault();", "")]
-    [TestCase("Cell<int> Target(in Cell<int> value) => value;", OpaqueCell)]
+    [TestCase("int Target(in int? value) => value.GetValueOrDefault();", "")]
     [TestCase("ref Cell<int> Target(ref Cell<int> value) => ref value;", OpaqueCell)]
-    public void ModeledOutAndReadonlyReferencesAndReferenceReturnsStayRefused(string member, string type)
+    public void ModeledOutAndNullableReferencesAndReferenceReturnsStayRefused(string member, string type)
     {
         using var subject = TypedProgramSubject.Create(member, type);
         subject.Context.AdmitsReferenceParameters = true;

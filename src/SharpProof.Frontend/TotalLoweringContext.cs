@@ -379,12 +379,17 @@ internal sealed partial class TotalLoweringContext
     // never writes (no assignment, increment, compound assignment or ref or
     // out argument naming it) starts with its caller's value. The final
     // program pass invalidates its current cell after possible alias writes.
-    // A struct stays excluded: a call on it may
-    // mutate the caller's storage.
+    // The root callable of a claim admits an `in` parameter of a struct or
+    // type parameter the same way. A `ref` struct is not read-only: a call on
+    // it may mutate the caller's storage, while C# calls a member that is not
+    // readonly on a copy of an `in` parameter.
     private bool IsReadOnlyReference(IParameterSymbol parameter)
     {
+        var root = AdmitsReferenceParameters && !WritesBackReferences &&
+            SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target);
         if (parameter.RefKind is not (RefKind.Ref or RefKind.In) || Target.DeclaringSyntaxReferences.Length != 1 ||
-            !CSharpOperationSemantics.IsScalar(parameter.Type) && !CSharpOperationSemantics.IsReferenceDomain(parameter.Type))
+            !CSharpOperationSemantics.IsScalar(parameter.Type) && !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) &&
+            !(root && parameter.RefKind == RefKind.In && IsReadOnlyStructOrTypeParameter(parameter.Type)))
         { return false; }
         var name = parameter.Name;
         bool Names(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? expression)
@@ -398,11 +403,24 @@ internal sealed partial class TotalLoweringContext
             Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment => Names(assignment.Left),
             Microsoft.CodeAnalysis.CSharp.Syntax.PrefixUnaryExpressionSyntax prefix => Names(prefix.Operand),
             Microsoft.CodeAnalysis.CSharp.Syntax.PostfixUnaryExpressionSyntax postfix => Names(postfix.Operand),
+            // An `in` argument is read-only too. A root admits it; an inlined
+            // frame keeps the narrower rule.
             Microsoft.CodeAnalysis.CSharp.Syntax.ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.None) &&
+                !(root && argument.RefKindKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.InKeyword)) &&
                 Names(argument.Expression),
             Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax reference => Names(reference.Expression),
             _ => false
         });
+    }
+
+    // A value the IR holds whole, so a forgotten current cell stands for
+    // whatever the storage holds now.
+    private static bool IsReadOnlyStructOrTypeParameter(ITypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return type is ITypeParameterSymbol ||
+            type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(type) &&
+            CSharpOperationSemantics.ModeledNullableUnderlying(type) == null;
     }
 
     internal bool OwnsBody(IOperation body)
