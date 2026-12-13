@@ -6,6 +6,15 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Properties
+
+- Fixed wrong verdicts for a C# 14 `field` getter with a body. A read of
+  `int P { get => field + 1; set; }` was modeled as a read of the field, so a
+  false claim about `P` could be proved, and effects in the getter, such as a
+  write or a throw, were missed. The getter now runs as written, or, where its
+  body cannot be expanded, as an unknown call whose preconditions are checked.
+  On the 100-repository audit no method or other body stops being exact.
+
 ### By-reference parameters
 
 - A method with an `in` parameter of a struct or type parameter now lowers, as

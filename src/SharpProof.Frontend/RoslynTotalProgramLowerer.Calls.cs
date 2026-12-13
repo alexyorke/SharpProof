@@ -632,12 +632,15 @@ internal sealed partial class RoslynTotalProgramLowerer
             !TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
                 out liveReceiver, out writeBack, out copiesReceiver))
         { return null; }
+        var unexpanded = method.MethodKind == MethodKind.PropertyGet && references == null && writeBack == null &&
+            _expressions.AllowOpaqueCalls && _calls?.RunsFieldGetterUnexpanded(method) == true;
         // An unknown call could change the variable a mutating call is on,
         // so only an expanded body may write it back.
         if (_calls == null || opaqueConstructor && references != null ||
             !_calls.TryPrepare(_context, method, instance, callArguments, out var frame, out var graph, assigned != null,
                 constructorInitializers: constructedReceiver != null, operands: operands, referenceArguments: references != null,
-                exactTarget: exactTarget, contractOnly: opaqueConstructor, readOnlyArguments: readOnly != null,
+                exactTarget: exactTarget, contractOnly: opaqueConstructor || unexpanded, unexpanded: unexpanded,
+                readOnlyArguments: readOnly != null,
                 sharedReferences: [.. (references ?? []).Concat(readOnly ?? [])
                     .Where(item => shared.Contains(item.Ordinal)).Select(static item => (item.Ordinal, item.Local!.Value))], awaited: awaited,
                 detached: detached) &&

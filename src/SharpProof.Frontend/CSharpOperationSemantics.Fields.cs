@@ -310,20 +310,10 @@ internal static partial class CSharpOperationSemantics
         var backing = property.ContainingType.GetMembers().OfType<IFieldSymbol>()
             .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
         if (backing != null)
-        { return admits(backing) ? backing : null; }
+        { return ReturnsItsBackingField(getter) && admits(backing) ? backing : null; }
         if (getter.DeclaringSyntaxReferences.Length != 1)
         { return null; }
-        var expression = getter.DeclaringSyntaxReferences[0].GetSyntax() switch
-        {
-            Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { ExpressionBody: { } arrow } => arrow.Expression,
-            Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body.Statements: { Count: 1 } statements } =>
-                (statements[0] as Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax)?.Expression,
-            Microsoft.CodeAnalysis.CSharp.Syntax.ArrowExpressionClauseSyntax arrow => arrow.Expression,
-            _ => null
-        };
-        while (expression is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
-        { expression = parenthesized.Expression; }
-        var name = expression switch
+        var name = ReturnedExpression(getter.DeclaringSyntaxReferences[0].GetSyntax()) switch
         {
             Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
             Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax
@@ -336,6 +326,45 @@ internal static partial class CSharpOperationSemantics
         var field = name == null ? null : property.ContainingType.GetMembers(name).OfType<IFieldSymbol>().SingleOrDefault();
         return field != null && field.IsStatic == property.IsStatic && SymbolEqualityComparer.Default.Equals(field.Type, property.Type) &&
             admits(field) ? field : null;
+    }
+
+    // A C# 14 `field` getter can do more than return the field that backs it,
+    // as `get => field + 1` does, so the field stands for it only when it does
+    // not. A positional record property has no accessor syntax of its own.
+    private static bool ReturnsItsBackingField(IMethodSymbol getter)
+    {
+        return getter.DeclaringSyntaxReferences.All(static reference => reference.GetSyntax() switch
+        {
+            Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null } => true,
+            Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax => true,
+            var syntax => ReturnedExpression(syntax) is Microsoft.CodeAnalysis.CSharp.Syntax.FieldExpressionSyntax
+        });
+    }
+
+    // A getter of a property with a backing field that does more than return
+    // that field.
+    internal static bool IsComputingFieldGetter(IMethodSymbol getter)
+    {
+        getter = RepositoryParameterGuard.NotNull(getter, nameof(getter));
+        return getter.AssociatedSymbol is IPropertySymbol property && !ReturnsItsBackingField(getter) &&
+            property.ContainingType.GetMembers().OfType<IFieldSymbol>()
+                .Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+    }
+
+    // The expression a getter's whole body returns.
+    private static Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? ReturnedExpression(SyntaxNode getter)
+    {
+        var expression = getter switch
+        {
+            Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { ExpressionBody: { } arrow } => arrow.Expression,
+            Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body.Statements: { Count: 1 } statements } =>
+                (statements[0] as Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax)?.Expression,
+            Microsoft.CodeAnalysis.CSharp.Syntax.ArrowExpressionClauseSyntax arrow => arrow.Expression,
+            _ => null
+        };
+        while (expression is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
+        { expression = parenthesized.Expression; }
+        return expression;
     }
 
     internal static TotalScalarRule FieldWrite(IrFactory factory, IrTerm value, IrTerm? receiver)

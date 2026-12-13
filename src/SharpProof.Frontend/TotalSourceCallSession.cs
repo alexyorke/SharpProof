@@ -119,6 +119,19 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         return true;
     }
 
+    // Whether a `field` getter that computes is run as an unknown call, after
+    // its preconditions are checked, instead of by its body.
+    internal bool RunsFieldGetterUnexpanded(IMethodSymbol getter)
+    {
+        getter = RepositoryParameterGuard.NotNull(getter, nameof(getter));
+        if (!OpaqueCalls || !CSharpOperationSemantics.IsComputingFieldGetter(getter))
+        { return false; }
+        if ((RefusedExtensions & CalleeExtension.FieldGetterBody) != CalleeExtension.None)
+        { return true; }
+        BoundExtensions |= CalleeExtension.FieldGetterBody;
+        return false;
+    }
+
     internal static TotalSourceCallSession CreatePrepared(Compilation compilation,
         Func<TotalLoweringContext, bool> prepareCallee, ResolveTotalIlBody? resolveIl, CancellationToken cancellationToken,
         Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel = null,
@@ -382,7 +395,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         bool assigned = false, bool contractOnly = false, bool constructorInitializers = false, ImmutableArray<IOperation> operands = default,
         bool referenceArguments = false, bool exactTarget = false, bool readOnlyArguments = false,
         ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false,
-        bool unknownInitializer = false)
+        bool unknownInitializer = false, bool unexpanded = false)
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -538,7 +551,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             }
             _iterators[method.OriginalDefinition] = iterator;
         }
-        if (contractOnly && !unknownInitializer && !IsActive(method) && !iterator &&
+        if (contractOnly && !unknownInitializer && !unexpanded && !IsActive(method) && !iterator &&
             !(method.MethodKind == MethodKind.Constructor && !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken)))
         { return false; }
         // A callee declared in the caller's own type runs under the initializer
@@ -548,11 +561,12 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // (C<int> does not share an initializer with C<string>), and an
         // enclosing type does not qualify: its initializer need not have run.
         var sameType = SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType);
-        if (unknownInitializer
-            ? sameType || HasNoTypeInitialization(method.ContainingType)
-            : !sameType && !HasNoTypeInitialization(method.ContainingType))
+        var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
+        if (unknownInitializer ? !mayInitialize : mayInitialize && !unexpanded)
         { return false; }
-        if (unknownInitializer)
+        // An unexpanded getter's unknown call covers its type's initializer too.
+        var initializes = unknownInitializer || unexpanded && mayInitialize;
+        if (initializes)
         { SourceInitializationEffectsComplete = false; }
         if (!Spend(method.Parameters.Length * 3 + 1))
         { return false; }
@@ -672,7 +686,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // An iterator checks its preconditions only once enumerated, so a
         // call cannot be checked against them. A static constructor may run
         // between the check and the callee, so neither can a call that runs one.
-        if ((iterator || unknownInitializer) && !frame.SourceCallPreconditions.IsEmpty)
+        if ((iterator || initializes) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
         if (contractOnly)
         { return true; }
