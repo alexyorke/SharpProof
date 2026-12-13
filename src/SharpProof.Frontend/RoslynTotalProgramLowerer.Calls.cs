@@ -44,7 +44,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 argument.ArgumentKind == ArgumentKind.ParamArray && !parameter.IsParams ||
                 argument.ArgumentKind == ArgumentKind.DefaultValue &&
                     (!parameter.HasExplicitDefaultValue ||
-                     !argument.Value.ConstantValue.HasValue && !CSharpOperationSemantics.IsOmittedNullableDefault(argument)))
+                     !argument.Value.ConstantValue.HasValue && !CSharpOperationSemantics.IsOmittedOpaqueDefault(argument)))
             { return null; }
         }
         if (!_preserveSourceCall!(method.OriginalDefinition))
