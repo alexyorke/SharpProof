@@ -158,7 +158,7 @@
         "^UnsupportedOperationKind: property (?!source )",
         "^UnsupportedInvocationShape"
       ],
-      "note": "Each API needs an effect or specification model; rank by count. LoggerExtensions calls are the largest and have not been investigated."
+      "note": "Each API needs an effect or specification model; rank by count. Calls with an expanded `params` array, `ILogger.Log...` among them, lower now."
     },
     {
       "id": "collections-and-arrays",
