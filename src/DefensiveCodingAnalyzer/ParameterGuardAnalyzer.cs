@@ -285,7 +285,6 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         IEnumerable<ExpressionSyntax> expressions = body switch
         {
             ArrowExpressionClauseSyntax arrow => [arrow.Expression],
-            ExpressionSyntax direct => [direct],
             BlockSyntax block => block.DescendantNodes(DescendIntoCallable)
                 .OfType<ReturnStatementSyntax>()
                 .Select(static statement => statement.Expression)
@@ -491,7 +490,6 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
         ExpressionSyntax? expression = body switch
         {
             ArrowExpressionClauseSyntax arrow => arrow.Expression,
-            ExpressionSyntax direct => direct,
             BlockSyntax { Statements.Count: 1 } block when block.Statements[0] is ReturnStatementSyntax result => result.Expression,
             _ => null
         };
@@ -734,12 +732,6 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
                 break;
             case IDeclarationExpressionOperation declaration:
                 AddWrittenLocals(declaration.Expression, writes);
-                break;
-            case IConversionOperation conversion:
-                AddWrittenLocals(conversion.Operand, writes);
-                break;
-            case IParenthesizedOperation parentheses:
-                AddWrittenLocals(parentheses.Operand, writes);
                 break;
         }
     }

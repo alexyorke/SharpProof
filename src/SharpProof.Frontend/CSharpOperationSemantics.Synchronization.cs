@@ -42,14 +42,11 @@ internal static partial class CSharpOperationSemantics
     // target. These are the framework assemblies that declare it, by name and public key token.
     private static bool IsFrameworkMonitorAssembly(AssemblyIdentity identity)
     {
-        return identity.Name switch
+        return new (string Name, byte[] Token)[]
         {
-            "System.Private.CoreLib" => identity.PublicKeyToken.SequenceEqual(CoreLibToken),
-            "mscorlib" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
-            "System.Threading" => identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
-            "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
-            _ => false
-        };
+            ("System.Private.CoreLib", CoreLibToken), ("mscorlib", EcmaToken),
+            ("System.Threading", MicrosoftToken), ("netstandard", NetStandardToken)
+        }.Any(known => identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token));
     }
 
     // An interceptor replaces the bound call at run time, so the lowering

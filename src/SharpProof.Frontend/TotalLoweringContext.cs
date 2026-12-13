@@ -677,8 +677,8 @@ internal sealed partial class TotalLoweringContext
     {
         call = RepositoryParameterGuard.NotNull(call, nameof(call));
         member = RepositoryParameterGuard.NotNull(member, nameof(member));
-        if (inductiveRoot && effects != IrOpaqueCallEffects.All)
-        { throw new ArgumentException("An inductive root call may do anything.", nameof(effects)); }
+        // An inductive root call may do anything.
+        RepositoryParameterGuard.ThrowIfInvalid(inductiveRoot && effects != IrOpaqueCallEffects.All, nameof(effects));
         return Factory.CreateOperation(inductiveRoot ? IrOpaqueCallSite.DescribeInductiveRootCall(member) : IrOpaqueCallSite.Describe(effects, member),
             Span(call.Syntax));
     }

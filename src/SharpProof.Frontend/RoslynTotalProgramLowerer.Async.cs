@@ -118,10 +118,9 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (_preserveSourceCall != null || _calls == null)
-        { return null; }
-        return ExactVirtualTarget(invocation.TargetMethod, invocation.Instance, baseCall: !invocation.IsVirtual) is { } exact
-            ? InlineSourceMember(invocation, exact, invocation.Instance, invocation.Arguments, block, depth, exactTarget: true, awaited: true)
-            : InlineSourceMember(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth, awaited: true);
+        return _preserveSourceCall != null || _calls == null ? null
+            : ExactVirtualTarget(invocation.TargetMethod, invocation.Instance, baseCall: !invocation.IsVirtual) is { } exact
+                ? InlineSourceMember(invocation, exact, invocation.Instance, invocation.Arguments, block, depth, exactTarget: true, awaited: true)
+                : InlineSourceMember(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth, awaited: true);
     }
 }

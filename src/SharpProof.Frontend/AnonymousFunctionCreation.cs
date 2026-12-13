@@ -70,19 +70,14 @@ internal static class AnonymousFunctionCreation
         foreach (var region in regions)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            DataFlowAnalysis? flow;
-            try
+            // A region is a body (a statement or an expression) or a constructor
+            // initializer. Roslyn reports one it cannot analyze through Succeeded.
+            var flow = region switch
             {
-                // A region is a body (a statement or an expression) or a constructor initializer.
-                flow = region switch
-                {
-                    StatementSyntax statement => model.AnalyzeDataFlow(statement),
-                    ExpressionSyntax expression => model.AnalyzeDataFlow(expression),
-                    _ => model.AnalyzeDataFlow((ConstructorInitializerSyntax)region)
-                };
-            }
-            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
-            { return default; }
+                StatementSyntax statement => model.AnalyzeDataFlow(statement),
+                ExpressionSyntax expression => model.AnalyzeDataFlow(expression),
+                _ => model.AnalyzeDataFlow((ConstructorInitializerSyntax)region)
+            };
             if (flow is not { Succeeded: true })
             { return default; }
             foreach (var capture in flow.CapturedInside)
@@ -308,8 +303,8 @@ internal static class AnonymousFunctionCreation
         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
         var remaining = MaximumWork;
         var usesThis = false;
-        if (model.GetOperation(expression, cancellationToken) is not { } function)
-        { return null; }
+        // The creation's own syntax always has an operation.
+        var function = model.GetOperation(expression, cancellationToken)!;
         foreach (var operation in function.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -328,8 +323,7 @@ internal static class AnonymousFunctionCreation
             if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
             { usesThis = true; }
         }
-        if (model.AnalyzeDataFlow(expression) is not { Succeeded: true } flow)
-        { return null; }
+        var flow = model.AnalyzeDataFlow(expression)!;
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         bool? primaryDelegateSafe = null;
         foreach (var capture in flow.CapturedInside)
@@ -354,27 +348,26 @@ internal static class AnonymousFunctionCreation
         }
         // A constructor's receiver is its own fresh object; a delegate over
         // it would publish that object unseen.
-        if (usesThis && owner.MethodKind == MethodKind.Constructor)
+        if (!flow.Succeeded || usesThis && owner.MethodKind == MethodKind.Constructor)
         { return null; }
         if (captured.Count != 0)
         {
             var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
-            if (declaration.SyntaxTree != expression.SyntaxTree || model.GetOperation(declaration, cancellationToken) is not { } body)
-            { return null; }
-            foreach (var operation in body.Descendants())
+            var body = declaration.SyntaxTree == expression.SyntaxTree ? model.GetOperation(declaration, cancellationToken) : null;
+            // Without the owner's body here to scan, a capture may change anywhere.
+            if (body == null || body.Descendants().Any(operation =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (--remaining < 0)
-                { return null; }
                 var variable = operation switch
                 {
                     ILocalReferenceOperation local => (ISymbol)local.Local,
                     IParameterReferenceOperation parameter => parameter.Parameter,
                     _ => null
                 };
-                if (variable != null && captured.Contains(variable) && WithinFunction(operation, body) && MayChange(operation, 0))
-                { return null; }
-            }
+                return --remaining < 0 ||
+                    variable != null && captured.Contains(variable) && WithinFunction(operation, body) && MayChange(operation, 0);
+            }))
+            { return null; }
         }
         return usesThis || captured.Count != 0;
     }
@@ -404,10 +397,10 @@ internal static class AnonymousFunctionCreation
     {
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
-        if (body.SemanticModel is not { } model)
-        { return null; }
+        // An operation without a model has no syntax to inspect.
+        var model = body.SemanticModel!;
         var remaining = MaximumWork;
-        foreach (var node in body.Syntax.DescendantNodes())
+        foreach (var node in body.SemanticModel == null ? [] : body.Syntax.DescendantNodes())
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (node is LocalFunctionStatementSyntax local &&
@@ -422,14 +415,8 @@ internal static class AnonymousFunctionCreation
                     if (--remaining < 0)
                     { return model.GetOperation(local, cancellationToken) ?? body; }
                 }
-                DataFlowAnalysis? localFlow;
-                try
-                { localFlow = model.AnalyzeDataFlow(local); }
-                catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
-                { return model.GetOperation(local, cancellationToken) ?? body; }
-                if (localFlow is not { Succeeded: true })
-                { return model.GetOperation(local, cancellationToken) ?? body; }
-                if (localFlow.CapturedInside.Any(capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
+                var localFlow = model.AnalyzeDataFlow(local)!;
+                if (!localFlow.Succeeded || localFlow.CapturedInside.Any(capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
                         SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner.OriginalDefinition)) &&
                     MayExposeLocalFrame())
                 { return model.GetOperation(local, cancellationToken) ?? body; }
@@ -544,8 +531,8 @@ internal static class AnonymousFunctionCreation
                 property.Property.GetMethod is not { IsReadOnly: true } || MayChange(property, depth + 1),
             IInvocationOperation invocation when ReferenceEquals(invocation.Instance, use) => !invocation.TargetMethod.IsReadOnly,
             IConversionOperation or IBinaryOperation or IUnaryOperation or IReturnOperation or IVariableInitializerOperation or
-                ISimpleAssignmentOperation or IIsPatternOperation or IIsTypeOperation or IInterpolationOperation => false,
-            IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation => false,
+                ISimpleAssignmentOperation or IIsPatternOperation or IIsTypeOperation or IInterpolationOperation or
+                IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation => false,
             _ => true
         };
     }

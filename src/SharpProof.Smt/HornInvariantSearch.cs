@@ -343,9 +343,8 @@ internal static class HornInvariantSearch
             switch (nativeKind)
             {
                 case Z3_decl_kind.Z3_OP_TRUE:
-                    return factory.Boolean(true);
                 case Z3_decl_kind.Z3_OP_FALSE:
-                    return factory.Boolean(false);
+                    return factory.Boolean(nativeKind == Z3_decl_kind.Z3_OP_TRUE);
                 case Z3_decl_kind.Z3_OP_UNINTERPRETED when expression.NumArgs == 0:
                     return _names.TryGetValue(expression.FuncDecl.Name.ToString(), out var state) ? state : null;
             }

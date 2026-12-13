@@ -501,11 +501,9 @@ internal static class Program
         var members = PublicationLease.ValidateMembers(
             ImmutableArray.Create(arguments.PublishRequestPath, arguments.PublishResultPath!, arguments.PublishCompilerManifestPath!, arguments.PublishSarifPath)
                 .Where(path => path != null)!);
-        if (members.Intersect(ImmutableArray.Create(arguments.RequestPath, arguments.ResultPath, arguments.CompilerManifestPath)
-            .Select(PublicationLease.CanonicalMember), PublicationPaths.Comparer).Any())
-        {
-            throw new ArgumentException("Stable publication members must not alias private inputs.", nameof(arguments));
-        }
+        _ = !members.Intersect(ImmutableArray.Create(arguments.RequestPath, arguments.ResultPath, arguments.CompilerManifestPath)
+            .Select(PublicationLease.CanonicalMember), PublicationPaths.Comparer).Any()
+            ? true : throw new ArgumentException("Stable publication members must not alias private inputs.", nameof(arguments));
         using var publicationDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         publicationDeadline.CancelAfter(GetPublicationTimeout(
             request.Budgets.ProjectWallTimeMilliseconds,

@@ -378,12 +378,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return ApplyRule(operation, CSharpOperationSemantics.ReferenceDowncast(_factory, _context.Type(downcast.Type), operand.Value,
                 fits), operand.Continuation);
         }
-        if (depth < 256 && operation is IConversionOperation boxing && CSharpOperationSemantics.IsScalarBoxing(boxing))
-        {
-            var operand = LowerBodyValue(boxing.Operand, block, depth + 1);
-            return operand.Classification.IsExact ? AllocateValue(operation, operand.Continuation)
-                : Approximate(operation, operand.Continuation, operand.Classification.Abstention);
-        }
         if (depth < 256 && (AllowOpaqueCalls || ShadowCallSkeleton) && operation is IConversionOperation opaqueBoxing &&
             opaqueBoxing.Parent is IArgumentOperation &&
             CSharpOperationSemantics.IsImplicitOpaqueBoxing(opaqueBoxing, _context.Compilation))
@@ -1222,19 +1216,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
             !CSharpOperationSemantics.IsValueDomain(method.ReturnType))
         { return null; }
-        var preconditions = MetadataCallee?.Invoke(method);
+        // No callee is prepared for an operator, so it has no clauses to check.
         var values = ImmutableArray.CreateBuilder<IrTerm>(2);
         foreach (var operand in (ImmutableArray<IOperation>)[operation.LeftOperand, operation.RightOperand])
         {
             var lowered = LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(operand), block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-            values.Add(preconditions == null ? lowered.Value : Pin(operand, lowered.Value, lowered.Continuation));
+            values.Add(lowered.Value);
             block = lowered.Continuation;
         }
-        // The operator checks its clauses on entry, after both operands.
-        if (preconditions != null)
-        { MetadataPreconditions!(operation, preconditions, values.ToImmutable(), block); }
         return EmitOpaqueCall(operation, method, values.ToImmutable(), block, null,
             OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All);
     }
@@ -1258,19 +1249,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         RepositoryParameterGuard.RequireInitialized(values.IsDefault, nameof(values), "Array must be initialized.");
-        if (arguments.Length + (assigned ? 1 : 0) != method.Parameters.Length || values.Length != method.Parameters.Length)
-        { return null; }
         var result = new IrTerm?[method.Parameters.Length];
-        for (var index = 0; index < arguments.Length; index++)
+        var matched = arguments.Length + (assigned ? 1 : 0) == result.Length && values.Length == result.Length;
+        for (var index = 0; matched && index < arguments.Length; index++)
         {
-            if (arguments[index].Parameter is not { Ordinal: var ordinal } || ordinal < 0 || ordinal >= result.Length ||
-                assigned && ordinal == result.Length - 1 || result[ordinal] != null)
-            { return null; }
-            result[ordinal] = values[index];
+            var ordinal = arguments[index].Parameter?.Ordinal ?? -1;
+            matched = ordinal >= 0 && ordinal < result.Length && !(assigned && ordinal == result.Length - 1) && result[ordinal] == null;
+            if (matched)
+            { result[ordinal] = values[index]; }
         }
-        if (assigned)
+        if (matched && assigned)
         { result[result.Length - 1] = values[values.Length - 1]; }
-        return result.All(static value => value != null) ? [.. result.Select(static value => value!)] : null;
+        return matched && result.All(static value => value != null) ? [.. result.Select(static value => value!)] : null;
     }
 
     // Every opaque effect call uses the same compiler-owned member signature.
@@ -1745,18 +1735,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private bool CanMaterialize(InitializedValue value, IrTypeId type, int depth)
     {
-        if (depth > 8 || _context.Type(value.Type) != type)
-        { return false; }
-        if (value.Fields is { } fields)
+        var representable = depth <= 8 && _context.Type(value.Type) == type;
+        if (representable && value.Fields is { } fields)
         {
             return CSharpOperationSemantics.IsModeledStruct(value.Type) && fields.All(pair =>
                 FieldMember(pair.Field) is { } member && _factory.GetMemberInfo(member).ReturnType is var returned &&
                 CanMaterialize(pair.Value, returned, depth + 1));
         }
-        return value.Scalar == null
+        return representable && (value.Scalar == null
             ? CSharpOperationSemantics.IsReferenceDomain(value.Type)
             : CSharpOperationSemantics.IsScalar(value.Type) &&
-                CSharpOperationSemantics.Literal(_factory, value.Type, value.Scalar).Type == type;
+                CSharpOperationSemantics.Literal(_factory, value.Type, value.Scalar).Type == type);
     }
 
     private IrTerm Materialize(IOperation operation, InitializedValue value, ref IrBlockId block, ref int count)
@@ -1771,8 +1760,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         foreach (var (field, content) in fields)
         {
             var stored = Materialize(operation, content, ref block, ref count);
-            if (!StoreInitializer(field, created, operation, stored, block, fresh: true))
-            { throw new InvalidOperationException("A checked initialized static could not be stored."); }
+            // CanMaterialize admitted only values the fields can hold.
+            RepositoryParameterGuard.ThrowIfInvalid(!StoreInitializer(field, created, operation, stored, block, fresh: true), nameof(value));
         }
         return created;
     }
@@ -2382,12 +2371,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         variable = RepositoryParameterGuard.NotNull(variable, nameof(variable));
         target = default;
-        ISymbol? symbol = variable switch
-        {
-            ILocalReferenceOperation local => local.Local,
-            IParameterReferenceOperation parameter => parameter.Parameter,
-            _ => null
-        };
+        var symbol = variable is ILocalReferenceOperation local ? (ISymbol)local.Local : (variable as IParameterReferenceOperation)?.Parameter;
         return symbol != null && (RootClosure == null || !RootClosure.Captures.Contains(symbol, SymbolEqualityComparer.Default)) &&
             TryStorage(variable, out target);
     }

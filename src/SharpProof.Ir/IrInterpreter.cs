@@ -429,14 +429,7 @@ internal sealed class IrInterpreter(IrFactory factory)
             return operand;
         }
 
-        var value = operand.Value!;
-        if (unary.Operator == IrUnaryOperator.Negate && value.Kind == IrValueKind.Integer &&
-            _factory.GetTypeInfo(value.Type).Width != 0)
-        {
-            return Value(_factory.CreateIntegerValueFromBits(value.Type,
-                unchecked(0UL - value.IntegerBits) & IrInteger.Mask(value.IntegerWidth)));
-        }
-        return unary.EvaluateOperator((this, value));
+        return unary.EvaluateOperator((this, operand.Value!));
     }
 
     internal static IrEvaluationResult EvaluateUnaryOperator(IrNotOperatorInfo operation, (IrInterpreter Interpreter, IrValue Value) state)
@@ -452,16 +445,11 @@ internal sealed class IrInterpreter(IrFactory factory)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
 
-        if (state.Value.Kind != IrValueKind.Integer)
-        {
-            return InvalidValue("Integer negation requires an integer value.");
-        }
-        if (state.Value.Integer == long.MinValue)
-        {
-            return Fault(IrExceptionKind.Overflow,
-                "Negating the minimum integer overflows.");
-        }
-        return state.Interpreter.Integer(-state.Value.Integer);
+        // Every integer type has a width, so negation wraps at it.
+        return state.Value.Kind == IrValueKind.Integer
+            ? Value(state.Interpreter._factory.CreateIntegerValueFromBits(state.Value.Type,
+                unchecked(0UL - state.Value.IntegerBits) & IrInteger.Mask(state.Value.IntegerWidth)))
+            : InvalidValue("Integer negation requires an integer value.");
     }
 
     private IrEvaluationResult EvaluateBinary(IrBinaryTerm binary, EvaluationState state)
@@ -542,29 +530,13 @@ internal sealed class IrInterpreter(IrFactory factory)
                 : "Integer arithmetic requires integer values.");
         }
 
-        if (_factory.GetTypeInfo(left.Type).Width != 0)
+        // Bit-vector division is total; its faults are separate guarded terms.
+        var typed = IrBitVectorOperations.Evaluate(@operator, left.IntegerData, right.IntegerData);
+        return typed.Kind switch
         {
-            var typed = IrBitVectorOperations.Evaluate(@operator, left.IntegerData, right.IntegerData);
-            return typed.Kind switch
-            {
-                IrScalarResultKind.Integer => Value(_factory.CreateIntegerValueFromBits(left.Type, typed.Bits)),
-                IrScalarResultKind.Boolean => Boolean(typed.Bits != 0),
-                IrScalarResultKind.DivideByZero => Fault(IrExceptionKind.DivideByZero, "Integer division or remainder by zero."),
-                IrScalarResultKind.Overflow => Fault(IrExceptionKind.Overflow, "Signed integer division or remainder overflowed."),
-                _ => Unsupported(IrUnsupportedReason.UnsupportedOperation, "Unsupported integer operator: " + @operator + ".")
-            };
-        }
-        var result = IrScalarOperations.Evaluate(@operator, left.Integer, right.Integer);
-        return result.Kind switch
-        {
-            IrScalarResultKind.Integer => Integer(result.Value),
-            IrScalarResultKind.Boolean => Boolean(result.Value != 0),
-            IrScalarResultKind.DivideByZero => Fault(IrExceptionKind.DivideByZero,
-                "Integer division or remainder by zero."),
-            IrScalarResultKind.Overflow => Fault(IrExceptionKind.Overflow,
-                "Checked integer arithmetic overflowed."),
-            _ => Unsupported(IrUnsupportedReason.UnsupportedOperation,
-                "Unsupported integer operator: " + @operator + ".")
+            IrScalarResultKind.Integer => Value(_factory.CreateIntegerValueFromBits(left.Type, typed.Bits)),
+            IrScalarResultKind.Boolean => Boolean(typed.Bits != 0),
+            _ => Unsupported(IrUnsupportedReason.UnsupportedOperation, "Unsupported integer operator: " + @operator + ".")
         };
     }
 
@@ -719,26 +691,20 @@ internal sealed class IrInterpreter(IrFactory factory)
         }
         if (target.Kind == IrTypeKind.Integer)
         {
-            if (target.Width != 0)
+            ulong? bits = (target.Width, target.Signed, operand.Value.Reference) switch
             {
-                ulong? bits = (target.Width, target.Signed, operand.Value.Reference) switch
-                {
-                    (8, true, sbyte integer) => unchecked((ulong)integer) & 0xff,
-                    (8, false, byte integer) => integer,
-                    (16, true, short integer) => unchecked((ulong)integer) & 0xffff,
-                    (16, false, ushort integer) => integer,
-                    (32, true, int integer) => unchecked((ulong)integer) & 0xffffffff,
-                    (32, false, uint integer) => integer,
-                    (64, true, long integer) => unchecked((ulong)integer),
-                    (64, false, ulong integer) => integer,
-                    _ => null
-                };
-                return bits.HasValue
-                    ? Value(_factory.CreateIntegerValueFromBits(targetType, bits.Value))
-                    : DefaultValue(targetType);
-            }
-            return operand.Value.Reference is long value
-                ? Integer(value)
+                (8, true, sbyte integer) => unchecked((ulong)integer) & 0xff,
+                (8, false, byte integer) => integer,
+                (16, true, short integer) => unchecked((ulong)integer) & 0xffff,
+                (16, false, ushort integer) => integer,
+                (32, true, int integer) => unchecked((ulong)integer) & 0xffffffff,
+                (32, false, uint integer) => integer,
+                (64, true, long integer) => unchecked((ulong)integer),
+                (64, false, ulong integer) => integer,
+                _ => null
+            };
+            return bits.HasValue
+                ? Value(_factory.CreateIntegerValueFromBits(targetType, bits.Value))
                 : DefaultValue(targetType);
         }
         if (target.Kind == IrTypeKind.Boolean)

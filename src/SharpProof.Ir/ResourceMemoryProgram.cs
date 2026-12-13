@@ -201,8 +201,7 @@ internal static class ResourceMemoryProgram
                         8 => ResourceStorageKind.Byte,
                         16 => ResourceStorageKind.Word16,
                         32 => ResourceStorageKind.Word32,
-                        64 => ResourceStorageKind.Word64,
-                        _ => ResourceStorageKind.Unspecified
+                        _ => type.Width == 64 ? ResourceStorageKind.Word64 : ResourceStorageKind.Unspecified
                     } : ResourceStorageKind.Unspecified;
                     if (storage == ResourceStorageKind.Unspecified || length.Integer.NumericValue > int.MaxValue)
                     { return Unknown("MemoryAllocationUnsupported"); }

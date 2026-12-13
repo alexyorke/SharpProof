@@ -163,14 +163,10 @@ internal static class RuntimeGuardReader
         IMethodSymbol method,
         CancellationToken cancellationToken)
     {
-        if (method.DeclaringSyntaxReferences.IsDefaultOrEmpty)
-        {
-            return null;
-        }
-
         // A method body, or the block of a lambda handler. An expression-bodied
-        // lambda has no leading statements to read.
-        var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+        // lambda has no leading statements to read, and a method without source none either.
+        var syntax = method.DeclaringSyntaxReferences.IsDefaultOrEmpty
+            ? null : method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
         var body = syntax switch
         {
             MethodDeclarationSyntax { Body: { } methodBody } => methodBody,
@@ -178,7 +174,7 @@ internal static class RuntimeGuardReader
             _ => null
         };
         if (body is null ||
-            !AnalyzedTrees.TryGetSemanticModel(compilation, syntax.SyntaxTree, out var model) ||
+            !AnalyzedTrees.TryGetSemanticModel(compilation, syntax!.SyntaxTree, out var model) ||
             model is null)
         {
             return null;
@@ -281,25 +277,14 @@ internal static class RuntimeGuardReader
 
     private static bool TypeFits(ISymbol subject, RejectionAtom atom)
     {
-        var type = SubjectType(subject);
-        if (type is null)
-        {
-            return false;
-        }
-
-        return atom.Kind is RejectionKind.Null or RejectionKind.NotNull
+        return SubjectType(subject) is { } type && (atom.Kind is RejectionKind.Null or RejectionKind.NotNull
             ? type.IsReferenceType
-            : IntegralDomain.TryGet(type, out _, out _);
+            : IntegralDomain.TryGet(type, out _, out _));
     }
 
     private static ITypeSymbol? SubjectType(ISymbol subject)
     {
-        return subject switch
-        {
-            IParameterSymbol parameter => parameter.Type,
-            IPropertySymbol property => property.Type,
-            _ => null
-        };
+        return subject is IParameterSymbol parameter ? parameter.Type : (subject as IPropertySymbol)?.Type;
     }
 
     // The subject an operation reads: a tracked parameter, or a property of the request
@@ -354,14 +339,8 @@ internal static class RuntimeGuardReader
         out ISymbol? subject,
         out RejectionAtom atom)
     {
-        subject = null;
         atom = default;
-        if (invocation.Arguments.IsDefaultOrEmpty)
-        {
-            return false;
-        }
-
-        subject = SubjectOf(invocation.Arguments[0].Value, context);
+        subject = invocation.Arguments.IsDefaultOrEmpty ? null : SubjectOf(invocation.Arguments[0].Value, context);
         if (subject is null)
         {
             return false;
@@ -465,12 +444,9 @@ internal static class RuntimeGuardReader
 
         if (IsNullLiteral(other))
         {
-            atom = comparison.OperatorKind switch
-            {
-                BinaryOperatorKind.Equals => new(RejectionKind.Null, 0),
-                BinaryOperatorKind.NotEquals => new(RejectionKind.NotNull, 0),
-                _ => default
-            };
+            atom = comparison.OperatorKind == BinaryOperatorKind.Equals ? new(RejectionKind.Null, 0)
+                : comparison.OperatorKind == BinaryOperatorKind.NotEquals ? new(RejectionKind.NotNull, 0)
+                : default;
             return atom.Kind is RejectionKind.Null or RejectionKind.NotNull;
         }
 
@@ -623,23 +599,14 @@ internal static class RuntimeGuardReader
         }
     }
 
-    // Implicit conversions and parentheses do not change the value compared.
+    // Implicit conversions do not change the value compared. C# leaves no operation for parentheses.
     private static IOperation Strip(IOperation operation)
     {
-        while (true)
+        while (operation is IConversionOperation { IsImplicit: true } conversion)
         {
-            if (operation is IConversionOperation { IsImplicit: true } conversion)
-            {
-                operation = conversion.Operand;
-            }
-            else if (operation is IParenthesizedOperation parenthesized)
-            {
-                operation = parenthesized.Operand;
-            }
-            else
-            {
-                return operation;
-            }
+            operation = conversion.Operand;
         }
+
+        return operation;
     }
 }

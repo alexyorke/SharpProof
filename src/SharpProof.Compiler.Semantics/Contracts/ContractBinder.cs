@@ -273,26 +273,20 @@ internal sealed class ContractBinder
         var failure = intrinsicsAlreadyValidated
             ? ContractBindingFailure.None
             : ValidateIntrinsics(inventory.Callable, body, requiresOnly);
+        var selected = inventory.Clauses.Where(occurrence => occurrence is { IsValid: true } &&
+            (!requiresOnly || occurrence.Kind == BoundContractKind.Requires)).ToImmutableArray();
+        // The intrinsic these resolved as takes one Boolean, so any other shape is not that intrinsic.
+        failure = failure != ContractBindingFailure.None || selected.All(static occurrence =>
+                occurrence.Invocation.Arguments.Length == 1 &&
+                occurrence.Invocation.Arguments[0].Value.Type?.SpecialType == SpecialType.System_Boolean)
+            ? failure : ContractBindingFailure.InvalidIntrinsicSignature;
         if (failure != ContractBindingFailure.None)
         {
             return failure;
         }
-        foreach (var occurrence in inventory.Clauses)
+        foreach (var occurrence in selected)
         {
-            if (occurrence is null || !occurrence.IsValid || (requiresOnly && occurrence.Kind != BoundContractKind.Requires))
-            {
-                continue;
-            }
-            var invocation = occurrence.Invocation;
-            if (invocation.Arguments.Length != 1)
-            {
-                return ContractBindingFailure.InvalidIntrinsicSignature;
-            }
-            var condition = invocation.Arguments[0].Value;
-            if (condition.Type?.SpecialType != SpecialType.System_Boolean)
-            {
-                return ContractBindingFailure.NonBooleanCondition;
-            }
+            var condition = occurrence.Invocation.Arguments[0].Value;
             clauses.Add(new BoundContractClause(
                 occurrence.Kind,
                 usesCompanion ? BoundContractEvidence.Companion : BoundContractEvidence.CompilerBoundInvocation,

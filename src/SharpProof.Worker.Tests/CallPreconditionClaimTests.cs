@@ -145,6 +145,22 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
+    public async Task CallInALoopUnderBodyAssumptionsReportsThem()
+    {
+        var response = await Verify(Subject("""
+            public static int Caller(int n, int step) {
+                Contract.Assume(step > 0); Contract.Assume(step < 10);
+                var total = 0;
+                for (var i = 0; i < n; i++) { if (i < 100) { total = F(i + step); } }
+                return total;
+            }
+            """));
+        var (_, result) = SingleCallClaim(response, "Subject.Caller");
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        Assert.That(result.Assumptions.Count(static assumption => assumption.Used), Is.EqualTo(2));
+    }
+
+    [Test]
     public async Task ViolationInALoopIsRefuted()
     {
         var response = await Verify(Subject("""

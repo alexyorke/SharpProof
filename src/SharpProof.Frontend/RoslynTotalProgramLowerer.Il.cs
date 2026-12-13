@@ -358,10 +358,8 @@ internal sealed partial class RoslynTotalProgramLowerer
     private void RecordMetadataCallPreconditions(IOperation call, TotalLoweringContext frame, ImmutableArray<IrTerm> arguments,
         IrBlockId block)
     {
-        RepositoryParameterGuard.ThrowIfInvalid(arguments.IsDefault, nameof(arguments));
+        RepositoryParameterGuard.ThrowIfInvalid(arguments.IsDefault || arguments.Length != frame.Parameters.Length, nameof(arguments));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (arguments.Length != frame.Parameters.Length)
-        { throw new RegionIncompleteException(); }
         var factory = _context.Factory;
         var site = _context.Site(call);
         var callSpan = factory.GetOperationInfo(site).SourceSpan;
@@ -387,9 +385,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         foreach (var clause in frame.SourceCallPreconditions)
         {
             SpendRegion();
-            if (!_calls!.Spend() ||
-                !IrCallPreconditionMarker.TryCreateName(identity, ordinal, callSpan, factory.GetOperationInfo(clause.ClauseSite).SourceSpan, out var name))
-            { throw new RegionIncompleteException(); }
+            var name = _calls!.Spend() &&
+                IrCallPreconditionMarker.TryCreateName(identity, ordinal, callSpan, factory.GetOperationInfo(clause.ClauseSite).SourceSpan, out var created)
+                ? created : throw new RegionIncompleteException();
             Record(name, new(identity, ordinal, clause.ClauseSite, IrSubstitution.Substitute(factory, clause.Value, replacements),
                 IrSubstitution.Substitute(factory, clause.Safe, replacements), ancestry: ancestry, callerDeclared: true));
             ordinal++;
@@ -397,8 +395,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         foreach (var clause in frame.MetadataCallPreconditions)
         {
             SpendRegion();
-            if (!_calls!.Spend() || !IrCallPreconditionMarker.TryCreateMetadataName(identity, ordinal, callSpan, clause.EvidenceDigest, out var name))
-            { throw new RegionIncompleteException(); }
+            var name = _calls!.Spend() && IrCallPreconditionMarker.TryCreateMetadataName(identity, ordinal, callSpan, clause.EvidenceDigest, out var created)
+                ? created : throw new RegionIncompleteException();
             Record(name, new(identity, ordinal, clause.ClauseSite, IrSubstitution.Substitute(factory, clause.Value, replacements),
                 IrSubstitution.Substitute(factory, clause.Safe, replacements), clause, ancestry));
             ordinal++;
@@ -406,8 +404,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         foreach (var clause in frame.ExportedCallPreconditions)
         {
             SpendRegion();
-            if (!_calls!.Spend() || !IrCallPreconditionMarker.TryCreateMetadataName(identity, ordinal, callSpan, clause.EvidenceDigest, out var name))
-            { throw new RegionIncompleteException(); }
+            var name = _calls!.Spend() && IrCallPreconditionMarker.TryCreateMetadataName(identity, ordinal, callSpan, clause.EvidenceDigest, out var created)
+                ? created : throw new RegionIncompleteException();
             Record(name, new(identity, ordinal, clause.ClauseSite, IrSubstitution.Substitute(factory, clause.Value, replacements),
                 IrSubstitution.Substitute(factory, clause.Safe, replacements), ancestry: ancestry, exportedClause: clause));
             ordinal++;

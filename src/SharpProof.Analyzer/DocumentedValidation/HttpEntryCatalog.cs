@@ -360,17 +360,10 @@ internal static class HttpEntryCatalog
             (info.CandidateReason == CandidateReason.OverloadResolutionFailure && info.CandidateSymbols.Length == 1
                 ? info.CandidateSymbols[0]
                 : null);
-        if (symbol is not IMethodSymbol method)
-        {
-            return null;
-        }
-
-        return method.MethodKind switch
-        {
-            MethodKind.Ordinary => method,
-            MethodKind.AnonymousFunction when expression is AnonymousFunctionExpressionSyntax => method,
-            _ => null
-        };
+        return symbol is IMethodSymbol method && (method.MethodKind == MethodKind.Ordinary ||
+                method.MethodKind == MethodKind.AnonymousFunction && expression is AnonymousFunctionExpressionSyntax)
+            ? method
+            : null;
     }
 
     // The route prefix a route builder carries from the MapGroup calls that made it.
@@ -462,11 +455,8 @@ internal static class HttpEntryCatalog
 
     private static ImmutableArray<HttpEntryRoute> ControllerRoutes(IMethodSymbol method)
     {
-        var type = method.ContainingType;
-        if (type is null)
-        {
-            return ImmutableArray<HttpEntryRoute>.Empty;
-        }
+        // Every method is declared in a type.
+        var type = method.ContainingType!;
 
         // ASP.NET Web API 2 names the class template RoutePrefix; ASP.NET Core uses Route.
         var controllerRoute = AttributeTemplate(type, "RouteAttribute") ??
@@ -597,15 +587,9 @@ internal static class HttpEntryCatalog
 
     private static string? NamedString(AttributeData attribute, string name)
     {
-        foreach (var argument in attribute.NamedArguments)
-        {
-            if (argument.Key == name && argument.Value.Value is string text)
-            {
-                return text;
-            }
-        }
-
-        return null;
+        return attribute.NamedArguments.Where(argument => argument.Key == name)
+            .Select(static argument => argument.Value.Value as string)
+            .FirstOrDefault(static text => text is not null);
     }
 
     // A parameter a handler binds from the request body: a class that is not a framework type, or a
@@ -688,19 +672,15 @@ internal static class HttpEntryCatalog
     {
         var configure = declaration.Members.OfType<MethodDeclarationSyntax>()
             .FirstOrDefault(static method => method.Identifier.ValueText == "Configure" && method.ParameterList.Parameters.Count == 0);
-        if (configure is null)
-        {
-            return ImmutableArray<HttpEntryRoute>.Empty;
-        }
-
-        var prefix = EndpointPrefix(model, configure, globalPrefix, cancellationToken);
+        // Without a Configure method there is no route to read, which the default prefix records as unknown.
+        var prefix = configure is null ? default : EndpointPrefix(model, configure, globalPrefix, cancellationToken);
         if (!prefix.Known)
         {
             // A prefix the configuration does not state as a constant cannot place these routes.
             return ImmutableArray<HttpEntryRoute>.Empty;
         }
 
-        var version = versioning.Known ? EndpointVersion(model, configure, versioning.DefaultVersion, cancellationToken) : null;
+        var version = versioning.Known ? EndpointVersion(model, configure!, versioning.DefaultVersion, cancellationToken) : null;
         if (version is not { } endpointVersion)
         {
             // A version the configuration does not state as a constant leaves these routes unread.
@@ -710,7 +690,7 @@ internal static class HttpEntryCatalog
         var routes = ImmutableArray.CreateBuilder<HttpEntryRoute>();
         var verbs = ImmutableArray.CreateBuilder<string>();
         var patterns = ImmutableArray.CreateBuilder<string>();
-        foreach (var invocation in configure.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        foreach (var invocation in configure!.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
             if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol method ||
                 !IsFastEndpointsMethod(method))

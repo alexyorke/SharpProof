@@ -85,14 +85,11 @@ internal static partial class CSharpOperationSemantics
         if (!method.DeclaringSyntaxReferences.IsEmpty)
         { return false; }
         var identity = method.ContainingAssembly.Identity;
-        return identity.Name switch
+        return new (string Name, byte[] Token)[]
         {
-            "System.Private.CoreLib" => identity.PublicKeyToken.SequenceEqual(CoreLibToken),
-            "mscorlib" or "System" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
-            "System.Runtime" or "System.Collections" => identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
-            "netstandard" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),
-            _ => false
-        };
+            ("System.Private.CoreLib", CoreLibToken), ("mscorlib", EcmaToken), ("System", EcmaToken),
+            ("System.Runtime", MicrosoftToken), ("System.Collections", MicrosoftToken), ("netstandard", NetStandardToken)
+        }.Any(known => identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token));
     }
 
     // Public key tokens 7cec85d7bea7798e, b77a5c561934e089, b03f5f7f11d50a3a

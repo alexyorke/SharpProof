@@ -212,17 +212,17 @@ internal sealed partial class ClaimManifestBuilder(
         var calls = ImmutableArray.CreateBuilder<PotentialRequiresCallSite>();
         foreach (var operation in body.Descendants().OrderBy(static operation => operation.Syntax.SpanStart))
         {
-            var (target, instance, arguments) = operation switch
+            var (target, arguments) = operation switch
             {
-                IInvocationOperation invocation => (invocation.TargetMethod, invocation.Instance, invocation.Arguments),
-                IObjectCreationOperation { Constructor: { } constructor } creation => (constructor, null, creation.Arguments),
-                _ => ((IMethodSymbol?)null, (IOperation?)null, ImmutableArray<IArgumentOperation>.Empty)
+                IInvocationOperation invocation => (invocation.TargetMethod, invocation.Arguments),
+                IObjectCreationOperation { Constructor: { } constructor } creation => (constructor, creation.Arguments),
+                _ => ((IMethodSymbol?)null, ImmutableArray<IArgumentOperation>.Empty)
             };
             if (target != null && hasPreconditions(target))
             {
-                calls.Add(new(owner, operation, operation.Syntax, PotentialRequiresCallOrigin.Operation, 0, target,
-                    target.ReducedFrom ?? target, instance, arguments, ImmutableDictionary<int, IOperation>.Empty,
-                    ImmutableDictionary<int, long>.Empty, true));
+                calls.Add(new(owner, operation, operation.Syntax, PotentialRequiresCallOrigin.Operation, target,
+                    target.ReducedFrom ?? target, arguments, ImmutableDictionary<int, IOperation>.Empty,
+                    ImmutableDictionary<int, long>.Empty));
             }
         }
         return calls.ToImmutable();

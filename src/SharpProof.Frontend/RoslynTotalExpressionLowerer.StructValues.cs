@@ -164,13 +164,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private bool CanReplaceStructField(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        var slots = true;
         foreach (var member in type.GetMembers())
         {
             Spend?.Invoke();
-            if (member is IFieldSymbol { IsStatic: false, IsConst: false } field && FieldMember(field) == null)
-            { return false; }
+            slots &= member is not IFieldSymbol { IsStatic: false, IsConst: false } field || FieldMember(field) != null;
         }
-        return true;
+        return slots;
     }
 
     // A field of the struct value `owner`. It is a pure read of the
@@ -225,8 +225,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 _builder!.Assign(block, _context.Site(operation), copied, StructField(operation, type, field, current, block));
                 stored = _factory.Variable(copied);
             }
-            if (!StoreInitializer(field, created, operation, stored, block, fresh: true))
-            { throw new InvalidOperationException("A modeled struct field could not be copied."); }
+            // Every modeled slot of a struct can be copied into a fresh value.
+            RepositoryParameterGuard.ThrowIfInvalid(!StoreInitializer(field, created, operation, stored, block, fresh: true), nameof(changed));
         }
         var assigned = _builder.Assign(block, _context.Site(operation), storage, _context.BridgeValue(created, _factory.GetVariableInfo(storage).Type));
         _builder.Write(block, assigned.Operation, IrWriteRegion.Local);
