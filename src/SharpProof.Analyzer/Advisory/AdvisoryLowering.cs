@@ -55,11 +55,14 @@ internal static class AdvisoryLowering
         var documents = DocumentMaps.GetValue(compilation, static value => new Documents(value));
         if (!documents.Paths.ContainsKey(declaration.SyntaxTree))
         { return (null, "SourceOwnership"); }
-        if (!TotalSourceCallSession.IsBodyDeclaration(declaration))
+        // An anonymous function carries only effect claims, which this pass
+        // checks; the worker does not verify it.
+        if (!TotalSourceCallSession.IsBodyDeclaration(declaration) && declaration is not AnonymousFunctionExpressionSyntax)
         { return (null, "UnsupportedCallable"); }
         var paths = documents.Paths;
         var context = new TotalLoweringContext(new IrFactory(), method,
-            tree => paths.TryGetValue(tree, out var path) ? path : throw new InvalidOperationException("The syntax tree is not part of the compilation."));
+            tree => paths.TryGetValue(tree, out var path) ? path : throw new InvalidOperationException("The syntax tree is not part of the compilation."))
+        { AdmitsAnonymousFunction = declaration is AnonymousFunctionExpressionSyntax };
         FrontendProgramLoweringResult? lowering;
         ImmutableArray<BoundTotalContractClause> clauses = [];
         if (TotalBodyLowering.AutoAccessor(declaration) is { } autoAccessor)
@@ -71,6 +74,10 @@ internal static class AdvisoryLowering
             if (!binding.IsSuccess)
             { return (null, "ContractBinding:" + binding.Failure); }
             clauses = binding.Clauses;
+            // Nothing checks a delegate invocation against a precondition, so
+            // an anonymous function's clauses are not assumed.
+            if (declaration is AnonymousFunctionExpressionSyntax && !clauses.IsEmpty)
+            { return (null, "UnsupportedCallable"); }
             var graph = TotalSourceCallSession.CreateGraph(declaration, method,
                 Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree), cancellationToken);
             lowering = graph == null ? null : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: stopAtFirstAbstention);

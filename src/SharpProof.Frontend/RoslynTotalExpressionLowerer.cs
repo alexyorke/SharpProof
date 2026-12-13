@@ -25,6 +25,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? SourceCall { get; init; }
     // Whether a type's initializer can run with no effect a body can observe.
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
+    // Whether a feature admitted since the audit's first gaps (a handler's
+    // exception variable, a primary constructor's parameter, a lock statement
+    // found through the reference assemblies) binds in the body being lowered.
+    internal Func<CalleeExtension, bool>? ExtensionAdmitted { get; init; }
+
+    private bool AdmitExtension(CalleeExtension extension)
+    {
+        return ExtensionAdmitted?.Invoke(extension) != false;
+    }
 
     // A user-defined operator declared in source, called with its operands.
     internal Func<IOperation, IMethodSymbol, ImmutableArray<IOperation>, IrBlockId, int, TotalBodyValue?>? SourceOperator { get; init; }
@@ -239,7 +248,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IConversionOperation
             { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } collectionConversion &&
             !collectionConversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(collectionConversion.Type, converted.Type) &&
-            CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted))
+            (CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted) ||
+                CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(converted)))
         { return LowerBodyValue(converted, block, depth + 1); }
         if (depth < 256 && operation is ICollectionExpressionOperation collection &&
             CSharpOperationSemantics.IsSupportedConstantArrayCollection(collection))
@@ -253,9 +263,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && operation is IArrayCreationOperation arrayCreation && CSharpOperationSemantics.IsSupportedArrayCreation(arrayCreation))
         { return LowerArrayCreation(operation, arrayCreation, block, depth); }
-        if (depth < 256 && operation is IArrayCreationOperation localArrayCreation &&
-            CSharpOperationSemantics.IsSupportedLocalArrayInitializer(localArrayCreation, _context.Target))
-        { return LowerLocalArrayInitializer(operation, localArrayCreation, block, depth); }
+        if (depth < 256 && operation is IArrayCreationOperation elementwiseCreation &&
+            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(elementwiseCreation))
+        {
+            // The dimension is a constant equal to the element count. Lowering
+            // it keeps the expression depth limit on what it was written as.
+            var dimension = LowerBodyValue(elementwiseCreation.DimensionSizes[0], block, depth + 1);
+            return dimension.Classification.IsExact
+                ? LowerElementwiseArray(operation, elementwiseCreation.Initializer!.ElementValues, dimension.Continuation, depth)
+                : Approximate(operation, dimension.Continuation, dimension.Classification.Abstention);
+        }
+        if (depth < 256 && operation is ICollectionExpressionOperation elementwiseCollection &&
+            CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(elementwiseCollection))
+        { return LowerElementwiseArray(operation, elementwiseCollection.Elements, block, depth); }
         if (depth < 256 && CSharpOperationSemantics.IsStringConcatenation(operation))
         { return LowerStringConcatenation(operation, block, depth); }
         if (depth < 256 && operation is IInterpolatedStringOperation interpolated)
@@ -378,7 +398,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return new(_factory.Variable(loaded), block, FrontendSubsetClassification.Exact);
         }
         if (depth < 256 && operation is IInvocationOperation synchronization &&
-            CSharpOperationSemantics.IsMonitorAttempt(synchronization))
+            CSharpOperationSemantics.IsMonitorAttempt(synchronization, () => AdmitExtension(CalleeExtension.Lock)))
         {
             var receiver = LowerBodyValue(synchronization.Arguments[0].Value, block, depth + 1);
             if (receiver.Classification.IsExact)
@@ -636,6 +656,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !CSharpOperationSemantics.IsUnmodeledDelegateEquality(userOperator) &&
             MetadataOperatorCall(userOperator, operatorMethod, block, depth) is { } operatorCall)
         { return operatorCall; }
+        if (depth < 256 && operation is IParameterReferenceOperation primaryRead &&
+            CapturedPrimaryParameter(primaryRead, block) is { } primaryValue)
+        { return primaryValue; }
         var rejected = Reject(operation, depth);
         if (rejected != FrontendAbstention.None)
         {
@@ -721,6 +744,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     var right = LowerBodyValue(operands.Right, left.Continuation, depth + 1);
                     return ApplyBody(operation, [left, right]);
                 }
+            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class } caught when AdmitExtension(CalleeExtension.CaughtException):
+                return CaughtException(caught, block);
             default:
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
         }

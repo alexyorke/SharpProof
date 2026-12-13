@@ -120,6 +120,35 @@ public sealed class StructReceiverAliasingTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    // A call through a type parameter that the frame specializes to a struct runs the struct's own
+    // override of an object member on the place that holds it: the override may store into it, so the
+    // claim is not proven. A readonly override or a member the struct does not override cannot, so a
+    // claim that holds is never refuted.
+    private const string Overrides = "public struct Mutating { public int N; public override int GetHashCode() { N = 5; return 0; } } " +
+        "public struct Reading { public int N; public override readonly int GetHashCode() => 0; } " +
+        "static void Hash<T>(ref T t) where T : struct { _ = t.GetHashCode(); } " +
+        "static void Kind<T>(ref T t) where T : struct { _ = t.GetType(); } ";
+
+    [Test]
+    public async Task AnOverrideThroughATypeParameterMayStoreIntoTheStruct()
+    {
+        var member = Overrides + "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var s = new Mutating(); Hash(ref s); return s.N; }";
+        Assert.That(Execute(member), Is.EqualTo(5));
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("Hash")]
+    [TestCase("Kind")]
+    public async Task AReadOnlyOverrideOrAnInheritedMemberIsNotRefuted(string call)
+    {
+        System.ArgumentNullException.ThrowIfNull(call);
+        var member = Overrides + "public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var s = new Reading(); " + call + "(ref s); return s.N; }";
+        Assert.That(Execute(member), Is.EqualTo(0));
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
     // Arguments that only read leave the receiver as it was read.
     [TestCase("int x", "x + p.Right")]
     [TestCase("bool b, int x", "b ? x : -x")]

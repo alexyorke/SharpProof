@@ -255,6 +255,32 @@ internal sealed class ClosedContractAttributeBindingAdditionalDomainTests
             """);
     }
 
+    // An attribute read from another assembly has no source text, so the display is built from what
+    // the validation knows: the range's bounds, or the attribute's name, followed by the value.
+    [Test]
+    public void MetadataAttributeDisplayIsBuiltFromTheValidationAndBoundedByTheDisplayLimit()
+    {
+        var (consumer, method) = CreateMetadataConsumer();
+        var api = ContractApiSymbols.TryCreate(consumer)!;
+        var parameter = method.Parameters.Single(static candidate => candidate.Name == "count");
+        string Display(string attributeName, string valueName)
+        {
+            var attribute = parameter.GetAttributes().Single(candidate => candidate.AttributeClass!.Name == attributeName);
+            var validation = ClosedContractAttributeValidator.Validate(attribute, parameter.Type, parameter.RefKind, api.Selections, includeUnsigned64: true);
+            return ClosedContractAttributeBinding.FormatDiagnosticText(attribute, validation, valueName);
+        }
+        var limit = ClosedContractAttributeBinding.MaximumDiagnosticConditionLength;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Display("InRangeAttribute", "count"), Is.EqualTo("[InRange(1, 3)] count"));
+            Assert.That(Display("PositiveAttribute", "count"), Is.EqualTo("[Positive] count"));
+            // The text, a separator and the name fit exactly at the limit and not one character past it.
+            Assert.That(Display("PositiveAttribute", new string('n', limit - "[Positive]".Length - 1)), Has.Length.EqualTo(limit));
+            Assert.That(Display("PositiveAttribute", new string('n', limit - "[Positive]".Length)), Is.EqualTo("[condition exceeds the display limit]"));
+            Assert.That(Display("InRangeAttribute", new string('n', limit)), Is.EqualTo("[condition exceeds the display limit]"));
+        }
+    }
+
     private static (CSharpCompilation Consumer, IMethodSymbol Method) CreateMetadataConsumer()
     {
         var library = TestCompilation.Create("ClosedAttributeMetadataLibrary", """

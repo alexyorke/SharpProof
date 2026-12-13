@@ -156,7 +156,7 @@ internal sealed class ExceptionResourceLockReplayTests
         }
         Assert.That(PassiveCallableVcPlan.ObserveResourceLockModule(Guid.Empty, Observe), Is.Null);
         Assert.That(invoked, Is.False);
-        Assert.That(PassiveCallableVcPlan.ObserveResourceLockModule(new Guid("067dffbc-1eee-41f1-8a2a-41abef72f2bb"), Observe), Is.SameAs(synchronization));
+        Assert.That(PassiveCallableVcPlan.ObserveResourceLockModule(new Guid("dfa0074b-07cb-47a4-91f7-a52720081e9c"), Observe), Is.SameAs(synchronization));
         Assert.That(invoked, Is.True);
     }
 

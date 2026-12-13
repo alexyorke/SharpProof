@@ -150,6 +150,44 @@ public sealed class DocumentedValidationFluentTests
     }
 
     [Test]
+    public async Task AnExpressionBodiedConstructorLeavesTheValidatorUnread()
+    {
+        const string arrow = """
+            public sealed class ArrowValidator : Validator<CreateItemRequest>
+            {
+                public ArrowValidator() => RuleFor(x => x.Quantity).InclusiveBetween(1, 40);
+            }
+            """;
+        var diagnostics = await Analyze(arrow, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task ACallThatIsNotNamedRuleForLeavesTheValidatorUnread()
+    {
+        const string generic = """
+            public sealed class NoteValidator : Validator<CreateItemRequest>
+            {
+                public NoteValidator() { Note<int>(); RuleFor(x => x.Quantity).InclusiveBetween(1, 40); }
+                private void Note<T>() { }
+            }
+            """;
+        var diagnostics = await Analyze(generic, OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task AnEqualRuleAdmitsOnlyItsValue()
+    {
+        var diagnostics = await Analyze(
+            Validator("RuleFor(x => x.Page).Equal(5);"),
+            OpenApi("\"page\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":10}"));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0],
+            "OpenAPI declares 1 through 10 for 'Page' in the request body of POST /items, but the HTTP entry admits 5 through 5");
+    }
+
+    [Test]
     public async Task TwoValidatorsForOneRequestAreNotCompared()
     {
         const string second = """

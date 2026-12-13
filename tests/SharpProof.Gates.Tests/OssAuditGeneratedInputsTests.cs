@@ -44,6 +44,8 @@ public sealed class OssAuditGeneratedInputsTests
               </ItemGroup>
             </Project>
             """, cancellationToken);
+        var editorConfig = Path.Combine(projectDirectory, ".editorconfig");
+        await File.WriteAllTextAsync(editorConfig, "root = true\n[*.cs]\nindent_size = 4\n", cancellationToken);
         await File.WriteAllTextAsync(source, """
             using System.Text.RegularExpressions;
             public static partial class Sample
@@ -71,7 +73,10 @@ public sealed class OssAuditGeneratedInputsTests
             Assert.That(result.ExitCode, Is.Zero, result.Output + result.Error);
             var dumps = Directory.GetFiles(dumpDirectory, "*.txt");
             Assert.That(dumps, Has.Length.EqualTo(1));
-            var compile = OssAudit.ReadDump(dumps[0]).Compile;
+            var dump = OssAudit.ReadDump(dumps[0]);
+            Assert.That(dump.AnalyzerConfigs, Does.Contain(editorConfig));
+            Assert.That(File.Exists(Path.GetFullPath(Path.Combine(dumpDirectory, "..", "compile-inputs") + editorConfig)), Is.True);
+            var compile = dump.Compile;
             var generated = compile.Where(path => path.StartsWith(generatedDirectory + Path.DirectorySeparatorChar, StringComparison.Ordinal)).ToArray();
             using (Assert.EnterMultipleScope())
             {

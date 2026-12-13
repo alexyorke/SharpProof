@@ -52,6 +52,22 @@ public sealed class RuntimeTypeLoweringTests
         { AssertAgrees(members + Types, [input]); }
     }
 
+    // The tested object is one whose own lowering is not exact: the test, the pattern and the
+    // try-cast keep the operand's abstention instead of lowering around it, and so does an
+    // Equals whose argument is such an object.
+    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is string ? 1 : 0; }")]
+    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is not string ? 1 : 0; }")]
+    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is string s ? s.Length : 0; }")]
+    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) as string == null ? 1 : 0; }")]
+    [TestCase("int Target(int x) { return x.Equals((object)(int)(decimal)x) ? 1 : 0; }")]
+    public void ANonExactOperandKeepsItsAbstention(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members + Types);
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.False);
+        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.ConversionMayChangeValue));
+    }
+
     // An object the program did not allocate has no known runtime type: the
     // test lowers exactly, but replay can only approximate it.
     [Test]

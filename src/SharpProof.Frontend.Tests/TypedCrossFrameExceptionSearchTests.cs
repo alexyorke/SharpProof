@@ -57,7 +57,7 @@ public sealed class TypedCrossFrameExceptionSearchTests
         Assert.That(individual.LowerSourceCalls().IsExact, Is.True);
         using var nested = TypedProgramSubject.Create(root + "static int A(int value) { " + steps + "return B(value); } static int B(int value) { " + steps + "return value; }");
         Assert.That(nested.Invoke([0]), Is.EqualTo(1000));
-        Assert.That(nested.LowerSourceCalls().IsExact, Is.False);
+        Assert.That(nested.LowerSourceCallsOnce().IsExact, Is.False);
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();
         Assert.Throws<OperationCanceledException>((Action)(() => individual.LowerSourceCalls(canceled.Token)));

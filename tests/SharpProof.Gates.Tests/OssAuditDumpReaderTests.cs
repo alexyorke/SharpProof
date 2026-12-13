@@ -182,4 +182,58 @@ public sealed class OssAuditDumpReaderTests
             File.WriteAllBytes(Path.Combine(target, name), bytes);
         }
     }
+
+    // A severity set in .editorconfig decides whether the audit compilation has
+    // an error the project's own build did not have, and `generated_code`
+    // decides which files are classified.
+    [Test]
+    public void BuildCompilationAppliesCapturedAnalyzerConfigs()
+    {
+        using var directory = new TempDirectory("oss-analyzer-config-");
+        const string librarySource = "/fixture/Library.cs";
+        const string markedSource = "/fixture/Marked/Client.cs";
+        const string configPath = "/fixture/.editorconfig";
+        const string corePath = "/fixture/Core.dll";
+        WriteHashed("files", librarySource, "[System.Diagnostics.CodeAnalysis.Experimental(\"AUD001\")] public class Preview { }");
+        WriteHashed("files", markedSource, "public class Client { public Preview Value; }");
+        WriteHashed("files", configPath, "root = true\n[*.cs]\ndotnet_diagnostic.AUD001.severity = none\n[Marked/*.cs]\ngenerated_code = true\n");
+        var core = Path.Combine(directory.FullName, "refs");
+        Directory.CreateDirectory(core);
+        File.Copy(typeof(object).Assembly.Location, Path.Combine(core, Hash(corePath)));
+        var dump = new OssAudit.ProjectDump
+        {
+            AssemblyName = "ConfigConsumer",
+            Compile = [librarySource, markedSource],
+            References = [corePath],
+        };
+        var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        var unconfigured = OssAudit.BuildCompilation(directory.FullName, dump, cache).Compilation;
+        Assert.That(unconfigured.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(static diagnostic => diagnostic.Id), Does.Contain("AUD001"));
+
+        dump.AnalyzerConfigs = [configPath];
+        var configured = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        Assert.That(configured.MissingInputs, Is.Zero);
+        var trees = configured.Compilation.SyntaxTrees.ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(configured.Compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+            Assert.That(OssAudit.IsGenerated(configured.Compilation, trees[0], token), Is.False);
+            Assert.That(OssAudit.IsGenerated(configured.Compilation, trees[1], token), Is.True);
+        }
+
+        void WriteHashed(string folder, string logicalPath, string text)
+        {
+            var target = Path.Combine(directory.FullName, folder);
+            Directory.CreateDirectory(target);
+            File.WriteAllText(Path.Combine(target, Hash(logicalPath)), text);
+        }
+
+        static string Hash(string logicalPath)
+        {
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(logicalPath)));
+        }
+    }
 }

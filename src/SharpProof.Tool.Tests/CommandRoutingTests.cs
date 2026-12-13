@@ -151,12 +151,12 @@ public sealed class CommandRoutingTests
             static cancellationToken =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return Task.FromResult("10.0.404");
+                return Task.FromResult("10.0.405");
             }, TestContext.CurrentContext.CancellationToken), Is.Zero);
         using var document = JsonDocument.Parse(output.ToString());
         Assert.That(document.RootElement.GetProperty("schema").GetString(), Is.EqualTo("SharpProof.CommandPresentation"));
         Assert.That(document.RootElement.GetProperty("command").GetString(), Is.EqualTo("doctor"));
-        Assert.That(output.ToString(), Does.Contain("10.0.404"));
+        Assert.That(output.ToString(), Does.Contain("10.0.405"));
         Assert.That(error.ToString(), Is.Empty);
     }
 

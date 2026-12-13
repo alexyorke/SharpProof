@@ -83,23 +83,58 @@ internal sealed class ArrayInitializerFinallyPurityTests
     }
 
     [Test]
-    public async Task SideEffectingInitializerRemainsUnsupported()
+    public async Task LocalIncrementInAnInitializerKeepsPurity()
     {
         var source = Source("new[] { y++, -2, 3, 5 }[y & 7]", "_ = y;");
         Assert.That(RunClr(source, 0), Is.EqualTo(new Observation(-2, null, 0, 0)));
         var claim = await Verify(source);
-        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
     [Test]
-    public async Task ThrowingInitializerRemainsUnsupported()
+    public async Task ThrowingInitializerElementRefutesNoThrow()
     {
         var source = Source("new[] { 10 / y, -2, 3, 5 }[y & 7]", "_ = y;", "[DoesNotThrow]");
         Assert.That(RunClr(source, 0).Exception, Is.EqualTo(typeof(DivideByZeroException).FullName));
         var claim = await Verify(source);
-        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
+    }
+
+    // The first element stores the old value and the second reads the new one.
+    [TestCase("a[0]", "Contract.Old(x)", 7, WorkerClaimOutcome.Proven)]
+    [TestCase("a[1]", "unchecked(Contract.Old(x) + 1)", 8, WorkerClaimOutcome.Proven)]
+    [TestCase("a[1]", "Contract.Old(x)", 8, WorkerClaimOutcome.Refuted)]
+    public async Task InitializerElementsRunInOrder(string expression, string expectedResult, int runtime,
+        WorkerClaimOutcome expected)
+    {
+        var source = Source(expression, "_ = y;", "",
+            "Contract.Ensures(Contract.Result<int>() == " + expectedResult + "); int y = x; int[] a = new[] { y++, y };");
+        Assert.That(RunClr(source, 7), Is.EqualTo(new Observation(runtime, null, 0, 0)));
+        var claim = await Verify(source);
+        Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
+    }
+
+    [TestCase("new[] { Helper(y), 2 }[0]", WorkerClaimOutcome.Proven)]
+    [TestCase("new[] { y, State = y }[0]", WorkerClaimOutcome.Refuted)]
+    public async Task InitializerElementCallsAndWritesCountForPurity(string expression, WorkerClaimOutcome expected)
+    {
+        var source = Source(expression, "_ = y;");
+        Assert.That(RunClr(source, 7).Writes, Is.Zero);
+        var claim = await Verify(source);
+        Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
+    }
+
+    // A returned value array holds exactly the elements it was built from.
+    [TestCase("new[] { x, 2 }", "Contract.Result<int[]>().Length == 2", WorkerClaimOutcome.Proven)]
+    [TestCase("new[] { x, 2 }", "Contract.Result<int[]>()[0] == Contract.Old(x)", WorkerClaimOutcome.Proven)]
+    [TestCase("new[] { x, 2 }", "Contract.Result<int[]>()[0] == 0", WorkerClaimOutcome.Refuted)]
+    [TestCase("[x, 2]", "Contract.Result<int[]>()[1] == 2", WorkerClaimOutcome.Proven)]
+    [TestCase("[x, 2]", "Contract.Result<int[]>().Length == 1", WorkerClaimOutcome.Refuted)]
+    public async Task ReturnedArrayElementsAreExact(string expression, string ensures, WorkerClaimOutcome expected)
+    {
+        var claim = await Verify("using SharpProof.Attributes; public static class C { " +
+            "public static int[] Target(int x) { Contract.Ensures(" + ensures + "); return " + expression + "; } }");
+        Assert.That(claim.Outcome, Is.EqualTo(expected), claim.Reason.ToString());
     }
 
     private sealed record Observation(int? Value, string? Exception, int State, int Writes);

@@ -3,9 +3,9 @@
     Imported after the Microsoft common targets through
     CustomAfterMicrosoftCommonTargets by build-project.sh's audit mode. After each
     project compiles, it writes the inputs the SharpProof audit needs: the compile
-    items, the resolved reference assemblies, the assembly identity and strong-name
-    key, and the language settings. One file per project and target framework, named
-    after its full path, goes into AuditOutDir.
+    items, the analyzer config files, the resolved reference assemblies, the assembly
+    identity and strong-name key, and the language settings. One file per project and
+    target framework, named after its full path, goes into AuditOutDir.
   -->
   <!-- Leave the project's evaluated Compile items alone, including its own
        exclusions. Only redirect generator output after evaluation, so the
@@ -64,8 +64,14 @@
           DestinationFiles="@(_SharpProofGeneratedFile->'$(AuditOutDir)/../compile-inputs%(FullPath)')"
           SkipUnchangedFiles="true"
           ContinueOnError="WarnAndContinue" />
+    <!-- The compiler's analyzer config files: .editorconfig and global configs
+         set diagnostic severities and mark generated code. -->
+    <Copy SourceFiles="@(EditorConfigFiles)"
+          DestinationFiles="@(EditorConfigFiles->'$(AuditOutDir)/../compile-inputs%(FullPath)')"
+          SkipUnchangedFiles="true"
+          ContinueOnError="WarnAndContinue" />
     <WriteLinesToFile File="$(_SharpProofAuditFile)"
                       Overwrite="true"
-                      Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);ASSEMBLY=$(AssemblyName);KEYFILE=$(_SharpProofKeyFile);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(_SharpProofDefines);NOWARN=$(_SharpProofNoWarn);OUTPUT=$(OutputType);STARTUP=$(StartupObject);FEATURES=$(_SharpProofFeatures);INTERCEPTORS=$(_SharpProofInterceptors);INTERCEPTORSPREVIEW=$(_SharpProofInterceptorsPreview);REFERENCEALIASES=1;@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(_SharpProofAuditReference->'REF=%(FullPath)');@(_SharpProofAuditReference->'REFALIAS=%(SharpProofAliases)')" />
+                      Lines="PROJECT=$(MSBuildProjectFullPath);TFM=$(TargetFramework);ASSEMBLY=$(AssemblyName);KEYFILE=$(_SharpProofKeyFile);LANG=$(LangVersion);NULLABLE=$(Nullable);UNSAFE=$(AllowUnsafeBlocks);CHECKED=$(CheckForOverflowUnderflow);DEFINES=$(_SharpProofDefines);NOWARN=$(_SharpProofNoWarn);OUTPUT=$(OutputType);STARTUP=$(StartupObject);FEATURES=$(_SharpProofFeatures);INTERCEPTORS=$(_SharpProofInterceptors);INTERCEPTORSPREVIEW=$(_SharpProofInterceptorsPreview);REFERENCEALIASES=1;@(Compile->'COMPILE=%(FullPath)');@(_SharpProofGeneratedFile->'COMPILE=%(FullPath)');@(EditorConfigFiles->'CONFIG=%(FullPath)');@(_SharpProofAuditReference->'REF=%(FullPath)');@(_SharpProofAuditReference->'REFALIAS=%(SharpProofAliases)')" />
   </Target>
 </Project>

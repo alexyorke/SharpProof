@@ -31,42 +31,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(target), block, FrontendSubsetClassification.Exact);
     }
 
-    // An array initializer whose elements are evaluated and stored one by one.
-    private TotalBodyValue LowerLocalArrayInitializer(IOperation operation, IArrayCreationOperation localArrayCreation, IrBlockId block, int depth)
+    // An array initializer or collection expression whose elements are
+    // evaluated and stored one by one.
+    private TotalBodyValue LowerElementwiseArray(IOperation operation, ImmutableArray<IOperation> elements, IrBlockId block, int depth)
     {
-        var dimension = LowerBodyValue(localArrayCreation.DimensionSizes[0], block, depth + 1);
-        if (!dimension.Classification.IsExact)
-        { return Approximate(operation, dimension.Continuation, dimension.Classification.Abstention); }
-        var rule = new TotalScalarRule(dimension.Value,
-            [new(IrExceptionKind.Overflow, _factory.Binary(IrBinaryOperator.LessThan, dimension.Value, _factory.Integer(0)))],
-            FrontendSubsetClassification.Exact);
-        block = ApplyRule(operation, rule, dimension.Continuation).Continuation;
-        block = ExceedsMaximumArrayLength(operation, localArrayCreation.DimensionSizes[0], dimension.Value, block);
         var type = _context.Type(operation.Type);
         var target = _context.Temporary(type);
         var array = _factory.Variable(target);
-        var elements = localArrayCreation.Initializer!.ElementValues;
         // C# allocates the default array before evaluating its elements.
-        // A local is read at its own store, so later assignments cannot
-        // change an earlier initializer value.
+        // Each element is stored as soon as it is evaluated, so a later
+        // element cannot change an earlier value.
         _builder!.Allocate(block, _context.Site(operation), type, target, _factory.Integer(elements.Length));
         for (var index = 0; index < elements.Length; index++)
         {
-            var initializerElement = elements[index];
+            var element = elements[index];
             IrTerm value;
-            if (initializerElement.ConstantValue.HasValue)
-            {
-                value = CSharpOperationSemantics.Literal(_factory, initializerElement.Type,
-                    initializerElement.ConstantValue.Value);
-            }
+            if (element.ConstantValue.HasValue)
+            { value = CSharpOperationSemantics.Literal(_factory, element.Type, element.ConstantValue.Value); }
             else
             {
-                var lowered = LowerBodyValue(initializerElement, block, depth + 1);
+                var lowered = LowerBodyValue(element, block, depth + 1);
+                if (!lowered.Classification.IsExact)
+                { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
                 block = lowered.Continuation;
                 value = lowered.Value;
             }
-            _builder.ElementStore(block, _context.FreshWriteSite(initializerElement), array,
-                _factory.Integer(index), value);
+            _builder.ElementStore(block, _context.FreshWriteSite(element), array, _factory.Integer(index), value);
         }
         return new(array, block, FrontendSubsetClassification.Exact);
     }

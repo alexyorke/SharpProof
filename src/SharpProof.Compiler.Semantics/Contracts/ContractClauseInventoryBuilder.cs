@@ -82,7 +82,10 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
                 implementationBody: null,
                 clauses: []);
         }
-        return implementationBody == null
+        // An anonymous function is not kept: its bound body holds a semantic
+        // model, and with it the whole enclosing body, so a cache would grow
+        // with the square of the lambdas in one method.
+        return implementationBody == null && callable.MethodKind != MethodKind.AnonymousFunction
             ? ImmutableInterlocked.GetOrAdd(ref _cache,
                 callable,
                 value => CreateUncached(value, cancellationToken))
@@ -514,8 +517,8 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
             LocalFunctionStatementSyntax { Body: { } body } => body,
             LocalFunctionStatementSyntax { ExpressionBody.Expression: { } expression } local =>
                 GetExpressionBodyOperationRoot(local, expression),
-            ParenthesizedLambdaExpressionSyntax { Body: { } body } => body,
-            SimpleLambdaExpressionSyntax { Body: { } body } => body,
+            LambdaExpressionSyntax { ExpressionBody: { } expression } => GetExpressionBodyOperationRoot(null, expression),
+            LambdaExpressionSyntax { Body: { } body } => body,
             AnonymousMethodExpressionSyntax { Block: { } block } => block,
             BlockSyntax or ExpressionSyntax or CompilationUnitSyntax => syntax,
             _ => null
@@ -529,11 +532,18 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
         // These syntax wrappers have no IOperation of their own. The inner
         // operation retains Roslyn's checked arithmetic flags and body owner.
         expression = RepositoryParameterGuard.NotNull(expression, nameof(expression));
-        while (expression is ParenthesizedExpressionSyntax or CheckedExpressionSyntax)
+        while (true)
         {
-            expression = expression is ParenthesizedExpressionSyntax parenthesized
-                ? parenthesized.Expression
-                : ((CheckedExpressionSyntax)expression).Expression;
+            var inner = expression switch
+            {
+                ParenthesizedExpressionSyntax parenthesized => parenthesized.Expression,
+                CheckedExpressionSyntax checkedExpression => checkedExpression.Expression,
+                PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression) => postfix.Operand,
+                _ => null
+            };
+            if (inner == null)
+            { break; }
+            expression = inner;
         }
         // Roslyn exposes no operation for an isolated `ref value` syntax.
         // The declaration owns the corresponding method-body operation.

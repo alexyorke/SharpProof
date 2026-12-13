@@ -7,14 +7,22 @@ name: OSS audit
 # audit gate refuses a partial set.
 #
 # Outputs: an `oss-audit-dump-<id>` artifact per repository (its compile inputs),
-# and one `oss-audit-report-<run>-<attempt>` artifact (methods.jsonl, summary.json
-# and summary.md). The run summary also shows summary.md.
+# and one `oss-audit-report-<run>-<attempt>` artifact (methods.jsonl,
+# non-methods.jsonl, summary.json and summary.md). The run summary also shows
+# summary.md.
+#
+# With a baseline run id, the report job also writes comparison.md and fails when
+# an entry that lowered exactly in that run no longer does.
 
 on:
   workflow_dispatch:
     inputs:
       repositories:
         description: Comma-separated corpus ids to audit. Empty audits every repository in tests/oss-corpus/sources.json.
+        required: false
+        default: ""
+      baseline_run:
+        description: Run id of an earlier OSS audit run whose report to compare with. Empty compares with nothing.
         required: false
         default: ""
 
@@ -92,6 +100,9 @@ jobs:
     if: ${{ needs.extract.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
     env:
       COMPOSE_PROJECT_NAME: sharpproof-oss-audit-${{ github.run_id }}-${{ github.run_attempt }}
       SHARPPROOF_CONTAINER_CPU_LIMIT: 4
@@ -107,14 +118,23 @@ jobs:
           pattern: oss-audit-dump-*
           path: artifacts/oss-audit
           merge-multiple: true
+      - name: Download the baseline report
+        if: ${{ inputs.baseline_run != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: oss-audit-report-${{ inputs.baseline_run }}-*
+          path: artifacts/oss-audit-baseline
+          merge-multiple: true
+          run-id: ${{ inputs.baseline_run }}
+          github-token: ${{ github.token }}
       - name: ./ci.sh oss-audit
         run: ./ci.sh oss-audit
       - name: Show the summary
         if: always()
-        env:
-          SUMMARY: artifacts/oss-audit-report/summary.md
         run: |
-          if [ -f "$SUMMARY" ]; then cat "$SUMMARY" >> "$GITHUB_STEP_SUMMARY"; fi
+          for report in artifacts/oss-audit-report/comparison.md artifacts/oss-audit-report/summary.md; do
+            if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+          done
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
