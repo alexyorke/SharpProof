@@ -6,6 +6,12 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Unknown calls
+
+- A call with an expanded `params` array, which every `ILogger.Log...` call is,
+  now lowers as an unknown call. It was refused outright. On the 100-repository
+  audit this makes 7,021 more methods exact and none fewer.
+
 ### Async methods
 
 - Bodies with `await using` or `await foreach` are now lowered, with disposal

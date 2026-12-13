@@ -1021,9 +1021,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.Parameters.Any(parameter => parameter.RefKind is not (RefKind.None or RefKind.Out) ||
                 parameter.RefKind == RefKind.Out && !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
             arguments.Any(argument => argument.Parameter == null ||
-                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue)) ||
+                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !IsExpandedArray(argument)) ||
             assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type) ||
             MayMutateStructPlace(method, instance))
+        { return null; }
+        // A clause over a `params` parameter could read the elements, which
+        // are not stored.
+        if (arguments.Any(IsExpandedArray) &&
+            (IsForkJoinJoin(method) || !AdmitExtension(CalleeExtension.ExpandedParams) ||
+                !dispatched && MetadataCallee?.Invoke(method) != null))
         { return null; }
         // An out argument is a caller local or parameter the callee may set
         // before it returns or throws, so none may be visible to a handler.
@@ -1047,7 +1053,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var preconditions = dispatched || !outs.IsEmpty ? null : MetadataCallee?.Invoke(method);
         var values = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length + (assigned != null ? 1 : 0));
         values.Count = arguments.Length + (assigned != null ? 1 : 0);
-        foreach (var argument in arguments.OrderBy(argument => argument.Syntax.SpanStart))
+        // The elements of an expanded `params` array come after every other
+        // argument, though the compiler gives the array the whole call's syntax.
+        foreach (var argument in arguments.OrderBy(IsExpandedArray).ThenBy(argument => argument.Syntax.SpanStart))
         {
             // The callee never reads an out argument: it gets a placeholder.
             if (argument.Parameter!.RefKind == RefKind.Out)
@@ -1055,7 +1063,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 values[arguments.IndexOf(argument)] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
                 continue;
             }
-            var lowered = LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
+            var lowered = IsExpandedArray(argument)
+                ? LowerExpandedArray((IArrayCreationOperation)argument.Value, block, depth + 1)
+                : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
             values[arguments.IndexOf(argument)] = preconditions == null ? lowered.Value : Pin(argument.Value, lowered.Value, lowered.Continuation);
@@ -1090,6 +1100,46 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _builder.Write(call.Continuation, mutation.Operation, IrWriteRegion.Local);
         }
         return call;
+    }
+
+    // The fork-join resource analysis reads this join itself, and only when the
+    // body does not lower (CompilerCallableLowerer), so it stays refused.
+    private bool IsForkJoinJoin(IMethodSymbol method)
+    {
+        return method is { Name: "WhenAll", ContainingType.Name: "Task" } &&
+            ResourceForkJoinPlan.TryCreate(_context.Target, _context.Compilation, default) != null;
+    }
+
+    // The array the compiler builds for the elements of a `params` call.
+    private static bool IsExpandedArray(IArgumentOperation argument)
+    {
+        return argument is
+        {
+            ArgumentKind: ArgumentKind.ParamArray, Parameter.IsParams: true,
+            Value: IArrayCreationOperation { Type: IArrayTypeSymbol { IsSZArray: true }, Initializer: not null }
+        };
+    }
+
+    // Each element is evaluated as an argument is, then the callee gets a fresh
+    // array the caller cannot reach. The elements are not stored in it: a call
+    // that may write already forgets every array and object.
+    private TotalBodyValue LowerExpandedArray(IArrayCreationOperation array, IrBlockId block, int depth)
+    {
+        var elements = array.Initializer!.ElementValues;
+        foreach (var element in elements)
+        {
+            var lowered = element is IConversionOperation boxing &&
+                    CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
+                ? LowerOpaqueBoxing(element, boxing, block, depth)
+                : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(element), block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return lowered; }
+            block = lowered.Continuation;
+        }
+        var type = _context.Type(array.Type);
+        var target = _context.Temporary(type);
+        _builder!.Allocate(block, _context.Site(array), type, target, _factory.Integer(elements.Length), ImmutableArray<IrTerm>.Empty);
+        return new(_factory.Variable(target), block, FrontendSubsetClassification.Exact);
     }
 
     // A user-defined binary operator declared in another assembly is a call
