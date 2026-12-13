@@ -56,11 +56,6 @@ internal sealed class RoslynTypeMapper(IrFactory factory)
                 CompilerIdentityBridge.InternType(_factory, array), element,
                 CompilerIdentityBridge.CreateTypeDisplay(array));
         }
-        if (CSharpOperationSemantics.IsSupportedInteger(type.SpecialType))
-        {
-            return _factory.IntegerType;
-        }
-
         var mapped = CSharpOperationSemantics.TryGetBuiltInType(
                 _factory, type.SpecialType) ??
             _factory.GetOrCreateReferenceType(

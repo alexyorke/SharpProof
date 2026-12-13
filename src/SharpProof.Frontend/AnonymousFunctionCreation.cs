@@ -353,22 +353,21 @@ internal static class AnonymousFunctionCreation
         if (captured.Count != 0)
         {
             var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
-            if (declaration.SyntaxTree != expression.SyntaxTree || model.GetOperation(declaration, cancellationToken) is not { } body)
-            { return null; }
-            foreach (var operation in body.Descendants())
+            var body = declaration.SyntaxTree == expression.SyntaxTree ? model.GetOperation(declaration, cancellationToken) : null;
+            // Without the owner's body here to scan, a capture may change anywhere.
+            if (body == null || body.Descendants().Any(operation =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (--remaining < 0)
-                { return null; }
                 var variable = operation switch
                 {
                     ILocalReferenceOperation local => (ISymbol)local.Local,
                     IParameterReferenceOperation parameter => parameter.Parameter,
                     _ => null
                 };
-                if (variable != null && captured.Contains(variable) && WithinFunction(operation, body) && MayChange(operation, 0))
-                { return null; }
-            }
+                return --remaining < 0 ||
+                    variable != null && captured.Contains(variable) && WithinFunction(operation, body) && MayChange(operation, 0);
+            }))
+            { return null; }
         }
         return usesThis || captured.Count != 0;
     }
