@@ -57,8 +57,8 @@ internal sealed class TypeInitializationCoverageTests
     [TestCase("void M() { int x; int.TryParse(\"1\", out x); }", false)]
     public void AnAliasInTheConstructedTypeLeavesItsValueMutable(string member, bool immutable)
     {
-        var (compilation, type) = Compile("sealed class Box { private readonly int _v; public Box(int v) { _v = v; } " + member +
-            " } static readonly Box R = new Box(1);");
+        var (compilation, type) = Compile("static readonly Box R = new Box(1);",
+            "sealed class Box { private readonly int _v; public Box(int v) { _v = v; } " + member + " }");
         var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
 
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.EqualTo(immutable));
@@ -67,8 +67,9 @@ internal sealed class TypeInitializationCoverageTests
     [Test]
     public void ASynchronizedInitializerLeavesAConstructedValueUnproven()
     {
-        var (compilation, type) = Compile("sealed class Box { private readonly int _v; public Box(int v) { _v = v; } } static readonly Box R = new Box(1); " +
-            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static C() { }");
+        var (compilation, type) = Compile("static readonly Box R = new Box(1); " +
+            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static C() { }",
+            "sealed class Box { private readonly int _v; public Box(int v) { _v = v; } }");
         var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
 
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.False);
@@ -86,10 +87,10 @@ internal sealed class TypeInitializationCoverageTests
             Is.EqualTo(InitializationEffect.Effectful));
     }
 
-    private static (CSharpCompilation Compilation, INamedTypeSymbol Type) Compile(string members)
+    private static (CSharpCompilation Compilation, INamedTypeSymbol Type) Compile(string members, string types = "")
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var tree = CSharpSyntaxTree.ParseText(Shared + "\npublic static class C { " + members + " }", new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token);
+        var tree = CSharpSyntaxTree.ParseText(Shared + "\n" + types + "\npublic static class C { " + members + " }", new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token);
         var compilation = CSharpCompilation.Create("TypeInit", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         return (compilation, compilation.GetTypeByMetadataName("C")!);
     }
