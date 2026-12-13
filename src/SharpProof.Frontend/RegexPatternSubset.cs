@@ -7,14 +7,15 @@ namespace SharpProof.Frontend;
 //
 // Recognized: alternation; literal characters; `.`, `^` and `$`; the escapes
 // `\d \D \w \W \s \S \b \B \A \z \Z \G \t \n \r \f \v \xhh \uhhhh` and escaped
-// ASCII punctuation other than `_`; character classes of characters, escapes
+// ASCII punctuation other than `_`, `<` and `'`; character classes of characters, escapes
 // and ascending ranges, optionally negated; capturing, named, non-capturing,
 // atomic and lookaround groups; and `*`, `+`, `?`, `{n}`, `{n,}` and `{n,m}`
 // with bounded counts, each optionally lazy, after an atom that can repeat.
 //
 // Refused: a quantifier after an anchor, an assertion or another quantifier;
 // unescaped `]`, `{` and `}`; class subtraction and `[` in a class;
-// backreferences, octal and control escapes, Unicode categories, inline
+// backreferences (which `\<name>` and `\'name'` also write), octal and
+// control escapes, Unicode categories, inline
 // options, comments and conditionals.
 //
 // SharpProof.Frontend.Tests' RegexPatternSubsetTests checks every accepted
@@ -24,7 +25,7 @@ internal sealed class RegexPatternSubset
     private const int MaximumPatternLength = 1000;
     private const int MaximumGroupDepth = 32;
     private const int MaximumRepetition = 1000;
-    private const string Punctuation = "!\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~ ";
+    private const string Punctuation = "!\"#$%&()*+,-./:;=>?@[\\]^`{|}~ ";
 
     private readonly string _pattern;
     private int _position;
@@ -32,7 +33,7 @@ internal sealed class RegexPatternSubset
 
     private RegexPatternSubset(string pattern)
     {
-        _pattern = pattern;
+        _pattern = RepositoryParameterGuard.NotNull(pattern, nameof(pattern));
     }
 
     private enum Atom

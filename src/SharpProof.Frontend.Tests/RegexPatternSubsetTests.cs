@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using NUnit.Framework;
 
 namespace SharpProof.Frontend.Tests;
 
@@ -9,7 +10,7 @@ namespace SharpProof.Frontend.Tests;
 [TestFixture]
 public sealed class RegexPatternSubsetTests
 {
-    private const string Alphabet = "a-[](){}*+?|^$.\\dwbx,12:!=<>_u# ";
+    private const string Alphabet = "a-[](){}*+?|^$.\\dwbkx,12:!=<>'_u# ";
 
     private static readonly string[] s_fragments =
     [
@@ -19,6 +20,8 @@ public sealed class RegexPatternSubsetTests
         "\\]", "\\_", "\\q", "\\1", "\\0", "\\c", "\\k", "\\p{L}", "a-z", "z-a", "a-\\d", "\\d-z", ",", "_", "#", " ", ":", "=", "!",
         "<", ">", "é", "\n"
     ];
+
+    private static readonly string[] s_suffixes = ["", "a", "a>", "a'", "1", "1>", "{2}", "<a>", "'a'", "{L}", "41", "0041", "+?"];
 
     private static readonly RegexOptions[] s_options =
     [
@@ -77,6 +80,23 @@ public sealed class RegexPatternSubsetTests
         Assert.That(accepted, Is.GreaterThan(10_000));
     }
 
+    // Every escaped ASCII character, alone and in a class, before the texts that could turn it into a backreference.
+    [Test]
+    public void EveryAcceptedEscapeConstructs()
+    {
+        for (var escaped = ' '; escaped <= '~'; escaped++)
+        {
+            foreach (var suffix in s_suffixes)
+            {
+                foreach (var pattern in new[] { "\\" + escaped + suffix, "(a)\\" + escaped + suffix, "[\\" + escaped + "]" + suffix, "[ -\\" + escaped + "]", "[\\" + escaped + "-~]" })
+                {
+                    if (RegexPatternSubset.Accepts(pattern))
+                    { Construct(pattern, RegexOptions.None); }
+                }
+            }
+        }
+    }
+
     [TestCase("")]
     [TestCase("abc")]
     [TestCase("^[a-zA-Z0-9_.-]+$")]
@@ -104,6 +124,8 @@ public sealed class RegexPatternSubsetTests
     [TestCase("\\")]
     [TestCase("\\q")]
     [TestCase("\\1")]
+    [TestCase("\\<a>")]
+    [TestCase("\\'a'")]
     [TestCase("\\p{L}")]
     [TestCase("(?i)a")]
     [TestCase("(?#note)")]
