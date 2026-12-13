@@ -42,7 +42,7 @@
       "title": "Static fields and type initializers",
       "status": "design",
       "patterns": [ "^UnsupportedOperationKind: (field|property) source class static", "\\[type-initializer\\]" ],
-      "note": "docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work is refused, and with it the whole body. Framework values are admitted (#638, #641, #642, #644). Treating such a call as an unknown call is being measured; it assumes the initializer changes nothing the method relies on, unless limited to types with an explicit static constructor."
+      "note": "docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644)."
     },
     {
       "id": "anonymous-functions",

@@ -632,18 +632,27 @@ internal sealed partial class RoslynTotalProgramLowerer
             !TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
                 out liveReceiver, out writeBack, out copiesReceiver))
         { return null; }
+        var unexpanded = references == null && readOnly == null && writeBack == null && !awaited && _expressions.AllowOpaqueCalls &&
+            _calls != null && (_calls.RunsUnexpanded(method) ||
+                method.MethodKind == MethodKind.PropertyGet && _calls.RunsFieldGetterUnexpanded(method));
         // An unknown call could change the variable a mutating call is on,
         // so only an expanded body may write it back.
         if (_calls == null || opaqueConstructor && references != null ||
             !_calls.TryPrepare(_context, method, instance, callArguments, out var frame, out var graph, assigned != null,
                 constructorInitializers: constructedReceiver != null, operands: operands, referenceArguments: references != null,
-                exactTarget: exactTarget, contractOnly: opaqueConstructor, readOnlyArguments: readOnly != null,
+                exactTarget: exactTarget, contractOnly: opaqueConstructor || unexpanded, unexpanded: unexpanded,
+                readOnlyArguments: readOnly != null,
                 sharedReferences: [.. (references ?? []).Concat(readOnly ?? [])
                     .Where(item => shared.Contains(item.Ordinal)).Select(static item => (item.Ordinal, item.Local!.Value))], awaited: awaited,
                 detached: detached) &&
             (opaqueConstructor || awaited || !(_expressions.AllowOpaqueCalls && references == null && writeBack == null &&
-                _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
-                    constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget))))
+                (_calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
+                    constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget) ||
+                    // The call runs a static constructor that is not admitted:
+                    // it is an unknown call, at the point that constructor runs.
+                    constructedReceiver == null && _calls.MayRunUnknownInitializer(method.ContainingType) &&
+                    _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
+                        contractOnly: true, operands: operands, exactTarget: exactTarget, unknownInitializer: true)))))
         { return null; }
         var callee = frame!;
         callee.CopiesReceiver = copiesReceiver;
@@ -1297,6 +1306,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             _ => null
         };
         if (namedSymbol is IParameterSymbol caller && _context.IsCallerStorageReference(caller))
+        { return false; }
+        // So is an `in` parameter's storage, which a readonly member reads
+        // live. C# calls any other member on a copy, which is not modeled.
+        if (namedSymbol is IParameterSymbol { RefKind: RefKind.In })
         { return false; }
         // `this` of a readonly member is the caller's storage, which a call
         // C# makes on a copy of it leaves alone.

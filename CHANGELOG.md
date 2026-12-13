@@ -6,6 +6,30 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Source calls
+
+- A body that did not lower with its source callees expanded, most often
+  because the expansions used up the lowering work budget, is now lowered once
+  more with them run as unknown calls, after their preconditions are checked.
+  Nothing such a call may change is assumed. On the 100-repository audit this
+  makes 1,114 more methods and 53 more other bodies exact and none fewer. The
+  analyzer is unchanged.
+
+### Properties
+
+- Fixed wrong verdicts for a C# 14 `field` getter with a body. A read of
+  `int P { get => field + 1; set; }` was modeled as a read of the field, so a
+  false claim about `P` could be proved, and effects in the getter, such as a
+  write or a throw, were missed. The getter now runs as written, or, where its
+  body cannot be expanded, as an unknown call whose preconditions are checked.
+  On the 100-repository audit no method or other body stops being exact.
+
+### By-reference parameters
+
+- A method with an `in` parameter of a struct or type parameter now lowers, as
+  one with an `in` scalar or reference parameter already did. It was refused at
+  contract binding.
+
 ### String concatenation
 
 - A concatenation of five or more operands now lowers as an unknown string. It
@@ -21,6 +45,10 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ### Unknown calls
 
+- A call into another type whose initializer does real work now lowers as an
+  unknown call when that type declares a static constructor. It was refused
+  outright. On the 100-repository audit this makes 1,805 more methods exact and
+  none fewer.
 - A call with an expanded `params` array, which every `ILogger.Log...` call is,
   now lowers as an unknown call. It was refused outright. On the 100-repository
   audit this makes 7,021 more methods exact and none fewer.
@@ -39,8 +67,9 @@ listing changes against an earlier one. Development history is in the Git log.
   before can lose that. On eight repositories that hold most of the exhausted
   bodies it makes 2,922 more methods exact (of 8,022 that ran out of work) and
   none fewer, and no method takes more than 3 seconds.
-- A retry that would repeat an earlier lowering is no longer run, so a body
-  that runs out of work takes less time to analyze. What lowers is unchanged.
+- A retry that would repeat an earlier lowering, or stop where an earlier one
+  did, is no longer run, so a body that runs out of work takes less time to
+  analyze. What lowers is unchanged.
 
 ### Type initializers
 

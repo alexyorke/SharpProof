@@ -154,7 +154,8 @@ public sealed class FinalCompilationCollectorTests
                 }
             }
             internal static class Mutator {
-                static Mutator() { System.Console.WriteLine(); }
+                // A field initializer alone may run before the call.
+                private static readonly int Started = System.Environment.TickCount;
                 internal static void Clear(int[] values) =>
                     System.Array.Clear(values, 0, values.Length);
             }

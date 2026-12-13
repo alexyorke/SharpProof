@@ -41,6 +41,20 @@ internal enum CalleeExtension
     // interpolated string handler, lowered as an unknown string.
     LongConcatenation = 256,
 
+    // A call into a type with an explicit static constructor that is not
+    // admitted, run as an unknown call that leaves entry initialization
+    // incomplete.
+    UnknownInitializer = 512,
+
+    // The body of a C# 14 `field` getter that does more than return the field.
+    // Refused, the getter runs as an unknown call, so that a body whose
+    // expansion fails still lowers.
+    FieldGetterBody = 1024,
+
+    // Source callees expanded by their bodies. It is not part of All: refusing
+    // it runs them as unknown calls instead, which only the last retry does.
+    ExpandedCallee = 2048,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
-        ExpandedParams | LongConcatenation
+        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody
 }

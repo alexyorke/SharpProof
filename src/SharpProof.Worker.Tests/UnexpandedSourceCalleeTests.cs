@@ -1,0 +1,128 @@
+using NUnit.Framework;
+using SharpProof.Worker.Protocol;
+
+namespace SharpProof.Worker.Test;
+
+// A source callee that is not expanded runs as an unknown call, after its
+// preconditions are checked: one whose body does not lower, or any of them in a
+// body that does not lower with them expanded. The call may change anything the
+// callee could, so nothing read before it may be assumed after it.
+[TestFixture]
+public sealed class UnexpandedSourceCalleeTests
+{
+    // Floating-point arithmetic does not lower, so a callee holding this is not
+    // expanded.
+    private const string Opaque = "double z = System.Math.Sqrt(2); z = z * z; ";
+
+    [TestCase("", "public static int N; static void H() { N++; _ }", "int a = N; H(); return N == a;")]
+    [TestCase("Box b", "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }", "int a = b.X; H(b); return b.X == a;")]
+    [TestCase("Box b", "public sealed class Box { public int X; } static void H(this Box v) { v.X++; _ }", "int a = b.X; b.H(); return b.X == a;")]
+    [TestCase("int[] xs", "static void H(int[] v) { v[0]++; _ }", "int a = xs[0]; H(xs); return xs[0] == a;")]
+    [TestCase("", "static void H(int[] v) { v[0]++; _ }", "var xs = new int[1]; H(xs); return xs[0] == 0;")]
+    [TestCase("", "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }", "var b = new Box(); H(b); return b.X == 0;")]
+    [TestCase("Box b", "public sealed class Box { public int X; public void H() { X++; _ } }", "int a = b.X; b.H(); return b.X == a;")]
+    [TestCase("", "public struct S { public int X; public void H() { X++; _ } }", "var s = new S(); s.H(); return s.X == 0;")]
+    [TestCase("ref S p", "public struct S { public int X; } public static S[] All; static void H() { All[0].X++; _ }", "int a = p.X; H(); return p.X == a;")]
+    [TestCase("", "static void H(System.Collections.Generic.List<int> v) { v.Add(1); _ }",
+        "var l = new System.Collections.Generic.List<int>(); l.Add(1); H(l); return l.Count == 1;")]
+    [TestCase("", "static void H(System.Collections.Generic.Dictionary<int, int> v) { v[2] = 1; _ }",
+        "var d = new System.Collections.Generic.Dictionary<int, int>(); d[1] = 1; H(d); return d.Count == 1;")]
+    [TestCase("", "static void H(System.Action v) { v(); _ }", "int x = 0; System.Action w = () => x = 1; H(w); return x == 0;")]
+    [TestCase("", "static void H(System.Action v) { v(); _ }", "int x = 0; void W() => x = 1; H(W); return x == 0;")]
+    [TestCase("", "static System.Action s_a; static void H() { s_a(); _ }", "int x = 0; s_a = () => x = 1; H(); return x == 0;")]
+    [TestCase("", "static void H() { _ throw new System.Exception(); }", "try { H(); } catch { return false; } return true;")]
+    [TestCase("Box b", "public sealed class Box { public int X; public int P { get => X; set { X = value; _ } } }",
+        "b.X = 0; b.P = 5; return b.X == 0;")]
+    [TestCase("Box b", "public sealed class Box { public int X; public int P { get { X++; _ return X; } } }",
+        "int a = b.X; var p = b.P; return b.X == a;")]
+    [TestCase("V x", "public sealed class V { public static int N; public static V operator +(V a, V b) { N++; _ return a; } }",
+        "int a = V.N; var r = x + x; return V.N == a;")]
+    [TestCase("", "public static class Other { public static int N; } public static class T { public static readonly int V = Other.N++; public static void H() { _ } }",
+        "int a = Other.N; T.H(); return Other.N == a;")]
+    [TestCase("Box b", "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }",
+        "int a = b.X; for (int i = 0; i < 2; i++) { H(b); } return b.X == a;")]
+    [TestCase("", "public static int N; static void H() { N++; _ }", "int a = N; try { } finally { H(); } return N == a;")]
+    [TestCase("Box<int> b", "public sealed class Box<T> { public T V = default!; } static void H<T>(Box<T> v, T x) { v.V = x; _ }",
+        "int a = b.V; H(b, a + 1); return b.V == a;")]
+    // Not even its value is known.
+    [TestCase("int x", "static int H(int v) { _ return v; }", "int a = H(x); return H(x) == a;")]
+    public async Task NothingItMayChangeIsAssumed(string parameters, string members, string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(parameters);
+        System.ArgumentNullException.ThrowIfNull(members);
+        System.ArgumentNullException.ThrowIfNull(body);
+        var claim = await VerifyAsync(Subject(parameters, members, body));
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
+    }
+
+    // A struct's `this` can alias storage the callee reaches.
+    [TestCase("static void Alias() { All[0].X++; _ } public bool Target() { E int a = X; Alias(); return X == a; }")]
+    [TestCase("readonly void Alias() { All[0].X++; _ } public bool Target() { E int a = X; Alias(); return X == a; }")]
+    [TestCase("readonly int G { get { All[0].X++; _ return 0; } } public bool Target() { E int a = X; var g = G; return X == a; }")]
+    public async Task AStructThisIsNotAssumedUnchanged(string members)
+    {
+        System.ArgumentNullException.ThrowIfNull(members);
+        var claim = await VerifyAsync("public struct S { public int X; public static S[] All; " +
+            members.Replace("_ ", Opaque, StringComparison.Ordinal).Replace("E ", "Contract.Ensures(Contract.Result<bool>()); ", StringComparison.Ordinal) + " }");
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
+    }
+
+    [TestCase("", "static void H() { _ }", "H(); return true;")]
+    [TestCase("int x", "static int H(int v) { _ return v; }", "var a = H(x); return x == x;")]
+    public async Task ABodyThatCallsItStillLowers(string parameters, string members, string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(parameters);
+        System.ArgumentNullException.ThrowIfNull(members);
+        System.ArgumentNullException.ThrowIfNull(body);
+        var claim = await VerifyAsync(Subject(parameters, members, body));
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
+    // The expansions that fit use up the lowering work budget, so the caller's
+    // own statements after them do not fit. It lowers with every call unknown.
+    [TestCase("return x == 300;", "Proven")]
+    [TestCase("return N == 0;", "Unknown")]
+    public async Task ABodyItsExpansionsLeaveNoBudgetForRunsThemAsUnknownCalls(string last, string outcome)
+    {
+        System.ArgumentNullException.ThrowIfNull(last);
+        System.ArgumentNullException.ThrowIfNull(outcome);
+        var work = string.Concat(Enumerable.Repeat("N++; ", 60));
+        var body = string.Concat(Enumerable.Repeat("H(); ", 100)) + "int x = 0; " +
+            string.Concat(Enumerable.Repeat("x++; ", 300)) + last;
+        var claim = await VerifyAsync(Subject("", "public static int N; static void H() { " + work + "}", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("Checked(1)", "Proven")]
+    [TestCase("Checked(0)", "Refuted")]
+    public async Task ItsPreconditionsAreChecked(string call, string outcome)
+    {
+        System.ArgumentNullException.ThrowIfNull(call);
+        System.ArgumentNullException.ThrowIfNull(outcome);
+        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+            "public static int Checked(int x) { Contract.Requires(x > 0); " + Opaque + "return x; } " +
+            "public static int Caller() { return " + call + "; } }");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.CallPrecondition &&
+            claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
+        Assert.That(response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome,
+            Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
+    }
+
+    private static string Subject(string parameters, string members, string body)
+    {
+        return "public static class Subject { " + members.Replace("_ ", Opaque, StringComparison.Ordinal) +
+            " public static bool Target(" + parameters + ") { Contract.Ensures(Contract.Result<bool>()); " + body + " } }";
+    }
+
+    private static async Task<WorkerClaimResult> VerifyAsync(string subject)
+    {
+        using var project = new ShadowTestProject("using SharpProof.Attributes; " + subject);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.Errors, Is.Empty);
+        var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Postcondition);
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+}
