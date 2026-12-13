@@ -217,11 +217,10 @@ internal static partial class PortableIrGraphCodec
                 case IrTermKind.TypeTest:
                     var test = (IrTypeTestTerm)term;
                     return TermRow(term, TermIndex(test.Value), TypeIndex(test.Tested), test.Exact ? 1 : 0);
-                case IrTermKind.SequenceAccess:
-                    var access = (IrSequenceAccessTerm)term;
-                    return TermRow(term, TermIndex(access.Sequence), TermIndex(access.Index));
+                // The last kind with slots declared; any other is refused.
                 default:
-                    throw Bad($"Portable IR {term.Kind} slots are not declared.");
+                    var access = term as IrSequenceAccessTerm ?? throw Bad($"Portable IR {term.Kind} slots are not declared.");
+                    return TermRow(term, TermIndex(access.Sequence), TermIndex(access.Index));
             }
         }
 
@@ -234,12 +233,11 @@ internal static partial class PortableIrGraphCodec
                     var receiver = OptionalTermIndex(member.Receiver);
                     var arguments = TermIndices(member.Arguments);
                     return new(location.Kind, TypeIndex(location.Type), memberIndex, receiver) { Items = arguments };
-                case IrSequenceLocation sequence:
+                default:
+                    var sequence = location as IrSequenceLocation ?? throw Bad($"Portable IR {location.Kind} slots are not declared.");
                     var sequenceIndex = TermIndex(sequence.Sequence);
                     var index = TermIndex(sequence.Index);
                     return new(location.Kind, TypeIndex(location.Type), sequenceIndex, index);
-                default:
-                    throw Bad($"Portable IR {location.Kind} slots are not declared.");
             }
         }
 
@@ -354,10 +352,10 @@ internal static partial class PortableIrGraphCodec
                 case IrTermKind.TypeTest:
                     RequireTerm(row.C is 0 or 1);
                     return _factory.TypeTest(DecodeTerm(row.A, depth + 1), Type(row.B), row.C == 1);
-                case IrTermKind.SequenceAccess:
-                    return _factory.SequenceAccess(DecodeTerm(row.A, depth + 1), DecodeTerm(row.B, depth + 1));
                 default:
-                    throw Bad($"Portable IR {row.Kind} slots are not declared.");
+                    return row.Kind == IrTermKind.SequenceAccess
+                        ? _factory.SequenceAccess(DecodeTerm(row.A, depth + 1), DecodeTerm(row.B, depth + 1))
+                        : throw Bad($"Portable IR {row.Kind} slots are not declared.");
             }
         }
 
@@ -378,8 +376,8 @@ internal static partial class PortableIrGraphCodec
             {
                 IrLocationKind.Member => builder.MemberLocationSnapshot(
                     Member(row.A), OptionalTerm(row.B), Terms(row.Items, 0)),
-                IrLocationKind.Sequence => builder.SequenceLocation(Term(row.A), Term(row.B)),
-                _ => throw Bad($"Portable IR {row.Kind} slots are not declared.")
+                _ => row.Kind == IrLocationKind.Sequence ? builder.SequenceLocation(Term(row.A), Term(row.B))
+                    : throw Bad($"Portable IR {row.Kind} slots are not declared.")
             };
         }
 
@@ -422,10 +420,9 @@ internal static partial class PortableIrGraphCodec
                         OptionalTerm(row.C), Terms(row.Items, 0));
                 case IrInstructionKind.Lock:
                     return builder.Lock(block, Operation(row.Operation), Term(row.A));
-                case IrInstructionKind.Write:
-                    return DecodeWrite(builder, block, row);
                 default:
-                    throw Bad($"Portable IR {row.Kind} slots are not declared.");
+                    return row.Kind == IrInstructionKind.Write ? DecodeWrite(builder, block, row)
+                        : throw Bad($"Portable IR {row.Kind} slots are not declared.");
             }
         }
 

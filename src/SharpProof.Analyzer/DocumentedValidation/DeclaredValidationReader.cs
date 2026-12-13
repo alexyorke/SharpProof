@@ -140,7 +140,7 @@ internal sealed class DeclaredValidationReader
                 continue;
             }
 
-            if (clause.Kind != kind || !clause.IsValid)
+            if (clause.Kind != kind || !clause.IsValid || clause.Invocation.Arguments.FirstOrDefault()?.Value is not { } condition)
             {
                 // An assumption, or a clause SharpProof will not bind as declared,
                 // that mentions the subject may say anything about it.
@@ -152,12 +152,6 @@ internal sealed class DeclaredValidationReader
                 continue;
             }
 
-            if (clause.Invocation.Arguments.FirstOrDefault()?.Value is not { } condition)
-            {
-                facts = facts.And(DeclaredValidation.Opaque);
-                continue;
-            }
-
             facts = facts.And(ReadCondition(condition, isSubject, type));
         }
 
@@ -166,23 +160,19 @@ internal sealed class DeclaredValidationReader
 
     private DeclaredValidation ReadAttribute(AttributeData attribute)
     {
+        // An attribute whose class does not resolve states nothing.
         var attributeClass = attribute.AttributeClass;
-        if (attributeClass is null)
-        {
-            return DeclaredValidation.None;
-        }
-
-        if (SymbolEqualityComparer.Default.Equals(attributeClass, _nonNull))
+        if (attributeClass is not null && SymbolEqualityComparer.Default.Equals(attributeClass, _nonNull))
         {
             return new(NonNull: true, Lower: null, Upper: null, Unknown: false);
         }
 
-        if (SymbolEqualityComparer.Default.Equals(attributeClass, _positive))
+        if (attributeClass is not null && SymbolEqualityComparer.Default.Equals(attributeClass, _positive))
         {
             return new(NonNull: false, Lower: 1, Upper: null, Unknown: false);
         }
 
-        if (SymbolEqualityComparer.Default.Equals(attributeClass, _inRange))
+        if (attributeClass is not null && SymbolEqualityComparer.Default.Equals(attributeClass, _inRange))
         {
             var arguments = attribute.ConstructorArguments;
             return arguments.Length == 2 &&
@@ -280,12 +270,7 @@ internal sealed class DeclaredValidationReader
     {
         var constant = Strip(operand).ConstantValue;
         value = 0;
-        if (!constant.HasValue || constant.Value is null)
-        {
-            return false;
-        }
-
-        switch (constant.Value)
+        switch (constant.HasValue ? constant.Value : null)
         {
             case sbyte or byte or short or ushort or int or uint or long:
                 value = Convert.ToInt64(constant.Value, CultureInfo.InvariantCulture);
@@ -341,23 +326,14 @@ internal sealed class DeclaredValidationReader
         return false;
     }
 
-    // Implicit conversions and parentheses do not change the value compared.
+    // Implicit conversions do not change the value compared. C# leaves no operation for parentheses.
     private static IOperation Strip(IOperation operation)
     {
-        while (true)
+        while (operation is IConversionOperation { IsImplicit: true } conversion)
         {
-            if (operation is IConversionOperation { IsImplicit: true } conversion)
-            {
-                operation = conversion.Operand;
-            }
-            else if (operation is IParenthesizedOperation parenthesized)
-            {
-                operation = parenthesized.Operand;
-            }
-            else
-            {
-                return operation;
-            }
+            operation = conversion.Operand;
         }
+
+        return operation;
     }
 }

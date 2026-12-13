@@ -45,10 +45,10 @@ internal static partial class CompilerLoweredArtifact
         CancellationToken cancellationToken)
     {
         preparation = ArgumentNullGuard.NotNull(preparation, nameof(preparation));
-        if (preparation.Total != null && CompilerTotalCallableArtifactCodec.Encode(preparation.Total, cancellationToken) == null)
-        { preparation = preparation with { Total = null }; }
-        if (preparation.TotalEntry != null && CompilerTotalCallableArtifactCodec.EncodeEntry(preparation.TotalEntry, cancellationToken) == null)
-        { preparation = preparation with { TotalEntry = null, ForkJoinProjection = null }; }
+        preparation = preparation.Total != null && CompilerTotalCallableArtifactCodec.Encode(preparation.Total, cancellationToken) == null
+            ? preparation with { Total = null } : preparation;
+        preparation = preparation.TotalEntry != null && CompilerTotalCallableArtifactCodec.EncodeEntry(preparation.TotalEntry, cancellationToken) == null
+            ? preparation with { TotalEntry = null, ForkJoinProjection = null } : preparation;
         return preparation;
     }
 

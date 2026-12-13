@@ -126,10 +126,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         getter = RepositoryParameterGuard.NotNull(getter, nameof(getter));
         if (!OpaqueCalls || !CSharpOperationSemantics.IsComputingFieldGetter(getter))
         { return false; }
-        if ((RefusedExtensions & CalleeExtension.FieldGetterBody) != CalleeExtension.None)
-        { return true; }
-        BoundExtensions |= CalleeExtension.FieldGetterBody;
-        return false;
+        var refused = (RefusedExtensions & CalleeExtension.FieldGetterBody) != CalleeExtension.None;
+        BoundExtensions |= refused ? CalleeExtension.None : CalleeExtension.FieldGetterBody;
+        return refused;
     }
 
     // Whether a source callee is run as an unknown call, after its
@@ -429,13 +428,12 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         { throw new ArgumentNullException(nameof(arguments)); }
         // Operands stand for the arguments of a user-defined operator, which
         // takes them positionally and has no optional or params parameters.
-        if (!operands.IsDefault && (method.MethodKind != MethodKind.UserDefinedOperator || !arguments.IsEmpty || assigned ||
-            operands.Length != method.Parameters.Length || operands.Any(static operand => operand is null)))
-        { frame = null; graph = null; return false; }
+        var mismatched = !operands.IsDefault && (method.MethodKind != MethodKind.UserDefinedOperator || !arguments.IsEmpty || assigned ||
+            operands.Length != method.Parameters.Length || operands.Any(static operand => operand is null));
         var argumentCount = operands.IsDefault ? arguments.Length : operands.Length;
         frame = null;
         graph = null;
-        if (!Spend(method.Parameters.Length + 1))
+        if (mismatched || !Spend(method.Parameters.Length + 1))
         { return false; }
         // Scalar, reference and opaque specialization belongs to a supported collection
         // boundary. Other generic source calls specialize a type parameter only
@@ -550,12 +548,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             { return false; }
         }
         var iterator = false;
-        if (primaryConstructor)
-        {
-            if (!Spend())
-            { return false; }
-        }
-        else if (_iterators.TryGetValue(method.OriginalDefinition, out iterator))
+        // A primary constructor has no body to yield from.
+        if (primaryConstructor || _iterators.TryGetValue(method.OriginalDefinition, out iterator))
         {
             if (!Spend())
             { return false; }
@@ -696,16 +690,18 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         frame.RefreshSourceBindingTypes();
         // A parameter the caller shares is the caller's own cell, so the two
         // must have one representation.
+        var represented = true;
         foreach (var (ordinal, storage) in sharedReferences.IsDefault ? [] : sharedReferences)
         {
             var binding = frame.Parameters.Single(item => item.Parameter.Ordinal == ordinal);
-            if (caller.Factory.GetVariableInfo(storage).Type != frame.Factory.GetVariableInfo(binding.Entry).Type)
-            { frame = null; return false; }
-            frame.ShareReference(binding.Parameter, storage);
+            var same = caller.Factory.GetVariableInfo(storage).Type == frame.Factory.GetVariableInfo(binding.Entry).Type;
+            represented &= same;
+            if (same)
+            { frame.ShareReference(binding.Parameter, storage); }
         }
         if (instance != null || constructorInitializers && method.MethodKind == MethodKind.Constructor)
         { frame.ModelReceiver(); }
-        if (prepareCallee == null || !prepareCallee(frame))
+        if (!represented || prepareCallee == null || !prepareCallee(frame))
         { frame = null; return false; }
         // An iterator checks its preconditions only once enumerated, so a
         // call cannot be checked against them. A static constructor may run
@@ -837,11 +833,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     private static ControlFlowGraph? FindAnonymousFunctionGraph(ControlFlowGraph? graph, SyntaxNode anonymous,
         CancellationToken cancellationToken)
     {
-        if (graph == null)
-        { return null; }
         // Only a function whose syntax contains the anonymous function can
         // hold its graph.
-        foreach (var block in graph.Blocks)
+        foreach (var block in graph?.Blocks ?? [])
         {
             cancellationToken.ThrowIfCancellationRequested();
             IEnumerable<IOperation> operations = block.BranchValue is { } value ? block.Operations.Append(value) : block.Operations;
@@ -849,14 +843,14 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             {
                 if (!flow.Syntax.Span.Contains(anonymous.Span))
                 { continue; }
-                var nested = graph.GetAnonymousFunctionControlFlowGraph(flow, cancellationToken);
+                var nested = graph!.GetAnonymousFunctionControlFlowGraph(flow, cancellationToken);
                 return flow.Syntax == anonymous ? nested : FindAnonymousFunctionGraph(nested, anonymous, cancellationToken);
             }
         }
-        var owner = graph.LocalFunctions.FirstOrDefault(local => local.DeclaringSyntaxReferences.Any(reference =>
+        var owner = graph?.LocalFunctions.FirstOrDefault(local => local.DeclaringSyntaxReferences.Any(reference =>
             reference.SyntaxTree == anonymous.SyntaxTree && reference.Span.Contains(anonymous.Span)));
         return owner == null ? null
-            : FindAnonymousFunctionGraph(graph.GetLocalFunctionControlFlowGraph(owner, cancellationToken), anonymous, cancellationToken);
+            : FindAnonymousFunctionGraph(graph!.GetLocalFunctionControlFlowGraph(owner, cancellationToken), anonymous, cancellationToken);
     }
 
     // A local function that reads an enclosing local, parameter or `this`, or
@@ -908,6 +902,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         var visited = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
         visited.Add(method);
         var captured = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+        var owned = true;
         foreach (var operation in body.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -920,19 +915,17 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 case IMethodReferenceOperation:
                     return false;
                 case ILocalReferenceOperation reference when !SymbolEqualityComparer.Default.Equals(reference.Local.ContainingSymbol, method):
-                    if (!SymbolEqualityComparer.Default.Equals(reference.Local.ContainingSymbol, owner) || reference.Local.RefKind != RefKind.None)
-                    { return false; }
+                    owned &= SymbolEqualityComparer.Default.Equals(reference.Local.ContainingSymbol, owner) && reference.Local.RefKind == RefKind.None;
                     captured.Add(reference.Local);
                     break;
                 case IParameterReferenceOperation reference when !SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, method):
-                    if (!SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, owner) || reference.Parameter.RefKind != RefKind.None)
-                    { return false; }
+                    owned &= SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, owner) && reference.Parameter.RefKind == RefKind.None;
                     captured.Add(reference.Parameter);
                     break;
             }
         }
         SyntaxNode? region = local.Body ?? (SyntaxNode?)local.ExpressionBody?.Expression;
-        if (captured.Count == 0 || region == null)
+        if (!owned || captured.Count == 0 || region == null)
         { return false; }
         var flow = region is ExpressionSyntax expression ? model.AnalyzeDataFlow(expression) : model.AnalyzeDataFlow((StatementSyntax)region);
         return flow is { Succeeded: true } && !flow.WrittenInside.Any(captured.Contains);

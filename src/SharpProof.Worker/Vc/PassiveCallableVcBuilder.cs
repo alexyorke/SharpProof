@@ -35,10 +35,6 @@ internal sealed class PassiveCallableVcBuilder
     private sealed record Heap(ImmutableArray<(IrTerm Reach, IrTerm? Target, IrTerm? Index, IrMemberId? Field, IrTerm? Value, bool ElementsOnly, IrBlockId Block, IrTerm? Length)> Stores)
     {
         public ImmutableArray<(IrTerm Reach, IrTerm? Target, IrTerm? Index, IrMemberId? Field, IrTerm? Value, bool ElementsOnly, IrBlockId Block, IrTerm? Length)> Stores { get; init; } = Stores.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Stores)) : Stores;
-        // Opaque writes that may change string content or length, recorded apart from
-        // Stores: a store with no target also invalidates every field and element read,
-        // which is broader than the string rule and changes unrelated verdicts.
-        public ImmutableArray<(IrTerm Reach, IrBlockId Block)> StringWrites { get; init; } = ImmutableArray<(IrTerm Reach, IrBlockId Block)>.Empty;
     }
     private readonly PassiveCallableCandidate _candidate;
     private readonly IrFactory _factory;
@@ -537,12 +533,6 @@ internal sealed class PassiveCallableVcBuilder
                         else if (havoc.HavocKind != IrHavocKind.Variables ||
                             havoc.Origin is not (IrHavocOrigin.Input or IrHavocOrigin.Approximation))
                         { return null; }
-                        // The result of an opaque call that may write memory is a
-                        // Variables havoc. A delegate may mutate a non-interned string
-                        // the body has read, so later string reads must not reuse values
-                        // read before this call.
-                        if (havoc.Origin == IrHavocOrigin.Approximation && WritesMemory(havoc.Operation))
-                        { _heap = _heap with { StringWrites = _heap.StringWrites.Add((reach, blockId)) }; }
                         if (havoc.Origin == IrHavocOrigin.Approximation && ReadsState(havoc.Operation))
                         {
                             _reads.Add(reach);
@@ -770,39 +760,10 @@ internal sealed class PassiveCallableVcBuilder
             consistent = false;
             return _factory.Boolean(false);
         }
-        // String content and length are state too. A non-interned string can be
-        // mutated through MemoryMarshal or reflection by an opaque call that may
-        // write memory, so a read after such a store is fresh under the store's reach.
-        IrTerm? StringStateRead(IrTerm original, Func<IrTerm, IrTerm> rewritten)
-        {
-            IrTerm read;
-            if (original is IrBinaryTerm { Operator: IrBinaryOperator.StringEquals } equals)
-            { read = _factory.Binary(IrBinaryOperator.StringEquals, rewritten(equals.Left), rewritten(equals.Right)); }
-            else if (original is IrLengthTerm length && _factory.GetTypeInfo(length.Value.Type).Kind is IrTypeKind.String)
-            { read = _factory.Length(rewritten(length.Value)); }
-            else
-            { return null; }
-            Spend(heap.Stores.Length + heap.StringWrites.Length);
-            foreach (var store in heap.Stores)
-            {
-                if ((readAncestors & (BigInteger.One << store.Block.Value)).IsZero || store.Target != null)
-                { continue; }
-                read = _factory.Conditional(store.Reach, Fresh(original.Type), read);
-            }
-            foreach (var write in heap.StringWrites)
-            {
-                if ((readAncestors & (BigInteger.One << write.Block.Value)).IsZero)
-                { continue; }
-                read = _factory.Conditional(write.Reach, Fresh(original.Type), read);
-            }
-            return read;
-        }
         IrTerm? Read(IrTerm original, Func<IrTerm, IrTerm> rewritten)
         {
             if (original is IrSequenceAccessTerm access)
             { return ElementRead(access, rewritten(access.Sequence), rewritten(access.Index), Snapshot(access.Sequence, rewritten)); }
-            if (StringStateRead(original, rewritten) is { } stringRead)
-            { return stringRead; }
             if (!IrFieldSites.IsFieldRead(_factory, original))
             { return null; }
             var field = (IrOpaqueTerm)original;
@@ -845,10 +806,10 @@ internal sealed class PassiveCallableVcBuilder
                 {
                     if (store.Field is { } other && MayShareCollectionStorage(other, field.Member))
                     {
-                        if (store.Target.Type != receiver.Type)
-                        { consistent = false; }
-                        else
-                        { read = _factory.Conditional(And(store.Reach, Equal(receiver, store.Target)), Fresh(original.Type), read); }
+                        // Receivers of different types cannot be compared, so the model is incomplete.
+                        var comparable = store.Target.Type == receiver.Type;
+                        consistent &= comparable;
+                        read = comparable ? _factory.Conditional(And(store.Reach, Equal(receiver, store.Target)), Fresh(original.Type), read) : read;
                     }
                     continue;
                 }
@@ -1070,22 +1031,11 @@ internal sealed class PassiveCallableVcBuilder
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         var info = _factory.GetTypeInfo(type);
-        return info.Kind switch
-        {
-            IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.String => true,
-            IrTypeKind.Sequence => info.ElementType is { } element && IsClosedElement(element),
-            _ => type != _factory.ObjectType && (_factory.IsClosedSealedReferenceType(type) ||
-                _factory.TryGetClosedClassReferenceBase(type, out _))
-        };
-    }
-
-    // Only an explicit opaque-call description counts. A site without one reports
-    // every effect, which would invalidate state at unrelated approximations.
-    private bool WritesMemory(OperationId site)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        return Describe(site).StartsWith("opaque-call:", StringComparison.Ordinal) &&
-            (IrOpaqueCallSite.Effects(_factory, site) & IrOpaqueCallEffects.Writes) != 0;
+        return info.Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.String ||
+            (info.Kind == IrTypeKind.Sequence
+                ? info.ElementType is { } element && IsClosedElement(element)
+                : type != _factory.ObjectType && (_factory.IsClosedSealedReferenceType(type) ||
+                    _factory.TryGetClosedClassReferenceBase(type, out _)));
     }
 
     private bool ReadsState(OperationId site)

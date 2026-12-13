@@ -40,6 +40,61 @@ internal sealed class TypeInitializationCoverageTests
         Assert.That(TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, token), Is.EqualTo(expected), name);
     }
 
+    [TestCase("static readonly object R = new object(); static C() { (R, _) = (new object(), 1); }")]
+    [TestCase("static readonly object R = new object(); static C() { Set(ref R); } static void Set(ref object value) { }")]
+    [TestCase("static readonly object R = new object(); static C() { ref object alias = ref R; alias = new object(); }")]
+    public void AStaticItsInitializerMayOverwriteHoldsNoImmutableValue(string members)
+    {
+        var (compilation, type) = Compile(members);
+        var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.False);
+    }
+
+    // A sealed object built from immutable inputs holds an immutable value only while nothing can alias its storage.
+    [TestCase("", true)]
+    [TestCase("void M() { int x = 0; ref int y = ref x; }", false)]
+    [TestCase("void M() { int x; int.TryParse(\"1\", out x); }", false)]
+    public void AnAliasInTheConstructedTypeLeavesItsValueMutable(string member, bool immutable)
+    {
+        var (compilation, type) = Compile("static readonly Box R = new Box(1);",
+            "sealed class Box { private readonly int _v; public Box(int v) { _v = v; } " + member + " }");
+        var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.EqualTo(immutable));
+    }
+
+    [Test]
+    public void ASynchronizedInitializerLeavesAConstructedValueUnproven()
+    {
+        var (compilation, type) = Compile("static readonly Box R = new Box(1); " +
+            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static C() { }",
+            "sealed class Box { private readonly int _v; public Box(int v) { _v = v; } }");
+        var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.False);
+    }
+
+    [TestCase("[System.ThreadStatic] static int P { get; set; } static readonly int R; static C() { P = 1; R = 2; }")]
+    [TestCase("struct A { public B Other; } struct B { public A Other; } static readonly System.Type R = typeof(A);")]
+    [TestCase("class Offsets { [System.Runtime.InteropServices.FieldOffset(0)] public int V; } static readonly System.Type R = typeof(Offsets);")]
+    [TestCase("class Uses : Base { public Uses() : base(missing) { } } static readonly Uses R = new Uses();")]
+    public void ADeclarationCSharpRejectsIsClassifiedEffectful(string members)
+    {
+        var (compilation, type) = Compile(members);
+
+        Assert.That(TypeInitialization.Classify(compilation, type, TestContext.CurrentContext.CancellationToken),
+            Is.EqualTo(InitializationEffect.Effectful));
+    }
+
+    private static (CSharpCompilation Compilation, INamedTypeSymbol Type) Compile(string members, string types = "")
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(Shared + "\n" + types + "\npublic static class C { " + members + " }", new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token);
+        var compilation = CSharpCompilation.Create("TypeInit", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+        return (compilation, compilation.GetTypeByMetadataName("C")!);
+    }
+
     private static IEnumerable<TestCaseData> Cases()
     {
         yield return new TestCaseData("user-conversion", "static readonly Conv R = 5;", InitializationEffect.Effectful).SetName("user-conversion");
@@ -62,6 +117,17 @@ internal sealed class TypeInitializationCoverageTests
         yield return new TestCaseData("struct-holder", "static readonly Holder R = new Holder();", InitializationEffect.FreshValues).SetName("struct-holder");
         yield return new TestCaseData("interface-instance", "static readonly IMarker R = new Marked();", InitializationEffect.FreshValues).SetName("interface-instance");
         yield return new TestCaseData("derived-base", "static readonly Derived R = new Derived();", InitializationEffect.FreshValues).SetName("derived-base");
+        yield return new TestCaseData("static-property-store", "static int P { get; set; } static readonly int R; static C() { P = 1; R = 2; }", InitializationEffect.FreshValues).SetName("static-property-store");
+        yield return new TestCaseData("local-store", "static readonly int R; static C() { int x = 0; x = 1; var a = new int[1]; a[0] = x; R = a[0]; }", InitializationEffect.FreshValues).SetName("local-store");
+        yield return new TestCaseData("pointer-typeof", "static readonly System.Type R = typeof(int*[]);", InitializationEffect.Effectful).SetName("pointer-typeof");
+        yield return new TestCaseData("constraint-not-met", "static readonly System.Type R = typeof(Constrained<string>);", InitializationEffect.Effectful).SetName("constraint-not-met");
+        yield return new TestCaseData("constrained-interface", "interface IOnly<T> where T : class { } class Uses : IOnly<string> { } static readonly System.Type R = typeof(Uses);", InitializationEffect.Effectful).SetName("constrained-interface");
+        yield return new TestCaseData("type-parameter-field", "class Of<T> where T : struct { public T Value; } static readonly System.Type R = typeof(Of<int>);", InitializationEffect.FreshValues).SetName("type-parameter-field");
+        yield return new TestCaseData("synchronized-initializer", "static readonly int[] R; [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static C() { R = new int[1]; }", InitializationEffect.FreshValues).SetName("synchronized-initializer");
+        yield return new TestCaseData("ref-local-elsewhere", "static readonly int[] R = new int[1]; static void M() { int x = 0; ref int y = ref x; }", InitializationEffect.FreshValues).SetName("ref-local-elsewhere");
+        yield return new TestCaseData("base-argument-effect", "class Two { public Two(int a, int b) { } } class Uses : Two { public Uses() : base(Statics.Prop, 1) { } } static readonly Uses R = new Uses();", InitializationEffect.Effectful).SetName("base-argument-effect");
+        yield return new TestCaseData("too-many-fields", "class Big { " + string.Concat(Enumerable.Range(0, 4200).Select(static index => $"public int F{index};")) + " } static readonly Big R = new Big();", InitializationEffect.FreshValues).SetName("too-many-fields");
+        yield return new TestCaseData("too-many-value-fields", "class Big { " + string.Concat(Enumerable.Range(0, 4200).Select(static index => $"public int F{index};")) + " } static readonly System.Type R = typeof(Big);", InitializationEffect.Effectful).SetName("too-many-value-fields");
         yield return new TestCaseData("mismatched-chain", "static readonly Mismatched R = new Mismatched();", InitializationEffect.Effectful).SetName("mismatched-chain");
     }
 }

@@ -57,13 +57,6 @@ internal static class PublicationPaths
         return File.Exists(workerPath) ? directory.FullName : null;
     }
 
-    internal static bool IsWithin(string path, string directory)
-    {
-        ArgumentNullException.ThrowIfNull(path);
-        ArgumentNullException.ThrowIfNull(directory);
-        return IsWithin(path, directory, Comparison);
-    }
-
     internal static bool IsWithin(string path, string directory, StringComparison comparison)
     {
         System.ArgumentNullException.ThrowIfNull(directory);

@@ -233,6 +233,7 @@ public sealed class ContainerContractTests
                     ContainerContract.ResolveZ3LibraryRequired()));
 
             var contract = ContainerContract.ValidateRequired();
+            Assert.That(contract.ContractVersion, Is.Positive);
             var library = Path.Combine(
                 root,
                 "z3",

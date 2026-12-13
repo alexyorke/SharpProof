@@ -352,7 +352,7 @@ run_lane() {
     image) pull_or_build_image ;;
     image-key) image_key ;;
     # The floor applies to the merged total only; a single shard never sees it.
-    coverage) pwsh -NoLogo -NoProfile -File eng/scripts/Invoke-SharpProofCoverage.ps1 -Part Merge -MinimumLinePercent 98.5 ;;
+    coverage) pwsh -NoLogo -NoProfile -File eng/scripts/Invoke-SharpProofCoverage.ps1 -Part Merge -MinimumLinePercent 100 ;;
     *)
       echo "Unknown lane '$1'. Lanes: ${lanes[*]} coverage nightly oss-census oss-audit fuzz-<n> release-packages consumer-image image image-key" >&2
       return 2

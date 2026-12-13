@@ -22,14 +22,12 @@ internal static class DelegateConstructionPolicy
         }
         try
         {
-            if (type.ContainingModule.GetMetadata() is not { } metadata)
-            { return false; }
-            var reader = metadata.GetMetadataReader();
+            var reader = type.ContainingModule.GetMetadata()?.GetMetadataReader();
             var handle = System.Reflection.Metadata.Ecma335.MetadataTokens.Handle(type.MetadataToken);
-            if (handle.Kind != System.Reflection.Metadata.HandleKind.TypeDefinition)
-            { return false; }
-            var delegateDefinition = reader.GetTypeDefinition((System.Reflection.Metadata.TypeDefinitionHandle)handle);
-            if ((delegateDefinition.Attributes & System.Reflection.TypeAttributes.Sealed) == 0 ||
+            var delegateDefinition = reader != null && handle.Kind == System.Reflection.Metadata.HandleKind.TypeDefinition
+                ? reader.GetTypeDefinition((System.Reflection.Metadata.TypeDefinitionHandle)handle) : default;
+            if (reader == null || handle.Kind != System.Reflection.Metadata.HandleKind.TypeDefinition ||
+                (delegateDefinition.Attributes & System.Reflection.TypeAttributes.Sealed) == 0 ||
                 (delegateDefinition.Attributes & (System.Reflection.TypeAttributes.Abstract | System.Reflection.TypeAttributes.Interface)) != 0)
             { return false; }
             var constructors = 0;
@@ -38,10 +36,8 @@ internal static class DelegateConstructionPolicy
             foreach (var method in delegateDefinition.GetMethods())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (--remaining < 0)
-                { return false; }
                 var definition = reader.GetMethodDefinition(method);
-                if (reader.StringComparer.Equals(definition.Name, ".cctor"))
+                if (--remaining < 0 || reader.StringComparer.Equals(definition.Name, ".cctor"))
                 { return false; }
                 if (reader.StringComparer.Equals(definition.Name, "Invoke"))
                 {

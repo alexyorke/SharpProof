@@ -156,12 +156,11 @@ internal static class CompilerTotalCallableLowerer
         var program = lowering.Program;
         // The artifact admits MaximumInstructions instructions in total, not only blocks.
         // A body it cannot hold abstains here; otherwise the codec rejects the whole manifest.
-        if (program.Blocks.Sum(block => block.Instructions.Length) > CompilerArtifactLimits.MaximumInstructions)
-        { return null; }
+        var overfull = program.Blocks.Sum(block => block.Instructions.Length) > CompilerArtifactLimits.MaximumInstructions;
         var isBodyAbstraction = false;
-        if (!lowering.IsExact || lowering.Program.Blocks.Length > CompilerArtifactLimits.MaximumInstructions)
+        if (overfull || !lowering.IsExact || lowering.Program.Blocks.Length > CompilerArtifactLimits.MaximumInstructions)
         {
-            if (lowering.ConstructionLimitExceeded || graph == null || graph.Blocks.Length > CompilerArtifactLimits.MaximumInstructions ||
+            if (overfull || lowering.ConstructionLimitExceeded || graph == null || graph.Blocks.Length > CompilerArtifactLimits.MaximumInstructions ||
                 graph.Blocks.Sum(block => block.Operations.Length) > CompilerArtifactLimits.MaximumInstructions ||
                 binding.Clauses.Any(clause => clause.Kind == BoundContractKind.Assume) ||
                 context.Receiver is { } receiver && binding.Clauses.Any(clause => IrTraversal.CollectVariables([clause.Value, clause.SafeCondition])
@@ -704,21 +703,34 @@ internal static class CompilerTotalCallableLowerer
         TotalIlBody body, CancellationToken cancellationToken)
     {
         var binding = new TotalContractBinder(compilation, frame.Factory).BindTotalMetadataRequires(frame, cancellationToken);
-        if (!CompilerTotalIlBodyProvider.TryPairMetadataRequires(binding.Clauses,
-            body.ParameterAttributes, cancellationToken, out var paired))
-        { return false; }
-        var clauses = ImmutableArray.CreateBuilder<TotalMetadataPrecondition>();
-        for (var ordinal = 0; ordinal < binding.Clauses.Length; ordinal++)
+        var clauses = PairedPreconditions(frame, binding.Clauses, body.Image, body.ParameterAttributes, cancellationToken);
+        if (clauses is { } paired)
+        { frame.MetadataCallPreconditions = paired; }
+        return clauses != null;
+    }
+
+    // Each clause with the image row that carries it, or null when any of them cannot be paired and digested.
+    private static ImmutableArray<TotalMetadataPrecondition>? PairedPreconditions(TotalLoweringContext frame,
+        ImmutableArray<BoundTotalMetadataRequires> clauses, TotalMetadataImage? image,
+        ImmutableArray<TotalIlClosedAttribute> evidence, CancellationToken cancellationToken)
+    {
+        var result = ImmutableArray.CreateBuilder<TotalMetadataPrecondition>(clauses.Length);
+        var complete = false;
+        if (image != null && CompilerTotalIlBodyProvider.TryPairMetadataRequires(clauses, evidence, cancellationToken, out var paired))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!CompilerTotalCallableArtifactCodec.TryGetMetadataEvidenceDigest(MetadataOrigin(body.Image, paired[ordinal]), out var digest))
-            { return false; }
-            var bound = binding.Clauses[ordinal];
-            clauses.Add(new(bound.Value, bound.SafeCondition, frame.Factory.CreateOperation("metadata Requires"),
-                body.Image, paired[ordinal], digest));
+            for (var ordinal = 0; ordinal < clauses.Length; ordinal++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (CompilerTotalCallableArtifactCodec.TryGetMetadataEvidenceDigest(MetadataOrigin(image, paired[ordinal]), out var digest))
+                {
+                    var bound = clauses[ordinal];
+                    result.Add(new(bound.Value, bound.SafeCondition, frame.Factory.CreateOperation("metadata Requires"),
+                        image, paired[ordinal], digest));
+                }
+            }
+            complete = result.Count == clauses.Length;
         }
-        frame.MetadataCallPreconditions = clauses.ToImmutable();
-        return true;
+        return complete ? result.ToImmutable() : null;
     }
 
     // The checked clauses of a callee in another assembly: the Requires of a
@@ -738,27 +750,15 @@ internal static class CompilerTotalCallableLowerer
         if (!companion.IsSuccess)
         { return false; }
         var attributes = binder.BindTotalMetadataRequires(frame, cancellationToken);
-        if (!attributes.IsSuccess)
+        var image = !attributes.IsSuccess || attributes.Clauses.IsEmpty ? null : images.ResolveParameterAttributes(frame.Target, cancellationToken);
+        var clauses = !attributes.IsSuccess ? null
+            : attributes.Clauses.IsEmpty ? ImmutableArray<TotalMetadataPrecondition>.Empty
+            : PairedPreconditions(frame, attributes.Clauses, image, image?.ParameterAttributes ?? default, cancellationToken);
+        if (clauses == null)
         { return false; }
-        var clauses = ImmutableArray.CreateBuilder<TotalMetadataPrecondition>(attributes.Clauses.Length);
-        if (!attributes.Clauses.IsEmpty)
-        {
-            if (images.ResolveParameterAttributes(frame.Target, cancellationToken) is not { } image ||
-                !CompilerTotalIlBodyProvider.TryPairMetadataRequires(attributes.Clauses, image.ParameterAttributes, cancellationToken, out var paired))
-            { return false; }
-            for (var ordinal = 0; ordinal < attributes.Clauses.Length; ordinal++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!CompilerTotalCallableArtifactCodec.TryGetMetadataEvidenceDigest(MetadataOrigin(image, paired[ordinal]), out var digest))
-                { return false; }
-                var bound = attributes.Clauses[ordinal];
-                clauses.Add(new(bound.Value, bound.SafeCondition, frame.Factory.CreateOperation("metadata Requires"),
-                    image, paired[ordinal], digest));
-            }
-        }
         frame.SourceCallPreconditions = [.. companion.Clauses.Where(static clause => clause.Kind == BoundContractKind.Requires)
             .Select(static clause => new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
-        frame.MetadataCallPreconditions = clauses.MoveToImmutable();
+        frame.MetadataCallPreconditions = clauses.Value;
         frame.ExportedCallPreconditions = exported;
         return true;
     }

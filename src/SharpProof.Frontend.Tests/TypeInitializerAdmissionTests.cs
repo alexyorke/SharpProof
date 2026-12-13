@@ -116,6 +116,11 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.DateTime? Start = null;", InitializationEffect.None)]
     [TestCase("private static readonly Limited Default = new(null); private sealed class Limited { public Limited(int? limit) { } }",
         InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromHours(1));", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromMinutes(2));", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, System.TimeSpan.FromDays(1));", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a\", System.Text.RegularExpressions.RegexOptions.None, new System.TimeSpan(10000));", InitializationEffect.Effectful)]
+    [TestCase("private static readonly System.DateTime Start = new(5L, System.DateTimeKind.Utc);", InitializationEffect.FreshValues)]
     public void AdmittedShapes(string members, InitializationEffect expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);

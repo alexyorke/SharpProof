@@ -171,12 +171,10 @@ internal static class TypeInitialization
     private static ISymbolInitializerOperation? Initializer(CSharpCompilation compilation, SyntaxReference reference,
         CancellationToken cancellationToken)
     {
-        var clause = reference.GetSyntax(cancellationToken) switch
-        {
-            VariableDeclaratorSyntax variable => variable.Initializer,
-            PropertyDeclarationSyntax property => property.Initializer,
-            _ => null
-        };
+        var syntax = reference.GetSyntax(cancellationToken);
+        var clause = syntax is VariableDeclaratorSyntax variable
+            ? variable.Initializer
+            : (syntax as PropertyDeclarationSyntax)?.Initializer;
         return clause == null ? null
             : Host.CompilationModelProvider.GetSemanticModel(compilation, reference.SyntaxTree)
                 .GetOperation(clause, cancellationToken) as ISymbolInitializerOperation;
@@ -189,10 +187,9 @@ internal static class TypeInitialization
         { return value.ConstantValue.Value is null or string; }
         switch (value)
         {
-            case IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion:
+            case IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion
+                when !conversion.GetConversion().IsUserDefined:
                 var converted = conversion.GetConversion();
-                if (converted.IsUserDefined)
-                { return false; }
                 if (converted.IsBoxing)
                 {
                     return conversion.Operand.ConstantValue.HasValue && conversion.Operand.Type is { } operandType &&
@@ -269,10 +266,11 @@ internal static class TypeInitialization
         internal InitializationEffect Classify(INamedTypeSymbol type)
         {
             type = RepositoryParameterGuard.NotNull(type, nameof(type)).OriginalDefinition;
-            if (!Spend())
-            { return InitializationEffect.Effectful; }
-            if (_types.TryGetValue(type, out var known))
-            { return known; }
+            // Work that has run out is Effectful whatever is already known.
+            var exhausted = !Spend();
+            var known = InitializationEffect.Effectful;
+            if (exhausted || _types.TryGetValue(type, out known))
+            { return exhausted ? InitializationEffect.Effectful : known; }
             if (!IsSource(type) || !_activeTypes.Add(type))
             { return InitializationEffect.Effectful; }
             var effect = InitializationEffect.Effectful;
@@ -329,13 +327,13 @@ internal static class TypeInitialization
         // one, or a mutable one (below).
         private bool IsStaticTarget(ISymbol member, INamedTypeSymbol owner)
         {
-            return SymbolEqualityComparer.Default.Equals(member.ContainingType, owner) && member switch
-            {
-                IFieldSymbol field => IsInitializedOnly(field) || IsMutableStaticTarget(field, owner),
-                IPropertySymbol { IsStatic: true, SetMethod: null } property => IsAutoProperty(property),
-                IPropertySymbol property => IsMutableStaticTarget(property, owner),
-                _ => false
-            };
+            // The member is a field or a property.
+            return SymbolEqualityComparer.Default.Equals(member.ContainingType, owner) &&
+                (member is IFieldSymbol field
+                    ? IsInitializedOnly(field) || IsMutableStaticTarget(field, owner)
+                    : member is IPropertySymbol { IsStatic: true, SetMethod: null } property
+                        ? IsAutoProperty(property)
+                        : IsMutableStaticTarget(member, owner));
         }
 
         // A process-wide mutable static of owner, or a static auto-property
@@ -476,22 +474,18 @@ internal static class TypeInitialization
 
         private bool IsMutableStore(IOperation target, INamedTypeSymbol owner)
         {
-            return target switch
-            {
-                IFieldReferenceOperation { Instance: null } field => IsMutableStaticTarget(field.Field, owner),
-                IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true } property => IsMutableStaticTarget(property.Property, owner),
-                _ => false
-            };
+            return target is IFieldReferenceOperation { Instance: null } field
+                ? IsMutableStaticTarget(field.Field, owner)
+                : target is IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true } property &&
+                    IsMutableStaticTarget(property.Property, owner);
         }
 
         private bool IsStaticStore(IOperation target, INamedTypeSymbol owner)
         {
-            return target switch
-            {
-                IFieldReferenceOperation { Instance: null } field => IsStaticTarget(field.Field, owner),
-                IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true } property => IsStaticTarget(property.Property, owner),
-                _ => false
-            };
+            return target is IFieldReferenceOperation { Instance: null } field
+                ? IsStaticTarget(field.Field, owner)
+                : target is IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true } property &&
+                    IsStaticTarget(property.Property, owner);
         }
 
         // A store into a field or auto-property of the instance under
@@ -540,8 +534,6 @@ internal static class TypeInitialization
             { return extended; }
             switch (value)
             {
-                case IParenthesizedOperation parenthesized:
-                    return Value(parenthesized.Operand, owner, constructor, immutableValues);
                 case IConversionOperation { OperatorMethod: null, IsTryCast: false } conversion:
                     // Implicit identity, reference and numeric conversions run
                     // no code and cannot throw; boxing allocates. A
@@ -652,12 +644,10 @@ internal static class TypeInitialization
 
             static bool Declares(INamedTypeSymbol type, ITypeParameterSymbol parameter)
             {
-                for (var current = type.OriginalDefinition; current != null; current = current.ContainingType)
-                {
-                    if (SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, current))
-                    { return true; }
-                }
-                return false;
+                var current = type.OriginalDefinition;
+                while (current != null && !SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, current))
+                { current = current.ContainingType; }
+                return current != null;
             }
         }
 
@@ -1072,12 +1062,10 @@ internal static class TypeInitialization
                 { continue; }
                 foreach (var reference in member.DeclaringSyntaxReferences)
                 {
-                    var clause = reference.GetSyntax(cancellationToken) switch
-                    {
-                        VariableDeclaratorSyntax variable => variable.Initializer,
-                        PropertyDeclarationSyntax property => property.Initializer,
-                        _ => null
-                    };
+                    var syntax = reference.GetSyntax(cancellationToken);
+                    var clause = syntax is VariableDeclaratorSyntax variable
+                        ? variable.Initializer
+                        : (syntax as PropertyDeclarationSyntax)?.Initializer;
                     if (clause == null)
                     { continue; }
                     // Initializers cannot read the constructor's parameters.

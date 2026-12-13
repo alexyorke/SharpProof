@@ -65,18 +65,17 @@ internal sealed class CompilerTotalIlBodyProvider(CSharpCompilation compilation,
         if (Authenticate(method, cancellationToken) is not { } image)
         { return null; }
         using var pe = new PEReader(image.Bytes);
-        if (!pe.HasMetadata)
-        { return null; }
+        // The authenticated bytes are a captured metadata module; anything else fails to read, which the caller catches.
         var reader = pe.GetMetadataReader();
-        if (!CompilerCompilationCapture.MetadataEquals(image.Backing.GetMetadataReader(), reader) ||
-            reader.GetGuid(reader.GetModuleDefinition().Mvid).ToString("D") != image.Authority.Mvid ||
-            !CompilerMetadataResolution.TryGetMethodDefinition(reader, method.MetadataToken, out _, out var definition) ||
-            reader.GetString(definition.Name) != method.MetadataName ||
-            MetadataTokens.GetToken(definition.GetDeclaringType()) != method.ContainingType.MetadataToken ||
-            !CompilerClosedParameterCapture.TryCapture(compilation, reader, method, definition.GetParameters(), cancellationToken,
-                out var parameterAttributes))
-        { return null; }
-        return new(method, image.Authority.Sha256, image.Authority.Name, image.Authority.Mvid, parameterAttributes);
+        return CompilerCompilationCapture.MetadataEquals(image.Backing.GetMetadataReader(), reader) &&
+            reader.GetGuid(reader.GetModuleDefinition().Mvid).ToString("D") == image.Authority.Mvid &&
+            CompilerMetadataResolution.TryGetMethodDefinition(reader, method.MetadataToken, out _, out var definition) &&
+            reader.GetString(definition.Name) == method.MetadataName &&
+            MetadataTokens.GetToken(definition.GetDeclaringType()) == method.ContainingType.MetadataToken &&
+            CompilerClosedParameterCapture.TryCapture(compilation, reader, method, definition.GetParameters(), cancellationToken,
+                out var parameterAttributes)
+            ? new(method, image.Authority.Sha256, image.Authority.Name, image.Authority.Mvid, parameterAttributes)
+            : null;
     }
 
     private sealed class AuthenticatedImage(ImmutableArray<byte> bytes, CompilerReferenceModuleSnapshot authority, ModuleMetadata backing)

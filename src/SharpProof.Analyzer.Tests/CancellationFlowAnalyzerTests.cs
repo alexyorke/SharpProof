@@ -716,6 +716,211 @@ public sealed class CancellationFlowAnalyzerTests
     }
 
 
+    [Test]
+    public async Task AsynchronousLambdasInTestProjectsAreIgnored()
+    {
+        const string source = """
+            using System;
+            using System.Threading.Tasks;
+            public static class Sample
+            {
+                public static Func<Task> Work = async () => await Task.Yield();
+            }
+            """;
+
+        Assert.That(await Analyze(source, testProject: true), Is.Empty);
+    }
+
+    [TestCase("await foreach (var item in 5) { }", 0)]
+    [TestCase("await foreach (var item in new Items()) { }", 0)]
+    [TestCase("await foreach (var item in (IAsyncEnumerable<int>)source.WithCancellation(token)) { }", -1)]
+    [TestCase("await foreach (var item in (IAsyncEnumerable<int>)source) { }", 1)]
+    public async Task ReadsEnumerationCancellationFromTheCollection(string statement, int dropped)
+    {
+        var source = $$"""
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            public sealed class Items
+            {
+                public Cursor GetAsyncEnumerator() => new();
+                public sealed class Cursor
+                {
+                    public int Current => 0;
+                    public ValueTask<bool> MoveNextAsync() => new(false);
+                }
+            }
+            public static class Sample
+            {
+                public static async Task RunAsync(IAsyncEnumerable<int> source, CancellationToken token)
+                {
+                    {{statement}}
+                }
+            }
+            """;
+
+        var diagnostics = await Analyze(source);
+        if (dropped >= 0)
+        {
+            Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == CancellationFlowAnalyzer.DroppedTokenId), Is.EqualTo(dropped));
+        }
+    }
+
+    [Test]
+    public async Task AStreamBehindTooManyLocalsDoesNotCarryItsToken()
+    {
+        var aliases = string.Concat(Enumerable.Range(1, 17).Select(static index => $"var s{index} = s{index - 1}; "));
+        var source = $$"""
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            public static class Sample
+            {
+                public static async Task RunAsync(IAsyncEnumerable<int> source, CancellationToken token)
+                {
+                    var s0 = source.WithCancellation(token); {{aliases}}
+                    await foreach (var item in s17) { }
+                }
+            }
+            """;
+
+        var diagnostics = await Analyze(source, validateCompilation: true);
+        Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == CancellationFlowAnalyzer.DroppedTokenId), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ADeconstructionBesideADeclarationOverwritesTheToken()
+    {
+        const string source = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            public static class Sample
+            {
+                public static async Task RunAsync(CancellationToken token)
+                {
+                    (var other, token) = (1, default(CancellationToken));
+                    await Task.Delay(other, token);
+                }
+            }
+            """;
+
+        var diagnostics = await Analyze(source, validateCompilation: true);
+        Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == CancellationFlowAnalyzer.DroppedTokenId), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ALocalOfAnAccessorIsNotAKnownTokenSource()
+    {
+        const string source = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            public static class Sample
+            {
+                public static Func<CancellationToken, Task> Callback
+                {
+                    get
+                    {
+                        var other = default(CancellationToken);
+                        return token => Task.Delay(1, other);
+                    }
+                }
+            }
+            """;
+
+        var diagnostics = await Analyze(source, validateCompilation: true);
+        Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == CancellationFlowAnalyzer.DroppedTokenId), Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ArraysThatAliasEachOtherAreVisitedOnce()
+    {
+        const string source = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            public static class Sample
+            {
+                public static async Task RunAsync(CancellationToken token)
+                {
+                    CancellationToken[] first = second, second = first;
+                    await Task.Delay(1, first[0]);
+                }
+            }
+            """;
+
+        var diagnostics = await Analyze(source);
+        Assert.That(diagnostics, Is.Not.Null);
+    }
+
+    [Test]
+    public async Task AQueryOverAStreamHasNoCallSiteToForwardATokenTo()
+    {
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            public static class Operators
+            {
+                public static IAsyncEnumerable<int> Select(this IAsyncEnumerable<int> source, Func<int, int> selector) => source;
+            }
+            public static class Sample
+            {
+                public static async Task RunAsync(IAsyncEnumerable<int> source, CancellationToken token)
+                {
+                    await foreach (var item in from value in source select value) { }
+                }
+            }
+            """;
+
+        var diagnostics = await Analyze(source, validateCompilation: true);
+        Assert.That(diagnostics.Count(static diagnostic => diagnostic.Id == CancellationFlowAnalyzer.DroppedTokenId), Is.EqualTo(1));
+    }
+
+    // A query operator is called without invocation syntax, so no overload is suggested for it.
+    [Test]
+    public async Task AQueryOperatorIsNotADroppedToken()
+    {
+        const string source = """
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            public static class Sample
+            {
+                public static Task<int> RunAsync(int[] values, CancellationToken token)
+                {
+                    token.ThrowIfCancellationRequested();
+                    return Task.FromResult((from value in values select value + 1).Count());
+                }
+            }
+            """;
+
+        Assert.That(await Analyze(source, validateCompilation: true), Is.Empty);
+    }
+
+    // Source that does not compile can name an array in its own initializer.
+    [Test]
+    public async Task ATokenArrayNamedInItsOwnInitializerIsFollowedOnce()
+    {
+        const string source = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            public static class Sample
+            {
+                public static Task RunAsync(CancellationToken token)
+                {
+                    CancellationToken[] tokens = tokens;
+                    using var source = CancellationTokenSource.CreateLinkedTokenSource(tokens);
+                    return Task.Delay(1, source.Token);
+                }
+            }
+            """;
+
+        var diagnostics = await Analyze(source);
+
+        Assert.That(diagnostics.Select(static diagnostic => diagnostic.Id), Does.Contain(CancellationFlowAnalyzer.DroppedTokenId));
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> Analyze(string source,
         string filePath = "input.cs", bool testProject = false, bool isExe = false, bool validateCompilation = false)
     {

@@ -159,9 +159,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     // The call keeps the receiver variable's address, so its
                     // value is read after the argument, which may assign it.
                     var other = LowerBodyValue(equals.Arguments[0].Value, block, depth + 1);
-                    if (!other.Classification.IsExact)
-                    { return Approximate(operation, other.Continuation, other.Classification.Abstention); }
-                    var self = LowerBodyValue(receiver, other.Continuation, depth + 1);
+                    var self = other.Classification.IsExact ? LowerBodyValue(receiver, other.Continuation, depth + 1) : other;
                     if (!self.Classification.IsExact)
                     { return Approximate(operation, self.Continuation, self.Classification.Abstention); }
                     other = new(other.Value, self.Continuation, other.Classification);
@@ -238,8 +236,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             IDeclarationPatternOperation declaration => declaration.MatchedType,
             ITypePatternOperation type => type.MatchedType,
-            IRecursivePatternOperation recursive => recursive.MatchedType,
-            _ => null
+            _ => (core as IRecursivePatternOperation)?.MatchedType
         };
         var declared = core switch
         {
@@ -262,9 +259,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var test = input.Type is { } inputType && _context.Compilation is Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp &&
             csharp.ClassifyConversion(inputType, matched) is { IsImplicit: true } conversion && (conversion.IsIdentity || conversion.IsReference)
             ? _factory.Binary(IrBinaryOperator.NotEqual, value.Value, _factory.Null(value.Value.Type))
-            : RuntimeTypeIs(value.Value, matched);
-        if (test == null)
-        { return Approximate(operation, value.Continuation, FrontendAbstention.UnsupportedOperationKind); }
+            // The matched type is a reference or boxable value type, which has a test.
+            : RuntimeTypeIs(value.Value, matched)!;
         var current = value.Continuation;
         if (declared != null)
         {

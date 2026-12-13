@@ -838,29 +838,15 @@ internal static class ContractForSymbolMatcher
         ITypeSymbol? right,
         ISymbol leftScope,
         ISymbol rightScope,
-        bool normalizeMappedTypeParameters = false,
-        bool compareRuntimeShape = false,
-        Func<ITypeSymbol, ITypeSymbol>? mapTypeParameter = null)
+        bool normalizeMappedTypeParameters = false)
     {
         if (left == null || right == null)
         {
             return left is null && right is null;
         }
 
-        if (compareRuntimeShape && mapTypeParameter != null)
-        {
-            left = mapTypeParameter(left);
-            right = mapTypeParameter(right);
-        }
-
-        if (compareRuntimeShape && left.TypeKind != TypeKind.Error &&
-            SymbolEqualityComparer.Default.Equals(left, right))
-        {
-            return true;
-        }
-
-        if ((compareRuntimeShape ? NullableAnnotation.None : GetAnnotation(left, normalizeMappedTypeParameters), left.TypeKind) !=
-                (compareRuntimeShape ? NullableAnnotation.None : GetAnnotation(right, normalizeMappedTypeParameters), right.TypeKind) ||
+        if ((GetAnnotation(left, normalizeMappedTypeParameters), left.TypeKind) !=
+                (GetAnnotation(right, normalizeMappedTypeParameters), right.TypeKind) ||
             left.TypeKind == TypeKind.Error)
         {
             return false;
@@ -890,13 +876,13 @@ internal static class ContractForSymbolMatcher
                        leftArray.LowerBounds,
                        rightArray.LowerBounds) &&
                    TypesMatch(leftArray.ElementType, rightArray.ElementType,
-                       leftScope, rightScope, normalizeMappedTypeParameters, compareRuntimeShape, mapTypeParameter);
+                       leftScope, rightScope, normalizeMappedTypeParameters);
         }
 
         if (left is IPointerTypeSymbol leftPointer && right is IPointerTypeSymbol rightPointer)
         {
             return TypesMatch(leftPointer.PointedAtType, rightPointer.PointedAtType,
-                leftScope, rightScope, normalizeMappedTypeParameters, compareRuntimeShape, mapTypeParameter);
+                leftScope, rightScope, normalizeMappedTypeParameters);
         }
 
         if (left is IFunctionPointerTypeSymbol leftFunction &&
@@ -907,8 +893,7 @@ internal static class ContractForSymbolMatcher
                 rightFunction.Signature,
                 leftScope,
                 rightScope,
-                normalizeMappedTypeParameters,
-                compareRuntimeShape, mapTypeParameter);
+                normalizeMappedTypeParameters);
         }
 
         if (left is not INamedTypeSymbol leftNamed || right is not INamedTypeSymbol rightNamed)
@@ -917,18 +902,18 @@ internal static class ContractForSymbolMatcher
         }
 
         if (leftNamed.TypeArguments.Length != rightNamed.TypeArguments.Length ||
-            (!compareRuntimeShape && leftNamed.IsTupleType != rightNamed.IsTupleType) ||
+            leftNamed.IsTupleType != rightNamed.IsTupleType ||
             !SymbolEqualityComparer.Default.Equals(
                 leftNamed.OriginalDefinition, rightNamed.OriginalDefinition) ||
             !TypesMatch(leftNamed.ContainingType, rightNamed.ContainingType,
-                leftScope, rightScope, normalizeMappedTypeParameters, compareRuntimeShape, mapTypeParameter))
+                leftScope, rightScope, normalizeMappedTypeParameters))
         {
             return false;
         }
 
         // Compare the logical tuple shape before recursing into the nested
         // ValueTuple representation used for tuples with more than seven items.
-        if (!compareRuntimeShape && leftNamed.IsTupleType &&
+        if (leftNamed.IsTupleType &&
             leftNamed.TupleElements.Length != rightNamed.TupleElements.Length)
         {
             return false;
@@ -944,14 +929,13 @@ internal static class ContractForSymbolMatcher
                     rightNamed.TypeArguments[index],
                     leftScope,
                     rightScope,
-                    normalizeMappedTypeParameters,
-                    compareRuntimeShape, mapTypeParameter))
+                    normalizeMappedTypeParameters))
             {
                 return false;
             }
         }
 
-        if (compareRuntimeShape || !leftNamed.IsTupleType)
+        if (!leftNamed.IsTupleType)
         {
             return true;
         }
@@ -982,16 +966,14 @@ internal static class ContractForSymbolMatcher
         IMethodSymbol right,
         ISymbol leftScope,
         ISymbol rightScope,
-        bool normalizeMappedTypeParameters,
-        bool compareRuntimeShape,
-        Func<ITypeSymbol, ITypeSymbol>? mapTypeParameter)
+        bool normalizeMappedTypeParameters)
     {
         if ((left.CallingConvention, left.ReturnsByRef,
                 left.ReturnsByRefReadonly, left.Parameters.Length) !=
             (right.CallingConvention, right.ReturnsByRef,
                 right.ReturnsByRefReadonly, right.Parameters.Length) ||
             !TypesMatch(left.ReturnType, right.ReturnType,
-                leftScope, rightScope, normalizeMappedTypeParameters, compareRuntimeShape, mapTypeParameter) ||
+                leftScope, rightScope, normalizeMappedTypeParameters) ||
             !FunctionPointerReturnCustomModifiersMatch(
                 left.ReturnTypeCustomModifiers,
                 right.ReturnTypeCustomModifiers,
@@ -1013,8 +995,7 @@ internal static class ContractForSymbolMatcher
                     right.Parameters[index],
                     leftScope,
                     rightScope,
-                    normalizeMappedTypeParameters,
-                    compareRuntimeShape, mapTypeParameter))
+                    normalizeMappedTypeParameters))
             {
                 return false;
             }
@@ -1084,16 +1065,14 @@ internal static class ContractForSymbolMatcher
         IParameterSymbol right,
         ISymbol leftScope,
         ISymbol rightScope,
-        bool normalizeMappedTypeParameters,
-        bool compareRuntimeShape,
-        Func<ITypeSymbol, ITypeSymbol>? mapTypeParameter)
+        bool normalizeMappedTypeParameters)
     {
         return (left.RefKind, left.ScopedKind) ==
                    (right.RefKind, right.ScopedKind) &&
                CustomModifiersMatch(left.CustomModifiers, right.CustomModifiers) &&
                CustomModifiersMatch(left.RefCustomModifiers, right.RefCustomModifiers) &&
                TypesMatch(left.Type, right.Type,
-                   leftScope, rightScope, normalizeMappedTypeParameters, compareRuntimeShape, mapTypeParameter);
+                   leftScope, rightScope, normalizeMappedTypeParameters);
     }
 
     internal static bool CustomModifiersMatch(

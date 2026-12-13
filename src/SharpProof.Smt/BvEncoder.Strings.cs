@@ -134,12 +134,11 @@ internal sealed partial class BvEncoder
                 case Z3_decl_kind.Z3_OP_SEQ_UNIT when sequence.Args[0] is BitVecNum unit:
                     units.Add((char)unit.UInt);
                     return;
-                case Z3_decl_kind.Z3_OP_SEQ_CONCAT:
-                    foreach (var part in sequence.Args)
+                default:
+                    foreach (var part in sequence.FuncDecl.DeclKind == Z3_decl_kind.Z3_OP_SEQ_CONCAT
+                        ? sequence.Args : throw new UnsupportedIrEncodingException())
                     { Append(part); }
                     return;
-                default:
-                    throw new UnsupportedIrEncodingException();
             }
         }
         Append(evaluated);

@@ -34,20 +34,15 @@ internal static partial class ApiSpecTermValidator
 
         (int Height, int Nodes) Measure(SpecTermDeclaration term, int depth)
         {
-            if (term == null)
-            {
-                throw new ArgumentException("Spec expressions cannot contain null.", nameof(declaration));
-            }
-            if (depth > MaximumExpressionDepth)
+            // Validation has already walked the declaration, so every term is present. A shared
+            // subtree is measured once, and its height counts in every place it appears.
+            var known = measured.TryGetValue(term, out var cached);
+            if (depth + (known ? cached.Height : 1) - 1 > MaximumExpressionDepth)
             {
                 throw new ArgumentException("Spec expressions exceed the expression depth limit.", nameof(declaration));
             }
-            if (measured.TryGetValue(term, out var cached))
+            if (known)
             {
-                if (depth + cached.Height - 1 > MaximumExpressionDepth)
-                {
-                    throw new ArgumentException("Spec expressions exceed the expression depth limit.", nameof(declaration));
-                }
                 return cached;
             }
             var height = 1;

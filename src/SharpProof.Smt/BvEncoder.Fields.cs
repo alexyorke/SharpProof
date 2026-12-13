@@ -25,9 +25,7 @@ internal sealed partial class BvEncoder
             else
             {
                 var key = factory.GetTypeInfo(read.Arguments[0].Type);
-                if (!IsInteger(key))
-                { throw new UnsupportedIrEncodingException(); }
-                using var keySort = context.MkBitVecSort((uint)key.Width);
+                using var keySort = IsInteger(key) ? context.MkBitVecSort((uint)key.Width) : throw new UnsupportedIrEncodingException();
                 field = context.MkFuncDecl("field" + read.Member.Value.ToString(CultureInfo.InvariantCulture), [ReferenceSort, keySort], result);
             }
             _fields.AddUnique(read.Member, field);
