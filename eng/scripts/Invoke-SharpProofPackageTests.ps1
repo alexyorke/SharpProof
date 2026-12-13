@@ -311,9 +311,13 @@ function Get-DiscoveredTestMethods {
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $listingPath -PathType Leaf)) {
             throw ('Could not discover package test methods: ' + $list)
         }
-        return Get-SharpProofPackageMethodsFromDiscovery `
-            -FullyQualifiedNames @(Get-Content -LiteralPath $listingPath) `
-            -ClassNames $ClassNames -MinimumCounts $MinimumCounts -Descriptions $Descriptions
+        $names = [Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(Get-Content -LiteralPath $listingPath))
+        return ([ordered]@{
+                Methods = Get-SharpProofPackageMethodsFromDiscovery `
+                    -FullyQualifiedNames $names `
+                    -ClassNames $ClassNames -MinimumCounts $MinimumCounts -Descriptions $Descriptions
+                Names   = $names
+            }).AsReadOnly()
     }
     finally {
         [IO.File]::Delete($listingPath)
@@ -578,7 +582,7 @@ try {
                 -ProjectPath $testProject `
                 -Configuration $Configuration
         }
-        $discoveredMethods = Get-DiscoveredTestMethods `
+        $discovery = Get-DiscoveredTestMethods `
             -Assembly $testAssembly `
             -ClassNames @($workerClass, $packageLayoutClass, $verifierDefaultsClass) `
             -MinimumCounts ([ordered]@{
@@ -591,6 +595,7 @@ try {
                 $packageLayoutClass    = 'package-layout'
                 $verifierDefaultsClass = 'verifier-package defaults'
             }).AsReadOnly()
+        $discoveredMethods = $discovery.Methods
         $workerMethods = $discoveredMethods[$workerClass]
         $threeTargetWorkerMethod =
         'ThreeTargetAbsoluteSarifSurvivesSerialInitialAndParallelIncrementalAndCleanBuilds'
@@ -682,9 +687,21 @@ try {
         # four-worker NUnit pool; a four-lane wave keeps one host so it does
         # not serialize two full pools or duplicate package-cache startup.
         $packageLayoutBucketCount = if ($parallelism -ge 16) { 4 } elseif ($parallelism -ge 8) { 2 } else { 1 }
+        # Without history a method weighs as its number of cases, so one
+        # with many cases does not share a host with a full share of others.
+        $layoutWeights = [Collections.Immutable.ImmutableDictionary]::CreateBuilder[string, long]([StringComparer]::OrdinalIgnoreCase)
+        foreach ($method in $packageLayoutMethods) {
+            $case = '^' + [regex]::Escape("$packageLayoutClass.$method") + '(?:\(|$)'
+            $layoutWeights[$method] = if ($priorPackageLayoutMethodMilliseconds.ContainsKey($method)) {
+                $priorPackageLayoutMethodMilliseconds[$method]
+            }
+            else {
+                $defaultPackageLayoutMethodMilliseconds * @($discovery.Names | Where-Object { $_ -cmatch $case }).Count
+            }
+        }
         $packageLayoutBuckets = New-SharpProofWeightedBuckets `
             -Methods $packageLayoutMethods `
-            -HistoricalMilliseconds $priorPackageLayoutMethodMilliseconds `
+            -HistoricalMilliseconds $layoutWeights.ToImmutable() `
             -DefaultMilliseconds $defaultPackageLayoutMethodMilliseconds `
             -BucketCount $packageLayoutBucketCount
         New-Variable -Name fixtureClasses -Option Constant -Value (
