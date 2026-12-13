@@ -15,7 +15,7 @@ namespace SharpProof.Worker.Test;
 public sealed class BulkFrontendIlWorkBoundaryTests
 {
     [TestCase(8, true)]
-    [TestCase(256, false)]
+    [TestCase(256, true)]
     public void RealEmittedSumRespectsTheDefaultConstructionWork(int termCount, bool exact)
     {
         var library = "public static class Library { public static int Target(int value) => " +
@@ -68,7 +68,7 @@ public sealed class BulkFrontendIlWorkBoundaryTests
         var replay = new IrProgramInterpreter(factory).Execute(lowered.Program,
             global::System.Collections.Immutable.ImmutableDictionary<IrVarId, IrValue>.Empty.SetItem(entry, factory.CreateIntegerValue(factory.GetVariableInfo(entry).Type, 1)));
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(8)));
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(termCount)));
         Assert.That(replay.ConsumedApproximation, Is.False);
         Assert.That(replay.ApproximationVariables, Is.Empty);
     }

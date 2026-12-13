@@ -6,6 +6,15 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Work budget
+
+- A body that still runs out of work after the callee-extension retries is
+  lowered once more with eight times the budget, and the larger lowering
+  replaces the first only when it is exact, so no body that lowered exactly
+  before can lose that. On eight repositories that hold most of the exhausted
+  bodies it makes 2,922 more methods exact (of 8,022 that ran out of work) and
+  none fewer, and no method takes more than 3 seconds.
+
 ### Type initializers
 
 - Fresh values now also include `TimeSpan.FromDays`, `FromHours`, `FromMinutes`,
@@ -17,6 +26,15 @@ listing changes against an earlier one. Development history is in the Git log.
   own methods at an effectful initializer. A constant outside the range of its
   unit, a count the semaphore refuses, a mode outside the enumeration and a
   value a program can change stay refused.
+
+- Fresh values also include a `new` of `Version` over non-negative constant
+  components and of `DateTime` over constant ticks or a real calendar date and
+  time, each checked against the range its constructor accepts, and
+  `typeof(T)` of a type parameter of the type being initialized, which the
+  runtime loaded before the initializer ran. A date that does not exist, a
+  second of 60, ticks out of range, the millisecond and parsing overloads and
+  a type built from the parameter stay refused. On the 100-repository audit
+  376 more methods are exact and none stops being exact.
 
 ### Documentation validation claims
 
