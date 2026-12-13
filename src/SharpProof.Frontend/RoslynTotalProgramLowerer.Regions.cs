@@ -269,7 +269,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var start = closed.CreateBlock("incomplete:candidate");
         closed.SetEntry(start);
         closed.Return(start, structural);
-        _abstentions.Add(new(structural, reason));
+        Abstain(new(structural, reason));
         return new(closed.Build(), FrontendSubsetClassification.Abstain(reason),
             _context.Variables, _context.Captures, _abstentions.ToImmutable(), _context.Origin)
         {

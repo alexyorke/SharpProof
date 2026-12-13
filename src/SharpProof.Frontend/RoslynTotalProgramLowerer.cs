@@ -41,6 +41,20 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return _calls?.AdmitExtension(_context.Target, extension) != false;
     }
 
+    // What the lowering had used when it first abstained. A retry that does
+    // nothing differently up to there abstains there too.
+    internal (CalleeExtension Bound, bool RanOut)? FirstAbstention { get; private set; }
+
+    private void Abstain(FrontendProgramAbstention abstention)
+    {
+        if (_abstentions.Count == 0)
+        {
+            FirstAbstention = (_calls?.BoundExtensions ?? CalleeExtension.None,
+                _constructionLimitExceeded || _regionWork.ConstructionLimitExceeded || _calls?.EverRanOut == true);
+        }
+        _abstentions.Add(abstention);
+    }
+
     private void StopIfAbstained()
     {
         if (StopAtFirstAbstention && _abstentions.Count != 0)
@@ -117,7 +131,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         if (!_context.HasScalarSignature || !_context.OwnsBody(graph.OriginalOperation) ||
             HasUnsupportedRegion(graph.Root) || !TrySelect(graph.Blocks[0], out var selected))
         {
-            _abstentions.Add(new(structural, _context.HasScalarSignature ? FrontendAbstention.UnsupportedControlFlow : FrontendAbstention.UnsupportedType));
+            Abstain(new(structural, _context.HasScalarSignature ? FrontendAbstention.UnsupportedControlFlow : FrontendAbstention.UnsupportedType));
             Return(entry, structural);
             return;
         }
@@ -484,7 +498,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             var value = _expressions.LowerDiscardedInstanceFieldMutation(discardedInstanceMutation, block);
             if (!value.Classification.IsExact)
-            { _abstentions.Add(new(_context.Site(operation), value.Classification.Abstention)); }
+            { Abstain(new(_context.Site(operation), value.Classification.Abstention)); }
             return value.Continuation;
         }
         switch (operation)
@@ -532,13 +546,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 {
                     var value = _expressions.LowerReceiverValue(capture.Value, block, 0);
                     if (!value.Classification.IsExact)
-                    { _abstentions.Add(new(_context.Site(capture.Value), value.Classification.Abstention)); }
+                    { Abstain(new(_context.Site(capture.Value), value.Classification.Abstention)); }
                     _context.RecordConcatenationOperands(capture.Id, value.ConcatenationOperands);
                     _builder.Assign(value.Continuation, _context.Site(operation), _context.Capture(capture.Id, capture.Value.Type), Bridge(value.Value, _context.Factory.GetVariableInfo(_context.Capture(capture.Id, capture.Value.Type)).Type));
                     return value.Continuation;
                 }
             default:
-                _abstentions.Add(new(_context.Site(operation), FrontendAbstention.UnsupportedStatement));
+                Abstain(new(_context.Site(operation), FrontendAbstention.UnsupportedStatement));
                 return block;
         }
     }
@@ -560,7 +574,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         var value = _expressions.LowerBodyValue(operation, block);
         if (!value.Classification.IsExact)
         {
-            _abstentions.Add(new(_context.Site(operation), value.Classification.Abstention));
+            Abstain(new(_context.Site(operation), value.Classification.Abstention));
         }
         return value;
     }
