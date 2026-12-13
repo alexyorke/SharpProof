@@ -440,11 +440,9 @@ internal sealed class PassiveCallableVcPlan
         if (ui.GetType() != typeof(System.Globalization.CultureInfo) || culture.GetType() != typeof(System.Globalization.CultureInfo) ||
             ui.Name.Length != 0 || culture.Name.Length != 0)
         { return false; }
+        // The call throws; a value would mean the fault was not observed.
         try
-        {
-            _ = Math.Abs(int.MinValue);
-            return false;
-        }
+        { return Math.Abs(int.MinValue) == 0; }
         catch (OverflowException exception)
         { return exception.GetType() == typeof(OverflowException); }
     }

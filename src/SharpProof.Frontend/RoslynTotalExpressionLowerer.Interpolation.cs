@@ -128,12 +128,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { format = ParameterlessToString(hole.Expression.Type!); }
             else if (kind is InterpolationPart.Reference or InterpolationPart.Value)
             { format = objectFormat; }
-            if (format == null && IsFormatting(kind))
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
             var shaped = hole.Alignment != null || hole.FormatString != null;
             var value = LowerBodyValue(hole.Expression, block, depth + 1);
-            if (!value.Classification.IsExact)
-            { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
+            // A formatting hole with no method to call is refused like its value.
+            var missing = format == null && IsFormatting(kind);
+            if (missing || !value.Classification.IsExact)
+            { return Approximate(operation, value.Continuation, missing ? FrontendAbstention.UnsupportedInvocationShape : value.Classification.Abstention); }
             block = value.Continuation;
             switch (kind)
             {

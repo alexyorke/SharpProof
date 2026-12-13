@@ -56,6 +56,22 @@ public sealed class PlainStringMutationProbeTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [TestCase("return n.Length;", 4)]
+    [TestCase("return n==\"aaaa\" ? 1 : 2;", 1)]
+    public async Task AStringReadAfterAnUnknownCallWithAResultIsNotProven(string read, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        var source = "using SharpProof.Attributes; public static class C { public static int M(string n, System.Func<int> hook) { " +
+            "Contract.Requires(n==\"aaaa\"); Contract.Ensures(Contract.Result<int>()==" + expected.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+            "); var ignored = hook(); " + read + " } }";
+        using var project = new ShadowTestProject(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Postcondition);
+        var result = response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [Test]
     public async Task AStringClaimWithoutAnUnknownCallStillProves()
     {

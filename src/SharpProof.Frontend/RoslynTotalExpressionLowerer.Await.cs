@@ -90,9 +90,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? LowerCompletedAwait(IAwaitOperation operation, IOperation awaited, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (CSharpOperationSemantics.IsIntercepted(awaited, _context.Compilation))
-        { return null; }
-        switch (awaited)
+        // An intercepted call runs other code, so it is none of the shapes below.
+        switch (CSharpOperationSemantics.IsIntercepted(awaited, _context.Compilation) ? null : awaited)
         {
             case IPropertyReferenceOperation { Property: { Name: "CompletedTask", IsStatic: true } property, Instance: null }
                 when TotalLoweringContext.IsTaskType(property.ContainingType) && operation.Type?.SpecialType == SpecialType.System_Void:

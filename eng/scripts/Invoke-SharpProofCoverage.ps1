@@ -189,6 +189,12 @@ $totalPercent = 100.0 * $totalHits / $covered.Count
     "| **Total** | {0} | {1} | {2:N2} |`n", $totalHits, $covered.Count, $totalPercent)
 [IO.File]::WriteAllText((Join-Path $results 'summary.md'), $summary.ToString(), [Text.UTF8Encoding]::new($false))
 Write-Host $summary.ToString()
+# Every line no shard covered, so a run below the floor says what to cover.
+$uncovered = @($covered.GetEnumerator() | Where-Object { -not $_.Value } | ForEach-Object { $_.Key } | Sort-Object)
+[IO.File]::WriteAllLines((Join-Path $results 'uncovered-lines.txt'), $uncovered, [Text.UTF8Encoding]::new($false))
 if ($totalPercent -lt $MinimumLinePercent) {
-    throw ('Line coverage {0:N2}% is below the {1}% floor.' -f $totalPercent, $MinimumLinePercent)
+    Write-Host ('{0} lines are uncovered; the files with the most (all of them are in uncovered-lines.txt):' -f $uncovered.Count)
+    $uncovered | Group-Object { $_.Substring(0, $_.LastIndexOf(':')) } | Sort-Object Count -Descending | Select-Object -First 25 |
+        ForEach-Object { Write-Host ('  {0,5}  {1}' -f $_.Count, $_.Name) }
+    throw ('Line coverage {0:N2}% ({1} of {2} lines) is below the {3}% floor.' -f $totalPercent, $totalHits, $covered.Count, $MinimumLinePercent)
 }

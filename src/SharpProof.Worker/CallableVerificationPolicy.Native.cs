@@ -86,14 +86,8 @@ internal static partial class CallableVerificationPolicy
         // Cost reporting is diagnostic; a counter that cannot be read leaves the cost unreported.
         void ReportCost()
         {
-            if (measuredBudget == null || reportConsumedResources == null)
-            { return; }
-            long consumed;
-            try
-            { consumed = measuredBudget.MeasuredResourceCount; }
-            catch (Exception exception) when (exception is InvalidOperationException or OverflowException)
-            { return; }
-            reportConsumedResources(consumed);
+            if (measuredBudget?.TryMeasureResourceCount() is { } consumed)
+            { reportConsumedResources?.Invoke(consumed); }
         }
 
         void PublishEntry(CallableEntryFeasibility entry)

@@ -1,10 +1,12 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Attributes;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
+using SharpProof.Frontend;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -42,6 +44,26 @@ internal sealed class ExactVirtualTargetTests
         var claim = await Verify(Types + "public static class T { public static int Target(" + parameters + ") { " +
             "Contract.Ensures(Contract.Result<int>() == " + expected + "); return " + call + "; } }");
         Assert.That(claim.Outcome, Is.EqualTo(outcome), claim.Reason.ToString());
+    }
+
+    // The compiler binds c.F to the inherited override; asked about the
+    // declaration it overrides, the receiver's chain still ends at B's.
+    [Test]
+    public void AnOverriddenDeclarationResolvesToTheReceiversOverride()
+    {
+        var tree = CSharpSyntaxTree.ParseText(Types + "public static class T { public static object Target(C c) => c; }",
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var compilation = CSharpCompilation.Create("ExactChain", [tree], TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var receiver = compilation.GetSemanticModel(tree).GetOperation(
+            tree.GetRoot(TestContext.CurrentContext.CancellationToken).DescendantNodes().OfType<IdentifierNameSyntax>()
+                .Last(static name => name.Identifier.Text == "c"),
+            TestContext.CurrentContext.CancellationToken);
+        var declared = compilation.GetTypeByMetadataName("A")!.GetMembers("F").OfType<IMethodSymbol>().Single();
+
+        var target = RoslynTotalProgramLowerer.ExactVirtualTarget(declared, receiver, baseCall: false);
+
+        Assert.That(target!.ContainingType.Name, Is.EqualTo("B"));
     }
 
     // A null receiver still throws before the body runs.

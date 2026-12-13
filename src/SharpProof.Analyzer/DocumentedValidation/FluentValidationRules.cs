@@ -123,17 +123,13 @@ internal static class FluentValidationRules
     // A validator that derives from another validator inherits rules this reader does not read.
     private static bool HasUnknownBase(INamedTypeSymbol validator)
     {
-        for (var current = validator.BaseType;
-             current is not null && current.SpecialType != SpecialType.System_Object;
-             current = current.BaseType)
+        var current = validator.BaseType;
+        while (current is not null && IsValidatorBase(current))
         {
-            if (!IsValidatorBase(current))
-            {
-                return true;
-            }
+            current = current.BaseType;
         }
 
-        return false;
+        return current is not null && current.SpecialType != SpecialType.System_Object;
     }
 
     private static FluentRules ReadValidator(Compilation compilation, INamedTypeSymbol validator)
@@ -142,18 +138,20 @@ internal static class FluentValidationRules
         var unknown = HasUnknownBase(validator);
         foreach (var reference in validator.DeclaringSyntaxReferences)
         {
-            if (reference.GetSyntax() is not ClassDeclarationSyntax declaration ||
-                !AnalyzedTrees.TryGetSemanticModel(compilation, reference.SyntaxTree, out var model) ||
-                model is null)
+            // A declaration this compilation cannot read leaves the validator unknown.
+            var read = false;
+            if (reference.GetSyntax() is ClassDeclarationSyntax declaration &&
+                AnalyzedTrees.TryGetSemanticModel(compilation, reference.SyntaxTree, out var model) &&
+                model is not null)
             {
-                unknown = true;
-                continue;
+                read = true;
+                foreach (var constructor in declaration.Members.OfType<ConstructorDeclarationSyntax>())
+                {
+                    unknown |= !ReadConstructor(model, constructor, rules);
+                }
             }
 
-            foreach (var constructor in declaration.Members.OfType<ConstructorDeclarationSyntax>())
-            {
-                unknown |= !ReadConstructor(model, constructor, rules);
-            }
+            unknown |= !read;
         }
 
         return new FluentRules(rules.ToImmutableDictionary(StringComparer.Ordinal), unknown, present: true);
@@ -238,10 +236,6 @@ internal static class FluentValidationRules
     {
         var name = CallName(call);
         var arguments = call.ArgumentList.Arguments;
-        if (name is null)
-        {
-            return DeclaredValidation.Opaque;
-        }
 
         // These change a rule's message, name, or error code, not the values it admits.
         if (name is "WithMessage" or "WithName" or "OverridePropertyName" or "WithErrorCode")

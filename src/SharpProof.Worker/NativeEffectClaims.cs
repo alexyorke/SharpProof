@@ -80,8 +80,9 @@ internal static class NativeEffectClaims
                 WorkerEffectContractKind.ZeroAllocations => await NativeEffectSiteVerifier.VerifyAsync(target, budgets, cancellationToken, resourceBudget).ConfigureAwait(false),
                 WorkerEffectContractKind.EnforcePure => await NativeEffectSiteVerifier.VerifyPurityAsync(target, budgets, cancellationToken, resourceBudget).ConfigureAwait(false),
                 WorkerEffectContractKind.AllowedCapabilities => await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(target, budgets, cancellationToken, resourceBudget).ConfigureAwait(false),
-                WorkerEffectContractKind.EffectContract => await NativeEffectSiteVerifier.VerifyEffectContractAsync(target, budgets, cancellationToken, resourceBudget).ConfigureAwait(false),
-                _ => throw new InvalidOperationException("A native effect claim has no checker.")
+                var kind => kind == WorkerEffectContractKind.EffectContract
+                    ? await NativeEffectSiteVerifier.VerifyEffectContractAsync(target, budgets, cancellationToken, resourceBudget).ConfigureAwait(false)
+                    : throw new InvalidOperationException("A native effect claim has no checker.")
             };
             Publish(Project(target, claim.ClaimId, check));
         }

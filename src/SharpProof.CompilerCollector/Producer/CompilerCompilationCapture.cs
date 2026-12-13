@@ -477,21 +477,14 @@ RepositoryParameterGuard.RequireInitialized(line.Equals(default(Microsoft.CodeAn
             stream.Position = 0;
             var content = new byte[sizeBytes];
             var read = 0;
-            while (read < content.Length)
+            int count;
+            while (read < content.Length && (count = stream.Read(content, read, content.Length - read)) != 0)
             {
-                var count = stream.Read(content, read, content.Length - read);
-                if (count == 0)
-                {
-                    throw new InvalidDataException(
-                        "A compiler reference changed while it was captured.");
-                }
                 read += count;
             }
-            if (stream.ReadByte() != -1)
-            {
-                throw new InvalidDataException(
-                    "A compiler reference changed while it was captured.");
-            }
+            // Neither shorter nor longer than the length that was budgeted.
+            _ = read == content.Length && stream.ReadByte() == -1
+                ? true : throw new InvalidDataException("A compiler reference changed while it was captured.");
             using var contentStream = new MemoryStream(content, writable: false);
             using var image = new PEReader(contentStream, PEStreamOptions.LeaveOpen);
             if (!image.HasMetadata)

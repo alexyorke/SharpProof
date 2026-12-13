@@ -132,18 +132,9 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         {
             return;
         }
-        var body = context.Node switch
-        {
-            SimpleLambdaExpressionSyntax lambda => lambda.Body,
-            ParenthesizedLambdaExpressionSyntax lambda => lambda.Body,
-            AnonymousMethodExpressionSyntax anonymous => (CSharpSyntaxNode)anonymous.Body,
-            _ => null
-        };
-        if (body != null)
-        {
-            AnalyzeCallable(context, operation.Symbol, default, body, context.Node.GetLocation(),
-                context.Node, isLocalFunction: false, isAnonymous: true);
-        }
+        // Only the three anonymous function kinds are registered.
+        AnalyzeCallable(context, operation.Symbol, default, ((AnonymousFunctionExpressionSyntax)context.Node).Body,
+            context.Node.GetLocation(), context.Node, isLocalFunction: false, isAnonymous: true);
     }
 
     private static void AnalyzeCallable(SyntaxNodeAnalysisContext context, IMethodSymbol symbol,
@@ -282,14 +273,13 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
                     ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default), 0, cancellationToken));
         }
 
-        if (invocation.Syntax is not InvocationExpressionSyntax syntax)
-        {
-            return false;
-        }
+        // A query expression calls its operators without invocation syntax, so there
+        // is no argument list to extend and no token name is offered for one.
+        var syntax = invocation.Syntax as InvocationExpressionSyntax;
 
         // Ask the compiler to bind the actual call with an added named token.
         // This preserves inference, ref kinds, accessibility and receiver rules.
-        var tokenNames = semanticModel.GetMemberGroup(syntax.Expression, cancellationToken)
+        var tokenNames = (syntax is null ? [] : semanticModel.GetMemberGroup(syntax.Expression, cancellationToken))
             .OfType<IMethodSymbol>().SelectMany(static method => method.Parameters)
             .Where(parameter => SymbolEqualityComparer.Default.Equals(parameter.Type, tokenType))
             .Select(static parameter => parameter.Name).Distinct(StringComparer.Ordinal);
@@ -306,7 +296,7 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
                 SyntaxFactory.Identifier(default, SyntaxKind.IdentifierToken, "@" + name, name, default));
             var argument = SyntaxFactory.Argument(SyntaxFactory.DefaultExpression(tokenName))
                 .WithNameColon(SyntaxFactory.NameColon(parameterName));
-            var replacement = syntax.WithArgumentList(syntax.ArgumentList.AddArguments(argument));
+            var replacement = syntax!.WithArgumentList(syntax.ArgumentList.AddArguments(argument));
             var binding = semanticModel.GetSpeculativeSymbolInfo(syntax.SpanStart, replacement, SpeculativeBindingOption.BindAsExpression);
             if (binding.Symbol is IMethodSymbol bound &&
                 semanticModel.IsAccessible(syntax.SpanStart, bound) &&
@@ -492,8 +482,6 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
             IParameterReferenceOperation parameter => SymbolEqualityComparer.Default.Equals(parameter.Parameter, symbol),
             ITupleOperation tuple => tuple.Elements.Any(element => TargetsSymbol(element, symbol)),
             IDeclarationExpressionOperation declaration => TargetsSymbol(declaration.Expression, symbol),
-            IConversionOperation conversion => TargetsSymbol(conversion.Operand, symbol),
-            IParenthesizedOperation parentheses => TargetsSymbol(parentheses.Operand, symbol),
             // Element stores invalidate array contents, but evaluating an index
             // or a property receiver does not write the symbols read there.
             IArrayElementReferenceOperation element => TargetsSymbol(element.ArrayReference, symbol),
@@ -544,12 +532,8 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         {
             return false;
         }
-        var declaration = array.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken);
-        var scope = declaration == null ? null : GetCallableScope(declaration);
-        if (scope == null)
-        {
-            return true;
-        }
+        // Callers ask only after IsReassigned found the array's callable scope.
+        var scope = GetCallableScope(array.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken))!;
         foreach (var identifier in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
         {
             cancellationToken.ThrowIfCancellationRequested();

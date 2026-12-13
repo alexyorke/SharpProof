@@ -203,6 +203,12 @@ public sealed class ContractApiPolicyBoundaryTests
     }
 
     [Test]
+    public void AClauseWithoutTheConditionalAttributeIsRejected()
+    {
+        AssertShape(ResultMethod, OldMethod, "public static void Requires(bool condition) { }", accepted: false);
+    }
+
+    [Test]
     public void ShapeAcceptanceDoesNotGrantAssemblyTrust()
     {
         var consumer = ShapeConsumer(ShapeSource(ResultMethod, OldMethod, RequiresMethod, "SharpProof.Attributes"));

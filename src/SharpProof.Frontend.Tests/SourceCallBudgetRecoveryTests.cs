@@ -75,6 +75,7 @@ public sealed class SourceCallBudgetRecoveryTests
     {
         const int scale = 8;
         var session = new TotalSourceCallSession(Compilation(), static _ => true, null, default) { BudgetScale = scale };
+        Assert.That(session.BudgetScale, Is.EqualTo(scale));
         Assert.That(session.Spend(10), Is.True);
         var recoveries = 0;
         while (true)

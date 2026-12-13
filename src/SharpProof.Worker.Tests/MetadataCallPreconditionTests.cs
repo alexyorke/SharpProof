@@ -306,6 +306,28 @@ public sealed class MetadataCallPreconditionTests
         }
     }
 
+    // A clause of the callee that cannot be bound leaves the whole call unchecked.
+    [TestCase("public static int Takes<T>([Positive] int n, T value) => n;", "", "Remote.Takes(0, \"x\")")]
+    [TestCase("public static int Takes([Positive] string text) => 0;", "", "Remote.Takes(\"x\")")]
+    [TestCase("public static int Takes([Positive] int n) => n;",
+        "[ContractFor(typeof(Remote))] public static class RemoteContracts { public static long Takes(int n) { Contract.Requires(n > 1); return 0; } }",
+        "Remote.Takes(0)")]
+    public void ACalleeWithAClauseThatCannotBeBoundIsCounted(string member, string companion, string call)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        System.ArgumentNullException.ThrowIfNull(companion);
+        System.ArgumentNullException.ThrowIfNull(call);
+        using var directory = new TempDirectory("sharpproof-metadata-call-");
+        var library = Library(directory, "using SharpProof.Attributes;\npublic static class Remote { " + member + " }");
+        var artifact = Artifact("using SharpProof.Attributes;\n" + companion +
+            "\npublic static class Consumer { public static int Caller() { return " + call + "; } }\n", library);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+            Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+        }
+    }
+
     // Every field of a metadata target is checked against the captured
     // evidence, so a resealed manifest cannot relabel what was proved.
     [TestCase("assembly")]

@@ -393,14 +393,18 @@ class ToolingTests(unittest.TestCase):
 
         # Each shard covers about half of the lines; only their union is judged.
         shard("a", 1, 100)
-        shard("b", 101, 198)
+        shard("b", 101, 200)
         result = self.ci("coverage")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("| **Total** | 198 | 200 | 99.00 |", result.stdout)
-        shard("b", 101, 196)
+        self.assertIn("| **Total** | 200 | 200 | 100.00 |", result.stdout)
+        # One uncovered line fails the floor, and the run names it.
+        shard("b", 101, 199)
         result = self.ci("coverage")
         self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertIn("Line coverage 98.00% is below the 98.5% floor.", result.stdout + result.stderr)
+        self.assertIn("Line coverage 99.50% (199 of 200 lines) is below the 100% floor.", result.stdout + result.stderr)
+        self.assertIn("1  src/Subject/Subject.cs", result.stdout)
+        self.assertEqual("src/Subject/Subject.cs:200\n",
+            (self.repo / "artifacts/coverage/uncovered-lines.txt").read_text())
 
     def changed_fixture(self):
         self.powershell_fixture()

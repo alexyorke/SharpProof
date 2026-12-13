@@ -8,10 +8,7 @@ internal static class SdkProbe
         // The result is diagnostic information and never authorizes a verifier host.
         var (exitCode, output) = await ToolProcess.RunAsync(
             "dotnet", Environment.CurrentDirectory, TimeSpan.FromSeconds(15), cancellationToken, "--version").ConfigureAwait(false);
-        if (exitCode != 0 || string.IsNullOrWhiteSpace(output))
-        {
-            throw new InvalidOperationException("SDK discovery failed; check dotnet --version and global.json.");
-        }
-        return output;
+        return exitCode == 0 && !string.IsNullOrWhiteSpace(output)
+            ? output : throw new InvalidOperationException("SDK discovery failed; check dotnet --version and global.json.");
     }
 }

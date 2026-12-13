@@ -486,16 +486,13 @@ internal sealed partial class TotalLoweringContext
     // held, so neither is specialized.
     internal ITypeSymbol? KnownSourceSpecialization(ITypeSymbol? type)
     {
-        if (type == null)
-        { return null; }
-        var known = SpecializeReceiverElement(type);
-        return known switch
+        return (type == null ? null : SpecializeReceiverElement(type)) switch
         {
-            _ when CSharpOperationSemantics.IsScalar(known) => known,
-            { SpecialType: SpecialType.System_String or SpecialType.System_Object } => known,
-            IArrayTypeSymbol { IsSZArray: true } when CSharpOperationSemantics.IsReferenceDomain(known) => known,
-            INamedTypeSymbol { IsValueType: true, IsRefLikeType: false } named when
-                named.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T && CSharpOperationSemantics.IsOpaqueDomain(named) => known,
+            { } known when CSharpOperationSemantics.IsScalar(known) => known,
+            { SpecialType: SpecialType.System_String or SpecialType.System_Object } known => known,
+            IArrayTypeSymbol { IsSZArray: true } known when CSharpOperationSemantics.IsReferenceDomain(known) => known,
+            INamedTypeSymbol { IsValueType: true, IsRefLikeType: false } known when
+                known.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T && CSharpOperationSemantics.IsOpaqueDomain(known) => known,
             _ => null
         };
     }

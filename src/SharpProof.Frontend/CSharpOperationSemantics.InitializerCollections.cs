@@ -79,9 +79,8 @@ internal static partial class CSharpOperationSemantics
             } || type.TypeArguments[0].SpecialType != SpecialType.System_String ||
             !IsBoundFrameworkType(type, "System.Collections.Generic.HashSet`1", collection.SemanticModel?.Compilation) ||
             !IsInitializerCollectionMember(constructor) ||
-            constructor.OriginalDefinition.GetDocumentationCommentId() != "M:System.Collections.Generic.HashSet`1.#ctor")
-        { return false; }
-        if (!type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetAdd)) ||
+            constructor.OriginalDefinition.GetDocumentationCommentId() != "M:System.Collections.Generic.HashSet`1.#ctor" ||
+            !type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetAdd)) ||
             !type.GetMembers("EnsureCapacity").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetEnsureCapacity)))
         { return false; }
         return collection.Elements.All(static element => element is ILiteralOperation
@@ -109,13 +108,13 @@ internal static partial class CSharpOperationSemantics
         if (creation.Constructor is not { } constructor || creation.Type is not INamedTypeSymbol { TypeArguments.IsEmpty: false } type ||
             !IsInitializerCollectionMember(constructor) ||
             !InitializerCollectionConstructors.Contains(constructor.OriginalDefinition.GetDocumentationCommentId() ?? "") ||
-            !IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation))
+            !IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation) ||
+            !creation.Arguments.All(static argument => argument is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None }))
         { return false; }
         var comparison = KeyComparison.Default;
         foreach (var argument in creation.Arguments)
         {
-            if (argument.ArgumentKind != ArgumentKind.Explicit || argument.Parameter is not { RefKind: RefKind.None } parameter)
-            { return false; }
+            var parameter = argument.Parameter!;
             if (parameter.Type.SpecialType == SpecialType.System_Int32)
             {
                 if (argument.Value.ConstantValue is not { HasValue: true, Value: int capacity } ||
@@ -218,13 +217,9 @@ internal static partial class CSharpOperationSemantics
 
     private static bool PositionalArguments(ImmutableArray<IArgumentOperation> arguments)
     {
-        for (var index = 0; index < arguments.Length; index++)
-        {
-            if (arguments[index] is not { ArgumentKind: ArgumentKind.Explicit, Parameter: { RefKind: RefKind.None } parameter } ||
-                parameter.Ordinal != index)
-            { return false; }
-        }
-        return true;
+        return arguments.Select(static (argument, index) =>
+            argument is { ArgumentKind: ArgumentKind.Explicit, Parameter: { RefKind: RefKind.None } parameter } && parameter.Ordinal == index)
+            .All(static positional => positional);
     }
 
     // The key as the comparer sees it, or null when hashing it is not known
@@ -242,10 +237,9 @@ internal static partial class CSharpOperationSemantics
         if (value.ConstantValue is not { HasValue: true, Value: { } constant } || !IsHashedKeyType(keyType) ||
             !SymbolEqualityComparer.Default.Equals(value.Type, keyType))
         { return null; }
-        if (comparison == KeyComparison.Default)
-        { return constant; }
-        if (constant is not string text)
-        { return null; }
+        // A comparer applies to string keys only.
+        if (comparison == KeyComparison.Default || constant is not string text)
+        { return comparison == KeyComparison.Default ? constant : null; }
         if (comparison == KeyComparison.Ordinal)
         { return text; }
         var folded = new StringBuilder(text.Length);
@@ -266,33 +260,21 @@ internal static partial class CSharpOperationSemantics
     // framework code that calls no user code.
     private static string? RuntimeTypeKey(ITypeSymbol type, IAssemblySymbol assembly)
     {
-        switch (type)
+        if (type is IArrayTypeSymbol array)
         {
-            case IArrayTypeSymbol array:
-                return RuntimeTypeKey(array.ElementType, assembly) is { } element
-                    ? element + (array.IsSZArray ? "[]" : "[" + new string(',', array.Rank - 1) + "*]") : null;
-            case INamedTypeSymbol { TypeKind: not TypeKind.Error } named:
-                var definition = named.OriginalDefinition;
-                var source = SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, assembly);
-                if (!source && !IsFrameworkSymbol(definition))
-                { return null; }
-                var outer = named.ContainingType != null ? RuntimeTypeKey(named.ContainingType, assembly)
-                    : (source ? "source:" : "framework:") + NamespaceName(definition.ContainingNamespace);
-                if (outer == null)
-                { return null; }
-                var text = new StringBuilder(outer).Append('/').Append(definition.MetadataName);
-                if (named.IsUnboundGenericType)
-                { return text.Append("<>").ToString(); }
-                foreach (var argument in named.TypeArguments)
-                {
-                    if (RuntimeTypeKey(argument, assembly) is not { } key)
-                    { return null; }
-                    text.Append('<').Append(key).Append('>');
-                }
-                return text.ToString();
-            default:
-                return null;
+            return RuntimeTypeKey(array.ElementType, assembly) is { } element
+                ? element + (array.IsSZArray ? "[]" : "[" + new string(',', array.Rank - 1) + "*]") : null;
         }
+        // Any other shape, an error type or a type of another assembly has no name here.
+        var named = type as INamedTypeSymbol;
+        var definition = named?.OriginalDefinition;
+        var source = SymbolEqualityComparer.Default.Equals(definition?.ContainingAssembly, assembly);
+        var outer = named is not { TypeKind: not TypeKind.Error } || !source && !IsFrameworkSymbol(definition!) ? null
+            : named.ContainingType != null ? RuntimeTypeKey(named.ContainingType, assembly)
+            : (source ? "source:" : "framework:") + NamespaceName(definition!.ContainingNamespace);
+        var arguments = outer == null || named!.IsUnboundGenericType ? [] : named.TypeArguments.Select(argument => RuntimeTypeKey(argument, assembly)).ToArray();
+        return outer == null || !arguments.All(static key => key != null) ? null
+            : outer + "/" + definition!.MetadataName + (named!.IsUnboundGenericType ? "<>" : string.Concat(arguments.Select(static key => "<" + key + ">")));
     }
 
     private static string NamespaceName(INamespaceSymbol? space)

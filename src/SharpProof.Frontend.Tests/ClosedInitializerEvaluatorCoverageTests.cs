@@ -25,6 +25,20 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         public class ChainThis { public int V; public ChainThis() : this(2) { } public ChainThis(int v) { V = v; } }
         public class WithInit { public int V = 7; public int W; public WithInit() { W = 1; } }
         public class WithInitEvent { public event System.Action E = null; }
+        public struct Num { public int V; public static Num operator +(Num a, Num b) { return a; } }
+        public class Vol { public volatile int V; }
+        public class Ix { public int this[int i] => i; }
+        public class Holder { public int P { get; set; } public int WriteOnly { set { } } }
+        public class Counter { public int V; public int Bump() { V = 1; return V; } }
+        public static class Second { public static readonly Counter One = new Counter(); public static readonly Arrays Held = new Arrays(); }
+        public class Arrays { public readonly int[] Items = new int[2]; }
+        public readonly record struct Pos(int X);
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+        public class Union { [System.Runtime.InteropServices.FieldOffset(0)] public int A; [System.Runtime.InteropServices.FieldOffset(0)] public int B; }
+        public class Opt { public int? V; }
+        public class Prim(int x) { public int V = x; }
+        public class Ev { public event System.Action E; public Ev() { } }
+        public class Env { public int V = System.Environment.ProcessorCount; }
         public static class Other { public static readonly string S = null; public static int[] Table = new int[2]; public static readonly int Late = 5; }
         """;
 
@@ -432,6 +446,88 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         var token = TestContext.CurrentContext.CancellationToken;
         Assert.That(TypeInitialization.InitializedStatic(compilation, field, token) is not null, Is.EqualTo(hasValue));
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, token), Is.EqualTo(immutable));
+    }
+
+    // One static constructor per place the evaluator stops that the classification table does not reach. A constructor
+    // it finishes leaves a value in Done; one it gives up on leaves none.
+    [TestCase("int? x = 1; var y = x ?? 2;")]
+    [TestCase("string s = null; System.Xml.Linq.XName name = s;")]
+    [TestCase("double d = 1.5; var m = (decimal)d;")]
+    [TestCase("var p = System.Numerics.BigInteger.One << 100; var m = (decimal)p;")]
+    [TestCase("var p = -System.Numerics.BigInteger.One; var u = (System.UInt128)p;")]
+    [TestCase("var t = default(System.TimeSpan); var u = -t;")]
+    [TestCase("var last = ^1;")]
+    [TestCase("var p = -System.Environment.ProcessorCount;")]
+    [TestCase("var v = new Vol().V;")]
+    [TestCase("var t = (1, 2); var first = t.Item1;")]
+    [TestCase("var v = new Ix()[1];")]
+    [TestCase("var v = ((Holder)System.Activator.CreateInstance(typeof(Holder))).P;")]
+    [TestCase("int[] a = Other.Table; a[0] += 1;")]
+    [TestCase("var v = Second.One.Bump();")]
+    [TestCase("var u = new Union();")]
+    [TestCase("var o = new Opt();")]
+    [TestCase("var a = new int?[1];")]
+    [TestCase("var p = new Prim(1);")]
+    [TestCase("var e = new Ev();")]
+    [TestCase("var e = new Env();")]
+    [TestCase("var n = 2; var a = new int[n] { 1 };")]
+    [TestCase("var h = new Holder(); var v = h.WriteOnly;")]
+    [TestCase("var h = new Holder(); h.WriteOnly += 1;")]
+    [TestCase("var y = System.Environment.MachineName ?? \"x\";")]
+    [TestCase("var p = default(Pos); var x = p.X;")]
+    [TestCase("object o = 1.5m; var y = o ?? new object();")]
+    [TestCase("System.Xml.Linq.XNamespace ns = \"x\";")]
+    [TestCase("var p = System.Numerics.BigInteger.One * ulong.MaxValue; var m = (decimal)(p * p);")]
+    [TestCase("System.Int128 w = 1; var n = -w;")]
+    [TestCase("Plain p = null; var v = p.V;")]
+    [TestCase("Second.Held.Items[0] += 1;")]
+    public void TheEvaluatorGivesUp(string body)
+    {
+        Assert.That(Finishes("static readonly int Done; static C() { " + body + " Done = 1; }"), Is.False);
+    }
+
+    [TestCase("Num a = default; var b = a + a;")]
+    [TestCase("var day = new System.DayOfWeek();")]
+    public void TheEvaluatorFinishes(string body)
+    {
+        Assert.That(Finishes("static readonly int Done; static C() { " + body + " Done = 1; }"), Is.True);
+    }
+
+    [TestCase("static readonly int Done = 1; static extern C();")]
+    [TestCase("static readonly int Done = 1; static readonly object R = Gen(); static System.Collections.Generic.IEnumerable<int> Gen() { yield return 1; }")]
+    public void TheEvaluatorGivesUpOnDeclarations(string members)
+    {
+        Assert.That(Finishes(members), Is.False);
+    }
+
+    [TestCase("public static partial class C { static readonly int Done = 1; }", "public static partial class C { static readonly int b = 2; }")]
+    [TestCase("public partial class Split { public int A = 1; } public static class C { static readonly int Done; static C() { var s = new Split(); Done = 1; } }",
+        "public partial class Split { public int B = 2; }")]
+    public void InitializersSplitAcrossFilesHaveNoDefinedOrder(string first, string second)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var parse = new CSharpParseOptions(LanguageVersion.Preview);
+        var compilation = CSharpCompilation.Create("Split",
+            [CSharpSyntaxTree.ParseText(first, parse, cancellationToken: token), CSharpSyntaxTree.ParseText(second, parse, cancellationToken: token)],
+            TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var done = compilation.GetTypeByMetadataName("C")!.GetMembers("Done").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.InitializedStatic(compilation, done, token), Is.Null);
+    }
+
+    [Test]
+    public void ATypeWithMoreMembersThanTheStepLimitIsNotEvaluated()
+    {
+        var members = string.Concat(Enumerable.Range(0, (1 << 17) + 1).Select(static index => $"static int f{index};"));
+
+        Assert.That(Finishes("static readonly int Done = 1; " + members), Is.False);
+    }
+
+    private static bool Finishes(string members)
+    {
+        var (compilation, type) = Compile(members);
+        var done = type.GetMembers("Done").OfType<IFieldSymbol>().Single();
+        return TypeInitialization.InitializedStatic(compilation, done, TestContext.CurrentContext.CancellationToken) is not null;
     }
 
     private static (CSharpCompilation Compilation, INamedTypeSymbol Type) Compile(string members)
