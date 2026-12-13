@@ -114,7 +114,7 @@
         "^UnsupportedType: DefaultValue of struct",
         "^UnsupportedOperationKind: field System.ValueTuple"
       ],
-      "note": "Only modeled structs are lowered; the rest need a value model."
+      "note": "`default` values and omitted optional arguments of unmodeled structs lower as unknown values. Stores, tuples and member calls of those structs still need a value model."
     },
     {
       "id": "source-calls",
