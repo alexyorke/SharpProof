@@ -41,6 +41,11 @@ internal enum CalleeExtension
     // interpolated string handler, lowered as an unknown string.
     LongConcatenation = 256,
 
+    // A call into a type with an explicit static constructor that is not
+    // admitted, run as an unknown call that leaves entry initialization
+    // incomplete.
+    UnknownInitializer = 512,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
-        ExpandedParams | LongConcatenation
+        ExpandedParams | LongConcatenation | UnknownInitializer
 }
