@@ -42,7 +42,7 @@ This branch only holds notes. Do not merge it.
 
 ### A. Verify the speedup branch
 
-1. A timed full coverage run including the last two commits was in progress when this was written. See "Latest run" below. Expect 100.00% and a shorter package stage.
+1. A timed full coverage run of `82659efdf` on `verify/combined` was in progress when this was written. See "Latest run" below. Expect 100.00% and a shorter package stage. It does not include the last commit, which deletes the raw reports after the merge; that step was only tried on copies of two reports, so check that a full run leaves no `*.cobertura.xml` in `artifacts/coverage` (files from earlier runs stay there until deleted).
 2. Run format-check on `chore/faster-test-lanes`. It has not passed: it failed on the script formatting of an intermediate commit, which stops before the C# check, so the C# changes are unchecked. The last commit removes the badly formatted block.
 3. Run lint (it passed one commit earlier) and layout.
 4. Open the PR to master. Body draft: [handoff/pr-speedups.md](handoff/pr-speedups.md); replace `RESULTS`. Turn on squash auto-merge.
