@@ -311,13 +311,9 @@ function Get-DiscoveredTestMethods {
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $listingPath -PathType Leaf)) {
             throw ('Could not discover package test methods: ' + $list)
         }
-        $names = [Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(Get-Content -LiteralPath $listingPath))
-        return ([ordered]@{
-                Methods = Get-SharpProofPackageMethodsFromDiscovery `
-                    -FullyQualifiedNames $names `
-                    -ClassNames $ClassNames -MinimumCounts $MinimumCounts -Descriptions $Descriptions
-                Names   = $names
-            }).AsReadOnly()
+        return Get-SharpProofPackageMethodsFromDiscovery `
+            -FullyQualifiedNames @(Get-Content -LiteralPath $listingPath) `
+            -ClassNames $ClassNames -MinimumCounts $MinimumCounts -Descriptions $Descriptions
     }
     finally {
         [IO.File]::Delete($listingPath)
@@ -582,7 +578,7 @@ try {
                 -ProjectPath $testProject `
                 -Configuration $Configuration
         }
-        $discovery = Get-DiscoveredTestMethods `
+        $discoveredMethods = Get-DiscoveredTestMethods `
             -Assembly $testAssembly `
             -ClassNames @($workerClass, $packageLayoutClass, $verifierDefaultsClass) `
             -MinimumCounts ([ordered]@{
@@ -595,7 +591,6 @@ try {
                 $packageLayoutClass    = 'package-layout'
                 $verifierDefaultsClass = 'verifier-package defaults'
             }).AsReadOnly()
-        $discoveredMethods = $discovery.Methods
         $workerMethods = $discoveredMethods[$workerClass]
         $threeTargetWorkerMethod =
         'ThreeTargetAbsoluteSarifSurvivesSerialInitialAndParallelIncrementalAndCleanBuilds'
@@ -682,26 +677,14 @@ try {
             # postflight shards instead of becoming a cold-start tail.
             if ($parallelism -le 4) { 1000L } else { 1L }
         }
-        # Split the layout fixture only on wider waves. Each host lets the
-        # uneven restore/build methods overlap while it retains its
+        # Split the layout fixture only on wider waves. Two hosts let the
+        # uneven restore/build methods overlap while each host retains its
         # four-worker NUnit pool; a four-lane wave keeps one host so it does
         # not serialize two full pools or duplicate package-cache startup.
-        $packageLayoutBucketCount = if ($parallelism -ge 16) { 4 } elseif ($parallelism -ge 8) { 2 } else { 1 }
-        # Without history a method weighs as its number of cases, so one
-        # with many cases does not share a host with a full share of others.
-        $layoutWeights = [Collections.Immutable.ImmutableDictionary]::CreateBuilder[string, long]([StringComparer]::OrdinalIgnoreCase)
-        foreach ($method in $packageLayoutMethods) {
-            $case = '^' + [regex]::Escape("$packageLayoutClass.$method") + '(?:\(|$)'
-            $layoutWeights[$method] = if ($priorPackageLayoutMethodMilliseconds.ContainsKey($method)) {
-                $priorPackageLayoutMethodMilliseconds[$method]
-            }
-            else {
-                $defaultPackageLayoutMethodMilliseconds * @($discovery.Names | Where-Object { $_ -cmatch $case }).Count
-            }
-        }
+        $packageLayoutBucketCount = if ($parallelism -ge 8) { 2 } else { 1 }
         $packageLayoutBuckets = New-SharpProofWeightedBuckets `
             -Methods $packageLayoutMethods `
-            -HistoricalMilliseconds $layoutWeights.ToImmutable() `
+            -HistoricalMilliseconds $priorPackageLayoutMethodMilliseconds `
             -DefaultMilliseconds $defaultPackageLayoutMethodMilliseconds `
             -BucketCount $packageLayoutBucketCount
         New-Variable -Name fixtureClasses -Option Constant -Value (
@@ -779,22 +762,21 @@ try {
             else {
                 'fixture-' + $fixtureClass.ToLowerInvariant()
             }
-            # These fixtures run up to four NUnit children concurrently, each
-            # launching an MSBuild process. Charge those internal workers to
-            # the outer wave scheduler so they do not consume untracked CPU
-            # alongside every worker shard.
-            $childPool = $fixtureClass -cin @('FinalCompilationProbeTests', 'VerifierPackageDefaultsTests')
             $shardBuilder.Add(([ordered]@{
                         Name                  = $fixtureName
                         Filter                = Get-SharpProofPackageShardFilter ($filter)
                         EstimatedMilliseconds = $estimatedMilliseconds
-                        Slots                 = if ($childPool) {
+                        # FinalCompilationProbeTests runs up to four NUnit children
+                        # concurrently, each launching an MSBuild process. Charge
+                        # those internal workers to the outer wave scheduler so they
+                        # do not consume untracked CPU alongside every worker shard.
+                        Slots                 = if ($fixtureClass -ceq 'FinalCompilationProbeTests') {
                             [Math]::Min(4, $parallelism)
                         }
                         else {
                             1
                         }
-                        ChildPool             = $childPool
+                        ChildPool             = $fixtureClass -ceq 'FinalCompilationProbeTests'
                     }).AsReadOnly())
         }
         $shardBuilder.Add(([ordered]@{
