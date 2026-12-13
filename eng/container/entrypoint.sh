@@ -153,8 +153,14 @@ if [[ "${source_has_git}" = "true" ]]; then
   # submodule's git directory; that directory is unreachable from inside the
   # container when the checkout is a Git worktree, and a submodule with
   # CRLF-normalized files would otherwise look dirty.
-  if ! git -C "${repo_root}" diff --quiet --ignore-submodules=all HEAD --; then
-    git -C "${repo_root}" diff \
+  # The host wrote the index, and a bind mount does not reproduce the host's
+  # inode, owner or change time, so git would read every file to compare them:
+  # about a minute on Docker Desktop for Windows. Size and modification time
+  # find the edits to copy. An edit that keeps both is missed. The checks for
+  # certifying commands above still compare contents.
+  source_diff=(git -C "${repo_root}" -c core.checkStat=minimal -c core.trustctime=false diff)
+  if ! "${source_diff[@]}" --quiet --ignore-submodules=all HEAD --; then
+    "${source_diff[@]}" \
       --binary --full-index --no-ext-diff --ignore-submodules=all HEAD -- . |
       git -C "${task_root}" apply \
         --binary --whitespace=nowarn -
