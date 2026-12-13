@@ -160,18 +160,21 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return method; }
         if (instance.Type is not INamedTypeSymbol { IsSealed: true, TypeKind: TypeKind.Class or TypeKind.Struct } receiver)
         { return null; }
+        // The receiver's own chain reaches the declaring type, so an override or the method itself is found.
+        var chain = new List<INamedTypeSymbol>();
         for (INamedTypeSymbol? type = receiver; type != null; type = type.BaseType)
-        {
-            foreach (var candidate in type.GetMembers(method.Name).OfType<IMethodSymbol>())
-            {
-                for (var overridden = candidate; overridden != null; overridden = overridden.OverriddenMethod)
-                {
-                    if (SymbolEqualityComparer.Default.Equals(overridden.OriginalDefinition, method.OriginalDefinition))
-                    { return candidate.IsAbstract ? null : candidate; }
-                }
-            }
-        }
-        return null;
+        { chain.Add(type); }
+        var target = chain.SelectMany(type => type.GetMembers(method.Name).OfType<IMethodSymbol>())
+            .FirstOrDefault(candidate => Replaces(candidate, method));
+        return target is { IsAbstract: false } ? target : null;
+    }
+
+    private static bool Replaces(IMethodSymbol candidate, IMethodSymbol method)
+    {
+        var overridden = candidate;
+        while (overridden != null && !SymbolEqualityComparer.Default.Equals(overridden.OriginalDefinition, method.OriginalDefinition))
+        { overridden = overridden.OverriddenMethod; }
+        return overridden != null;
     }
 
     // `left + right` with an operator declared in source calls it like a
@@ -180,8 +183,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (operands.IsDefault)
-        { throw new ArgumentNullException(nameof(operands)); }
+        RepositoryParameterGuard.RequireInitialized(operands.IsDefault, nameof(operands), "Array must be initialized.");
         return _preserveSourceCall != null ? null : InlineSourceMember(operation, method, null, [], block, depth, operands: operands);
     }
 
@@ -358,21 +360,21 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var constructor = invocation.TargetMethod;
-        if (_preserveSourceCall != null || _context.ReceiverValue() is not { } receiver)
-        { return null; }
+        // Without a receiver there is no object for the chained constructor to build.
+        var receiver = _preserveSourceCall == null ? _context.ReceiverValue() : null;
         var baseChain = !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, _context.Target.ContainingType);
         if (constructor.IsImplicitlyDeclared)
         {
             if (CSharpOperationSemantics.IsModeledStruct(constructor.ContainingType))
             {
-                return invocation.Arguments.IsEmpty
+                return receiver != null && invocation.Arguments.IsEmpty
                     ? new(_context.Factory.Boolean(false), block, FrontendSubsetClassification.Exact) : null;
             }
-            return baseChain && invocation.Arguments.IsEmpty && constructor.ContainingType.TypeKind == TypeKind.Class
+            return receiver != null && baseChain && invocation.Arguments.IsEmpty && constructor.ContainingType.TypeKind == TypeKind.Class
                 ? InlineImplicitConstruction(invocation, constructor.ContainingType, () => receiver, block, depth, _expressions.FreshReceiver)
                 : null;
         }
-        if (!CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken) ||
+        if (receiver == null || !CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken) ||
             baseChain && CSharpOperationSemantics.ConstructorDispatchesOnThis(constructor, _context.Compilation, _cancellationToken) ||
             !TryConstructionInitializers(constructor, out var initializers))
         { return null; }
@@ -450,10 +452,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             SpendRegion();
             var lowered = _expressions.LowerBodyValue(initializer, current, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { throw new RegionIncompleteException(detail: "field initializer " + lowered.Classification.Abstention); }
-            if (!_expressions.StoreInitializer(field, receiver, initializer, lowered.Value, lowered.Continuation, fresh: fresh))
-            { throw new RegionIncompleteException(detail: "field initializer store"); }
+            if (!lowered.Classification.IsExact ||
+                !_expressions.StoreInitializer(field, receiver, initializer, lowered.Value, lowered.Continuation, fresh: fresh))
+            {
+                throw new RegionIncompleteException(detail: lowered.Classification.IsExact
+                    ? "field initializer store" : "field initializer " + lowered.Classification.Abstention);
+            }
             current = lowered.Continuation;
         }
         return current;
@@ -1198,11 +1202,12 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         SpendRegion();
-        if (_context.Compilation is not { } compilation ||
-            CompilationModelProvider.GetSemanticModel(compilation, invocation.Syntax.SyntaxTree)
-                .GetOperation(invocation.Syntax, _cancellationToken) is not IInvocationOperation { Instance: { } receiver } written)
-        { return default; }
-        return receiver is IParameterReferenceOperation or ILocalReferenceOperation { Local.RefKind: RefKind.None }
+        var written = _context.Compilation is { } compilation
+            ? CompilationModelProvider.GetSemanticModel(compilation, invocation.Syntax.SyntaxTree)
+                .GetOperation(invocation.Syntax, _cancellationToken) as IInvocationOperation
+            : null;
+        return written is not { Instance: { } receiver } ? default
+            : receiver is IParameterReferenceOperation or ILocalReferenceOperation { Local.RefKind: RefKind.None }
             ? (receiver, false)
             : (null, IsUnchangingPlace(receiver) || written.Arguments.All(argument => CannotStore(argument.Value)));
     }
@@ -1218,16 +1223,14 @@ internal sealed partial class RoslynTotalProgramLowerer
         // capture. Look at what the source wrote, with its conversions.
         if (value is IFlowCaptureReferenceOperation)
         {
-            if (_context.Compilation is not { } compilation ||
-                CompilationModelProvider.GetSemanticModel(compilation, value.Syntax.SyntaxTree)
-                    .GetOperation(value.Syntax, _cancellationToken) is not { } written || written is IFlowCaptureReferenceOperation)
-            { return false; }
-            for (var applied = written.Parent as IConversionOperation; applied != null; applied = applied.Parent as IConversionOperation)
-            {
-                if (applied.OperatorMethod != null)
-                { return false; }
-            }
-            return CannotStore(written);
+            var written = _context.Compilation is { } compilation
+                ? CompilationModelProvider.GetSemanticModel(compilation, value.Syntax.SyntaxTree).GetOperation(value.Syntax, _cancellationToken)
+                : null;
+            var applied = written?.Parent as IConversionOperation;
+            while (applied is { OperatorMethod: null })
+            { applied = applied.Parent as IConversionOperation; }
+            // A user-defined conversion around the written value runs its operator.
+            return written is not (null or IFlowCaptureReferenceOperation) && applied == null && CannotStore(written);
         }
         if (value.ConstantValue.HasValue)
         { return true; }
@@ -1296,9 +1299,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         // inside the member can change through another alias. An inlined member
         // would read a copy taken at the call, so it is not inlined. A readonly
         // member is then an unknown call, and a mutating one is refused.
+        // C# has no operation for parentheses, so the instance is the place it names.
         var named = instance;
-        while (named is IParenthesizedOperation parenthesized)
-        { named = parenthesized.Operand; }
         ISymbol? namedSymbol = named switch
         {
             IParameterReferenceOperation reference => reference.Parameter,
