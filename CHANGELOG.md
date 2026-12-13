@@ -6,6 +6,15 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Structs
+
+- A body that reads a field or auto-property of a struct the verifier does not
+  model, such as one holding a `double`, a record struct, a generic struct or a
+  tuple, now lowers, with the value read treated as unknown. It was refused.
+  Nothing about such a value is proven, and writes into such a struct stay
+  unmodeled. On the 100-repository audit this makes 4,491 more methods and
+  6,649 more other bodies exact and none fewer.
+
 ### Source calls
 
 - A body that did not lower with its source callees expanded, most often

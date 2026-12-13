@@ -55,6 +55,10 @@ internal enum CalleeExtension
     // it runs them as unknown calls instead, which only the last retry does.
     ExpandedCallee = 2048,
 
+    // Reads of fields and properties of structs the heap model does not hold,
+    // as unknown values. A callee holding one was an unknown call.
+    UnmodeledStructRead = 4096,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
-        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody
+        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead
 }
