@@ -132,6 +132,27 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         return false;
     }
 
+    // Whether a source callee is run as an unknown call, after its
+    // preconditions are checked, instead of by its body. An unknown call
+    // cannot write the caller's locals, so a local function, which may through
+    // another one, is always expanded, as is a member that takes or returns a
+    // ref struct, which can point at a local. Only claim lowering does this:
+    // the callee may never return, and the advisory analyzer reports
+    // violations after it without replaying them.
+    internal bool RunsUnexpanded(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync || method.ContainingType.IsRefLikeType || method.ReturnType.IsRefLikeType ||
+            method.Parameters.Any(static parameter => parameter.Type.IsRefLikeType) ||
+            method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
+                MethodKind.UserDefinedOperator))
+        { return false; }
+        if ((RefusedExtensions & CalleeExtension.ExpandedCallee) != CalleeExtension.None)
+        { return true; }
+        BoundExtensions |= CalleeExtension.ExpandedCallee;
+        return false;
+    }
+
     internal static TotalSourceCallSession CreatePrepared(Compilation compilation,
         Func<TotalLoweringContext, bool> prepareCallee, ResolveTotalIlBody? resolveIl, CancellationToken cancellationToken,
         Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel = null,
@@ -562,10 +583,13 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // enclosing type does not qualify: its initializer need not have run.
         var sameType = SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType);
         var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
-        if (unknownInitializer ? !mayInitialize : mayInitialize && !unexpanded)
+        // An unexpanded `field` getter's unknown call covers its type's
+        // initializer too: it was read as a field before, which asked nothing
+        // of that initializer.
+        var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
+        if (unknownInitializer ? !mayInitialize : mayInitialize && !coversInitializer)
         { return false; }
-        // An unexpanded getter's unknown call covers its type's initializer too.
-        var initializes = unknownInitializer || unexpanded && mayInitialize;
+        var initializes = unknownInitializer || coversInitializer && mayInitialize;
         if (initializes)
         { SourceInitializationEffectsComplete = false; }
         if (!Spend(method.Parameters.Length * 3 + 1))
