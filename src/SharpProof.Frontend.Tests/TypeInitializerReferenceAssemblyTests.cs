@@ -40,11 +40,30 @@ public sealed class TypeInitializerReferenceAssemblyTests
         Assert.That(Classify("public static class C { " + members + " }"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
+    // Regex comes from its own assembly in the runtime's reference pack, and from netstandard in a netstandard project.
+    [Test]
+    public void AConstantRegexIsAdmittedAgainstEitherReferenceAssembly()
+    {
+        const string source = "public static class C { private static readonly System.Text.RegularExpressions.Regex Name = " +
+            "new(\"^[a-z]+$\", System.Text.RegularExpressions.RegexOptions.Compiled); }";
+        var netstandard = "/usr/share/dotnet/packs/NETStandard.Library.Ref/2.1.0/ref/netstandard2.1/netstandard.dll";
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Classify(source), Is.EqualTo(InitializationEffect.FreshValues));
+            Assert.That(Classify(source, [MetadataReference.CreateFromFile(netstandard)]), Is.EqualTo(InitializationEffect.FreshValues));
+        }
+    }
+
     private static InitializationEffect Classify(string source)
+    {
+        return Classify(source, ReferencePack.Value);
+    }
+
+    private static InitializationEffect Classify(string source, ImmutableArray<MetadataReference> references)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var compilation = CSharpCompilation.Create("TypeInitializerReference", [CSharpSyntaxTree.ParseText(source, cancellationToken: token)],
-            ReferencePack.Value, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var type = compilation.GetTypeByMetadataName("C");
         Assert.That(type, Is.Not.Null);
         return TypeInitialization.Classify(compilation, type!, token);

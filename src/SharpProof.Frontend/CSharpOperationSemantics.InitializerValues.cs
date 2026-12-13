@@ -327,15 +327,15 @@ internal static partial class CSharpOperationSemantics
     // or make the constructor refuse constructs.
     private const int AdmittedRegexOptions = 1 | 2 | 4 | 8 | 16 | 512;
 
-    // The framework's Regex. Its assembly is checked here rather than with the
+    // The framework's Regex. Its own assembly is named here rather than with the
     // other framework assemblies, so that admitting it changes nothing else.
     private static bool IsBoundRegex(ITypeSymbol? type, Compilation? compilation)
     {
-        return type is INamedTypeSymbol { DeclaringSyntaxReferences.IsEmpty: true } named &&
-            compilation?.GetTypeByMetadataName("System.Text.RegularExpressions.Regex") is { } bound &&
+        return type is INamedTypeSymbol named &&
+            compilation?.GetTypeByMetadataName("System.Text.RegularExpressions.Regex") is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
             SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
-            bound.ContainingAssembly.Identity is { Name: "System.Text.RegularExpressions" } identity &&
-            identity.PublicKeyToken.SequenceEqual(MicrosoftToken);
+            (IsFrameworkSymbol(bound) || bound.ContainingAssembly.Identity is { Name: "System.Text.RegularExpressions" } identity &&
+                identity.PublicKeyToken.SequenceEqual(MicrosoftToken));
     }
 
     // An infinite timeout, or a constant TimeSpan of at least one millisecond and
