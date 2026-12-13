@@ -111,17 +111,41 @@ internal static partial class CSharpOperationSemantics
     }
 
     // Whether the compiler may flatten this expression into an enclosing `+`
-    // or `+=` string concatenation. Parentheses, casts and `!` do not stop it.
+    // or `+=` string concatenation. Parentheses, casts, `!`, checked and
+    // unchecked do not stop it.
     internal static bool IsConcatenationOperand(SyntaxNode syntax)
+    {
+        syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));
+        var parent = UnwrappedParent(syntax);
+        return parent?.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddExpression) == true ||
+            parent?.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddAssignmentExpression) == true;
+    }
+
+    // Whether the compiler flattens this expression into the concatenation of
+    // an interpolation whose holes are all strings. A later hole with control
+    // flow makes the control-flow graph capture the expression, away from that
+    // parent, so syntax is read. Without a model it counts as flattened.
+    internal static bool IsSplicedHole(SyntaxNode syntax, Compilation? compilation)
+    {
+        syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));
+        if (UnwrappedParent(syntax) is not Microsoft.CodeAnalysis.CSharp.Syntax.InterpolationSyntax
+            { Parent: Microsoft.CodeAnalysis.CSharp.Syntax.InterpolatedStringExpressionSyntax text })
+        { return false; }
+        return compilation == null ||
+            Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, text.SyntaxTree).GetOperation(text) is
+                IInterpolatedStringOperation interpolated && StringOnlyInterpolationOperands(interpolated) is { IsDefault: false };
+    }
+
+    private static SyntaxNode? UnwrappedParent(SyntaxNode syntax)
     {
         syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));
         var parent = syntax.Parent;
         while (parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax or
-            Microsoft.CodeAnalysis.CSharp.Syntax.CastExpressionSyntax ||
+            Microsoft.CodeAnalysis.CSharp.Syntax.CastExpressionSyntax or
+            Microsoft.CodeAnalysis.CSharp.Syntax.CheckedExpressionSyntax ||
             parent?.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.SuppressNullableWarningExpression) == true)
         { parent = parent!.Parent; }
-        return parent?.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddExpression) == true ||
-            parent?.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddAssignmentExpression) == true;
+        return parent;
     }
 
     // An explicit identity cast to string emits no code, so the compiler

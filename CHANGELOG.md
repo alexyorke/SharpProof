@@ -6,6 +6,77 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### String concatenation
+
+- A concatenation of five or more operands now lowers as an unknown string. It
+  was refused outright. On the 100-repository audit this makes 2,189 more
+  methods exact and none fewer.
+- Fixed a wrong proof: an interpolation of more than four parts, such as
+  `$"{a}{""}{""}{""}{""}"`, was proved to be the same object as `a`. The
+  compiler builds it with a handler, which makes a new string.
+- Fixed wrong `ZeroAllocations` proofs. Where a later operand had control flow,
+  such as `?:`, part of a chain inside an interpolation hole, or wrapped in `!`
+  or `unchecked`, was counted apart from the concatenation the compiler folds it
+  into, which allocates.
+
+### Unknown calls
+
+- A call with an expanded `params` array, which every `ILogger.Log...` call is,
+  now lowers as an unknown call. It was refused outright. On the 100-repository
+  audit this makes 7,021 more methods exact and none fewer.
+
+### Async methods
+
+- Bodies with `await using` or `await foreach` are now lowered, with disposal
+  and each move as an awaited call. They were refused outright. On the
+  100-repository audit this makes 461 more methods exact and none fewer.
+
+### Work budget
+
+- A body that still runs out of work after the callee-extension retries is
+  lowered once more with eight times the budget, and the larger lowering
+  replaces the first only when it is exact, so no body that lowered exactly
+  before can lose that. On eight repositories that hold most of the exhausted
+  bodies it makes 2,922 more methods exact (of 8,022 that ran out of work) and
+  none fewer, and no method takes more than 3 seconds.
+- A retry that would repeat an earlier lowering is no longer run, so a body
+  that runs out of work takes less time to analyze. What lowers is unchanged.
+
+### Type initializers
+
+- Fresh values also include `Version` over a text of two to four numbers, a
+  `DateTime` with a millisecond, `HttpMethod` over a constant token,
+  `HttpRequestOptionsKey<T>` over a constant string, `Task.FromResult` of a
+  constant of a built-in type, and `Name` or `Namespace` of a `typeof`. On the
+  100-repository audit 139 more methods are exact and none stops being exact.
+
+- A static `Regex` built from a constant pattern in a recognized subset, with
+  options that change no syntax and an accepted or default match timeout, is
+  now a fresh value, so it no longer stops the type's methods at an effectful
+  initializer. This assumes the host does not set
+  `REGEX_DEFAULT_MATCH_TIMEOUT` to an invalid value. Invalid, unrecognized and
+  non-constant patterns stay refused. On the 100-repository audit 770 more
+  methods are exact and none stops being exact.
+
+- Fresh values now also include `TimeSpan.FromDays`, `FromHours`, `FromMinutes`,
+  `FromSeconds` and `FromMilliseconds` of a constant of modest size, and a `new`
+  of `AsyncLocal<T>`, `ConditionalWeakTable<TKey, TValue>`, `SemaphoreSlim` over
+  accepted constants, `UTF8Encoding` over constant flags, and `Lazy<T>` over a
+  lambda or a static method. Their constructors only store their arguments, so
+  a type that holds them as static fields no longer stops its callers and its
+  own methods at an effectful initializer. A constant outside the range of its
+  unit, a count the semaphore refuses, a mode outside the enumeration and a
+  value a program can change stay refused.
+
+- Fresh values also include a `new` of `Version` over non-negative constant
+  components and of `DateTime` over constant ticks or a real calendar date and
+  time, each checked against the range its constructor accepts, and
+  `typeof(T)` of a type parameter of the type being initialized, which the
+  runtime loaded before the initializer ran. A date that does not exist, a
+  second of 60, ticks out of range, the millisecond and parsing overloads and
+  a type built from the parameter stay refused. On the 100-repository audit
+  376 more methods are exact and none stops being exact.
+
 ### Documentation validation claims
 
 - New analyzer rule SP0061 (warning). A validation a reviewer accepted from an

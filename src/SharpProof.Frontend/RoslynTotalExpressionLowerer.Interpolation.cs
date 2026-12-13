@@ -14,8 +14,15 @@ namespace SharpProof.Frontend;
 //     DateTimeOffset or TimeSpan formats through its parameterless ToString:
 //     framework code, with the ambient culture read for the numeric and date
 //     types. The text's length is not bounded, so a longer result faults;
+//   - a nullable of one of those formats as its value does, or as an empty
+//     text when it has none;
 //   - a reference calls the value's ToString (or IFormattable.ToString), which
-//     is user code: an unknown call.
+//     is user code: an unknown call;
+//   - a struct or a type-parameter value is boxed, so the same unknown call runs
+//     on a copy: it can run any code, and changes nothing the caller holds;
+//   - an alignment pads the text and a format clause may be rejected with a
+//     FormatException, and a custom format may give an empty text, so a hole
+//     with either has no known length or content, and a fault is possible.
 // The handler's ArrayPool<char>.Shared buffer is not modeled state: every
 // renter must already treat a rented array's contents and identity as
 // unspecified.
@@ -49,8 +56,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             var leaves = ImmutableArray.CreateBuilder<IOperation>();
-            CollectSplicedOperands(operation, depth, leaves);
-            return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred: false);
+            var handled = CollectSplicedOperands(operation, depth, leaves);
+            var deferred = operation.Parent is IFlowCaptureOperation && IsSplicedHole(operation);
+            return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred, handled);
         }
         // A formatted interpolation is a standalone string even as a `+` operand:
         // the compiler does not splice it, so it lowers as any other operand.
@@ -62,9 +70,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(parts.IsDefault, nameof(parts), "Array must be initialized.");
-        var calls = parts.Any(static part => part is InterpolationPart.Integer or InterpolationPart.Formatted or InterpolationPart.Reference);
+        var calls = parts.Any(static part => IsFormatting(part));
         if (calls && !AllowOpaqueCalls && !ShadowCallSkeleton)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
+        // A struct, type-parameter or nullable hole, and any hole with an alignment or a
+        // format clause, bind in a callee only as a callee extension: a retry that refuses
+        // it leaves the interpolation as unsupported, as it was before they were admitted.
+        for (var index = 0; index < parts.Length; index++)
+        {
+            if (IsExtendedHole(parts[index], operation.Parts[index]))
+            {
+                if (!AdmitExtension(CalleeExtension.Interpolation))
+                { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+                break;
+            }
+        }
         var compilation = _context.Compilation ?? operation.SemanticModel?.Compilation;
         var objectFormat = compilation == null ? null : ParameterlessToString(compilation.GetSpecialType(SpecialType.System_Object));
         var lengths = ImmutableArray.CreateBuilder<IrTerm>();
@@ -81,7 +101,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         for (var index = 0; index < lastHoisted; index++)
         {
-            if (parts[index] is InterpolationPart.Integer or InterpolationPart.Formatted or InterpolationPart.Reference)
+            if (IsFormatting(parts[index]))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
         }
         long reserved = 0;
@@ -104,10 +124,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { format = ParameterlessToString(hole.Expression.Type!); }
             else if (kind == InterpolationPart.Formatted)
             { format = FormattedToString(hole.Expression.Type!, compilation); }
-            else if (kind == InterpolationPart.Reference)
+            else if (kind == InterpolationPart.OptionalFormatted)
+            { format = ParameterlessToString(hole.Expression.Type!); }
+            else if (kind is InterpolationPart.Reference or InterpolationPart.Value)
             { format = objectFormat; }
-            if (format == null && kind is InterpolationPart.Integer or InterpolationPart.Formatted or InterpolationPart.Reference)
+            if (format == null && IsFormatting(kind))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
+            var shaped = hole.Alignment != null || hole.FormatString != null;
             var value = LowerBodyValue(hole.Expression, block, depth + 1);
             if (!value.Classification.IsExact)
             { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
@@ -127,15 +150,24 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     break;
                 case InterpolationPart.Integer:
                     reserved += MaximumFormattedIntegerLength;
-                    nonempty = true;
+                    // A custom format can give no text, and may pad or lengthen it.
+                    nonempty |= !shaped;
+                    unbounded |= shaped;
                     block = FormatHole(hole, format!, value.Value, block,
                         IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates);
                     break;
                 case InterpolationPart.Formatted:
-                    // The formatted text is never empty, and its length is not bounded
-                    // here: a longer result faults as a maximum-length approximation.
+                    // The formatted text is never empty without a format clause, and its
+                    // length is not bounded here: a longer result faults as a
+                    // maximum-length approximation.
                     unbounded = true;
-                    nonempty = true;
+                    nonempty |= !shaped;
+                    block = FormatHole(hole, format!, value.Value, block,
+                        IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates);
+                    break;
+                case InterpolationPart.OptionalFormatted:
+                    // A nullable without a value formats as no text.
+                    unbounded = true;
                     block = FormatHole(hole, format!, value.Value, block,
                         IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates);
                     break;
@@ -146,7 +178,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             }
         }
         // A result longer than the runtime's maximum string length throws
-        // OutOfMemoryException, as String.Concat does.
+        // OutOfMemoryException, as String.Concat does. A format clause the
+        // hole's type rejects throws FormatException, which is not told apart
+        // here from that fault.
         if (unbounded || reserved > MaximumStringLength)
         { block = MayFault(operation, _factory.Boolean(true), "interpolation:beyond-maximum-length", block); }
         else if (lengths.Count != 0)
@@ -165,6 +199,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return Capture(operation, new(_factory.Conditional(
             _factory.Binary(IrBinaryOperator.Equal, result, _factory.Null(_factory.StringType)), _factory.String(""), result),
             block, FrontendSubsetClassification.Exact));
+    }
+
+    // A hole that was refused before struct, type-parameter and nullable holes, and format and
+    // alignment clauses, were admitted.
+    private static bool IsExtendedHole(InterpolationPart part, IInterpolatedStringContentOperation source)
+    {
+        return part is InterpolationPart.OptionalFormatted or InterpolationPart.Value ||
+            source is IInterpolationOperation hole && (hole.Alignment != null || hole.FormatString != null);
+    }
+
+    private static bool IsFormatting(InterpolationPart part)
+    {
+        return part is InterpolationPart.Integer or InterpolationPart.Formatted or InterpolationPart.OptionalFormatted or
+            InterpolationPart.Reference or InterpolationPart.Value;
     }
 
     // The formatting call for one hole: an effect site only, since the

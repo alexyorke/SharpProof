@@ -88,7 +88,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         EmitAsyncCall(block, site, IrOpaqueCallEffects.All & ~IrOpaqueCallEffects.Throws, AsyncResumeMember);
     }
 
-    // `await foreach` and `await using` in an async body's own code.
+    // `await foreach` and `await using` in an async body's own code. Their
+    // control-flow graph awaits MoveNextAsync and DisposeAsync explicitly.
     private bool HasAsyncDisposal(IOperation body)
     {
         body = RepositoryParameterGuard.NotNull(body, nameof(body));

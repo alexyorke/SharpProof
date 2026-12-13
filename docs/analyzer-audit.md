@@ -2,6 +2,8 @@
 
 The audit runs SharpProof's advisory lowering over the product code of the pinned open-source corpus in [tests/oss-corpus](../tests/oss-corpus/README.md). It reports what the analyzer cannot account for, so the next analyzer work can be ranked by evidence. It publishes no verdict. An `exact` method is one the lowering covers completely; it is not a proof that the method meets any contract.
 
+The current completion and the ranked list of what remains are on the [audit status](audit-status.md) page, which is generated from the latest audit.
+
 **Status:** the latest run covered all 100 repositories on 2026-12-11; see the [100-repository measurement](#100-repository-measurement). The detailed sections describe the seventh-pass baseline, rerun on 2026-11-30, after the Phase 1 and Phase 2 fixes. All 50 repositories were classified in one gate run: 2,572 project entries and 468,975 methods, of which 216,649 (46.2%) lower exactly. Compile errors are 729, down from 969 in the sixth pass and 16,805 in the third. Analyzer exceptions are 0. This baseline included the pre-existing uncommitted conditional-attribute experiment; it did not include the follow-up fixes described below. Counts explicitly marked as third-pass figures remain historical.
 
 ## Run it
@@ -13,6 +15,10 @@ docker compose -f tests/oss-corpus/builds/<id>/compose.yaml run --rm audit
 # 2. Audit the captured inputs. Omit -OssSource to audit every repository.
 pwsh -File eng/scripts/Invoke-SharpProof.ps1 oss-audit -OssSource <id>[,<id>...]
 ```
+
+For a rough check while working, add `-OssOneFramework`. It audits only the newest target framework of each project, and compares only those projects with a baseline. Other frameworks compile different code, so it can miss a change, and its totals are not the corpus figures; `Update-OssAuditStatus.ps1` refuses its report. Run the full audit before relying on a result.
+
+The audit runs a Release build unless `-Configuration` says otherwise, and classifies the files of a project side by side.
 
 Run step 1 for one repository at a time. Two extractions that write the same `artifacts/oss-audit/<id>` directory at once fail in the audit's `find -delete` and leave partial output. In an earlier gate run, 27 of the 50 repositories had no dumps for this reason.
 
@@ -381,6 +387,8 @@ The counts below are from the baseline rerun unless another pass is named.
   | 32768 | 226,212 | 2,008 | 51 | +1,957 | 15 | 135,419,567 |
 
   The losses do not rise steadily with the cap. At 4096 they fall in jellyfin 2, ilspy 4, openra 1 and abp 4. At 16384 they are newtonsoft-json 39, actions-runner 18, ilspy 15, litedb 8, abp 7, elsa-core 6, benchmarkdotnet 5, and smaller counts elsewhere. At 32768 they are newtonsoft-json 22 and actions-runner 15, with the rest spread over other repositories. On jellyfin, ilspy, openra and abp, the 16384 losses (26) match an earlier four-repository sweep. Of the 13 methods over 10 seconds at 16384, six are MessagePack `Collect*` methods and four are mudblazor `GenerateTheme`.
+
+  Raising the cap for every body is not adopted. Repeating only the bodies that ran out of work at eight times the budget, and keeping the result only when it is exact, cannot lose a body: on abp, docusign-esign-csharp-client, elsa-core, litedb, newtonsoft-json, orleans, pdfsharpcore and semantic-kernel (214,335 methods) it made 2,922 of 8,022 exhausted methods exact (docusign 1,782, pdfsharpcore 432, newtonsoft-json 230, abp 189, litedb 115, elsa-core 88, semantic-kernel 51, orleans 35) and lost none; 32 times made 3,075 and took 9.5 seconds for one method.
 
   The solver-work gate passes at every cap (limit 180,994,803). The 16384 and 32768 runs report the same total, so the gate projects may not reach the cap above 16384; this has not been checked. The cap stays at 4096.
 

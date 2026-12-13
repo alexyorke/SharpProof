@@ -23,6 +23,16 @@ namespace SharpProof.Frontend;
 //   conversion from a non-null string to a span cannot throw. Which
 //   implementation it picks depends on the characters and on the hardware,
 //   never on state a program can change.
+// - `TimeSpan.FromDays`, `FromHours`, `FromMinutes`, `FromSeconds` and
+//   `FromMilliseconds` of a constant of at most one million in magnitude
+//   build a value from arithmetic. That bound is far inside the range of
+//   every unit, so none of them overflows, and a constant is never NaN.
+// - `new AsyncLocal<T>()`, `new ConditionalWeakTable<TKey, TValue>()`,
+//   `new SemaphoreSlim(initial[, maximum])` over constants that the
+//   constructor accepts, `new UTF8Encoding(bool[, bool])` and
+//   `new Lazy<T>(factory[, bool or LazyThreadSafetyMode constant])` only
+//   store their arguments in a new object. A `Lazy<T>` runs its factory on
+//   its first `Value`, which a body decides, not the initializer.
 //
 // Each member is bound by identity, not by name: its type must be the one the
 // compilation resolves for that metadata name, which is none when two
@@ -35,6 +45,36 @@ namespace SharpProof.Frontend;
 internal static partial class CSharpOperationSemantics
 {
     private const int MaximumSearchValuesLength = 1 << 16;
+
+    // The largest magnitude of a `TimeSpan` factory argument that is admitted.
+    private const double MaximumTimeSpanUnits = 1_000_000;
+
+    private static readonly ImmutableHashSet<string> InitializerValueConstructors = ImmutableHashSet.Create(StringComparer.Ordinal,
+        "M:System.Threading.AsyncLocal`1.#ctor",
+        "M:System.Runtime.CompilerServices.ConditionalWeakTable`2.#ctor",
+        "M:System.Threading.SemaphoreSlim.#ctor(System.Int32)",
+        "M:System.Threading.SemaphoreSlim.#ctor(System.Int32,System.Int32)",
+        "M:System.Text.UTF8Encoding.#ctor(System.Boolean)",
+        "M:System.Text.UTF8Encoding.#ctor(System.Boolean,System.Boolean)",
+        "M:System.Lazy`1.#ctor(System.Func{`0})",
+        "M:System.Lazy`1.#ctor(System.Func{`0},System.Boolean)",
+        "M:System.Lazy`1.#ctor(System.Func{`0},System.Threading.LazyThreadSafetyMode)",
+        "M:System.Version.#ctor(System.Int32,System.Int32)",
+        "M:System.Version.#ctor(System.Int32,System.Int32,System.Int32)",
+        "M:System.Version.#ctor(System.Int32,System.Int32,System.Int32,System.Int32)",
+        "M:System.DateTime.#ctor(System.Int64)",
+        "M:System.DateTime.#ctor(System.Int64,System.DateTimeKind)",
+        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32)",
+        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32)",
+        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.DateTimeKind)",
+        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32)",
+        "M:System.DateTime.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.DateTimeKind)",
+        "M:System.Version.#ctor(System.String)",
+        "M:System.Net.Http.HttpMethod.#ctor(System.String)",
+        "M:System.Net.Http.HttpRequestOptionsKey`1.#ctor(System.String)",
+        "M:System.Text.RegularExpressions.Regex.#ctor(System.String)",
+        "M:System.Text.RegularExpressions.Regex.#ctor(System.String,System.Text.RegularExpressions.RegexOptions)",
+        "M:System.Text.RegularExpressions.Regex.#ctor(System.String,System.Text.RegularExpressions.RegexOptions,System.TimeSpan)");
 
     private const string SearchValuesCreate = "M:System.Buffers.SearchValues.Create(System.ReadOnlySpan{System.Char})";
 
@@ -75,6 +115,251 @@ internal static partial class CSharpOperationSemantics
             default:
                 return null;
         }
+    }
+
+    // The framework values that only store their arguments, whose admission a
+    // call into a type that holds them can leave to a retry: a constant
+    // TimeSpan. The objects they construct are IsFrameworkValueCreation.
+    internal static InitializationEffect? ExtendedFrameworkValue(IOperation value)
+    {
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
+        return value is IInvocationOperation { Instance: null } call && (IsConstantTimeSpan(call, value.SemanticModel?.Compilation) ||
+            IsConstantTaskResult(call, value.SemanticModel?.Compilation))
+            ? InitializationEffect.FreshValues : null;
+    }
+
+    // `TimeSpan.FromSeconds(30)`: a constant of modest size, and no other
+    // argument but the zero defaults of a longer overload.
+    private static bool IsConstantTimeSpan(IInvocationOperation invocation, Compilation? compilation)
+    {
+        if (invocation.TargetMethod is not { IsStatic: true, Name: "FromDays" or "FromHours" or "FromMinutes" or "FromSeconds" or "FromMilliseconds" } method ||
+            invocation.Arguments.IsEmpty || !IsBoundFrameworkType(method.ContainingType, "System.TimeSpan", compilation))
+        { return false; }
+        for (var index = 0; index < invocation.Arguments.Length; index++)
+        {
+            var argument = invocation.Arguments[index];
+            if (argument.Parameter is not { RefKind: RefKind.None } parameter || parameter.Ordinal != index)
+            { return false; }
+            var admitted = index == 0
+                ? argument.ArgumentKind == ArgumentKind.Explicit && IsSmallNumber(argument.Value.ConstantValue)
+                : argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Value.ConstantValue is { HasValue: true, Value: 0 or 0L };
+            if (!admitted)
+            { return false; }
+        }
+        return true;
+    }
+
+    // `Type.Namespace`, and `Name`, which `Type` inherits from `MemberInfo`. On the
+    // runtime type that `typeof` returns they read the type's metadata.
+    internal static bool IsTypeNameProperty(IPropertySymbol property, Compilation? compilation)
+    {
+        property = RepositoryParameterGuard.NotNull(property, nameof(property));
+        return property.Name switch
+        {
+            "Namespace" => IsBoundFrameworkType(property.ContainingType, "System.Type", compilation),
+            "Name" => IsBoundFrameworkType(property.ContainingType, "System.Type", compilation) ||
+                IsBoundFrameworkType(property.ContainingType, "System.Reflection.MemberInfo", compilation),
+            _ => false
+        };
+    }
+
+    // `Task.FromResult(true)`: a completed task that stores a constant of a built-in
+    // type, which only allocates.
+    private static bool IsConstantTaskResult(IInvocationOperation invocation, Compilation? compilation)
+    {
+        return invocation.TargetMethod is { IsStatic: true, Name: "FromResult", TypeArguments.Length: 1 } method &&
+            method.TypeArguments[0].SpecialType != SpecialType.None && invocation.Arguments.Length == 1 &&
+            invocation.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, Value.ConstantValue.HasValue: true } &&
+            IsBoundFrameworkType(method.ContainingType, "System.Threading.Tasks.Task", compilation);
+    }
+
+    private static bool IsSmallNumber(Optional<object?> constant)
+    {
+        return constant.HasValue && constant.Value switch
+        {
+            int number => Math.Abs((long)number) <= MaximumTimeSpanUnits,
+            long number => number >= -(long)MaximumTimeSpanUnits && number <= (long)MaximumTimeSpanUnits,
+            double number => Math.Abs(number) <= MaximumTimeSpanUnits,
+            float number => Math.Abs(number) <= MaximumTimeSpanUnits,
+            _ => false
+        };
+    }
+
+    // A framework object whose constructor only stores its arguments. type is
+    // the object's constructed type; delegates receives the delegates it
+    // stores, which the caller must still admit. Every other argument is a
+    // constant that this checks against what the constructor accepts.
+    internal static bool IsFrameworkValueCreation(IObjectCreationOperation creation, bool patterns, out INamedTypeSymbol? type,
+        out ImmutableArray<IOperation> delegates)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        type = creation.Type as INamedTypeSymbol;
+        delegates = ImmutableArray<IOperation>.Empty;
+        if (creation.Initializer != null || creation.Constructor is not { } constructor || type == null ||
+            constructor.OriginalDefinition.GetDocumentationCommentId() is not { } id || !InitializerValueConstructors.Contains(id))
+        { return false; }
+        if (id.StartsWith("M:System.Text.RegularExpressions.Regex.", StringComparison.Ordinal))
+        { return patterns && IsBoundRegex(type, creation.SemanticModel?.Compilation) && IsConstantRegex(creation); }
+        if (!IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation))
+        { return false; }
+        var stored = ImmutableArray.CreateBuilder<IOperation>();
+        var counts = new List<int>();
+        var numbers = new List<long>();
+        var texts = new List<string>();
+        foreach (var argument in creation.Arguments)
+        {
+            if (argument.ArgumentKind != ArgumentKind.Explicit || argument.Parameter is not { RefKind: RefKind.None } parameter)
+            { return false; }
+            if (parameter.Type.TypeKind == TypeKind.Delegate)
+            {
+                stored.Add(argument.Value);
+                continue;
+            }
+            if (argument.Value.ConstantValue is not { HasValue: true, Value: var constant })
+            { return false; }
+            // A thread-safety mode is one of three values.
+            var accepted = parameter.Type.TypeKind == TypeKind.Enum ? constant is 0 or 1 or 2
+                : parameter.Type.SpecialType == SpecialType.System_Boolean ? constant is bool
+                : parameter.Type.SpecialType == SpecialType.System_Int64 ? constant is int or long
+                : parameter.Type.SpecialType == SpecialType.System_String ? constant is string
+                : constant is int;
+            if (!accepted)
+            { return false; }
+            if (constant is int count && parameter.Type.TypeKind != TypeKind.Enum)
+            { counts.Add(count); }
+            if (constant is string text)
+            { texts.Add(text); }
+            if (parameter.Type.TypeKind != TypeKind.Enum && constant is int or long)
+            { numbers.Add(Convert.ToInt64(constant, System.Globalization.CultureInfo.InvariantCulture)); }
+        }
+        if (!NumbersAreAccepted(id, numbers) || !TextsAreAccepted(id, texts))
+        { return false; }
+        // A semaphore refuses a negative initial count, one above its maximum
+        // and a maximum below one.
+        if (id.StartsWith("M:System.Threading.SemaphoreSlim", StringComparison.Ordinal) &&
+            (counts[0] < 0 || counts.Count == 2 && (counts[1] < 1 || counts[0] > counts[1])))
+        { return false; }
+        delegates = stored.ToImmutable();
+        return true;
+    }
+
+    // What a Version or DateTime constructor accepts. Each refuses a value out
+    // of range with an exception, so the constants must be in range: a Version
+    // component is not negative; a DateTime is 0 to 3155378975999999999 ticks,
+    // or a year 1 to 9999, a month 1 to 12, a day of that month, an hour 0 to
+    // 23 and a minute and second 0 to 59 (a second of 60 would depend on the
+    // operating system's leap-second support). The two kinds that name a time
+    // zone are checked with the enumeration.
+    private static bool NumbersAreAccepted(string id, List<long> numbers)
+    {
+        if (id.StartsWith("M:System.Version.", StringComparison.Ordinal))
+        { return numbers.All(static number => number >= 0); }
+        if (!id.StartsWith("M:System.DateTime.", StringComparison.Ordinal))
+        { return true; }
+        if (numbers.Count == 1)
+        { return numbers[0] >= 0 && numbers[0] <= MaximumDateTimeTicks; }
+        if (numbers.Count is not (3 or 6 or 7))
+        { return false; }
+        var (year, month, day) = (numbers[0], numbers[1], numbers[2]);
+        return year >= 1 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= DaysInMonth((int)year, (int)month) &&
+            (numbers.Count == 3 || numbers[3] >= 0 && numbers[3] <= 23 && numbers[4] >= 0 && numbers[4] <= 59 && numbers[5] >= 0 && numbers[5] <= 59 &&
+                (numbers.Count == 6 || numbers[6] >= 0 && numbers[6] <= 999));
+
+        static int DaysInMonth(int year, int month)
+        {
+            return month == 2 ? (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28)
+                : month is 4 or 6 or 9 or 11 ? 30 : 31;
+        }
+    }
+
+    // What a Version, HttpMethod or HttpRequestOptionsKey constructor accepts
+    // of a string. A version text is two to four components of up to nine
+    // digits, which every parser reads as an int. A method name is a non-empty
+    // HTTP token: letters, digits and the symbols RFC 9110 allows. Any string
+    // is a valid key, and the constant is not null.
+    private static bool TextsAreAccepted(string id, List<string> texts)
+    {
+        if (texts.Count == 0)
+        { return true; }
+        if (id.StartsWith("M:System.Version.", StringComparison.Ordinal))
+        {
+            var parts = texts[0].Split('.');
+            return parts.Length is >= 2 and <= 4 && parts.All(static part => part.Length is >= 1 and <= 9 && part.All(static c => c is >= '0' and <= '9'));
+        }
+        if (id.StartsWith("M:System.Net.Http.HttpMethod.", StringComparison.Ordinal))
+        { return texts[0].Length > 0 && texts[0].All(static c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' || "!#$%&'*+-.^_`|~".IndexOf(c) >= 0); }
+        return true;
+    }
+
+    // DateTime.MaxValue.Ticks.
+    private const long MaximumDateTimeTicks = 3155378975999999999L;
+
+    // `new Regex(pattern)`, with options and a match timeout: a constant pattern
+    // that RegexPatternSubset accepts, options that select no other syntax, and a
+    // constant timeout the constructor accepts. The constructor then only parses
+    // the pattern into its own objects.
+    //
+    // One assumption covers every overload: the host does not set the
+    // REGEX_DEFAULT_MATCH_TIMEOUT application context value to something invalid.
+    // Regex's own type initializer reads it once, and an invalid value makes every
+    // use of Regex in the process throw.
+    private static bool IsConstantRegex(IObjectCreationOperation creation)
+    {
+        var compilation = creation.SemanticModel?.Compilation;
+        foreach (var argument in creation.Arguments)
+        {
+            if (argument.ArgumentKind != ArgumentKind.Explicit || argument.Parameter is not { RefKind: RefKind.None } parameter)
+            { return false; }
+            var accepted = parameter.Ordinal switch
+            {
+                0 => argument.Value.ConstantValue is { HasValue: true, Value: string pattern } && RegexPatternSubset.Accepts(pattern),
+                1 => argument.Value.ConstantValue is { HasValue: true, Value: int options } && (options & ~AdmittedRegexOptions) == 0,
+                _ => IsAcceptedMatchTimeout(argument.Value, compilation)
+            };
+            if (!accepted)
+            { return false; }
+        }
+        return true;
+    }
+
+    // IgnoreCase, Multiline, ExplicitCapture, Compiled, Singleline and
+    // CultureInvariant. The others change the syntax the pattern is read with,
+    // or make the constructor refuse constructs.
+    private const int AdmittedRegexOptions = 1 | 2 | 4 | 8 | 16 | 512;
+
+    // The framework's Regex. Its own assembly is named here rather than with the
+    // other framework assemblies, so that admitting it changes nothing else.
+    private static bool IsBoundRegex(ITypeSymbol? type, Compilation? compilation)
+    {
+        return type is INamedTypeSymbol named &&
+            compilation?.GetTypeByMetadataName("System.Text.RegularExpressions.Regex") is { DeclaringSyntaxReferences.IsEmpty: true } bound &&
+            SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, bound) &&
+            (IsFrameworkSymbol(bound) || bound.ContainingAssembly.Identity is { Name: "System.Text.RegularExpressions" } identity &&
+                identity.PublicKeyToken.SequenceEqual(MicrosoftToken));
+    }
+
+    // An infinite timeout, or a constant TimeSpan of at least one millisecond and
+    // at most int.MaxValue - 1 milliseconds.
+    private static bool IsAcceptedMatchTimeout(IOperation value, Compilation? compilation)
+    {
+        if (value is IFieldReferenceOperation { Field: { IsStatic: true } field })
+        {
+            return field.Name == "InfiniteMatchTimeout" && IsBoundRegex(field.ContainingType, compilation) ||
+                field.Name == "InfiniteTimeSpan" && IsBoundFrameworkType(field.ContainingType, "System.Threading.Timeout", compilation);
+        }
+        if (value is not IInvocationOperation { Instance: null } call || !IsConstantTimeSpan(call, compilation) ||
+            call.Arguments[0].Value.ConstantValue.Value is not { } constant)
+        { return false; }
+        var unit = call.TargetMethod.Name switch
+        {
+            "FromDays" => 86_400_000d,
+            "FromHours" => 3_600_000d,
+            "FromMinutes" => 60_000d,
+            "FromSeconds" => 1_000d,
+            _ => 1d
+        };
+        var milliseconds = Convert.ToDouble(constant, System.Globalization.CultureInfo.InvariantCulture) * unit;
+        return milliseconds >= 1 && milliseconds <= int.MaxValue - 1;
     }
 
     // `"..."` converted to ReadOnlySpan<char> by the framework conversion.
@@ -119,7 +404,11 @@ internal static partial class CSharpOperationSemantics
         {
             "System.Private.CoreLib" => identity.PublicKeyToken.SequenceEqual(CoreLibToken),
             "mscorlib" => identity.PublicKeyToken.SequenceEqual(EcmaToken),
-            "System.Runtime" or "System.Linq" or "System.Collections" or "System.Collections.Concurrent" =>
+            // The reference assemblies of AsyncLocal and SemaphoreSlim, and of
+            // UTF8Encoding.
+            "System.Runtime" or "System.Linq" or "System.Collections" or "System.Collections.Concurrent" or "System.Threading" or "System.Net.Http" or
+                "System.Threading.Tasks" or
+                "System.Text.Encoding.Extensions" =>
                 identity.PublicKeyToken.SequenceEqual(MicrosoftToken),
             // SearchValues' reference assembly.
             "System.Memory" => identity.PublicKeyToken.SequenceEqual(NetStandardToken),

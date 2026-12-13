@@ -65,20 +65,22 @@ internal static class AuditComparison
     }
 
     // Only the audited repositories are compared, so a run over part of the
-    // corpus does not report the rest of the baseline as removed.
-    internal static Result Compare(IEnumerable<string> baseline, IEnumerable<string> current, IReadOnlySet<string> repositories)
+    // corpus does not report the rest of the baseline as removed. A run of one
+    // target framework per project also names the projects it audited.
+    internal static Result Compare(IEnumerable<string> baseline, IEnumerable<string> current, IReadOnlySet<string> repositories,
+        IReadOnlySet<(string, string)>? projects = null)
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(repositories);
         var entries = new Dictionary<(string, string, string, int, string, string?), Counts>();
-        foreach (var (entry, counts) in Read(baseline, repositories, entries))
+        foreach (var (entry, counts) in Read(baseline, repositories, projects, entries))
         {
             counts.Baseline++;
             counts.BaselineExact += entry.Exact ? 1 : 0;
         }
 
-        foreach (var (entry, counts) in Read(current, repositories, entries))
+        foreach (var (entry, counts) in Read(current, repositories, projects, entries))
         {
             counts.Current++;
             if (entry.Exact)
@@ -127,6 +129,7 @@ internal static class AuditComparison
     private static IEnumerable<(Entry, Counts)> Read(
         IEnumerable<string> lines,
         IReadOnlySet<string> repositories,
+        IReadOnlySet<(string, string)>? projects,
         Dictionary<(string, string, string, int, string, string?), Counts> entries)
     {
         ArgumentNullException.ThrowIfNull(lines);
@@ -136,7 +139,7 @@ internal static class AuditComparison
         {
             var entry = JsonSerializer.Deserialize<Entry>(line)
                 ?? throw new InvalidDataException("An audit report line is not an entry.");
-            if (!repositories.Contains(entry.Repository))
+            if (!repositories.Contains(entry.Repository) || projects != null && !projects.Contains((entry.Repository, entry.Project)))
             {
                 continue;
             }

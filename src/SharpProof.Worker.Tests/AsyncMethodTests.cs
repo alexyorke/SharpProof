@@ -112,6 +112,8 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static async Task M(System.Collections.Generic.IAsyncEnumerable<int> s) { await foreach (var x in s) { } }")]
     [TestCase("[EnforcePure] public static async Task M(System.IAsyncDisposable d) { await using (d) { } }")]
     [TestCase("[EnforcePure] public static async Task M(System.IAsyncDisposable d) { await using var e = d; }")]
+    [TestCase("[DoesNotThrow] public static async Task M(System.IAsyncDisposable d) { await using var e = d; }")]
+    [TestCase("[DoesNotThrow] public static async Task M(System.Collections.Generic.IAsyncEnumerable<int> s) { await foreach (var x in s) { } }")]
     [TestCase("[EnforcePure] public static async System.Collections.Generic.IAsyncEnumerable<int> M() { yield return 1; }")]
     [TestCase("[EnforcePure] public static int M() { return Inner.Next(1).Result; }")]
     [TestCase("[EnforcePure] public static async Task M(Counter c) { await c.Bump(); }")]

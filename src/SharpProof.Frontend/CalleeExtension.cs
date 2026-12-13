@@ -1,0 +1,46 @@
+namespace SharpProof.Frontend;
+
+// What the lowering admits in a callee's body beyond what it admitted before the
+// audit's first gaps were closed, one flag per feature, in the order they were
+// added. A lowering that runs out of work may recover by lowering again
+// without the newest of them (RoslynProgramLowering.LowerCandidate).
+[Flags]
+internal enum CalleeExtension
+{
+    None = 0,
+
+    // A handler's exception variable.
+    CaughtException = 1,
+
+    // A primary constructor's parameter read in a member.
+    PrimaryParameter = 2,
+
+    // A lock statement found through the reference assemblies.
+    Lock = 4,
+
+    // An interpolation hole of a struct, a type parameter or a nullable, or one
+    // with an alignment or a format clause.
+    Interpolation = 8,
+
+    // A type whose initializer holds only framework values that store their
+    // arguments (TimeSpan.FromSeconds of a constant, a new AsyncLocal, Lazy,
+    // SemaphoreSlim, UTF8Encoding), so that a call into the type is expanded.
+    FrameworkInitializer = 16,
+
+    // The same with a constant Regex among those values. It is newer than the
+    // rest, so it can be refused alone.
+    PatternInitializer = 32,
+
+    // An `await foreach` or `await using` in a source async callee.
+    AsyncDisposal = 64,
+
+    // An unknown call with an expanded `params` array.
+    ExpandedParams = 128,
+
+    // A concatenation of five or more operands, or one built by an
+    // interpolated string handler, lowered as an unknown string.
+    LongConcatenation = 256,
+
+    All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
+        ExpandedParams | LongConcatenation
+}

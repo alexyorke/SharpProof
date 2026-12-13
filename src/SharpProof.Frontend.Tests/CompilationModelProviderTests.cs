@@ -43,6 +43,25 @@ public sealed class CompilationModelProviderTests
     }
 
     [Test]
+    public void RepeatedRequestsForATreeShareOneModelPerCompilation()
+    {
+        var tree = CSharpSyntaxTree.ParseText("internal static class Subject { internal static int Value => 1; }");
+        var first = CreateCompilation("First", tree, []);
+        var second = CreateCompilation("Second", tree, []);
+
+        var model = CompilationModelProvider.GetSemanticModel(first, tree);
+
+        using (Assert.EnterMultipleScope())
+        {
+            // A compilation that no analyzer driver is attached to would otherwise bind again on every request.
+            Assert.That(CompilationModelProvider.GetSemanticModel(first, tree), Is.SameAs(model));
+            Assert.That(CompilationModelProvider.GetRootSemanticModel(first, tree), Is.SameAs(model));
+            Assert.That(CompilationModelProvider.GetSemanticModel(second, tree), Is.Not.SameAs(model));
+            Assert.That(CompilationModelProvider.GetSemanticModel(second, tree).Compilation, Is.SameAs(second));
+        }
+    }
+
+    [Test]
     public void RejectsTreeOutsideCompilationReferenceClosure()
     {
         var root = CreateCompilation(

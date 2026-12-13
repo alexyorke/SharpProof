@@ -39,6 +39,7 @@ For a first consumer, start with [getting started](getting-started.md) and the [
 | [Semantics](../SEMANTICS.md) | Meaning of outcomes, contracts, effects, assumptions, and replay |
 | [Architecture](architecture.md) | Compiler, IR, solver, worker, and build boundaries |
 | [Analyzer audit](analyzer-audit.md) | OSS corpus audit: where the analyzer abstains, what it costs, and the prioritized gap backlog |
+| [Audit status](audit-status.md) | The current OSS audit completion and what remains, generated from the latest audit; the loop for improving it |
 | [SMT lifecycle](smt-lifecycle.md) | Native solver ownership, budgets, cancellation, replay |
 | [Default API catalog](api-spec-catalog.md) | Hand-maintained projection of the checked-in catalog |
 | [Release constants](release-constants.md) | Version ownership and compatibility changes |

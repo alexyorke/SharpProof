@@ -34,6 +34,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // inexact whatever the rest of the body lowers to; stop there.
     internal bool StopAtFirstAbstention { get; init; }
 
+    // Whether a feature admitted since the audit's first gaps binds in the body
+    // being lowered; a retry refuses it in a callee (TotalSourceCallSession).
+    private bool AdmitExtension(CalleeExtension extension)
+    {
+        return _calls?.AdmitExtension(_context.Target, extension) != false;
+    }
+
     private void StopIfAbstained()
     {
         if (StopAtFirstAbstention && _abstentions.Count != 0)
@@ -44,7 +51,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         if (_calls != null && !_calls.Enter(_context.Target))
-        { return IncompleteRegion(_context.Factory.CreateOperation("candidate:cfg")); }
+        { return IncompleteRegion(_context.Factory.CreateOperation("candidate:cfg"), site: "SourceCallEntry"); }
         try
         {
             LowerCore(graph);
@@ -56,7 +63,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         catch (FrontendLoweringRejectionException incomplete)
         { return IncompleteRegion(_regionStructural ?? _context.Factory.CreateOperation("candidate:cfg"), incomplete.Reason); }
         catch (RegionIncompleteException incomplete)
-        { return IncompleteRegion(_regionStructural ?? _context.Factory.CreateOperation("candidate:cfg"), incomplete.Reason); }
+        { return IncompleteRegion(_regionStructural ?? _context.Factory.CreateOperation("candidate:cfg"), incomplete.Reason, incomplete.Site); }
         finally
         { _calls?.Leave(_context.Target); }
     }
@@ -68,7 +75,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { throw new RegionIncompleteException(); }
         if (HasOwnIteratorBody(graph.OriginalOperation))
         { LowerIteratorCall(graph.OriginalOperation, createFrame); return; }
-        if (HasAsyncDisposal(graph.OriginalOperation))
+        if (HasAsyncDisposal(graph.OriginalOperation) && !AdmitExtension(CalleeExtension.AsyncDisposal))
         { throw new RegionIncompleteException(FrontendAbstention.UnsupportedStatement); }
         _emissionCompilation = _context.Compilation ??= graph.OriginalOperation.SemanticModel?.Compilation;
         _emission = _emissionCompilation == null ? null : new(_emissionCompilation);
@@ -175,7 +182,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
-            CaughtExceptionAdmitted = () => _calls?.AdmitCaughtException(_context.Target) != false,
+            ExtensionAdmitted = AdmitExtension,
             SourceGetter = InlineSourceGetter,
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,
@@ -500,12 +507,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IExpressionStatementOperation expression:
                 return Value(expression.Operation, block).Continuation;
-            case IInvocationOperation invocation when CSharpOperationSemantics.IsMonitorAttempt(invocation):
+            case IInvocationOperation invocation when CSharpOperationSemantics.IsMonitorAttempt(invocation, () => AdmitExtension(CalleeExtension.Lock)):
                 return Value(invocation, block).Continuation;
             // A compiler-generated call statement, such as the Dispose a
             // foreach or using runs in its finally, is a value discarded.
             case IInvocationOperation { IsImplicit: true } implicitCall:
                 return Value(implicitCall, block).Continuation;
+            // So is the `await` of the DisposeAsync that an `await foreach` or
+            // `await using` runs there.
+            case IAwaitOperation { IsImplicit: true } implicitAwait:
+                return Value(implicitAwait, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
