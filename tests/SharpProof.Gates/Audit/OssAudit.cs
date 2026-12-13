@@ -46,9 +46,9 @@ internal static class OssAudit
     // run. Each project is single-threaded and independent, so the bound mainly limits memory:
     // each in-flight project holds its own compilation, and a worker above the processor count
     // makes the per-method time limit measure the wait instead of the method.
-    // One worker per processor, from 4 to 16; SHARPPROOF_OSS_AUDIT_PARALLELISM sets it exactly.
+    // One worker per processor, from 4 to 32; SHARPPROOF_OSS_AUDIT_PARALLELISM sets it exactly.
     private const int MinimumConcurrentProjects = 4;
-    private const int MaximumConcurrentProjects = 16;
+    private const int MaximumConcurrentProjects = 32;
     private const string ParallelismVariable = "SHARPPROOF_OSS_AUDIT_PARALLELISM";
 
     // Set to 1 to audit one target framework of each project, the newest, as a rough check while

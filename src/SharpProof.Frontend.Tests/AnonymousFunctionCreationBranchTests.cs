@@ -214,10 +214,15 @@ public sealed class AnonymousFunctionCreationBranchTests
     [Test]
     public void LargeFunctionCountExhaustsTheFrameCaptureBudget()
     {
-        var functions = string.Concat(Enumerable.Range(0, 4100).Select(static index => $"System.Func<int> f{index} = () => 0; "));
-        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { " + functions + "} }");
+        // A local function spends one step per syntax node, most of the budget
+        // here, so few lambdas are needed to run past it. Each lambda costs a
+        // data-flow analysis of the whole body.
+        var statements = string.Concat(Enumerable.Repeat("x = 0; ", 1000));
+        var functions = string.Concat(Enumerable.Range(0, 100).Select(static index => $"System.Func<int> f{index} = () => 0; "));
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { void Local() { int x; " + statements + "} " + functions + "} }");
         var body = compilation.GetSemanticModel(tree).GetOperation(MethodBody(tree, "Target"))!;
-        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token), Is.Not.Null);
+        // None of the lambdas captures, so only the exhausted budget keeps the body.
+        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token), Is.SameAs(body));
     }
 
     [Test]
