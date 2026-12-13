@@ -813,21 +813,24 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return Approximate(operation, block, rejected); }
         if (operation.ConstantValue is { HasValue: true, Value: string text })
         { return Capture(operation, new(_factory.String(text), block, FrontendSubsetClassification.Exact)); }
-        // A cast-wrapped chain lowered on its own here was not collected by an
-        // enclosing chain (e.g. a CFG capture), but the compiler still splices it.
-        if (operation.Parent != null && CSharpOperationSemantics.IdentityCastConcatenation(operation.Parent) != null &&
-            CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax))
+        // The compiler splices this chain into an enclosing `+` chain, or into an
+        // interpolation whose holes are all strings, which then decides the
+        // overload and the allocation. A cast-wrapped chain lowered on its own
+        // here was not collected by that concatenation (e.g. a CFG capture).
+        var spliced = CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax) || IsSplicedHole(operation);
+        if (spliced && operation.Parent != null && CSharpOperationSemantics.IdentityCastConcatenation(operation.Parent) != null)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var leaves = ImmutableArray.CreateBuilder<IOperation>();
-        CollectSplicedOperands(operation, depth, leaves);
-        // A CFG-captured prefix of an enclosing `+` chain defers its allocation.
-        var parent = operation.Syntax.Parent;
-        while (parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax)
-        { parent = parent.Parent; }
-        var deferred = operation.Parent is IFlowCaptureOperation &&
-            parent is Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax binaryParent &&
-            binaryParent.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.AddExpression);
-        return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred);
+        var handled = CollectSplicedOperands(operation, depth, leaves);
+        // A CFG-captured part of an enclosing concatenation defers its allocation.
+        var deferred = operation.Parent is IFlowCaptureOperation && spliced;
+        return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred, handled);
+    }
+
+    private bool IsSplicedHole(IOperation operation)
+    {
+        return CSharpOperationSemantics.IsSplicedHole(operation.Syntax,
+            _context.Compilation ?? operation.SemanticModel?.Compilation);
     }
 
     // The operands the compiler concatenates for a `+` chain or a string-only
@@ -835,31 +838,40 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // string, and a string-only interpolation (directly or as a hole) into the
     // enclosing concatenation, so their operands join this one. Probed: a
     // `+` or an interpolation in a hole, and a cast, flatten the same way.
-    private void CollectSplicedOperands(IOperation current, int nesting, ImmutableArray<IOperation>.Builder leaves)
+    //
+    // Returns whether it splices an interpolation of more than four parts.
+    // Probed: the compiler builds that one through an interpolated string
+    // handler, counting parts before it drops constant null or empty holes, so
+    // its result is a new string even when one operand is left.
+    private bool CollectSplicedOperands(IOperation current, int nesting, ImmutableArray<IOperation>.Builder leaves)
     {
         Spend?.Invoke();
         if (nesting < 256 && CSharpOperationSemantics.IsStringConcatenation(current) && !current.ConstantValue.HasValue)
         {
             var binary = (IBinaryOperation)current;
-            CollectSplicedOperands(binary.LeftOperand, nesting + 1, leaves);
-            CollectSplicedOperands(binary.RightOperand, nesting + 1, leaves);
+            var left = CollectSplicedOperands(binary.LeftOperand, nesting + 1, leaves);
+            var right = CollectSplicedOperands(binary.RightOperand, nesting + 1, leaves);
+            return left || right;
         }
         else if (nesting < 256 && CSharpOperationSemantics.IdentityCastConcatenation(current) is { } castConcatenation)
-        { CollectSplicedOperands(castConcatenation, nesting + 1, leaves); }
+        { return CollectSplicedOperands(castConcatenation, nesting + 1, leaves); }
         else if (nesting < 256 && current is IInterpolatedStringOperation { ConstantValue.HasValue: false } interpolated &&
             CSharpOperationSemantics.StringOnlyInterpolationOperands(interpolated) is { IsDefault: false } operands)
         {
+            var handled = interpolated.Parts.Length > 4;
             foreach (var operand in operands)
-            { CollectSplicedOperands(operand, nesting + 1, leaves); }
+            { handled |= CollectSplicedOperands(operand, nesting + 1, leaves); }
+            return handled;
         }
         else
         { leaves.Add(current); }
+        return false;
     }
 
     // String.Concat over the leaves in order, as the compiler emits it for a
     // `+` chain or for an interpolated string whose holes are all strings.
     private TotalBodyValue ConcatenateLeaves(IOperation operation, ImmutableArray<IOperation> leaves, IrBlockId block, int depth,
-        bool deferred)
+        bool deferred, bool handled)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(leaves.IsDefault, nameof(leaves), "Array must be initialized.");
@@ -896,8 +908,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // The compiler merges adjacent constants and drops constant null/empty
         // strings before choosing a fixed overload or creating a params array.
         // Admitted nonconstant chains retain an operand after constant coalescing.
-        if (operands.Count > 4 || operands.Count == 0)
+        // A deferred prefix leaves its allocation to the chain's root, which
+        // cannot tell that the prefix used a handler.
+        if (operands.Count > MaximumConcatenationOperands || operands.Count == 0 || deferred && handled)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+        // In a callee the long form is an extension: a retry that refuses it
+        // leaves the chain unsupported, as it was before it was admitted.
+        var buffered = handled || operands.Count > 4;
+        if (buffered && !AdmitExtension(CalleeExtension.LongConcatenation))
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+        // A deferred prefix only carries its operands to the root.
+        if (buffered && !deferred)
+        { return BufferedConcatenation(operation, operands.ToImmutable(), block); }
         // The compiler emits one non-constant operand as `operand ?? ""`, not
         // as String.Concat: a distinct empty operand keeps its own reference.
         if (operands.Count == 1 && !deferred)
@@ -943,6 +965,43 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return Capture(operation, new(result, join, FrontendSubsetClassification.Exact,
             deferred ? operands : default), site);
     }
+
+    // Five or more operands reach String.Concat in an array or a span, and a
+    // long interpolation builds its string in a handler. Both create a new
+    // string whenever it has a character, even when one operand is nonempty,
+    // which a chain of two-operand concatenations does not express, so neither
+    // its content nor its identity is modeled.
+    private TotalBodyValue BufferedConcatenation(IOperation operation, ImmutableArray<IrTerm> operands, IrBlockId block)
+    {
+        RepositoryParameterGuard.RequireInitialized(operands.IsDefault, nameof(operands), "Array must be initialized.");
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var site = _context.Site(operation);
+        var allocation = _builder!.CreateBlock("concat:allocate");
+        var join = _builder.CreateBlock("concat:join");
+        // With no character it may still allocate the operand array or rent the
+        // handler's pooled buffer, so whether it allocates then is unknown.
+        var buffer = _context.Temporary(_factory.BooleanType);
+        _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, buffer);
+        IrTerm allocates = _factory.Variable(buffer);
+        foreach (var operand in operands)
+        {
+            allocates = _factory.Binary(IrBinaryOperator.OrElse, allocates,
+                _factory.Binary(IrBinaryOperator.GreaterThan, _factory.Length(operand), _factory.Integer(_factory.IntegerType, 0)));
+        }
+        _builder.Branch(block, site, allocates, allocation, join);
+        allocation = ExceedsMaximumStringLength(operation, operands, allocation);
+        _builder.Allocate(allocation, site, _factory.StringType);
+        _builder.Goto(allocation, site, join);
+        var built = _context.Temporary(_factory.StringType);
+        _builder.Havoc(join, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, built);
+        var result = _factory.Variable(built);
+        return Capture(operation, new(_factory.Conditional(
+            _factory.Binary(IrBinaryOperator.Equal, result, _factory.Null(_factory.StringType)), _factory.String(""), result),
+            join, FrontendSubsetClassification.Exact));
+    }
+
+    // Bounds the term built for one chain.
+    private const int MaximumConcatenationOperands = 64;
 
     // String.Concat rejects a result longer than the runtime's maximum string
     // length with OutOfMemoryException, whatever memory is free. It returns an
@@ -2010,7 +2069,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // operand count then decides its overload and allocation.
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (model.StringConcatenation && (CSharpOperationSemantics.IsConcatenationOperand(invocation.Syntax) ||
-            CSharpOperationSemantics.IsStringOnlyInterpolationHole(invocation)))
+            CSharpOperationSemantics.IsStringOnlyInterpolationHole(invocation) || IsSplicedHole(invocation)))
         { return Approximate(invocation, block, FrontendAbstention.UnsupportedOperationKind); }
         var arguments = ImmutableArray.CreateBuilder<IrTerm>(model.ParameterCount);
         arguments.Count = model.ParameterCount;

@@ -13,7 +13,10 @@ internal static class RoslynProgramLowering
     // bound one and is not exact is lowered again with it refused throughout,
     // which is how it lowered before that admission.
     private static readonly CalleeExtension[] s_newest =
-        [CalleeExtension.ExpandedParams, CalleeExtension.AsyncDisposal, CalleeExtension.PatternInitializer];
+    [
+        CalleeExtension.LongConcatenation, CalleeExtension.ExpandedParams, CalleeExtension.AsyncDisposal,
+        CalleeExtension.PatternInitializer
+    ];
 
     private static readonly CalleeExtension[] s_retryStages =
     [
