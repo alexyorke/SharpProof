@@ -566,6 +566,14 @@ internal static class TypeInitialization
                 // library always loads.
                 case ITypeOfOperation typeOf when !immutableValues && (IsOwnTypeParameter(typeOf, owner, constructor) || IsLoadedTypeOf(typeOf)):
                     return InitializationEffect.FreshValues;
+                // The name or namespace of a type that always loads. The runtime reads
+                // them from the type's metadata, and runs no code of the type.
+                case IPropertyReferenceOperation
+                {
+                    Instance: ITypeOfOperation named, Arguments.IsEmpty: true, Property: { IsStatic: false } nameProperty
+                } when frameworkValues && !immutableValues && CSharpOperationSemantics.IsTypeNameProperty(nameProperty, _compilation) &&
+                    (IsOwnTypeParameter(named, owner, constructor) || IsLoadedTypeOf(named)):
+                    return InitializationEffect.FreshValues;
                 case IObjectCreationOperation creation when !immutableValues:
                     return Creation(creation, owner, constructor);
                 // `Array.Empty<T>()` returns one cached zero-length array per

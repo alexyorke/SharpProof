@@ -17,6 +17,12 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ### Type initializers
 
+- Fresh values also include `Version` over a text of two to four numbers, a
+  `DateTime` with a millisecond, `HttpMethod` over a constant token,
+  `HttpRequestOptionsKey<T>` over a constant string, `Task.FromResult` of a
+  constant of a built-in type, and `Name` or `Namespace` of a `typeof`. On the
+  100-repository audit 139 more methods are exact and none stops being exact.
+
 - Fresh values now also include `TimeSpan.FromDays`, `FromHours`, `FromMinutes`,
   `FromSeconds` and `FromMilliseconds` of a constant of modest size, and a `new`
   of `AsyncLocal<T>`, `ConditionalWeakTable<TKey, TValue>`, `SemaphoreSlim` over
