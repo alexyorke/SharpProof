@@ -60,6 +60,9 @@ function Get-EntryKinds($Total) {
 
 function New-Snapshot([string]$ReportPath, [string]$CommitId) {
     $summary = Get-Content -LiteralPath ([IO.Path]::GetFullPath($ReportPath, $RepositoryRoot)) -Raw | ConvertFrom-Json -AsHashtable
+    if ($summary.ContainsKey('OneFrameworkPerProject') -and $summary.OneFrameworkPerProject) {
+        throw 'This report audited one target framework per project; the status page needs a full audit.'
+    }
     $total = $summary.Total
     $kinds = Get-EntryKinds $total
     $entries = 0L
