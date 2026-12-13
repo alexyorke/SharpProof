@@ -721,6 +721,9 @@ switch ($Command) {
             }
         }
         elseif ($Command -eq 'oss-audit') {
+            # The audit classifies about two million entries, so it runs optimized code
+            # unless a configuration is asked for.
+            if (-not $PSBoundParameters.ContainsKey('Configuration')) { $Configuration = 'Release' }
             $ossSources = @($OssSource -split ',' | Where-Object { $_ -ne '' })
             if ($OssOneFramework) { $env:SHARPPROOF_OSS_AUDIT_ONE_FRAMEWORK = '1' }
             $gateRuns.Add([string[]](@($Command) + $ossSources))

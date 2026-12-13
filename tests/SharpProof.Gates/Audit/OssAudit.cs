@@ -122,10 +122,14 @@ internal static class OssAudit
         _ = Directory.CreateDirectory(partRoot);
         var plans = new RepositoryPlan[selected.Length];
         var oneFramework = Environment.GetEnvironmentVariable(OneFrameworkVariable) == "1";
+        // Projects and the files within them share one bounded scheduler, so the files of the
+        // last large projects spread over the workers the finished ones leave free, and no more
+        // methods are classified at once than there are workers.
         var options = new ParallelOptions
         {
             MaxDegreeOfParallelism = ConcurrentProjects(),
             CancellationToken = cancellationToken,
+            TaskScheduler = new ConcurrentExclusiveSchedulerPair(TaskScheduler.Default, ConcurrentProjects()).ConcurrentScheduler,
         };
         // The longest projects start first, so none is left running alone at the end. Each worker
         // takes the next project when it is free; the report is still joined in the selected order.
@@ -152,7 +156,7 @@ internal static class OssAudit
                 var plan = plans[project.Repository];
                 using var methods = new StreamWriter(project.PartPath, append: false, Utf8);
                 using var others = new StreamWriter(project.PartPath + ".other", append: false, Utf8);
-                var summary = AuditProject(plan.Id, project.Dump, plan.AuditDirectory, plan.References, methods, others, cancellationToken);
+                var summary = AuditProject(plan.Id, project.Dump, plan.AuditDirectory, plan.References, methods, others, options);
                 project.Summary = summary;
                 // Progress per project: a repository can take many minutes.
                 log.Info($"  {plan.Id} / {summary.Name}: {summary.Methods} methods, {summary.Exact} exact, " +
@@ -461,7 +465,7 @@ internal static class OssAudit
         IDictionary<string, MetadataReference> references,
         StreamWriter methods,
         StreamWriter others,
-        CancellationToken cancellationToken)
+        ParallelOptions options)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(dump);
@@ -469,6 +473,8 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(references);
         ArgumentNullException.ThrowIfNull(methods);
         ArgumentNullException.ThrowIfNull(others);
+        ArgumentNullException.ThrowIfNull(options);
+        var cancellationToken = options.CancellationToken;
         var loadClock = Stopwatch.StartNew();
         var (compilation, missingReferences, missingInputs) = BuildCompilation(auditDirectory, dump, references);
         var loadMs = loadClock.Elapsed.TotalMilliseconds;
@@ -496,106 +502,66 @@ internal static class OssAudit
         var classifyMs = 0.0;
         var slowestMs = 0.0;
         var slowestMethod = string.Empty;
-        foreach (var tree in compilation.SyntaxTrees)
+        // The files of a project are classified side by side, and their results are then
+        // added in the order of the files, so the report does not depend on which finished first.
+        var trees = compilation.SyntaxTrees;
+        var files = new FileResult?[trees.Length];
+        Parallel.ForEach(Partitioner.Create(Enumerable.Range(0, trees.Length), EnumerablePartitionerOptions.NoBuffering), options,
+            index => files[index] = AuditFile(id, dump, compilation, trees[index], cancellationToken));
+        foreach (var file in files)
         {
-            // Generated code is not authored code, and generated migrations are half of
-            // the classification time in the first pass; it is counted, not classified.
-            if (IsGenerated(compilation, tree, cancellationToken))
+            if (file == null)
             {
                 generatedSkipped++;
                 continue;
             }
 
-            var treeRoot = tree.GetRoot(cancellationToken);
-            foreach (var node in treeRoot.DescendantNodes())
+            foreach (var (kind, count) in file.NonCallable)
             {
-                if (BlockerCensus.NonCallableKind(node) is { } kind)
-                {
-                    nonCallable[kind] = nonCallable.GetValueOrDefault(kind) + 1;
-                }
+                nonCallable[kind] = nonCallable.GetValueOrDefault(kind) + count;
             }
 
-            // Non-method callables go through the same classifier, but their
-            // results stay apart from the method totals and labels.
-            foreach (var node in treeRoot.DescendantNodes())
+            foreach (var (record, elapsedMs) in file.Others)
             {
-                if (BlockerCensus.NonCallableKind(node) is not { } kind)
+                classifyMs += elapsedMs;
+                others.WriteLine(JsonSerializer.Serialize(record));
+                if (record.Exact)
                 {
+                    nonMethodExact[record.Kind!] = nonMethodExact.GetValueOrDefault(record.Kind!) + 1;
                     continue;
                 }
 
-                cancellationToken.ThrowIfCancellationRequested();
-                var entryClock = Stopwatch.StartNew();
-                var entryFound = Classify(compilation, node, cancellationToken, out var entryDetail);
-                var entryMs = entryClock.Elapsed.TotalMilliseconds;
-                classifyMs += entryMs;
-                others.WriteLine(JsonSerializer.Serialize(new MethodRecord
-                {
-                    Repository = id,
-                    Project = dump.DisplayName,
-                    File = RelativePath(tree.FilePath),
-                    Line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
-                    Kind = kind,
-                    Exact = entryFound is [BlockerCensus.Exact],
-                    Labels = entryFound,
-                    Milliseconds = Math.Round(entryMs, 1, MidpointRounding.AwayFromZero),
-                    Detail = entryDetail,
-                }));
-                if (entryFound is [BlockerCensus.Exact])
-                {
-                    nonMethodExact[kind] = nonMethodExact.GetValueOrDefault(kind) + 1;
-                    continue;
-                }
-
-                foreach (var label in entryFound)
+                foreach (var label in record.Labels)
                 {
                     nonMethodLabels[label] = nonMethodLabels.GetValueOrDefault(label) + 1;
                 }
             }
 
-            foreach (var declaration in treeRoot.DescendantNodes().OfType<MethodDeclarationSyntax>())
+            foreach (var (record, elapsedMs) in file.Methods)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 methodCount++;
-                var classifyClock = Stopwatch.StartNew();
-                var found = Classify(compilation, declaration, cancellationToken, out var detail);
-                var elapsedMs = classifyClock.Elapsed.TotalMilliseconds;
                 classifyMs += elapsedMs;
-                var methodName = $"{RelativePath(tree.FilePath)}:{declaration.Identifier.ValueText}";
                 if (elapsedMs > slowestMs)
                 {
                     slowestMs = elapsedMs;
-                    slowestMethod = methodName;
+                    slowestMethod = $"{record.File}:{record.Method}";
                 }
 
-                var isExact = found is [BlockerCensus.Exact];
-                if (isExact)
+                if (record.Exact)
                 {
                     exactCount++;
                 }
 
-                foreach (var label in found)
+                foreach (var label in record.Labels)
                 {
                     labels[label] = labels.GetValueOrDefault(label) + 1;
                 }
 
-                if (found.Length == 1 && !isExact)
+                if (record.Labels.Length == 1 && !record.Exact)
                 {
-                    soleBlockers[found[0]] = soleBlockers.GetValueOrDefault(found[0]) + 1;
+                    soleBlockers[record.Labels[0]] = soleBlockers.GetValueOrDefault(record.Labels[0]) + 1;
                 }
 
-                var record = new MethodRecord
-                {
-                    Repository = id,
-                    Project = dump.DisplayName,
-                    File = RelativePath(tree.FilePath),
-                    Line = declaration.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
-                    Method = declaration.Identifier.ValueText,
-                    Exact = isExact,
-                    Labels = found,
-                    Milliseconds = Math.Round(elapsedMs, 1, MidpointRounding.AwayFromZero),
-                    Detail = detail,
-                };
                 methods.WriteLine(JsonSerializer.Serialize(record));
             }
         }
@@ -622,6 +588,78 @@ internal static class OssAudit
             ErrorCodes = errorCodes,
             ErrorSamples = errorSamples,
         };
+    }
+
+    // The entries of one file, or null when it is generated.
+    private static FileResult? AuditFile(
+        string id, ProjectDump dump, CSharpCompilation compilation, SyntaxTree tree, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        // Generated code is not authored code, and generated migrations are half of
+        // the classification time in the first pass; it is counted, not classified.
+        if (IsGenerated(compilation, tree, cancellationToken))
+        {
+            return null;
+        }
+
+        var file = new FileResult();
+        var treeRoot = tree.GetRoot(cancellationToken);
+        foreach (var node in treeRoot.DescendantNodes())
+        {
+            if (BlockerCensus.NonCallableKind(node) is { } kind)
+            {
+                file.NonCallable[kind] = file.NonCallable.GetValueOrDefault(kind) + 1;
+            }
+        }
+
+        // Non-method callables go through the same classifier, but their
+        // results stay apart from the method totals and labels.
+        foreach (var node in treeRoot.DescendantNodes())
+        {
+            if (BlockerCensus.NonCallableKind(node) is not { } kind)
+            {
+                continue;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var entryClock = Stopwatch.StartNew();
+            var entryFound = Classify(compilation, node, cancellationToken, out var entryDetail);
+            var entryMs = entryClock.Elapsed.TotalMilliseconds;
+            file.Others.Add((new MethodRecord
+            {
+                Repository = id,
+                Project = dump.DisplayName,
+                File = RelativePath(tree.FilePath),
+                Line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+                Kind = kind,
+                Exact = entryFound is [BlockerCensus.Exact],
+                Labels = entryFound,
+                Milliseconds = Math.Round(entryMs, 1, MidpointRounding.AwayFromZero),
+                Detail = entryDetail,
+            }, entryMs));
+        }
+
+        foreach (var declaration in treeRoot.DescendantNodes().OfType<MethodDeclarationSyntax>())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var classifyClock = Stopwatch.StartNew();
+            var found = Classify(compilation, declaration, cancellationToken, out var detail);
+            var elapsedMs = classifyClock.Elapsed.TotalMilliseconds;
+            file.Methods.Add((new MethodRecord
+            {
+                Repository = id,
+                Project = dump.DisplayName,
+                File = RelativePath(tree.FilePath),
+                Line = declaration.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
+                Method = declaration.Identifier.ValueText,
+                Exact = found is [BlockerCensus.Exact],
+                Labels = found,
+                Milliseconds = Math.Round(elapsedMs, 1, MidpointRounding.AwayFromZero),
+                Detail = detail,
+            }, elapsedMs));
+        }
+
+        return file;
     }
 
     private static string DescribeDiagnostic(Diagnostic diagnostic)
@@ -1564,6 +1602,15 @@ internal static class OssAudit
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool OneFrameworkPerProject { get; init; }
+    }
+
+    private sealed class FileResult
+    {
+        public Dictionary<string, int> NonCallable { get; } = new(StringComparer.Ordinal);
+
+        public List<(MethodRecord Record, double ElapsedMs)> Others { get; } = [];
+
+        public List<(MethodRecord Record, double ElapsedMs)> Methods { get; } = [];
     }
 
     private sealed class MethodRecord

@@ -201,7 +201,8 @@ public sealed class OssAuditSchedulingTests
             "{ \"sources\": [" + string.Join(",", ids.Select(static id => "{ \"id\": \"" + id + "\" }")) + "] }");
     }
 
-    // Each project compiles its own file, so the repositories differ in what they report.
+    // Each project compiles its own files, so the repositories differ in what they report, and a
+    // project has several, whose results must be joined in their order.
     private static void WriteExtraction(string inputs, string id, params (string Name, string Framework)[] projects)
     {
         var repository = Path.Combine(inputs, id);
@@ -222,8 +223,17 @@ public sealed class OssAuditSchedulingTests
 
             _ = body.Append("public static int Loop(int x) { var total = 0; for (var i = 0; i < x; i++) { total += i; } return total; } } }\n");
             WriteHashed(repository, "files", source, Encoding.UTF8.GetBytes(body.ToString()));
+            var others = new StringBuilder();
+            for (var file = 0; file < 8; file++)
+            {
+                var other = $"/work/src/{id}/{name}/{framework}/Other{file}.cs";
+                WriteHashed(repository, "files", other, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
+                    $"namespace N{index} {{ public static class D{file} {{ public static int M(int x) {{ return x * {file}; }} }} }}\n")));
+                _ = others.Append(CultureInfo.InvariantCulture, $"COMPILE={other}\n");
+            }
+
             File.WriteAllText(Path.Combine(dumps, $"{index:D2}-{name}-{framework}.txt"),
-                $"PROJECT=/work/src/{id}/{name}/{name}.csproj\nTFM={framework}\nASSEMBLY={name}\nLANG=default\nCOMPILE={source}\nREF={corePath}\n");
+                $"PROJECT=/work/src/{id}/{name}/{name}.csproj\nTFM={framework}\nASSEMBLY={name}\nLANG=default\nCOMPILE={source}\n{others}REF={corePath}\n");
         }
     }
 
