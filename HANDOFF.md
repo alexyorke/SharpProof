@@ -5,8 +5,8 @@ This branch only holds notes. Do not merge it.
 ## The work in hand
 
 1. Done: the merged line-coverage floor is 100% ([PR #621](https://github.com/alexyorke/SharpProof/pull/621), merged).
-2. Open: faster coverage lane and corpus audit ([PR #658](https://github.com/alexyorke/SharpProof/pull/658), squash auto-merge on).
-3. Open: tests from a commit that missed #628 ([PR #659](https://github.com/alexyorke/SharpProof/pull/659), squash auto-merge on).
+2. Done: faster coverage lane and corpus audit ([PR #658](https://github.com/alexyorke/SharpProof/pull/658), merged).
+3. Open: tests from a commit that missed #628 ([PR #659](https://github.com/alexyorke/SharpProof/pull/659), squash auto-merge on; branch updated after #658, checks rerunning).
 
 ## Standing rules from the repository owner
 
@@ -19,7 +19,6 @@ This branch only holds notes. Do not merge it.
 
 | Branch | What it is | State |
 | --- | --- | --- |
-| `chore/faster-test-lanes` | PR #658. | Open. |
 | `test/cover-guard-alias-writes` | PR #659. | Open. |
 | `wip/snapshot-*` | Uncommitted files found in old worktrees, committed as they were. | Unreviewed and unbuilt. |
 | `wip/cov-wt-detached` | Merge commits that were on no branch. | Kept for safety only. |
@@ -39,10 +38,9 @@ This branch only holds notes. Do not merge it.
 - Audit of the combined tree against master with #656: 855,133 method records, 546,549 exact on both, 0 gained, 0 lost. 1,125,680 non-method records, 823,940 exact on both, 0 gained, 0 lost.
 - The package stage (about 4 min) did not get faster: 244 s before, 241 s and 270 s with four hosts and case-count weighing, which were taken back out. Its test cases run from a few seconds to 23 s, so balancing it needs per-case durations.
 
-## Remaining, in order
+## Remaining
 
-1. Watch #658 and #659 merge. Master requires branches to be up to date, so after the first merges, run `gh pr update-branch` on the other. If auto-merge does not fire on a clean PR, `gh pr merge <number> --squash`.
-2. #658 deletes the raw coverage reports after the merge step. That has not run in a full local coverage, only on copies of two reports; check CI's coverage shards pass.
+Watch #659 merge. If auto-merge does not fire on a clean PR, `gh pr merge 659 --squash`. Nothing else from this work is open.
 
 ## Open points to tell the owner, or to decide
 
@@ -86,6 +84,6 @@ The report lands in `<worktree>/artifacts/oss-audit-report`. Copy its `methods.j
 
 - Four stashes from older sessions, left as they are.
 - The corpus inputs and audit reports described above.
-- 53 old worktrees were removed on 2026-12-13. Those left belong to the main checkout, four Claude sessions and the two open PRs. No branch was deleted.
+- 53 old worktrees were removed on 2026-12-13. Those left belong to the main checkout, four Claude sessions and the open PRs at the time. No branch was deleted.
 - Modified corpus submodule working trees and `audit-summary-2.txt` in the main session worktree. Leave them uncommitted.
 - WSL on the original machine is set to 28 processors.
