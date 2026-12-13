@@ -484,6 +484,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (TypeInitializationFree?.Invoke(initializedBacking.ContainingType) == true ||
                 SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, initializedBacking.ContainingType)))
         { return FieldRead(operation, initializedBacking, null, block, depth); }
+        if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.UnmodeledStructReadReceiver(operation) is { } structValue &&
+            AdmitExtension(CalleeExtension.UnmodeledStructRead))
+        { return UnmodeledStructRead(operation, structValue, block, depth); }
         if (depth < 256 && operation is IPropertyReferenceOperation sourceProperty &&
             BodyGetterField(sourceProperty) == null &&
             SourceGetter?.Invoke(sourceProperty, block, depth) is { } gotten)
@@ -1626,6 +1629,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         while (space is { IsGlobalNamespace: false, ContainingNamespace.IsGlobalNamespace: false })
         { space = space.ContainingNamespace; }
         return space is { IsGlobalNamespace: false, Name: "SharpProof" };
+    }
+
+    // The receiver runs for its effects and faults; the value read is unknown.
+    // A struct's `this` is never null.
+    private TotalBodyValue UnmodeledStructRead(IOperation operation, IOperation receiver, IrBlockId block, int depth)
+    {
+        if (receiver is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+        {
+            var lowered = LowerBodyValue(receiver, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+        }
+        var value = _context.Temporary(_context.Type(operation.Type));
+        _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue FieldRead(IOperation operation, IFieldSymbol field, IOperation? instance,

@@ -309,6 +309,14 @@ internal static partial class CSharpOperationSemantics
         { return null; }
         var backing = property.ContainingType.GetMembers().OfType<IFieldSymbol>()
             .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+        return ReturnedField(property, getter, backing, admits);
+    }
+
+    // The field a property's getter only returns: its backing field, or a
+    // field of its own type that its whole body names.
+    private static IFieldSymbol? ReturnedField(IPropertySymbol property, IMethodSymbol getter, IFieldSymbol? backing,
+        Func<IFieldSymbol, bool> admits)
+    {
         if (backing != null)
         { return ReturnsItsBackingField(getter) && admits(backing) ? backing : null; }
         if (getter.DeclaringSyntaxReferences.Length != 1)
@@ -326,6 +334,42 @@ internal static partial class CSharpOperationSemantics
         var field = name == null ? null : property.ContainingType.GetMembers(name).OfType<IFieldSymbol>().SingleOrDefault();
         return field != null && field.IsStatic == property.IsStatic && SymbolEqualityComparer.Default.Equals(field.Type, property.Type) &&
             admits(field) ? field : null;
+    }
+
+    // The receiver of a read of an instance field, or of a property whose
+    // getter only returns one, of a struct the heap model does not hold. A
+    // struct is a value, so nothing read from one copy says anything about
+    // another: the value read is unknown. The read runs no code, since a
+    // getter is one only where its type declares no static constructor for the
+    // call to run.
+    internal static IOperation? UnmodeledStructReadReceiver(IOperation operation)
+    {
+        return operation switch
+        {
+            IFieldReferenceOperation { Instance: { } receiver, Field: var field } when IsUnmodeledStructField(field) => receiver,
+            IPropertyReferenceOperation
+            {
+                Instance: { } receiver, Arguments.Length: 0,
+                Property: { IsStatic: false, IsIndexer: false, IsAbstract: false, IsExtern: false, GetMethod: { } getter } property
+            } when IsUnmodeledStruct(property.ContainingType) && !HasSynchronizedEntry(getter) &&
+                property.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
+                ReturnedField(property, getter, property.ContainingType.GetMembers().OfType<IFieldSymbol>()
+                    .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)),
+                    IsUnmodeledStructField) != null => receiver,
+            _ => null
+        };
+    }
+
+    private static bool IsUnmodeledStruct(ITypeSymbol type)
+    {
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, SpecialType: SpecialType.None } &&
+            !IsModeledStruct(type);
+    }
+
+    private static bool IsUnmodeledStructField(IFieldSymbol field)
+    {
+        return field is { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } &&
+            IsUnmodeledStruct(field.ContainingType) && IsValueDomain(field.Type);
     }
 
     // A C# 14 `field` getter can do more than return the field that backs it,

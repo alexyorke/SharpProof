@@ -69,11 +69,15 @@ public sealed class OpaqueStructReferenceTests
     }
 
     [Test]
-    public void OpaqueStructFieldReadsStillAbstain()
+    public void OpaqueStructFieldReadsAreUnknownValues()
     {
         using var subject = TypedProgramSubject.Create("int Target(ref Cell<int> value) => value.Number;", OpaqueCell);
         subject.Context.AdmitsReferenceParameters = true;
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrHavocInstruction>()
+            .Count(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.EqualTo(1));
     }
 
     // A non-generic source struct of scalar fields is a modeled struct.
