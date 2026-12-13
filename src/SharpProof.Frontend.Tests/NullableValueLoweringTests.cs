@@ -62,6 +62,20 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { System.DayOfWeek? d = x < 0 ? null : (System.DayOfWeek)x; return (int)((d | System.DayOfWeek.Monday) ?? System.DayOfWeek.Sunday); }")]
     [TestCase("int Target(int x) { var d = (System.DayOfWeek)x; return (int)(d + 2) * 10 + (d - System.DayOfWeek.Tuesday); }")]
     [TestCase("int Target(int x) { var d = (System.DayOfWeek)x; d++; return (int)d; }")]
+    // Operations on a null literal and on a value made present, the type patterns of a nullable,
+    // a boxed object compared through Equals, and a unary minus over a char?.
+    [TestCase("int Target(int x) { " + Maybe + "int? r = n + null; return r ?? -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return (n + null) ?? 7; }")]
+    [TestCase("int Target(int x) { return ((int?)x).Value; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is int or < 0 ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is not int ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n switch { int => 1, _ => 0 }; }")]
+    [TestCase("int Target(int x) { " + Maybe + "object o = x > 1 ? (object)3 : null; return n.Equals(o) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n.Equals((object)Get(x)) ? 1 : 0; } static int? Get(int x) => x % 2 == 0 ? null : x;")]
+    [TestCase("int Target(int x) { char? c = x < 0 ? null : 'a'; int? r = -c; return r ?? 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "n += Get(x); return n ?? 0; } static int? Get(int x) => x % 2 == 0 ? null : x;")]
+    [TestCase("int Target(int x) { " + Maybe + "return (Get(x) + n) ?? 0; } static int? Get(int x) => x % 2 == 0 ? null : x;")]
+    [TestCase("int Target(int x) { " + Maybe + "return -Get(x) ?? 0; } static int? Get(int x) => x % 2 == 0 ? null : x;")]
     // A null literal operand, a constant empty or present value, patterns over the value and the type, and conversions through
     // another nullable type.
     [TestCase("int Target(int x) { " + Maybe + "return (n + null) ?? 5; }")]
@@ -175,6 +189,16 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { Small? s = (Small)x; s++; return (int)(s ?? 0); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { var s = (Small)x; return (int)(s + 1); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { decimal? n = x; return n > 1 ? 1 : 0; }")]
+    // A property pattern, a boxed value whose conversion may change it, a nullable element of an
+    // array and the operands that do not lower are not modeled.
+    [TestCase("int Target(int x) { " + Maybe + "return n is { } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is > 2 or { } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n.Equals((object)(int)(decimal)x) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "n += (int?)(int)(decimal)x; return n ?? 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return -(int?)(int)(decimal)x ?? 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return (n + (int?)(int)(decimal)x) ?? 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return ((int?)(int)(decimal)x + n) ?? 0; }")]
+    [TestCase("int Target(int x) { int?[] a = new int?[2]; a[0] = x; a[0]++; return a[0] ?? 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is int ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is int v ? ((System.Func<int>)(() => v))() : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { } v ? v : 0; }")]

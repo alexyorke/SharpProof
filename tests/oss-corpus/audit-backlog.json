@@ -1,0 +1,186 @@
+{
+  "statuses": {
+    "open": "Understood well enough to start; nobody is working on it.",
+    "design": "Needs a written design or a measurement before code, because an earlier attempt produced a false proof or lost entries.",
+    "in-progress": "A branch or pull request is open.",
+    "done": "Merged or ready to merge; the label no longer blocks methods.",
+    "not-a-gap": "Nothing to analyze, or not worth analyzing."
+  },
+  "items": [
+    {
+      "id": "no-body",
+      "title": "Declarations without a body (extern, abstract, partial)",
+      "status": "not-a-gap",
+      "patterns": [ "^ContractBinding: UnsupportedTarget: declaration has no body$" ],
+      "note": "There is no body to lower."
+    },
+    {
+      "id": "work-budget",
+      "title": "Lowering work budget exhausted",
+      "status": "open",
+      "patterns": [ "^\\(lowering work budget exhausted\\)$" ],
+      "note": "Raising the 4,096-step cap was measured and not adopted (docs/analysis-limits.md). A callee that runs out already becomes an unknown call, and a retry covers handler variables. Next: measure where the budget goes per root before changing a cap."
+    },
+    {
+      "id": "caught-exception",
+      "title": "A handler's exception variable",
+      "status": "in-progress",
+      "pr": "#618",
+      "patterns": [ "CaughtException" ],
+      "note": "Lowers as an unconstrained reference. Was the sole blocker of 61,151 methods, 95% of them in NHapi."
+    },
+    {
+      "id": "captured-parameters",
+      "title": "Reads of a primary constructor's parameter in a member",
+      "status": "in-progress",
+      "branch": "fix/primary-constructor-parameter-reads",
+      "patterns": [ "^UnsupportedOperationKind: ParameterReference of" ],
+      "note": "A read is an unconstrained value; a write or a reference to the parameter still abstains. Two reads of one parameter are not related."
+    },
+    {
+      "id": "static-state",
+      "title": "Static fields and type initializers",
+      "status": "design",
+      "patterns": [ "^UnsupportedOperationKind: (field|property) source class static", "\\[type-initializer\\]" ],
+      "note": "docs/design/type-initializer-effects.md. Effectful initializers stay refused; the census suffix is syntactic, so instrument the real refusal points first."
+    },
+    {
+      "id": "anonymous-functions",
+      "title": "Lambdas and anonymous methods",
+      "status": "design",
+      "patterns": [ "^UnsupportedOperationKind: AnonymousFunction" ],
+      "note": "Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs."
+    },
+    {
+      "id": "method-references",
+      "title": "Method groups converted to delegates",
+      "status": "design",
+      "patterns": [ "^UnsupportedOperationKind: MethodReference" ],
+      "note": "Same captured-storage design as lambdas. An earlier attempt (#553) had six false proofs."
+    },
+    {
+      "id": "control-flow",
+      "title": "Unspecified control flow and statements",
+      "status": "open",
+      "patterns": [ "^UnsupportedControlFlow$", "^UnsupportedStatement" ],
+      "note": "The label covers about 45 throw sites. Split it by site before fixing any."
+    },
+    {
+      "id": "contract-targets",
+      "title": "Parameters and returns the contract binding refuses",
+      "status": "open",
+      "patterns": [ "^ContractBinding: UnsupportedTarget" ],
+      "note": "In, out and ref parameters of structs, by-reference combinations, async iterators and async returns. Each needs an aliasing argument."
+    },
+    {
+      "id": "interpolated-strings",
+      "title": "Interpolated strings and string concatenation",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: InterpolatedString", "^UnsupportedOperationKind: binary Add on System_String" ],
+      "note": "Capture the refusing stack first (RoslynTotalExpressionLowerer.Interpolation.cs), then fix the dominant case."
+    },
+    {
+      "id": "new-source-types",
+      "title": "Creating an instance of a source type",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: new source" ],
+      "note": "Constructors of a derived class are the largest group of refused constructors (docs/analyzer-audit.md)."
+    },
+    {
+      "id": "struct-values",
+      "title": "Struct values: assignment, tuples, defaults and member reads",
+      "status": "open",
+      "patterns": [
+        "^UnsupportedOperationKind: (SimpleAssignment|Tuple|DeconstructionAssignment) of struct",
+        "source struct",
+        "^UnsupportedType: DefaultValue of struct",
+        "^UnsupportedOperationKind: field System.ValueTuple"
+      ],
+      "note": "Only modeled structs are lowered; the rest need a value model."
+    },
+    {
+      "id": "source-calls",
+      "title": "Calls to source methods that did not expand",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: call source" ],
+      "note": "Split by suffix: ref/out arguments, same-type recursion, generics, throws."
+    },
+    {
+      "id": "framework-calls",
+      "title": "Calls to framework and package methods without a model",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: call ", "^UnsupportedInvocationShape" ],
+      "note": "Each API needs an effect or specification model; rank by count and model the top ones."
+    },
+    {
+      "id": "collections-and-arrays",
+      "title": "Collection expressions and array creation",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: (CollectionExpression|ArrayCreation)" ],
+      "note": ""
+    },
+    {
+      "id": "events",
+      "title": "Event references and assignments",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: Event" ],
+      "note": ""
+    },
+    {
+      "id": "patterns",
+      "title": "Type and is-patterns",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: (IsPattern|type pattern)" ],
+      "note": ""
+    },
+    {
+      "id": "assignments",
+      "title": "Assignments to storage the IR does not model",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: SimpleAssignment of" ],
+      "note": "Nullable, floating-point, class and string targets."
+    },
+    {
+      "id": "class-members",
+      "title": "Property and field reads of source classes",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: (property|field) source class$", "^UnsupportedType: field source class" ],
+      "note": "Reads that did not lower and are not static state. Capture the refusing case before choosing a fix."
+    },
+    {
+      "id": "floating-point",
+      "title": "Floating-point arithmetic and comparison",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: binary \\w+ on System_(Double|Single)" ],
+      "note": "Needs a decision on how NaN, infinities and rounding are modeled."
+    },
+    {
+      "id": "type-parameters",
+      "title": "Conversions and defaults of a type parameter",
+      "status": "open",
+      "patterns": [ "type parameter" ],
+      "note": ""
+    },
+    {
+      "id": "framework-value-types",
+      "title": "Creating framework value types and tasks",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: new System\\." ],
+      "note": "ValueTask, DateTime, KeyValuePair and String constructors."
+    },
+    {
+      "id": "strings",
+      "title": "String operations the IR does not model",
+      "status": "open",
+      "patterns": [ "System_String" ],
+      "note": "Compound assignment, indexers from the end, as and downcast tests, and literals the lowering refuses."
+    },
+    {
+      "id": "anonymous-objects",
+      "title": "Anonymous object creation",
+      "status": "open",
+      "patterns": [ "^UnsupportedOperationKind: AnonymousObjectCreation" ],
+      "note": ""
+    }
+  ]
+}
