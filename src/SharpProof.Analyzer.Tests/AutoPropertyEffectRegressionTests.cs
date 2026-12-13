@@ -36,4 +36,30 @@ public sealed class AutoPropertyEffectRegressionTests
 
         Assert.That(diagnostics, Is.Empty);
     }
+
+    // A C# 14 `field` getter with a body runs that body.
+    [Test]
+    public async Task AFieldGetterWithABodyKeepsItsEffects()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
+            using SharpProof.Attributes;
+
+            public sealed class Dto
+            {
+                private static int s_reads;
+                public int Age { get { s_reads++; return field; } set; }
+            }
+
+            public static class Sample
+            {
+                [EnforcePure]
+                public static int Read(Dto value) => value.Age;
+            }
+            """,
+            "effects",
+            []);
+
+        Assert.That(diagnostics.Select(diagnostic => diagnostic.Id), Is.EqualTo(["SP0002"]));
+    }
 }
