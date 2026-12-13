@@ -62,6 +62,18 @@ public sealed class FieldBackedPropertyTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
+    // A type with an initializer refuses an expanded call into it, but not the
+    // unknown call, which covers the initializer running.
+    [TestCase("var n = c.P; return n == n;", true)]
+    [TestCase("int before = Other.N; var n = c.P; return Other.N == before;", false)]
+    public async Task AGetterInAnInitializedTypeStillLowers(string body, bool proven)
+    {
+        var claim = await VerifyAsync(body, "Box c",
+            "public static class Other { public static int N; } " +
+            "public sealed class Box { public static readonly Box Empty = new(); public int P => field + Other.N++; }");
+        Assert.That(claim.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Unknown), claim.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> VerifyAsync(
         string body,
         string parameters = "string value, System.Action<string> mutate",

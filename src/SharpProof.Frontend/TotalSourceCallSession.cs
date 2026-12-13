@@ -561,11 +561,12 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // (C<int> does not share an initializer with C<string>), and an
         // enclosing type does not qualify: its initializer need not have run.
         var sameType = SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType);
-        if (unknownInitializer
-            ? sameType || HasNoTypeInitialization(method.ContainingType)
-            : !sameType && !HasNoTypeInitialization(method.ContainingType))
+        var mayInitialize = !sameType && !HasNoTypeInitialization(method.ContainingType);
+        if (unknownInitializer ? !mayInitialize : mayInitialize && !unexpanded)
         { return false; }
-        if (unknownInitializer)
+        // An unexpanded getter's unknown call covers its type's initializer too.
+        var initializes = unknownInitializer || unexpanded && mayInitialize;
+        if (initializes)
         { SourceInitializationEffectsComplete = false; }
         if (!Spend(method.Parameters.Length * 3 + 1))
         { return false; }
@@ -685,7 +686,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // An iterator checks its preconditions only once enumerated, so a
         // call cannot be checked against them. A static constructor may run
         // between the check and the callee, so neither can a call that runs one.
-        if ((iterator || unknownInitializer) && !frame.SourceCallPreconditions.IsEmpty)
+        if ((iterator || initializes) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
         if (contractOnly)
         { return true; }
