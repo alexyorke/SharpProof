@@ -31,5 +31,8 @@ internal enum CalleeExtension
     // rest, so it can be refused alone.
     PatternInitializer = 32,
 
-    All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer
+    // An `await foreach` or `await using` in a source async callee.
+    AsyncDisposal = 64,
+
+    All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal
 }

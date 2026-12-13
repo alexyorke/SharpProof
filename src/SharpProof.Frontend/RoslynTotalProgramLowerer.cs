@@ -75,7 +75,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { throw new RegionIncompleteException(); }
         if (HasOwnIteratorBody(graph.OriginalOperation))
         { LowerIteratorCall(graph.OriginalOperation, createFrame); return; }
-        if (HasAsyncDisposal(graph.OriginalOperation))
+        if (HasAsyncDisposal(graph.OriginalOperation) && !AdmitExtension(CalleeExtension.AsyncDisposal))
         { throw new RegionIncompleteException(FrontendAbstention.UnsupportedStatement); }
         _emissionCompilation = _context.Compilation ??= graph.OriginalOperation.SemanticModel?.Compilation;
         _emission = _emissionCompilation == null ? null : new(_emissionCompilation);
@@ -513,6 +513,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // foreach or using runs in its finally, is a value discarded.
             case IInvocationOperation { IsImplicit: true } implicitCall:
                 return Value(implicitCall, block).Continuation;
+            // So is the `await` of the DisposeAsync that an `await foreach` or
+            // `await using` runs there.
+            case IAwaitOperation { IsImplicit: true } implicitAwait:
+                return Value(implicitAwait, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture

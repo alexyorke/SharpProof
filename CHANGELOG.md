@@ -6,6 +6,12 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Async methods
+
+- Bodies with `await using` or `await foreach` are now lowered, with disposal
+  and each move as an awaited call. They were refused outright. On the
+  100-repository audit this makes 461 more methods exact and none fewer.
+
 ### Work budget
 
 - A body that still runs out of work after the callee-extension retries is
