@@ -138,13 +138,21 @@ internal static class RoslynProgramLowering
         }
         // Even with ordinary calls opaque, some calls (such as awaited
         // methods) still try their bodies. Give discarded bodies back to the
-        // same bounded pool on one last attempt, preserving every earlier
+        // same bounded pool on a separate attempt, preserving every earlier
         // success and all the rules for when a call may be opaque.
         if (recover is { } extensions)
         {
             var (recovered, _) = Attempt(extensions, EnlargedBudget, true, recoverFallbacks: true);
             if (recovered.IsExact)
             { return recovered; }
+        }
+        // Keep every success with a precise ref/out writeback, including
+        // successes that needed ordinary callees to run as unknown calls.
+        if ((bound & CalleeExtension.ExpandedReferenceCallee) != CalleeExtension.None)
+        {
+            var (unknown, _) = Attempt(CalleeExtension.ExpandedReferenceCallee | CalleeExtension.ExpandedCallee, EnlargedBudget, true);
+            if (unknown.IsExact)
+            { return unknown; }
         }
         return expanded;
 

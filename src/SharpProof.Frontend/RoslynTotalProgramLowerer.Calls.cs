@@ -636,8 +636,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             !TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
                 out liveReceiver, out writeBack, out copiesReceiver))
         { return null; }
-        var unexpanded = references == null && readOnly == null && writeBack == null && !awaited && _expressions.AllowOpaqueCalls &&
-            _calls != null && (_calls.RunsUnexpanded(method) ||
+        var unexpanded = readOnly == null && writeBack == null && !awaited && _expressions.AllowOpaqueCalls &&
+            _calls != null && (_calls.RunsUnexpanded(method, references != null) ||
                 method.MethodKind == MethodKind.PropertyGet && _calls.RunsFieldGetterUnexpanded(method));
         // An unknown call could change the variable a mutating call is on,
         // so only an expanded body may write it back.
@@ -809,12 +809,19 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         RecordCallPreconditions(callee, arguments, block, site, callAncestry);
         // A recursive call checks its callee's preconditions, then runs the
-        // callee as an unknown call: it may do anything, throw included. So
-        // does a call whose callee body does not lower. An unknown call
-        // could write a local it received by reference to anything, so such
-        // a call is not expanded.
+        // callee as an unknown call: it may do anything, throw included.
         if (graph == null)
         {
+            // ReferenceArguments rejected handlers that could observe a
+            // partial write. The opaque call invalidates shared references
+            // and their aliases on both exits. Forget copy-backed arguments
+            // on normal return too. Never assume purity by induction here.
+            if (unexpanded && references is { } outputs)
+            {
+                var called = Opaque();
+                _expressions.ForgetOutputs(invocation, called.Continuation, outputs);
+                return called;
+            }
             return references != null || writeBack != null || awaited && !_expressions.AllowOpaqueCalls
                 ? new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape))
                 : Opaque(inductiveRoot: callee.SourceCallPreconditions.IsEmpty && _calls.IsRecursiveRootCall(method));
@@ -885,8 +892,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         // lower: its preconditions were recorded above, and it may do
         // anything, throw included. The abandoned work is given back, within
         // the session's bounded allowance, so the caller's body can go on.
-        // An unknown call could change the variable a mutating struct call
-        // writes back, so such a call has no fallback.
+        // Keep ref/out writebacks precise here. Only the separate reference
+        // retry may forget them. A mutating struct call still has no fallback.
         var fallback = _expressions.AllowOpaqueCalls && references == null && writeBack == null;
         var mark = _calls.Mark();
         var expanded = new RoslynTotalProgramLowerer(callee, _cancellationToken, _calls, externalFilterSearch, shadowAncestry: callAncestry, captureShadowCallAncestry: _captureShadowCallAncestry);

@@ -109,14 +109,34 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("", "int x = 0; H(ref x, out _); return true;", "Proven")]
+    [TestCase("", "int x = 0; H(ref x, out _); return x == 0;", "Unknown")]
+    [TestCase("", "int x = 0; H(ref x, out var y); return y == 0;", "Unknown")]
+    [TestCase("int x", "x = 0; H(ref x, out var y); return x == y;", "Unknown")]
+    [TestCase("ref int x, ref int y", "int prior = y; H(ref x, out _); return y == prior;", "Unknown")]
+    [TestCase("ref int x", "int prior = x; H(ref x, out _); return x == prior;", "Unknown")]
+    [TestCase("", "int x = 0; N = 0; H(ref x, out _); return N == 0;", "Unknown")]
+    public async Task AnUnknownReferenceCallForgetsOutputsAndAliases(string parameters, string body, string outcome)
+    {
+        System.ArgumentNullException.ThrowIfNull(parameters);
+        System.ArgumentNullException.ThrowIfNull(body);
+        System.ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject(parameters,
+            "public static int N; static void H(ref int x, out int y) { x++; y = 2; N++; _ }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("Checked(1)", "Proven")]
     [TestCase("Checked(0)", "Refuted")]
+    [TestCase("CheckOutput(1, out _)", "Proven")]
+    [TestCase("CheckOutput(0, out _)", "Refuted")]
     public async Task ItsPreconditionsAreChecked(string call, string outcome)
     {
         System.ArgumentNullException.ThrowIfNull(call);
         System.ArgumentNullException.ThrowIfNull(outcome);
         using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
             "public static int Checked(int x) { Contract.Requires(x > 0); " + Opaque + "return x; } " +
+            "public static int CheckOutput(int x, out int y) { Contract.Requires(x > 0); " + Opaque + "y = x; return x; } " +
             "public static int Caller() { return " + call + "; } }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

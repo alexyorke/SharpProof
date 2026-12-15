@@ -344,6 +344,55 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
+    [TestCase("H(ref n, out var v); return n + v;", 2)]
+    [TestCase("H(ref n, out _); return n;", 1)]
+    public void ARefusedBodyForgetsEveryWritableArgumentExceptDiscards(string body, int outputs)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target(int n) { " + body +
+            " } static void H(ref int n, out int v) { n++; v = 2; var a = new { N = n }; }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowering = LowerClaim(subject);
+        Assert.That(lowering.IsExact, Is.True);
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local),
+            Is.EqualTo(outputs));
+    }
+
+    [TestCase("int Target(int x) { H(ref x, out x); return x; }")]
+    [TestCase("int Target(int x) { H(ref x, out s_field); return x; } static int s_field;")]
+    [TestCase("int Target(int x) { var a = new int[1]; H(ref a[0], out x); return x; }")]
+    [TestCase("int Target(int x) { try { H(ref x, out _); } catch { return x; } return 0; }")]
+    [TestCase("int Target(int x) { ref int y = ref x; H(ref y, out _); return x; }")]
+    [TestCase("int Target(int x) { return System.Threading.Interlocked.Increment(ref x); }")]
+    [TestCase("int Target(int x) { G(ref x, default); return x; } static void G(ref int n, System.Span<int> s) { n++; var v = new { N = n }; }")]
+    public void UnknownReferenceCallsStillRequireIsolatedStorage(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member +
+            " static void H(ref int n, out int v) { n++; v = 2; var a = new { N = n }; }");
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
+    [Test]
+    public void APreciseWritebackWinsBeforeTheUnknownReferenceRetry()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int x) { H(ref x); return x; } static void H(ref int n) { n++; }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True);
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
+        return RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+    }
+
     [TestCase("int Target(int x) { return Recurse(x); } static int Recurse(int value) { return Recurse(value); }")]
     [TestCase("int Target(int x) { return A(x); } static int A(int value) { return B(value); } static int B(int value) { return A(value); }")]
     [TestCase("int Target(int x) { return External.Add(x); }", "static class External { static External() { System.Console.WriteLine(); } public static int Add(int x) => x + 1; }")]
