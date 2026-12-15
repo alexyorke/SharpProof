@@ -159,13 +159,18 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     bool opaqueCalls = false, Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null,
     bool approximateElementReads = false, bool pinElementReads = false, bool captureResourceLoopEntries = false,
     Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, CalleeExtension refuseCalleeExtensions = CalleeExtension.None,
-    int budgetScale = 1, bool unknownInitializerCalls = false)
+    int budgetScale = 1, bool unknownInitializerCalls = false, bool recoverFallbacks = false)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         return new(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
             opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
-        { RefusedExtensions = refuseCalleeExtensions, BudgetScale = budgetScale, UnknownInitializerCalls = unknownInitializerCalls };
+        {
+            RefusedExtensions = refuseCalleeExtensions,
+            BudgetScale = budgetScale,
+            UnknownInitializerCalls = unknownInitializerCalls,
+            RecoverFallbacks = recoverFallbacks
+        };
     }
 
     // A contract-only frame for a nonvirtual callee in another assembly: its
@@ -278,15 +283,25 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     internal BudgetMark Mark()
     { return new(_remaining, ConstructionLimitExceeded); }
 
+    // Ordinary sessions refund only expansions that hit a limit. Remember
+    // when a discarded expansion kept work that a final retry could reclaim.
+    private bool RecoverFallbacks { get; init; }
+    internal bool KeptFallbackWork { get; private set; }
+
     // Gives back the work spent since the mark, when the expansion it paid
     // for produced nothing the caller keeps. False, leaving the budget as it
     // is, once that work would exceed what is left of the allowance. A frame
     // below the root keeps one budget of the allowance in reserve, so a deep
     // chain that keeps running out still falls back where the root calls it.
-    internal bool TryRecover(BudgetMark mark)
+    internal bool TryRecover(BudgetMark mark, bool exceeded = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var spent = mark.Remaining - _remaining;
+        if (!exceeded && !RecoverFallbacks)
+        {
+            KeptFallbackWork |= spent > 0;
+            return false;
+        }
         var reserve = _active.Count > 1 ? RoslynTotalProgramLowerer.MaximumRegionSteps * _scale : 0;
         if (spent < 0 || spent > MaximumRecoveredSteps * _scale - _recovered - reserve)
         { return false; }

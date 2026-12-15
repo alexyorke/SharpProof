@@ -269,6 +269,9 @@ internal sealed partial class TotalLoweringContext
     // abstention stands for rather than the statement that records it.
     // Inlined frames have their own contexts and report nothing here.
     internal Action<IOperation>? ApproximationObserver { get; init; }
+    // The census can still name a real blocker when construction later
+    // runs out of work. Only an attempt with all features enabled reports it.
+    internal Action<FrontendProgramAbstention>? FirstAbstentionObserver { get; init; }
     internal ImmutableArray<TotalExportedPrecondition> ExportedCallPreconditions { get; set; } = [];
     public IrVarId? Result { get; private set; }
     // The program's initialization reads Entry, so concrete replay must bind

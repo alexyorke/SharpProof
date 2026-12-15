@@ -148,6 +148,23 @@ public sealed class BlockerCensusTests
     }
 
     [Test]
+    public void AnIncompleteScanRetainsOnlyARefusalKnownToPrecedeExhaustion()
+    {
+        const string budget = "(lowering work budget exhausted)";
+        const string unsupported = "var value = new { A = x }; ";
+        var work = string.Concat(Enumerable.Repeat("x = x + 1; ", 1200));
+        var token = TestContext.CurrentContext.CancellationToken;
+        foreach (var body in new[] { unsupported + work, work + unsupported, string.Concat(Enumerable.Repeat(work, 4)) })
+        {
+            var (compilation, declaration) = Compile("public static class C { public static int M(int x) { " + body + "return x; } }");
+            var labels = BlockerCensus.Blockers(compilation, declaration, token);
+            Assert.That(labels, Is.EqualTo(body.Contains(unsupported, StringComparison.Ordinal)
+                ? new[] { budget, "UnsupportedOperationKind: AnonymousObjectCreation of class" }
+                : new[] { budget }), string.Join(", ", labels));
+        }
+    }
+
+    [Test]
     public void ForeachImplicitConversionIsNotReportedAsVariableDeclarator()
     {
         var (compilation, declaration) = Compile("""

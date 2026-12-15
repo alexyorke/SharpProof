@@ -290,6 +290,7 @@ internal static class BlockerCensus
         // The approximated operations name which operand an abstention
         // recorded at its whole statement stands for.
         var approximated = new List<IOperation>();
+        FrontendProgramAbstention? beforeLimit = null;
         var context = new TotalLoweringContext(new IrFactory(), method, tree => paths[tree])
         {
             // The worker admits these; the analyzer, which alone lowers an
@@ -299,7 +300,8 @@ internal static class BlockerCensus
             AdmitsReferenceParameters = !anonymous,
             AdmitsUnknownInitializerCalls = !anonymous,
             AdmitsAnonymousFunction = anonymous,
-            ApproximationObserver = approximated.Add
+            ApproximationObserver = approximated.Add,
+            FirstAbstentionObserver = abstention => beforeLimit ??= abstention
         };
         if (!anonymous)
         {
@@ -349,20 +351,23 @@ internal static class BlockerCensus
         {
             return ([Exact], []);
         }
-        // An exhausted work budget abandons the body wherever it stood, so
-        // whatever else was recorded says nothing about it.
+        // Exhaustion can itself cause synthetic abstentions. Retain only
+        // the first refusal known to precede any limit in a full-featured
+        // attempt, including the larger retry. The scan remains incomplete.
+        var abstentions = lowering.Abstentions;
         if (lowering.ConstructionLimitExceeded)
-        {
-            return ([WorkBudget], []);
-        }
+        { abstentions = beforeLimit is { } first ? [first] : []; }
         var trees = documents.Trees;
-        var described = lowering.Abstentions
+        var described = abstentions
             .Select(abstention => Describe(abstention, context.Factory, trees, approximated, compilation, cancellationToken))
             .Select(item => item.Label == nameof(FrontendAbstention.UnsupportedStatement) &&
                 declaration.DescendantNodes().Any(static node => node is YieldStatementSyntax)
                 ? (Label: item.Label + ": iterator", item.Site) : item)
             .ToImmutableArray();
-        var blockers = described.Select(static item => item.Label)
+        var labels = described.Select(static item => item.Label);
+        if (lowering.ConstructionLimitExceeded)
+        { labels = labels.Append(WorkBudget); }
+        var blockers = labels
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToImmutableArray();

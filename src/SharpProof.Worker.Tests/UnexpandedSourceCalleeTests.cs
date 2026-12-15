@@ -93,6 +93,22 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    // An async call still attempts its body on the unexpanded pass.
+    // Reclaiming the failed expansion cannot erase the call's effects.
+    [TestCase("return true;", "Proven")]
+    [TestCase("return N == 0;", "Unknown")]
+    public async Task RecoveringDiscardedWorkKeepsTheUnknownCall(string last, string outcome)
+    {
+        System.ArgumentNullException.ThrowIfNull(last);
+        System.ArgumentNullException.ThrowIfNull(outcome);
+        var work = string.Concat(Enumerable.Repeat("n = n + 1; ", 120));
+        var calls = string.Concat(Enumerable.Repeat("H(0); ", 100));
+        var helper = "public static int N; static async System.Threading.Tasks.Task H(int n) { " +
+            work + "N = n; var value = new { N = n }; }";
+        var claim = await VerifyAsync(Subject("", helper, "N = 0; " + calls + last));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("Checked(1)", "Proven")]
     [TestCase("Checked(0)", "Refuted")]
     public async Task ItsPreconditionsAreChecked(string call, string outcome)
