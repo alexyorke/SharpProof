@@ -9,7 +9,7 @@ namespace SharpProof.Frontend.Test;
 public sealed class NullableLoweringBoundaryTests
 {
     private const string Parameters = "(int? a, int? b, long? l, double? d, E? e, long x) => ";
-    private const string Types = "public enum E { None, One } public enum B : byte { None, One } public static class S { public static int? Get() => 1; }";
+    private const string Types = "public enum E { None, One } public enum B : byte { None, One } public static class S { public static int? Field; public static int? Get() => 1; }";
 
     [TestCase("a == x", false)]
     [TestCase("a == (int)x", true)]
@@ -67,6 +67,10 @@ public sealed class NullableLoweringBoundaryTests
     [TestCase("e++; return (int)(e ?? E.None);", true)]
     [TestCase("return a.Equals((object)(int?)d) ? 1 : 0;", false)]
     [TestCase("return a.Equals((object)System.Environment.ProcessorCount) ? 1 : 0;", false)]
+    // Equals must propagate an unsupported field mutation even when an
+    // assignment to an object local hides the boxing conversion.
+    [TestCase("object o; return a.Equals(o = S.Field = b) ? 1 : 0;", true)]
+    [TestCase("object o; return a.Equals(o = S.Field++) ? 1 : 0;", false)]
     [TestCase("var text = e.ToString(); return text.Length;", false)]
     [TestCase("return (d + d) > 1 ? 1 : 0;", false)]
     [TestCase("return ((int?)d + a) ?? 0;", false)]

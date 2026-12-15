@@ -9,6 +9,30 @@ public sealed class OpaqueStructReferenceTests
     // Generic source structs are not in the modeled-field domain.
     private const string OpaqueCell = "public struct Cell<T> { public int Number; }";
 
+    // The caller may have passed ref holder.Cell.Number. Replacing the
+    // entire struct can change that int even though the heap has no Cell slot.
+    [Test]
+    public void ReplacingAnOpaqueFieldInvalidatesAReferenceIntoIt()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target(Holder holder, ref int number, Cell<int> replacement) { holder.Cell = replacement; }",
+            OpaqueCell + " public sealed class Holder { public Cell<int> Cell; }");
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+
+        var instructions = lowering.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        var write = instructions.OfType<IrWriteInstruction>().Single();
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Parameter));
+        Assert.That(write.IsStore, Is.False);
+        var number = subject.Context.Parameters.Single(binding => binding.Parameter.Name == "number").Current;
+        var forgotten = instructions.OfType<IrHavocInstruction>()
+            .Where(havoc => havoc.Origin == IrHavocOrigin.Approximation)
+            .SelectMany(havoc => havoc.Variables).ToHashSet();
+        Assert.That(instructions.OfType<IrAssignInstruction>().Any(assign => assign.Target == number &&
+            assign.Value is IrVariableTerm variable && forgotten.Contains(variable.Variable)), Is.True);
+    }
+
     [TestCase("void Target(ref Cell<int> value, Cell<int> replacement) { value = replacement; }")]
     [TestCase("void Target(out Cell<int> value, Cell<int> replacement) { value = replacement; }")]
     [TestCase("Cell<int> Target(ref Cell<int> value) => value;")]
