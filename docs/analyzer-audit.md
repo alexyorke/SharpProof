@@ -160,6 +160,16 @@ The full 100-repository comparison against `e5267e78e` gained 2,173 methods, 51 
 
 The ranked source-call count fell by 835 to 10,984. Besides the 817 gains, the last 18 entries labelled `call source class static ref/out [throws] [same-type]` fell below the snapshot's 400-label cutoff. They still fail to lower.
 
+#### Source calls with expanded `params` arrays
+
+At `03ecb9609`, the first reported invocation in 1,421 of the 10,984 ranked `source-calls` entries used a compiler-expanded `params` array. Of those 1,421 entries, 1,180 now lower exactly, including 629 whose reported target was async.
+
+The verifier first tries to model the array contents. If that fails, a separate retry can evaluate the elements in order, allocate a fresh array and run the source call with unknown effects and result. The [call rules](../SEMANTICS.md) require a resolved class method, by-value arguments and a bound contract with no preconditions. An unsupported element still blocks the caller.
+
+Across all 100 repositories, the comparison gained 1,488 methods and two accessors. No entry lost exactness, appeared or disappeared. This brings the totals to 556,904 of 855,133 methods and 1,385,084 of 1,980,813 entries.
+
+The ranked row fell to 9,641. Besides the 1,180 gains, 163 entries left the row while still blocked. The census can now name a failing argument inside the call, including a tuple in 83 of these entries. Two source-call labels also fell below the 400-label cutoff.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
