@@ -19,6 +19,28 @@ internal static class CompilationModelProvider
         Compilation,
         ConditionalWeakTable<SyntaxTree, SemanticModel>> ModelCache = new();
 
+    // A callee's graph is immutable compiler input. Its binding depends on
+    // the semantic model, even when two compilations share the syntax tree.
+    // Root bodies that are never called need no entry here.
+    private static readonly ConditionalWeakTable<SemanticModel, ConditionalWeakTable<SyntaxNode, ControlFlowGraph>>
+        CalleeGraphs = new();
+
+    internal static ControlFlowGraph? GetCalleeGraph(Compilation compilation, SyntaxNode declaration,
+        CancellationToken cancellationToken)
+    {
+        compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
+        declaration = ArgumentNullGuard.NotNull(declaration, nameof(declaration));
+        cancellationToken.ThrowIfCancellationRequested();
+        var model = GetSemanticModel(compilation, declaration.SyntaxTree);
+        var graphs = CalleeGraphs.GetValue(model, static _ => new());
+        if (graphs.TryGetValue(declaration, out var known))
+        { return known; }
+        // Construct outside the table lock. A failure or cancellation must
+        // leave another request free to try with its own token.
+        var graph = ControlFlowGraph.Create(declaration, model, cancellationToken);
+        return graph == null ? null : graphs.GetValue(declaration, _ => graph);
+    }
+
     /// <summary>
     /// Obtains a model from the explicitly selected root compilation. A tree
     /// shared with a source reference still has this root as its known owner.

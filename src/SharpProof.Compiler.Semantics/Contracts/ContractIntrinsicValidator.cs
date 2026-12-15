@@ -4,6 +4,11 @@ internal sealed class ContractIntrinsicValidator
 {
     private readonly ContractApiSymbols? _api;
 
+    // Collect the method uses once for the compiler-owned body. Whether a
+    // use is an intrinsic or a violation still depends on this validator
+    // and callable. The walk including nested bodies has a different scope.
+    private static readonly ConditionalWeakTable<IOperation, IOperation[]> DirectUses = new();
+
     internal ContractIntrinsicValidator(ContractApiSymbols? api)
     {
         _api = api;
@@ -26,16 +31,12 @@ internal sealed class ContractIntrinsicValidator
         }
 
         var violations = ImmutableArray.CreateBuilder<ContractIntrinsicViolation>();
-        var operations = includeNestedCallables
-            ? body.DescendantsAndSelf()
-            : WalkCallableBoundary(body);
-        foreach (var use in operations
-                     .Select(static operation => (Operation: operation, Target: GetReferencedMethod(operation)))
-                     .Where(static use => use.Target != null)
-                     .OrderBy(static use => use.Operation.Syntax.SpanStart))
+        var uses = includeNestedCallables
+            ? MethodUses(body.DescendantsAndSelf())
+            : DirectUses.GetValue(body, static root => MethodUses(WalkCallableBoundary(root)));
+        foreach (var operation in uses)
         {
-            var operation = use.Operation;
-            if (IntrinsicOf(use.Target) is not { } intrinsic)
+            if (IntrinsicOf(GetReferencedMethod(operation)) is not { } intrinsic)
             {
                 continue;
             }
@@ -60,6 +61,12 @@ internal sealed class ContractIntrinsicValidator
             }
         }
         return violations.ToImmutable();
+
+        static IOperation[] MethodUses(IEnumerable<IOperation> operations)
+        {
+            return operations.Where(static operation => GetReferencedMethod(operation) != null)
+                .OrderBy(static operation => operation.Syntax.SpanStart).ToArray();
+        }
     }
 
     internal ImmutableArray<ContractIntrinsicViolation> ValidateMemberInitializer(

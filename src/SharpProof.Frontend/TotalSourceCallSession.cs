@@ -733,7 +733,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         if (localGraph != null)
         { graph = localGraph; return true; }
         try
-        { graph = ControlFlowGraph.Create(declaration, CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree), cancellationToken); }
+        { graph = CompilationModelProvider.GetCalleeGraph(_compilation, declaration, cancellationToken); }
         catch (ArgumentException)
         { frame = null; return false; }
         return graph != null;

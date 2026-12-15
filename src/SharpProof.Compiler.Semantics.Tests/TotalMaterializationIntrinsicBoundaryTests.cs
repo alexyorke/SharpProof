@@ -70,6 +70,20 @@ internal sealed class TotalMaterializationIntrinsicBoundaryTests
         }
     }
 
+    [Test]
+    public void ARepeatedDirectWalkNeitherHidesNorImportsNestedViolations()
+    {
+        var compilation = Compile();
+        var target = Method(compilation, "Nested");
+        var token = TestContext.CurrentContext.CancellationToken;
+        var body = EffectiveContractSourceResolver.ForCompilation(compilation, token)
+            .Resolve(target, implementationBody: null, cancellationToken: token).Inventory.ImplementationBody;
+        var validator = new ContractIntrinsicValidator(compilation);
+        Assert.That(validator.Validate(target, body), Is.Empty);
+        Assert.That(validator.Validate(target, body, includeNestedCallables: true), Has.Length.EqualTo(1));
+        Assert.That(validator.Validate(target, body), Is.Empty);
+    }
+
     private static IMethodSymbol Method(CSharpCompilation compilation, string methodName)
     {
         System.ArgumentNullException.ThrowIfNull(compilation);
@@ -82,6 +96,10 @@ internal sealed class TotalMaterializationIntrinsicBoundaryTests
         var compilation = TestCompilation.Create("TotalMaterializationIntrinsicBoundaries", """
             using SharpProof.Attributes;
             public static class IntrinsicSource {
+                public static bool Nested() {
+                    bool Local() { Contract.Requires(Contract.Result<bool>()); return true; }
+                    return Local();
+                }
                 public static bool ResultRequires(bool input) { Contract.Requires(Contract.Result<bool>()); return input; }
                 public static int WrongResultSignature(bool input) {
                     Contract.Requires(input);

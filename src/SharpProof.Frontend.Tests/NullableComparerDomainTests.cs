@@ -11,6 +11,23 @@ namespace SharpProof.Frontend.Test;
 
 public sealed class NullableComparerDomainTests
 {
+    [Test]
+    public void ReusedGraphKeepsTheCallersComparerFactsSeparate()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.Collections.Generic.Comparer<int> c) { var copy = c; return copy.Compare(1, 2); }");
+        var graph = subject.Graph;
+        var receiver = graph.Blocks.Select(static block => block.BranchValue).OfType<IInvocationOperation>().Single().Instance!;
+        foreach (var known in new[] { false, true, false })
+        {
+            var context = new TotalLoweringContext(new IrFactory(), subject.Context.Target);
+            if (known)
+            { context.SpecializeDefaultComparerParameter(context.Parameters[0].Parameter); }
+            context.TrackDefaultComparers(graph);
+            Assert.That(context.IsDefaultIntegerComparer(receiver), Is.EqualTo(known));
+        }
+    }
+
     [TestCase(false, 0)]
     [TestCase(true, 0)]
     [TestCase(false, 255)]

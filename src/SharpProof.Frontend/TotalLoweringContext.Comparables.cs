@@ -9,6 +9,8 @@ internal sealed partial class TotalLoweringContext
     internal void TrackManagedValueReceivers(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+        if (!TrackingBases(graph).CapturedReceiver)
+        { return; }
         foreach (var block in graph.Blocks)
         {
             foreach (var root in block.Operations.Concat(block.BranchValue is { } branch ? ImmutableArray.Create(branch) : ImmutableArray<IOperation>.Empty))
