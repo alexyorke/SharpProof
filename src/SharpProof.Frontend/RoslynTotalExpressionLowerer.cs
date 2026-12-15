@@ -1228,17 +1228,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
             !CSharpOperationSemantics.IsValueDomain(method.ReturnType))
         { return null; }
-        // No callee is prepared for an operator, so it has no clauses to check.
+        // Operands are already in parameter order. Pin each value where it
+        // was evaluated since the right operand may overwrite the left.
+        var preconditions = MetadataCallee?.Invoke(method);
         var values = ImmutableArray.CreateBuilder<IrTerm>(2);
         foreach (var operand in (ImmutableArray<IOperation>)[operation.LeftOperand, operation.RightOperand])
         {
             var lowered = LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(operand), block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-            values.Add(lowered.Value);
+            values.Add(preconditions == null ? lowered.Value : Pin(operand, lowered.Value, lowered.Continuation));
             block = lowered.Continuation;
         }
-        return EmitOpaqueCall(operation, method, values.ToImmutable(), block, null,
+        var arguments = values.MoveToImmutable();
+        if (preconditions != null)
+        { MetadataPreconditions!(operation, preconditions, arguments, block); }
+        return EmitOpaqueCall(operation, method, arguments, block, null,
             OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All);
     }
 

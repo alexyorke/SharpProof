@@ -7,9 +7,11 @@ namespace SharpProof.CompilerCollector;
 // those nodes are bound and a body that names no such callee stays unbound.
 internal sealed partial class ClaimManifestBuilder
 {
-    private sealed record PreconditionCallNames(ImmutableHashSet<string> Names, bool Constructors, bool Indexers)
+    private sealed record PreconditionCallNames(ImmutableHashSet<string> Names, bool Constructors, bool Indexers,
+        ImmutableHashSet<IMethodSymbol> BinaryOperators)
     {
         public ImmutableHashSet<string> Names { get; init; } = Names ?? throw new ArgumentNullException(nameof(Names));
+        public ImmutableHashSet<IMethodSymbol> BinaryOperators { get; init; } = BinaryOperators ?? throw new ArgumentNullException(nameof(BinaryOperators));
     }
 
     private ClaimManifestBuildResult WithContractCalls(ClaimManifestBuildResult result)
@@ -37,7 +39,7 @@ internal sealed partial class ClaimManifestBuilder
                 { continue; }
                 model ??= SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(_compilation, tree);
                 bound.Add(node);
-                if (model.GetOperation(node, cancellationToken) is not { } operation || !CallsPrecondition(operation, preconditions))
+                if (model.GetOperation(node, cancellationToken) is not { } operation || !CallsPrecondition(operation, calls, preconditions))
                 { continue; }
                 sites.Add(CallSite(operation));
                 if (CallRoot(model, node) is { } root && !result.Targets.ContainsKey(root) && seen.Add(root) && IsCallRoot(root))
@@ -58,6 +60,7 @@ internal sealed partial class ClaimManifestBuilder
         var names = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
         var constructors = false;
         var indexers = false;
+        var operators = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
         var callees = selected.Values
             .Where(static target => target.Entry.Assumptions.Any(static assumption => assumption.Kind == WorkerAssumptionKind.Precondition))
             .Select(static target => target.Method);
@@ -71,10 +74,12 @@ internal sealed partial class ClaimManifestBuilder
             }
             else if (callee.AssociatedSymbol is IPropertySymbol { IsIndexer: true })
             { indexers = true; }
+            else if (callee is { MethodKind: MethodKind.UserDefinedOperator, Parameters.Length: 2, DeclaringSyntaxReferences.IsEmpty: true })
+            { operators.Add(callee.OriginalDefinition); }
             else
             { names.Add(callee.AssociatedSymbol?.Name ?? callee.Name); }
         }
-        if (names.Count == 0 && !indexers)
+        if (names.Count == 0 && !indexers && operators.Count == 0)
         { return null; }
         // An alias renames a constructor's type at the call.
         foreach (var tree in _compilation.SyntaxTrees)
@@ -86,7 +91,7 @@ internal sealed partial class ClaimManifestBuilder
                 { names.Add(declared.Name.Identifier.ValueText); }
             }
         }
-        return new(names.ToImmutable(), constructors, indexers);
+        return new(names.ToImmutable(), constructors, indexers, operators.ToImmutable());
     }
 
     // Parameter attributes are all a referenced assembly keeps: the compiler
@@ -127,6 +132,7 @@ internal sealed partial class ClaimManifestBuilder
             ObjectCreationExpressionSyntax { Type: NameSyntax type } => calls.Names.Contains(RightmostName(type)),
             ImplicitObjectCreationExpressionSyntax or ConstructorInitializerSyntax => calls.Constructors,
             ElementAccessExpressionSyntax => calls.Indexers,
+            BinaryExpressionSyntax => !calls.BinaryOperators.IsEmpty,
             MemberAccessExpressionSyntax property => calls.Names.Contains(property.Name.Identifier.ValueText) && property.Parent is not InvocationExpressionSyntax,
             IdentifierNameSyntax property => calls.Names.Contains(property.Identifier.ValueText) &&
                 property.Parent is not (InvocationExpressionSyntax or MemberAccessExpressionSyntax),
@@ -145,11 +151,14 @@ internal sealed partial class ClaimManifestBuilder
         };
     }
 
-    private bool CallsPrecondition(IOperation operation, ImmutableDictionary<IMethodSymbol, bool>.Builder known)
+    private bool CallsPrecondition(IOperation operation, PreconditionCallNames calls, ImmutableDictionary<IMethodSymbol, bool>.Builder known)
     {
         return operation switch
         {
             IInvocationOperation invocation => Has(invocation.TargetMethod),
+            // Overloads share a token. Count only the bound member, including
+            // a lifted use that lowering will leave unchecked.
+            IBinaryOperation { OperatorMethod: { } method } => calls.BinaryOperators.Contains(method.OriginalDefinition),
             IObjectCreationOperation { Constructor: { } constructor } => Has(constructor),
             IPropertyReferenceOperation property => property.Property.GetMethod is { } getter && Has(getter) ||
                 property.Property.SetMethod is { } setter && Has(setter),

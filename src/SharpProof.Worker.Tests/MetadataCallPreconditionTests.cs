@@ -31,6 +31,8 @@ public sealed class MetadataCallPreconditionTests
             public Box([Positive] int size) { Size = size; }
             public int Size { get; }
             public int Scale([InRange(1, 4)] int factor) => Size * factor;
+            public static int operator +(Box box, [Positive] int n) => n;
+            public static int operator -([NonNull] Box left, Box right) => 0;
         }
         public class Shape
         {
@@ -107,6 +109,7 @@ public sealed class MetadataCallPreconditionTests
     [TestCase("public static int Caller() { return Remote.Pick(10, 1); }", "Remote.Pick(10, 1)", "InRange(0, 9)", 0)]
     [TestCase("public static int Caller() { return new Box(-1).Size; }", "new Box(-1)", "Positive", 0)]
     [TestCase("public static int Caller(Box box) { return box.Scale(5); }", "box.Scale(5)", "InRange(1, 4)", 0)]
+    [TestCase("public static int Caller(Box box) { return box + 0; }", "box + 0", "Positive", 1)]
     [TestCase("public static int Caller() { return Remote.Describe(null); }", "Remote.Describe(null)", "NonNull", 0)]
     public async Task ViolatedAttributeIsRefutedAtTheCall(string caller, string call, string attribute, int parameter)
     {
@@ -137,6 +140,7 @@ public sealed class MetadataCallPreconditionTests
     [TestCase("public static int Caller(string s) { return s == null ? 0 : Remote.Length(s); }")]
     [TestCase("public static int Caller(int i) { return i >= 0 && i <= 9 ? Remote.Pick(i, 2) : 0; }")]
     [TestCase("public static int Caller() { return new Box(2).Scale(4); }")]
+    [TestCase("public static int Caller(Box box) { Contract.Requires(box != null); return box - (box = null); }")]
     [TestCase("public static int Caller() { return Remote.Describe(\"text\") + Remote.Describe(new Box(1)) + Remote.Describe(new int[0]); }")]
     public async Task SatisfiedAttributeIsProven(string caller)
     {
@@ -172,6 +176,21 @@ public sealed class MetadataCallPreconditionTests
         var artifact = Artifact(Consumer("public static int Caller() { return Remote.Count(0); }"), Library(directory, referenceAssembly: true));
         var claims = CallClaims(await Verify(artifact), "Consumer.Caller");
         Assert.That(claims.Select(static row => row.Result.Outcome), Is.EqualTo(new[] { WorkerClaimOutcome.Refuted }));
+    }
+
+    [Test]
+    public void LiftedOperatorRemainsUnchecked()
+    {
+        using var directory = new TempDirectory("sharpproof-metadata-operator-");
+        var library = Library(directory, """
+            using SharpProof.Attributes;
+            public struct Offset {
+                public static int operator +(Offset value, [Positive] int n) => n;
+            }
+            """);
+        var artifact = Artifact(Consumer("public static int? Caller(Offset? value) => value + 0;"), library);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
     }
 
     [Test]
@@ -216,6 +235,23 @@ public sealed class MetadataCallPreconditionTests
             Assert.That(response.ClaimResults.Single(result => result.ClaimId == postcondition.ClaimId).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
             Assert.That(CallClaims(response, "Consumer.Caller").Single().Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
         }
+    }
+
+    [Test]
+    public async Task OperatorPreconditionDoesNotConstrainTheCallerAfterTheCall()
+    {
+        using var directory = new TempDirectory("sharpproof-metadata-operator-");
+        var source = Consumer("""
+            public static int Caller(Box box, int n) {
+                Contract.Ensures(Contract.Result<int>() > 0);
+                _ = box + n;
+                return n;
+            }
+            """);
+        var response = await Verify(Artifact(source, Library(directory, referenceAssembly: true)));
+        var postcondition = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Postcondition);
+        Assert.That(CallClaims(response, "Consumer.Caller").Single().Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(response.ClaimResults.Single(result => result.ClaimId == postcondition.ClaimId).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [Test]

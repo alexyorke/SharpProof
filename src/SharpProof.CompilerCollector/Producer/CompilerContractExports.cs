@@ -46,7 +46,7 @@ internal static class CompilerContractsExportProducer
         return string.Concat(identity.PublicKeyToken.Select(static value => value.ToString("x2", CultureInfo.InvariantCulture)));
     }
 
-    // Methods, constructors and accessors another assembly can name.
+    // Methods, binary operators, constructors and accessors another assembly can name.
     private static IEnumerable<IMethodSymbol> Callables(INamespaceSymbol root, CancellationToken cancellationToken)
     {
         var pending = new Stack<INamespaceOrTypeSymbol>();
@@ -62,8 +62,8 @@ internal static class CompilerContractsExportProducer
                 else if (member is INamedTypeSymbol type && Visible(type))
                 { pending.Push(type); }
                 else if (member is IMethodSymbol method && !method.IsImplicitlyDeclared && !method.DeclaringSyntaxReferences.IsEmpty &&
-                    Visible(method) && method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor or MethodKind.PropertyGet or
-                        MethodKind.PropertySet)
+                    Visible(method) && (method.MethodKind is MethodKind.Ordinary or MethodKind.Constructor or MethodKind.PropertyGet or
+                        MethodKind.PropertySet || method is { MethodKind: MethodKind.UserDefinedOperator, Parameters.Length: 2 }))
                 { yield return method; }
             }
         }
