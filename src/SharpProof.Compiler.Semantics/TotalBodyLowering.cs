@@ -74,16 +74,15 @@ internal static class TotalBodyLowering
                 .GetOperation(syntax, cancellationToken);
             if (operation == null)
             { return false; }
-            var pending = ImmutableStack<IOperation>.Empty;
-            pending = pending.Push(operation);
+            var pending = new Stack<IOperation>();
+            pending.Push(operation);
             var remaining = MaximumWork;
-            while (!pending.IsEmpty)
+            while (pending.Count != 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (--remaining < 0)
                 { return false; }
-                var current = pending.Peek();
-                pending = pending.Pop();
+                var current = pending.Pop();
                 if (current is IInvocationOperation invocation && frame.IsSpecificationOperation(current))
                 {
                     if (!invocationEmission.IsElided(current))
@@ -94,7 +93,7 @@ internal static class TotalBodyLowering
                     continue;
                 }
                 foreach (var child in current.ChildOperations)
-                { pending = pending.Push(child); }
+                { pending.Push(child); }
             }
             frame.DiscardSpecificationAssumptions();
             return true;

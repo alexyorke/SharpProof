@@ -62,6 +62,10 @@ internal static class TotalContractInvocationMaterialization
         var intrinsicFailure = ValidateIntrinsics(intrinsics, resolution.Source, resolution.Inventory.ImplementationBody, requiresOnly);
         if (intrinsicFailure != ContractBindingFailure.None)
         { return Fail(intrinsicFailure); }
+        // Even a body without clauses can misuse an intrinsic. Only the
+        // expression lowerer and its variable scope can be skipped here.
+        if (candidates.IsEmpty)
+        { return new([], ContractBindingFailure.None); }
         RoslynTotalExpressionLowerer lowerer = null!;
         lowerer = new(clauseContext)
         {

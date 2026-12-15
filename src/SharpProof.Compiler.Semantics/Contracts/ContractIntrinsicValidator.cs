@@ -4,11 +4,6 @@ internal sealed class ContractIntrinsicValidator
 {
     private readonly ContractApiSymbols? _api;
 
-    // Collect the method uses once for the compiler-owned body. Whether a
-    // use is an intrinsic or a violation still depends on this validator
-    // and callable. The walk including nested bodies has a different scope.
-    private static readonly ConditionalWeakTable<IOperation, IOperation[]> DirectUses = new();
-
     internal ContractIntrinsicValidator(ContractApiSymbols? api)
     {
         _api = api;
@@ -31,10 +26,10 @@ internal sealed class ContractIntrinsicValidator
         }
 
         var violations = ImmutableArray.CreateBuilder<ContractIntrinsicViolation>();
-        var uses = includeNestedCallables
-            ? MethodUses(body.DescendantsAndSelf())
-            : DirectUses.GetValue(body, static root => MethodUses(WalkCallableBoundary(root)));
-        foreach (var operation in uses)
+        var operations = includeNestedCallables
+            ? body.DescendantsAndSelf()
+            : WalkCallableBoundary(body);
+        foreach (var operation in operations)
         {
             if (IntrinsicOf(GetReferencedMethod(operation)) is not { } intrinsic)
             {
@@ -60,13 +55,8 @@ internal sealed class ContractIntrinsicValidator
                     violationKind));
             }
         }
-        return violations.ToImmutable();
-
-        static IOperation[] MethodUses(IEnumerable<IOperation> operations)
-        {
-            return operations.Where(static operation => GetReferencedMethod(operation) != null)
-                .OrderBy(static operation => operation.Syntax.SpanStart).ToArray();
-        }
+        // Only violations need source ordering. Most bodies have none.
+        return violations.Count == 0 ? [] : violations.OrderBy(static violation => violation.Operation.Syntax.SpanStart).ToImmutableArray();
     }
 
     internal ImmutableArray<ContractIntrinsicViolation> ValidateMemberInitializer(
@@ -126,12 +116,11 @@ internal sealed class ContractIntrinsicValidator
     private static IEnumerable<IOperation> WalkCallableBoundary(
         IOperation root)
     {
-        var pending = ImmutableStack<IOperation>.Empty;
-        pending = pending.Push(root);
-        while (!pending.IsEmpty)
+        var pending = new Stack<IOperation>();
+        pending.Push(root);
+        while (pending.Count != 0)
         {
-            var operation = pending.Peek();
-            pending = pending.Pop();
+            var operation = pending.Pop();
             yield return operation;
             if (operation != root &&
                 (operation is ILocalFunctionOperation or IAnonymousFunctionOperation))
@@ -141,7 +130,7 @@ internal sealed class ContractIntrinsicValidator
 
             foreach (var child in operation.ChildOperations.Reverse())
             {
-                pending = pending.Push(child);
+                pending.Push(child);
             }
         }
     }

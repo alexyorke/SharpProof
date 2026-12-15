@@ -1,30 +1,15 @@
-using System.Runtime.CompilerServices;
-
 namespace SharpProof.Frontend;
 
 internal sealed partial class TotalLoweringContext
 {
-    private sealed class TrackingInputs(bool arrays, bool dictionaries, bool hashSets, bool lists, bool comparers, bool capturedReceiver)
-    {
-        internal bool Arrays { get; } = arrays;
-        internal bool Dictionaries { get; } = dictionaries;
-        internal bool HashSets { get; } = hashSets;
-        internal bool Lists { get; } = lists;
-        internal bool Comparers { get; } = comparers;
-        internal bool CapturedReceiver { get; } = capturedReceiver;
-    }
-
-    private static readonly ConditionalWeakTable<ControlFlowGraph, TrackingInputs> GraphInputs = new();
+    private (ControlFlowGraph Graph, bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver)? _trackingBases;
 
     // Only the presence of possible inputs depends on the graph alone.
     // Every frame still resolves definitions with its own argument facts.
-    private static TrackingInputs TrackingBases(ControlFlowGraph graph)
+    private (bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver) TrackingBases(ControlFlowGraph graph)
     {
-        return GraphInputs.GetValue(graph, InspectTrackingInputs);
-    }
-
-    private static TrackingInputs InspectTrackingInputs(ControlFlowGraph graph)
-    {
+        if (_trackingBases is { } known && ReferenceEquals(known.Graph, graph))
+        { return (known.Arrays, known.Dictionaries, known.HashSets, known.Lists, known.Comparers, known.CapturedReceiver); }
         bool arrays = false, dictionaries = false, hashSets = false, lists = false;
         bool comparers = false, capturedReceiver = false;
         var operations = graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? ImmutableArray<IOperation>.Empty : ImmutableArray.Create(block.BranchValue)))
@@ -40,7 +25,8 @@ internal sealed partial class TotalLoweringContext
                 CSharpOperationSemantics.DefaultComparerElement(operation) != null;
             capturedReceiver |= operation is IInvocationOperation { Instance: IFlowCaptureReferenceOperation };
         }
-        return new(arrays, dictionaries, hashSets, lists, comparers, capturedReceiver);
+        _trackingBases = (graph, arrays, dictionaries, hashSets, lists, comparers, capturedReceiver);
+        return (arrays, dictionaries, hashSets, lists, comparers, capturedReceiver);
     }
 
     private void TrackFreshCollections(ControlFlowGraph graph, bool lists, bool dictionaryOrigins = false, bool hashSetOrigins = false)
