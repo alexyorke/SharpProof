@@ -2,17 +2,16 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class TotalLoweringContext
 {
-    private (ControlFlowGraph Graph, bool Arrays, bool Dictionaries, bool HashSets, bool Lists)? _trackingBases;
+    private (ControlFlowGraph Graph, bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver)? _trackingBases;
 
-    // Which base cases the tracking passes can reach in a graph: a scalar
-    // array value, an empty default collection creation, a list range, or for
-    // hash sets a null reference. One scan of the operations the passes walk
-    // serves all of them.
-    private (bool Arrays, bool Dictionaries, bool HashSets, bool Lists) TrackingBases(ControlFlowGraph graph)
+    // Only the presence of possible inputs depends on the graph alone.
+    // Every frame still resolves definitions with its own argument facts.
+    private (bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver) TrackingBases(ControlFlowGraph graph)
     {
         if (_trackingBases is { } known && ReferenceEquals(known.Graph, graph))
-        { return (known.Arrays, known.Dictionaries, known.HashSets, known.Lists); }
+        { return (known.Arrays, known.Dictionaries, known.HashSets, known.Lists, known.Comparers, known.CapturedReceiver); }
         bool arrays = false, dictionaries = false, hashSets = false, lists = false;
+        bool comparers = false, capturedReceiver = false;
         var operations = graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? ImmutableArray<IOperation>.Empty : ImmutableArray.Create(block.BranchValue)))
             .SelectMany(operation => operation.DescendantsAndSelf());
         foreach (var operation in graph.OriginalOperation.DescendantsAndSelf().Concat(operations))
@@ -22,11 +21,12 @@ internal sealed partial class TotalLoweringContext
             hashSets |= CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation) ||
                 operation.Type?.IsReferenceType == true && operation.ConstantValue is { HasValue: true, Value: null };
             lists |= CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation);
-            if (arrays && dictionaries && hashSets && lists)
-            { break; }
+            comparers |= operation.ConstantValue is { HasValue: true, Value: null } ||
+                CSharpOperationSemantics.DefaultComparerElement(operation) != null;
+            capturedReceiver |= operation is IInvocationOperation { Instance: IFlowCaptureReferenceOperation };
         }
-        _trackingBases = (graph, arrays, dictionaries, hashSets, lists);
-        return (arrays, dictionaries, hashSets, lists);
+        _trackingBases = (graph, arrays, dictionaries, hashSets, lists, comparers, capturedReceiver);
+        return (arrays, dictionaries, hashSets, lists, comparers, capturedReceiver);
     }
 
     private void TrackFreshCollections(ControlFlowGraph graph, bool lists, bool dictionaryOrigins = false, bool hashSetOrigins = false)

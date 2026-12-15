@@ -250,6 +250,8 @@ internal sealed class TotalContractBinder
     {
         foreach (var site in ClosedContractAttributeValidator.EnumerateValueSites(context.Target, includeReturn: !requiresOnly))
         {
+            if (site.Attributes.IsEmpty)
+            { continue; }
             var name = site.IsReturn ? "result" : context.Target.Parameters[site.ParameterIndex].Name;
             var bound = ClosedContractAttributeBinding.BindValue(
                 _factory, _classifier.Api!.Selections, site.Attributes, site.Type, site.RefKind,

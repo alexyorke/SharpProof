@@ -138,6 +138,10 @@ internal sealed partial class TotalLoweringContext
     internal void TrackDefaultComparers(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+        // Resolution bottoms out at a default getter, a null constant or a
+        // comparer supplied by this caller. Cycles alone establish nothing.
+        if (_defaultComparers.Count == 0 && _entryNullableDefaultComparers.Count == 0 && !TrackingBases(graph).Comparers)
+        { return; }
         var operations = graph.Blocks.SelectMany(block => block.Operations
             .Concat(block.BranchValue is { } branchValue ? ImmutableArray.Create(branchValue) : ImmutableArray<IOperation>.Empty))
             .SelectMany(operation => operation.DescendantsAndSelf()).ToImmutableArray();

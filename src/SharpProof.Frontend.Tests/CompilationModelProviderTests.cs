@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Frontend.Host;
 
@@ -9,6 +10,25 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class CompilationModelProviderTests
 {
+    [Test]
+    public void CalleeGraphsAreSharedOnlyWithinTheSameModelAndDeclaration()
+    {
+        var tree = CSharpSyntaxTree.ParseText("static class C { static int A() => 1; static int B() => 2; }");
+        var first = CreateCompilation("First", tree, TestMetadataReferences.Platform);
+        var second = CreateCompilation("Second", tree, TestMetadataReferences.Platform);
+        var methods = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().ToArray();
+        var token = TestContext.CurrentContext.CancellationToken;
+        var graph = CompilationModelProvider.GetCalleeGraph(first, methods[0], token);
+        Assert.That(graph, Is.Not.Null);
+        Assert.That(CompilationModelProvider.GetCalleeGraph(first, methods[0], token), Is.SameAs(graph));
+        Assert.That(CompilationModelProvider.GetCalleeGraph(first, methods[1], token), Is.Not.SameAs(graph));
+        var other = CompilationModelProvider.GetCalleeGraph(second, methods[0], token);
+        Assert.That(other, Is.Not.SameAs(graph));
+        Assert.That(other!.OriginalOperation.SemanticModel!.Compilation, Is.SameAs(second));
+        Assert.Throws<OperationCanceledException>((Action)(() =>
+            CompilationModelProvider.GetCalleeGraph(first, methods[0], new CancellationToken(canceled: true))));
+    }
+
     [Test]
     public void ResolvesTreesFromNestedSourceCompilationReferences()
     {
