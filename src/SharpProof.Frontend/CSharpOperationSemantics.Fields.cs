@@ -73,21 +73,29 @@ internal static partial class CSharpOperationSemantics
         return (method.MethodImplementationFlags & System.Reflection.MethodImplAttributes.Synchronized) != 0;
     }
 
-    // Stores project their scalar result and effects. Heap reads remain outside
-    // this subset, so no subsequent value can depend on omitted heap state.
-    // A floating-point field is not modeled heap: its store is a write
-    // effect only, and every read of it is an unknown value.
-    internal static bool IsSupportedFieldWrite(IFieldSymbol field, IAssemblySymbol sourceAssembly)
+    // A plain assignment needs no old value. Like a floating-point field, a
+    // nullable or other unmodeled struct field records only the write effect.
+    // Each read is independent. Increments and compound assignments still
+    // require a supported operation on the old value.
+    internal static bool IsSupportedFieldWrite(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
-            (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type)) && field.ContainingType.IsReferenceType &&
-            !field.IsVolatile && !field.IsReadOnly && !field.IsConst &&
+            field.ContainingType.IsReferenceType && !field.IsVolatile && !field.IsReadOnly && !field.IsConst &&
+            (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
+                simpleAssignment && IsStructFieldType(field.Type) && !IsModeledStruct(field.Type)) &&
             // An instance store never runs type initialization; a compiler-
             // generated static constructor only runs static field initializers.
             (field.ContainingType.StaticConstructors.Length == 0 ||
                 !field.IsStatic && field.ContainingType.StaticConstructors.All(constructor => constructor.IsImplicitlyDeclared));
+    }
+
+    // An open type parameter can alias a modeled field at a concrete
+    // instantiation. Only a known struct type is eligible here.
+    private static bool IsStructFieldType(ITypeSymbol type)
+    {
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false };
     }
 
     // A source struct whose instance fields hold scalars, references or other
@@ -154,7 +162,7 @@ internal static partial class CSharpOperationSemantics
             instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
             HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsModeledStruct(field.Type) ||
-                IsFloatingPoint(field.Type) && field.ContainingType.IsReferenceType) &&
+                IsStructFieldType(field.Type) && field.ContainingType.IsReferenceType) &&
             (field.ContainingType.IsReferenceType || IsModeledStruct(field.ContainingType));
     }
 

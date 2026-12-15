@@ -134,6 +134,11 @@ public sealed class BlockerCensusTests
     [TestCase("public static T M<T>() => default!;", "(lowers exactly)")]
     [TestCase("public static void Take<T>(int x, T value = default!) { } public static void M() { Take<System.Guid>(1); }", "(lowers exactly)")]
     [TestCase("public static void Take(int x, System.Guid g = default) { } public static void M() { Take(1); }", "(lowers exactly)")]
+    // A store into a nullable or unmodeled struct field is a write effect only.
+    [TestCase("public sealed class H { public int? N; } public static void M(H h) { h.N = 5; }", "(lowers exactly)")]
+    [TestCase("public sealed class H { public System.Guid G; } public static void M(H h, System.Guid g) { h.G = g; }", "(lowers exactly)")]
+    [TestCase("public sealed class H { public readonly System.Guid G; public H(System.Guid g) { G = g; } } public static void M(System.Guid g) { new H(g); }", "(lowers exactly)")]
+    [TestCase("public sealed class H { public int? N; } public static void M(H h) { h.N++; }", "UnsupportedOperationKind: Increment of nullable")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
