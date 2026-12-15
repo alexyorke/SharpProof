@@ -8,18 +8,18 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-15, code at `aaf9faac2` |
+| Snapshot | 2026-12-15, code at `c672dc3f2` |
 | Repositories | 100 |
-| Methods that lower exactly | 553,230 of 855,133 (64.7%) |
-| All entries that lower exactly | 1,381,329 of 1,980,813 (69.7%) |
-| Methods that do not | 301,903 |
-| Of those, blocked by one reason | 233,122 (77.2%) |
-| Since 2026-12-13 (`7f16267d9`), methods exact | +4,135 |
-| Since 2026-12-13 (`7f16267d9`), all entries exact | +7,953 |
+| Methods that lower exactly | 553,241 of 855,133 (64.7%) |
+| All entries that lower exactly | 1,381,340 of 1,980,813 (69.7%) |
+| Methods that do not | 301,892 |
+| Of those, blocked by one reason | 216,548 (71.7%) |
+| Since 2026-12-15 (`aaf9faac2`), methods exact | +11 |
+| Since 2026-12-15 (`aaf9faac2`), all entries exact | +11 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 855,133 | 553,230 | 64.7% |
+| method | 855,133 | 553,241 | 64.7% |
 | accessor | 682,677 | 646,971 | 94.8% |
 | lambda | 193,391 | 68,125 | 35.2% |
 | constructor | 133,708 | 32,661 | 24.4% |
@@ -38,8 +38,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Item | Status | Methods | Share of methods that do not lower | Where it stands |
 | --- | --- | ---: | ---: | --- |
 | Static fields and type initializers (`static-state`) | design | 27,622 | 9.1% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644). |
-| Lowering work budget exhausted (`work-budget`) | open | 17,755 | 5.9% | A body that runs out is lowered again with callee features refused, then with eight times the budget (#640). Raising the 4,096-step cap for every body was measured and not adopted (docs/analysis-limits.md). Next: measure where the budget goes per root. |
-| Lambdas and anonymous methods (`anonymous-functions`) | design | 11,900 | 3.9% | Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs. |
+| Lambdas and anonymous methods (`anonymous-functions`) | design | 11,901 | 3.9% | Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs. |
 | Calls to source methods that did not expand (`source-calls`) | open | 11,819 | 3.9% | Split by suffix: ref/out arguments, same-type recursion, generics, throws. |
 | Struct values: assignment, tuples, defaults and member reads (`struct-values`) | open | 10,430 | 3.5% | `default` values and omitted optional arguments of unmodeled structs lower as unknown values. A plain assignment can replace such a value in a class field. Writes to members inside the struct, tuples and member calls still need a value model. |
 | Parameters and returns the contract binding refuses (`contract-targets`) | open | 7,784 | 2.6% | In, out and ref parameters of structs, by-reference combinations, async iterators and async returns. Each needs an aliasing argument. |
@@ -60,6 +59,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Conversions and defaults of a type parameter (`type-parameters`) | open | 1,584 | 0.5% |  |
 | Interpolated strings and string concatenation (`interpolated-strings`) | open | 1,559 | 0.5% | Capture the refusing stack first (RoslynTotalExpressionLowerer.Interpolation.cs), then fix the dominant case. |
 | Spans and from-end indexers (`spans`) | open | 1,245 | 0.4% |  |
+| Lowering work budget exhausted (`work-budget`) | open | 1,182 | 0.4% | A bounded final retry reclaimed discarded expansions for 10 methods. Of 17,745 that still exhaust work, 16,563 also report a refusal reached before exhaustion. See docs/analyzer-audit.md. Separate fixed block and instruction limits from shared work in the remaining cases, starting with OoplesFinance (391). |
 | Downcasts, unboxing and conversions (`conversions`) | open | 1,119 | 0.4% |  |
 | Field initializers run while constructing a source object (`field-initializers`) | open | 1,072 | 0.4% | A constructor call runs the field initializers; one that does not lower, or a store the IR does not model, refuses the body. |
 | Operators on nullable, object and decimal values (`operators`) | open | 900 | 0.3% |  |
@@ -76,7 +76,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 ## Not yet triaged
 
-2,174 methods are blocked only by a reason no backlog item claims, and 9,958 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
+2,174 methods are blocked only by a reason no backlog item claims, and 9,956 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
 
 | Reason | Methods |
 | --- | ---: |

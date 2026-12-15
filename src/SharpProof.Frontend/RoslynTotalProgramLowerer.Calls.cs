@@ -893,8 +893,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         var lowering = expanded.Lower(graph!);
         if (!lowering.IsExact)
         {
-            if (fallback && lowering.ConstructionLimitExceeded)
-            { _ = _calls.TryRecover(mark); }
+            if (fallback)
+            { _ = _calls.TryRecover(mark, lowering.ConstructionLimitExceeded); }
             return fallback ? Opaque() : new(marker, block, lowering.Classification);
         }
         var program = lowering.Program;

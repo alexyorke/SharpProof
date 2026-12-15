@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-15",
-  "commit": "aaf9faac2",
+  "commit": "c672dc3f2",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 553230,
+  "methodsExact": 553241,
   "entries": 1980813,
-  "entriesExact": 1381329,
+  "entriesExact": 1381340,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 553230
+      "exact": 553241
     },
     {
       "kind": "accessor",
@@ -69,12 +69,8 @@
       "methods": 68438
     },
     {
-      "label": "(lowering work budget exhausted)",
-      "methods": 17755
-    },
-    {
       "label": "UnsupportedOperationKind: AnonymousFunction",
-      "methods": 11900
+      "methods": 11901
     },
     {
       "label": "UnsupportedOperationKind: field source class static",
@@ -155,6 +151,10 @@
     {
       "label": "UnsupportedOperationKind: ParameterReference of class",
       "methods": 1221
+    },
+    {
+      "label": "(lowering work budget exhausted)",
+      "methods": 1182
     },
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer] [same-type]",
@@ -1665,13 +1665,13 @@
       "methods": 25
     }
   ],
-  "soleBlockersOther": 9958,
+  "soleBlockersOther": 9956,
   "previous": {
-    "generated": "2026-12-13",
-    "commit": "7f16267d9",
+    "generated": "2026-12-15",
+    "commit": "aaf9faac2",
     "methods": 855133,
-    "methodsExact": 549095,
+    "methodsExact": 553230,
     "entries": 1980813,
-    "entriesExact": 1373376
+    "entriesExact": 1381329
   }
 }

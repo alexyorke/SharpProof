@@ -120,19 +120,33 @@ internal static class RoslynProgramLowering
         // Roslyn retains the original semantic-model operation, including nested CFGs.
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
         var bound = CalleeExtension.None;
+        CalleeExtension? recover = null;
         // Every lowering tried for this body: what it refused, its budget and
         // what it bound.
         var tried = new List<(CalleeExtension Refused, int Budget, CalleeExtension Bound,
             (CalleeExtension Bound, bool RanOut)? Abstention)>();
         var expanded = LowerAsBefore(CalleeExtension.None, 0);
-        if (expanded.IsExact || (bound & CalleeExtension.ExpandedCallee) == CalleeExtension.None)
+        if (expanded.IsExact)
         { return expanded; }
-        // Last, the source callees run as unknown calls. Only a body that did
-        // not lower exactly with them expanded gets here.
-        var (unexpanded, _) = Attempt(CalleeExtension.ExpandedCallee, 1, true);
-        if (!unexpanded.IsExact && unexpanded.ConstructionLimitExceeded)
-        { (unexpanded, _) = Attempt(CalleeExtension.ExpandedCallee, EnlargedBudget, true); }
-        return unexpanded.IsExact ? unexpanded : expanded;
+        if ((bound & CalleeExtension.ExpandedCallee) != CalleeExtension.None)
+        {
+            var (unexpanded, _) = Attempt(CalleeExtension.ExpandedCallee, 1, true);
+            if (!unexpanded.IsExact && unexpanded.ConstructionLimitExceeded)
+            { (unexpanded, _) = Attempt(CalleeExtension.ExpandedCallee, EnlargedBudget, true); }
+            if (unexpanded.IsExact)
+            { return unexpanded; }
+        }
+        // Even with ordinary calls opaque, some calls (such as awaited
+        // methods) still try their bodies. Give discarded bodies back to the
+        // same bounded pool on one last attempt, preserving every earlier
+        // success and all the rules for when a call may be opaque.
+        if (recover is { } extensions)
+        {
+            var (recovered, _) = Attempt(extensions, EnlargedBudget, true, recoverFallbacks: true);
+            if (recovered.IsExact)
+            { return recovered; }
+        }
+        return expanded;
 
         FrontendProgramLoweringResult LowerAsBefore(CalleeExtension refused, int admission)
         {
@@ -195,24 +209,25 @@ internal static class RoslynProgramLowering
             return retried.IsExact ? retried : null;
         }
 
-        (FrontendProgramLoweringResult Result, TotalSourceCallSession Calls) Attempt(CalleeExtension refused, int budgetScale, bool stop)
+        (FrontendProgramLoweringResult Result, TotalSourceCallSession Calls) Attempt(CalleeExtension refused, int budgetScale,
+            bool stop, bool recoverFallbacks = false)
         {
-            var calls = Session(refused, budgetScale);
-            var lowerer = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stop };
-            var result = lowerer.Lower(graph);
-            bound |= calls.BoundExtensions;
-            tried.Add((refused, budgetScale, calls.BoundExtensions, lowerer.FirstAbstention));
-            return (result, calls);
-        }
-
-        TotalSourceCallSession Session(CalleeExtension refuseCalleeExtensions, int budgetScale = 1)
-        {
-            return TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
+            var calls = TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
                 captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
-                refuseCalleeExtensions: refuseCalleeExtensions, budgetScale: budgetScale,
-                unknownInitializerCalls: context.AdmitsUnknownInitializerCalls);
+                refuseCalleeExtensions: refused, budgetScale: budgetScale,
+                unknownInitializerCalls: context.AdmitsUnknownInitializerCalls, recoverFallbacks: recoverFallbacks);
+            var lowerer = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stop };
+            var result = lowerer.Lower(graph);
+            if (refused == CalleeExtension.None && lowerer.FirstAbstention is { RanOut: false })
+            { context.FirstAbstentionObserver?.Invoke(result.Abstentions[0]); }
+            if (budgetScale == EnlargedBudget && refused is CalleeExtension.None or CalleeExtension.ExpandedCallee &&
+                result.ConstructionLimitExceeded && calls.ConstructionLimitExceeded && calls.KeptFallbackWork)
+            { recover = refused; }
+            bound |= calls.BoundExtensions;
+            tried.Add((refused, budgetScale, calls.BoundExtensions, lowerer.FirstAbstention));
+            return (result, calls);
         }
     }
 }

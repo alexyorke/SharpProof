@@ -392,6 +392,14 @@ The counts below are from the baseline rerun unless another pass is named.
 
   The solver-work gate passes at every cap (limit 180,994,803). The 16384 and 32768 runs report the same total, so the gate projects may not reach the cap above 16384; this has not been checked. The cap stays at 4096.
 
+  A separate replay of the 17,755 budget-labelled methods at `0e08b9f6b` counted requested steps in the first session for each method. A rejected source expansion was counted from the mark after preconditions through the failed lowering, counting nested rejections only once. Rejected expansions accounted for over half the work in 9,026 methods. The root frame alone accounted for over half in 5,760. Iterator scans dominated 99 and type initialization scans dominated 84. These counts overlap. Three instrumented replays timed out, so their counts describe partial runs.
+
+  In 11,864 first attempts a real refusal preceded exhaustion. The census previously discarded every refusal on an incomplete scan. It now keeps the budget label and also reports the first refusal reached before any exhaustion in an attempt with all features enabled. The existing enlarged retry can supply this evidence too. A retry that disables a feature could manufacture a refusal, so its diagnostics are excluded. Such entries still fail to lower and leave the table of **sole** blockers only because the audit can name two reasons.
+
+  The [bounded final retry](analysis-limits.md) recovered 10 of the 17,755 entries across 100 repositories. Six were ABP `SuiteCommand.ExecuteAsync`, three were Elsa `AdmissionExecutionService.ExecuteAsync` and one was Garnet `PopulatePrimaryTable`, counting target frameworks separately. Of the 17,745 that still exhausted work, 16,563 also reported an earlier refusal and 1,182 had only the budget label. The largest groups with only that label were OoplesFinance (391), Newtonsoft.Json (177), PdfSharpCore (143) and LiteDB (136).
+
+  The full comparison against `0e08b9f6b` at 16 concurrent projects gained 11 exact method entries and lost none across 855,133 methods and 1,125,680 other entries. The additional gain was Actions Runner `TemplateSchema.Load` at line 145, which timed out on the baseline. Two earlier comparisons at 20 and 14 concurrent projects lost one and four entries respectively to timeouts. All five finished within the same 10-second limit in the run at 16.
+
 Two follow-up measurements, on the 451-callable solver-work gate (`tooling perf-baseline`, reference 144,795,843, limit +25%):
 
 - At 4096, the reference code gives 163,497,630 (+12.9%).
