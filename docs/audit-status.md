@@ -8,18 +8,18 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-15, code at `cbbe65242` |
+| Snapshot | 2026-12-15, code at `508ef9a7b` |
 | Repositories | 100 |
-| Methods that lower exactly | 555,414 of 855,133 (65.0%) |
-| All entries that lower exactly | 1,383,592 of 1,980,813 (69.8%) |
-| Methods that do not | 299,719 |
-| Of those, blocked by one reason | 215,055 (71.8%) |
-| Since 2026-12-15 (`c672dc3f2`), methods exact | +2,173 |
-| Since 2026-12-15 (`c672dc3f2`), all entries exact | +2,252 |
+| Methods that lower exactly | 555,416 of 855,133 (65.0%) |
+| All entries that lower exactly | 1,383,594 of 1,980,813 (69.8%) |
+| Methods that do not | 299,717 |
+| Of those, blocked by one reason | 215,053 (71.8%) |
+| Since 2026-12-15 (`cbbe65242`), methods exact | +2 |
+| Since 2026-12-15 (`cbbe65242`), all entries exact | +2 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 855,133 | 555,414 | 65.0% |
+| method | 855,133 | 555,416 | 65.0% |
 | accessor | 682,677 | 647,022 | 94.8% |
 | lambda | 193,391 | 68,125 | 35.2% |
 | constructor | 133,708 | 32,664 | 24.4% |
@@ -76,7 +76,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 ## Not yet triaged
 
-2,221 methods are blocked only by a reason no backlog item claims, and 9,755 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
+2,221 methods are blocked only by a reason no backlog item claims, and 9,753 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
 
 | Reason | Methods |
 | --- | ---: |

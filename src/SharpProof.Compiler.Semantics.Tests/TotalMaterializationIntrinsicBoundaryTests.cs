@@ -11,6 +11,7 @@ namespace SharpProof.Compiler.Semantics.Test;
 internal sealed class TotalMaterializationIntrinsicBoundaryTests
 {
     [TestCase("ResultRequires", ContractBindingFailure.ResultOutsideEnsures)]
+    [TestCase("ResultWithoutClause", ContractBindingFailure.ResultOutsideEnsures)]
     [TestCase("WrongResultSignature", ContractBindingFailure.InvalidIntrinsicSignature)]
     public void ActualInvalidIntrinsicSourcesKeepPublicAndModuleFailure(string methodName, ContractBindingFailure expected)
     {
@@ -80,7 +81,9 @@ internal sealed class TotalMaterializationIntrinsicBoundaryTests
             .Resolve(target, implementationBody: null, cancellationToken: token).Inventory.ImplementationBody;
         var validator = new ContractIntrinsicValidator(compilation);
         Assert.That(validator.Validate(target, body), Is.Empty);
-        Assert.That(validator.Validate(target, body, includeNestedCallables: true), Has.Length.EqualTo(1));
+        var nested = validator.Validate(target, body, includeNestedCallables: true);
+        Assert.That(nested.Select(static violation => violation.Failure),
+            Is.EqualTo(new[] { ContractBindingFailure.ResultOutsideEnsures, ContractBindingFailure.OldOutsideEnsures }));
         Assert.That(validator.Validate(target, body), Is.Empty);
     }
 
@@ -97,9 +100,10 @@ internal sealed class TotalMaterializationIntrinsicBoundaryTests
             using SharpProof.Attributes;
             public static class IntrinsicSource {
                 public static bool Nested() {
-                    bool Local() { Contract.Requires(Contract.Result<bool>()); return true; }
+                    bool Local() { Contract.Requires(Contract.Result<bool>()); return Contract.Old(true); }
                     return Local();
                 }
+                public static bool ResultWithoutClause() => Contract.Result<bool>();
                 public static bool ResultRequires(bool input) { Contract.Requires(Contract.Result<bool>()); return input; }
                 public static int WrongResultSignature(bool input) {
                     Contract.Requires(input);

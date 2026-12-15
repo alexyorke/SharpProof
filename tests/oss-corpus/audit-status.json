@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-15",
-  "commit": "cbbe65242",
+  "commit": "508ef9a7b",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 555414,
+  "methodsExact": 555416,
   "entries": 1980813,
-  "entriesExact": 1383592,
+  "entriesExact": 1383594,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 555414
+      "exact": 555416
     },
     {
       "kind": "accessor",
@@ -1665,13 +1665,13 @@
       "methods": 24
     }
   ],
-  "soleBlockersOther": 9755,
+  "soleBlockersOther": 9753,
   "previous": {
     "generated": "2026-12-15",
-    "commit": "c672dc3f2",
+    "commit": "cbbe65242",
     "methods": 855133,
-    "methodsExact": 553241,
+    "methodsExact": 555414,
     "entries": 1980813,
-    "entriesExact": 1381340
+    "entriesExact": 1383592
   }
 }

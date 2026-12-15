@@ -4,7 +4,7 @@ The audit runs SharpProof's advisory lowering over the product code of the pinne
 
 The current completion and the ranked list of what remains are on the [audit status](audit-status.md) page, which is generated from the latest audit.
 
-**Status:** the latest run covered all 100 repositories on 2026-12-11; see the [100-repository measurement](#100-repository-measurement). The detailed sections describe the seventh-pass baseline, rerun on 2026-11-30, after the Phase 1 and Phase 2 fixes. All 50 repositories were classified in one gate run: 2,572 project entries and 468,975 methods, of which 216,649 (46.2%) lower exactly. Compile errors are 729, down from 969 in the sixth pass and 16,805 in the third. Analyzer exceptions are 0. This baseline included the pre-existing uncommitted conditional-attribute experiment; it did not include the follow-up fixes described below. Counts explicitly marked as third-pass figures remain historical.
+The [latest timing comparison](#where-the-time-goes) covers all 100 repositories on 2026-12-15. The detailed sections describe the seventh-pass baseline, rerun on 2026-11-30, after the Phase 1 and Phase 2 fixes. The gate classified all 50 repositories in one run, covering 2,572 project entries and 468,975 methods, of which 216,649 (46.2%) lower exactly. Compile errors fell to 729 from 969 in the sixth pass and 16,805 in the third. Analyzer exceptions were 0. This baseline included the pre-existing uncommitted conditional-attribute experiment and preceded the follow-up fixes described below. Counts explicitly marked as third-pass figures remain historical.
 
 ## Run it
 
@@ -246,6 +246,25 @@ A sole blocker is the only reason a method does not lower exactly. Fixing it wou
 The `CaughtException` row is the caught value of a named catch variable. The census labelled it `VariableDeclarator` until the label was changed to name the value. The 2,358 count is from the 50-repository audit that produced this table and has not been recomputed. The variable now lowers; see the section on the named catch variable. The 16-source census (`oss-census`, 10,543 methods) reports 26 sole and 67 any for this label. The two runs cover different sources, so the 26 does not replace 2,358.
 
 ## Where the time goes
+
+### Full audit on 2026-12-15
+
+Classification took 91% of the measured work on master. OoplesFinance StockIndicators, Newtonsoft.Json and PdfSharpCore accounted for 38% of that time. Across the corpus, the 17,056 methods that hit the lowering work budget accounted for 23% of classification time. Repeated attempts to lower a caller can rebuild the same callee's control-flow graph many times.
+
+The frontend now reuses a callee graph within the same Roslyn semantic model and declaration. Each caller still has its own facts. One scan identifies whether receiver and comparer tracking have any inputs. Contract binding validates intrinsics before skipping expression setup for bodies without clauses.
+
+| Measurement | Master (`e509ae4bf`) | Revised classifier |
+| --- | ---: | ---: |
+| Elapsed audit time | 9 min 42 s | 8 min 14 s |
+| Project loading, summed | 176 s | 167 s |
+| Diagnostics, summed | 444 s | 421 s |
+| Classification, summed | 6,069 s | 5,078 s |
+
+Both Release runs used the same Linux container, 12 workers (`SHARPPROOF_OSS_AUDIT_PARALLELISM=12`), 3,067 projects and all target frameworks. The elapsed times include baseline comparison and exclude building the gate. The other rows sum overlapping work across workers. This pair ran 15% faster. Timings vary with contention and cache warmth.
+
+All 1,980,813 entries matched both the saved master report and the fresh run by identity and position. The only label changes were timeouts that finished within the unchanged 10-second limit. Two methods gained exactness against the saved report and three against the fresh run. No entry lost exactness. The lowering rules and retry budgets are unchanged.
+
+### Seventh-pass baseline
 
 This rerun spent about 27 minutes loading projects, about 2 minutes on diagnostics, and about 47 minutes classifying (sums over repositories). The first pass classified in about 86 minutes, mostly in generated migrations and model snapshots, which are now skipped. The slowest repositories in this rerun were Elsa-core (344 s to classify), MassTransit (203 s), ABP (176 s) and MudBlazor (166 s).
 
