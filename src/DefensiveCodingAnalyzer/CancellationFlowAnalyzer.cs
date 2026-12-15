@@ -469,8 +469,14 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
             ancestor.Span.Contains(mutation.Span));
     }
 
-    private static bool RefersToSymbol(SyntaxNode expression, ISymbol symbol, SemanticModel model, CancellationToken cancellationToken)
+    private static bool RefersToSymbol(ExpressionSyntax expression, ISymbol symbol, SemanticModel model, CancellationToken cancellationToken)
     {
+        // Roslyn binds the write target inside the parentheses. The wrapper
+        // itself can have no operation even when the assignment is valid.
+        while (expression is ParenthesizedExpressionSyntax parentheses)
+        {
+            expression = parentheses.Expression;
+        }
         return TargetsSymbol(model.GetOperation(expression, cancellationToken), symbol);
     }
 
