@@ -19,7 +19,7 @@
       "title": "Lowering work budget exhausted",
       "status": "open",
       "patterns": [ "^\\(lowering work budget exhausted\\)$" ],
-      "note": "A body that runs out is lowered again with callee features refused, then with eight times the budget (#640). Raising the 4,096-step cap for every body was measured and not adopted (docs/analysis-limits.md). Next: measure where the budget goes per root."
+      "note": "A bounded final retry reclaimed discarded expansions for 10 methods. Of 17,745 that still exhaust work, 16,563 also report a refusal reached before exhaustion. See docs/analyzer-audit.md. Separate fixed block and instruction limits from shared work in the remaining cases, starting with OoplesFinance (391)."
     },
     {
       "id": "caught-exception",
