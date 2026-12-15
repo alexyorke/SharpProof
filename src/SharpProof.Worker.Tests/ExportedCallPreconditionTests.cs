@@ -314,6 +314,52 @@ public sealed class ExportedCallPreconditionTests
     }
 
     [Test]
+    public async Task BinaryOperatorChecksExportedRequiresAtItsUse()
+    {
+        using var directory = new TempDirectory("sharpproof-exported-operator-");
+        var library = Build(directory, """
+            using SharpProof.Attributes;
+            public sealed class Scale {
+                public static int operator *(Scale scale, int n) {
+                    Contract.Requires(n > 0);
+                    return n;
+                }
+            }
+            """);
+        var source = Consumer("public static int Caller(Scale scale) => scale * 0;");
+        var artifact = Artifact(source, library);
+        var (claim, result) = CallClaims(await Verify(artifact), "Consumer.Caller").Single();
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(claim.CallPrecondition!.ExportedBy, Is.EqualTo("RemoteLibrary"));
+        Assert.That(source.Substring(claim.Location.Start, claim.Location.Length), Is.EqualTo("scale * 0"));
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+    }
+
+    [Test]
+    public void IncompleteOperatorExportLeavesItsAttributeUnchecked()
+    {
+        using var directory = new TempDirectory("sharpproof-incomplete-operator-");
+        var library = Build(directory, """
+            using SharpProof.Attributes;
+            public sealed class Scale {
+                private int limit = 10;
+                public static int operator *(Scale scale, [Positive] int n) {
+                    Contract.Requires(n < scale.limit);
+                    return n;
+                }
+                public static int operator *(Scale scale, long n) => 0;
+            }
+            """);
+        var source = Consumer("""
+            public static int Caller(Scale scale) => scale * 0;
+            public static int Other(Scale scale) => scale * 0L;
+            """);
+        var artifact = Artifact(source, library);
+        Assert.That(Targets(artifact), Is.Empty);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+    }
+
+    [Test]
     public async Task ExportedClausesFollowClosedAttributes()
     {
         using var directory = new TempDirectory("sharpproof-exported-call-");

@@ -188,7 +188,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (prepareMetadataCallee == null || !Spend(method.Parameters.Length + 1) ||
-            method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor) ||
+            method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor) &&
+                method is not { MethodKind: MethodKind.UserDefinedOperator, Parameters.Length: 2 } ||
             method.IsVirtual || method.IsOverride || method.IsAbstract || method.ContainingType.TypeKind == TypeKind.Interface ||
             method.IsAsync || method.IsExtern || method.IsVararg || method.ReducedFrom != null ||
             !method.DeclaringSyntaxReferences.IsEmpty ||
