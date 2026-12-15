@@ -51,13 +51,17 @@ internal enum CalleeExtension
     // expansion fails still lowers.
     FieldGetterBody = 1024,
 
-    // Source callees expanded by their bodies. It is not part of All: refusing
-    // it runs them as unknown calls instead, which only the last retry does.
+    // Source callees expanded by their bodies. Refusing this feature runs
+    // them as unknown calls, separately from the retries that refuse All.
     ExpandedCallee = 2048,
 
     // Reads of fields and properties of structs the heap model does not hold,
     // as unknown values. A callee holding one was an unknown call.
     UnmodeledStructRead = 4096,
+
+    // Replacing a ref/out call also requires forgetting its outputs. Only
+    // the final retry can do this, after all precise writebacks have failed.
+    ExpandedReferenceCallee = 8192,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead

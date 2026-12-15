@@ -141,6 +141,25 @@ The same 100 repositories, compared entry by entry with the master run above:
 
 61,805 methods became exact. This branch also contains the changes of the previous section, which gained 605 on their own. NHapi alone has 197,996 of its 198,622 methods exact. No method carries the `CaughtException` label any more; the 22 entries whose text mentions it are methods named `CaughtException` or `OnCaughtException`.
 
+#### Source calls with writable arguments
+
+At `e5267e78e` the ranked `source-calls` row contained 11,819 method entries. The backlog assigns labels to the first matching item, so calls already counted under type initialization or struct values are outside this row. Among these entries 4,770 had the same-type suffix, 1,382 had the throws suffix and 220 had the iterator suffix. These flags overlap and describe syntax. A same-type call need not be recursive.
+
+The `ref/out` label covers every by-reference parameter, including `in`. A replay grouped the first reported invocation in each of the 5,927 entries with this label by the kinds of reference arguments, ignoring by-value arguments.
+
+| Reference arguments | Method entries |
+| --- | ---: |
+| Only `ref` | 2,790 |
+| Only `out` | 2,434 |
+| Both `ref` and `out` | 281 |
+| At least one `in` | 422 |
+
+After all precise attempts fail, the verifier can retry a prepared class method with unknown effects and unknown outputs. The [call rules](../SEMANTICS.md) still require valid argument storage, permitted type initialization and checked preconditions. An isolated replay of the ranked group gained 817 exact method entries, including 730 reporting only `out`, 77 only `ref`, eight both and two whose reported call had no reference arguments. A reported site can contain other calls.
+
+The full 100-repository comparison against `e5267e78e` gained 2,173 methods, 51 accessors, 20 local functions, five expression properties and three constructors. No entry lost exactness or changed identity. The method gains include all 817 from the ranked group and 689 that previously exhausted work. Of 17,056 methods still exhausting work, 1,126 have only the budget label.
+
+The ranked source-call count fell by 835 to 10,984. Besides the 817 gains, the last 18 entries labelled `call source class static ref/out [throws] [same-type]` fell below the snapshot's 400-label cutoff. They still fail to lower.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

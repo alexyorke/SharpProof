@@ -1148,17 +1148,26 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // A dispatched call may run an override the specification does not describe.
         var call = EmitOpaqueCall(operation, method, values.ToImmutable(), block, assigned != null ? values[values.Count - 1] : null,
             (dispatched ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
-        // On normal return each out variable holds whatever the callee stored.
-        foreach (var (_, local) in outs)
+        ForgetOutputs(operation, call.Continuation, outs);
+        return call;
+    }
+
+    // On normal return each writable argument holds whatever the callee
+    // stored. A discard has no storage and an out argument is never read.
+    internal void ForgetOutputs(IOperation operation, IrBlockId continued, ImmutableArray<(int Ordinal, IrVarId? Local)> outputs)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        RepositoryParameterGuard.ThrowIfInvalid(continued.IsDefault, nameof(continued));
+        RepositoryParameterGuard.RequireInitialized(outputs.IsDefault, nameof(outputs), "Array must be initialized.");
+        foreach (var (_, local) in outputs)
         {
             if (local is not { } target)
             { continue; }
             var stored = _context.Temporary(_factory.GetVariableInfo(target).Type);
-            _builder!.Havoc(call.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, stored);
-            var mutation = _builder.Assign(call.Continuation, _context.Site(operation), target, _factory.Variable(stored));
-            _builder.Write(call.Continuation, mutation.Operation, IrWriteRegion.Local);
+            _builder!.Havoc(continued, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, stored);
+            var mutation = _builder.Assign(continued, _context.Site(operation), target, _factory.Variable(stored));
+            _builder.Write(continued, mutation.Operation, IrWriteRegion.Local);
         }
-        return call;
     }
 
     // The fork-join resource analysis reads this join itself, and only when the

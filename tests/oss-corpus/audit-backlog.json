@@ -19,7 +19,7 @@
       "title": "Lowering work budget exhausted",
       "status": "open",
       "patterns": [ "^\\(lowering work budget exhausted\\)$" ],
-      "note": "A bounded final retry reclaimed discarded expansions for 10 methods. Of 17,745 that still exhaust work, 16,563 also report a refusal reached before exhaustion. See docs/analyzer-audit.md. Separate fixed block and instruction limits from shared work in the remaining cases, starting with OoplesFinance (391)."
+      "note": "The census also reports the first refusal known to precede exhaustion. The source-call retry recovered 689 methods that previously exhausted work. See docs/analyzer-audit.md. Separate fixed block and instruction limits from shared work in the remaining cases, starting with OoplesFinance (391)."
     },
     {
       "id": "caught-exception",
@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Split by suffix: ref/out arguments, same-type recursion, generics, throws."
+      "note": "A final retry checks preconditions and forgets writable ref/out arguments of eligible class methods. It recovered 817 entries from this group. Investigate calls whose target or contract frame could not be prepared, especially generic and dispatched calls. See docs/analyzer-audit.md."
     },
     {
       "id": "spans",
