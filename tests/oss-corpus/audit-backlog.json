@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "A final retry checks preconditions and forgets writable ref/out arguments of eligible class methods. It recovered 817 entries from this group. Investigate calls whose target or contract frame could not be prepared, especially generic and dispatched calls. See docs/analyzer-audit.md."
+      "note": "Separate retries recovered 817 entries with writable arguments and 1,180 more from this group with expanded `params` arrays. The array retry evaluates each element and treats the call as unknown only when the bound contract has no preconditions. Investigate failures to resolve the target or bind the contract, especially for generic and dispatched calls. See docs/analyzer-audit.md."
     },
     {
       "id": "spans",
