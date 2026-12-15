@@ -428,9 +428,14 @@ public sealed class CancellationFlowAnalyzerTests
     }
 
     [TestCase("token = default;", 1)]
+    [TestCase("(token) = default;", 1)]
+    [TestCase("((token)) = default;", 1)]
     [TestCase("Replace(ref token);", 2)]
+    [TestCase("Replace(ref (token));", 2)]
+    [TestCase("Reset(out (token));", 2)]
     [TestCase("(token, _) = (default(CancellationToken), 0);", 1)]
     [TestCase("ref var alias = ref token; alias = default;", 1)]
+    [TestCase("ref var alias = ref ((token)); alias = default;", 1)]
     public async Task WritesAndEscapesInvalidateCancellationParameters(string mutation, int expected)
     {
         ArgumentNullException.ThrowIfNull(mutation);
@@ -445,6 +450,7 @@ public sealed class CancellationFlowAnalyzerTests
                     return Task.Delay(1, token);
                 }
                 private static void Replace(ref CancellationToken token) => token = default;
+                private static void Reset(out CancellationToken token) => token = default;
             }
             """;
         Assert.That((await Analyze(source, validateCompilation: true)).Count(static diagnostic =>
@@ -489,6 +495,7 @@ public sealed class CancellationFlowAnalyzerTests
                 {
                     values[token.GetHashCode() & 1] = 0;
                     mapping[token] = 1;
+                    (mapping[token]) = 2;
                     Overwrite(ref values[token.GetHashCode() & 1]);
                     return Task.Delay(1, token);
                 }
