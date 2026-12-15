@@ -384,6 +384,49 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
+    [Test]
+    public void AnExpandedObjectArrayCanReachAnUnknownSourceCall()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { Log(x, x++); return x; } static void Log(params object[] values) { }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
+        Assert.That(instructions.OfType<IrAllocationInstruction>().Any(static item => item.Length != null), Is.True);
+    }
+
+    [TestCase("int Target(int x) { H(ref x, x); return x; } static void H(ref int x, params object[] xs) { x++; }")]
+    [TestCase("int Target(int x) { H(x); return x; void H(params object[] xs) { x++; } }")]
+    [TestCase("int Target(int x) { H(new object[] { x }); return x; } static void H(params object[] xs) { }")]
+    [TestCase("int Target(int x) { H(new { X = x }); return x; } static void H(params object[] xs) { }")]
+    public void TheParamsRetryRequiresAnImplicitArrayAndIsolatedArguments(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
+    [Test]
+    public void AnAwaitedParamsCallRetainsTheCallAndTheAwait()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task Target(int x) { await H(x); } " +
+            "static async System.Threading.Tasks.Task H(params object[] xs) { await System.Threading.Tasks.Task.Yield(); }",
+            admitsAsync: true);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Select(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)).ToArray();
+        var helper = subject.Compilation.GetTypeByMetadataName("Subject")!.GetMembers("H").Single();
+        Assert.That(calls, Has.Exactly(1).EqualTo("opaque-call:" + CompilerIdentityBridge.CreateSymbolDisplay(helper)));
+        Assert.That(calls, Has.Exactly(1).EqualTo("opaque-call:await"));
+    }
+
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)
     {
         ArgumentNullException.ThrowIfNull(subject);

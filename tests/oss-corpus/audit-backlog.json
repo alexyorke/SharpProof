@@ -119,7 +119,7 @@
     {
       "id": "source-calls",
       "title": "Calls to source methods that did not expand",
-      "status": "open",
+      "status": "in-progress",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
       "note": "A final retry checks preconditions and forgets writable ref/out arguments of eligible class methods. It recovered 817 entries from this group. Investigate calls whose target or contract frame could not be prepared, especially generic and dispatched calls. See docs/analyzer-audit.md."
     },

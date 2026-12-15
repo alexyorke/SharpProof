@@ -705,6 +705,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         var argumentBuffer = ImmutableArray.CreateBuilder<IrTerm>(callee.Parameters.Length);
         argumentBuffer.Count = callee.Parameters.Length;
+        var opaqueParams = false;
         for (var ordinal = 0; !operands.IsDefault && ordinal < operands.Length; ordinal++)
         {
             SpendRegion();
@@ -737,6 +738,18 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { return new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
                 _expressions.RecordScalarEffects(argument, prepared.Method, prepared.Model, [], block);
                 argumentBuffer[parameter.Ordinal] = empty.Value;
+                continue;
+            }
+            if (argument.ArgumentKind == ArgumentKind.ParamArray && callee.SourceCallPreconditions.IsEmpty &&
+                argument.Value is IArrayCreationOperation { IsImplicit: true, Type: IArrayTypeSymbol { IsSZArray: true }, Initializer.ElementValues.IsEmpty: false } array &&
+                _calls.RunsWithOpaqueParams(method, array))
+            {
+                var expandedArray = _expressions.LowerExpandedArray(array, block, depth + 1);
+                block = expandedArray.Continuation;
+                if (!expandedArray.Classification.IsExact)
+                { return new(marker, block, expandedArray.Classification); }
+                argumentBuffer[parameter.Ordinal] = expandedArray.Value;
+                opaqueParams = true;
                 continue;
             }
             var value = _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
@@ -808,6 +821,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                 CompilerIdentityBridge.CreateSymbolDisplay(callee.Target), callSpan));
         }
         RecordCallPreconditions(callee, arguments, block, site, callAncestry);
+        // The elements ran, but their values are absent from the array.
+        // Neither an inlined body nor an inductive call may consume it.
+        if (opaqueParams)
+        { return Opaque(); }
         // A recursive call checks its callee's preconditions, then runs the
         // callee as an unknown call: it may do anything, throw included.
         if (graph == null)

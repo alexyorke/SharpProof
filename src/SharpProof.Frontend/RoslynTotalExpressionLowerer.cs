@@ -1191,8 +1191,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // Each element is evaluated as an argument is, then the callee gets a fresh
     // array the caller cannot reach. The elements are not stored in it: a call
     // that may write already forgets every array and object.
-    private TotalBodyValue LowerExpandedArray(IArrayCreationOperation array, IrBlockId block, int depth)
+    internal TotalBodyValue LowerExpandedArray(IArrayCreationOperation array, IrBlockId block, int depth)
     {
+        array = RepositoryParameterGuard.NotNull(array, nameof(array));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var elements = array.Initializer!.ElementValues;
         foreach (var element in elements)
         {

@@ -553,6 +553,20 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
+    public void AParamsCallWithUnmodeledElementsCannotDropItsPrecondition()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public static class C {
+                public static void H(int n, params object[] args) { Contract.Requires(n > 0); }
+                public static int Caller(int x) { H(0, x); return x; }
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
     public void CallToAVirtualCalleeIsCountedAsUnchecked()
     {
         var (_, artifact) = Census("""

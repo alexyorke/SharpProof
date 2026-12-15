@@ -55,6 +55,21 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
+    [TestCase("int n = 0; H(n = 1, n += 2, n *= 3); return n == 9;", "Proven")]
+    [TestCase("int n = 0; H(n++, n++, n++); return n == 3;", "Proven")]
+    [TestCase("return H(0, 1) == 1;", "Unknown")]
+    [TestCase("var box = new Box(); H(0, box); return box.X == 0;", "Unknown")]
+    [TestCase("try { H(-1, 1); } catch { return false; } return true;", "Unknown")]
+    public async Task ExpandedSourceArgumentsKeepEvaluationButDoNotExposeArrayContents(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("",
+            "public sealed class Box { public int X; } static int H(int first, params object[] values) { " +
+            "if (values[0] is Box b) b.X++; if (first < 0) throw new System.Exception(); return values.Length; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     // A struct's `this` can alias storage the callee reaches.
     [TestCase("static void Alias() { All[0].X++; _ } public bool Target() { E int a = X; Alias(); return X == a; }")]
     [TestCase("readonly void Alias() { All[0].X++; _ } public bool Target() { E int a = X; Alias(); return X == a; }")]

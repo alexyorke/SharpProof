@@ -63,6 +63,10 @@ internal enum CalleeExtension
     // the final retry can do this, after all precise writebacks have failed.
     ExpandedReferenceCallee = 8192,
 
+    // Inlining a source method needs the contents of its params array.
+    // A separate retry can evaluate the elements and leave the call opaque.
+    ExpandedParamsCallee = 16384,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead
 }
