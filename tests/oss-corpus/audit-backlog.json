@@ -114,7 +114,7 @@
         "^UnsupportedType: DefaultValue of struct",
         "^UnsupportedOperationKind: field System.ValueTuple"
       ],
-      "note": "`default` values and omitted optional arguments of unmodeled structs lower as unknown values. Stores, tuples and member calls of those structs still need a value model."
+      "note": "`default` values and omitted optional arguments of unmodeled structs lower as unknown values. A plain assignment can replace such a value in a class field. Writes to members inside the struct, tuples and member calls still need a value model."
     },
     {
       "id": "source-calls",
@@ -189,7 +189,7 @@
         "^UnsupportedOperationKind: SimpleAssignment of",
         "^UnsupportedOperationKind: (CoalesceAssignment|CompoundAssignment|Increment|Decrement) of (?!System_String)"
       ],
-      "note": "Nullable, floating-point, class and string targets."
+      "note": "Plain assignments to nullable and unmodeled struct fields of classes record a write and leave reads unknown. Compound assignments and increments on those fields still abstain."
     },
     {
       "id": "class-members",

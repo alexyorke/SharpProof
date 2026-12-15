@@ -8,6 +8,11 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ### Structs
 
+- SharpProof can analyze a plain assignment to a nullable or unmodeled
+  struct field of a class, including an auto-property with a compiler-generated
+  setter. The verifier checks for exceptions and records the write. Each
+  later read of the field remains unknown.
+
 - A body that reads a field or auto-property of a struct the verifier does not
   model, such as one holding a `double`, a record struct, a generic struct or a
   tuple, now lowers, with the value read treated as unknown. It was refused.

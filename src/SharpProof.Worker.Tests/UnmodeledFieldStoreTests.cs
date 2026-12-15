@@ -22,7 +22,6 @@ public sealed class UnmodeledFieldStoreTests
 
     [TestCase("Holder h", "h.N = 5; return true;")]
     [TestCase("Holder h, int x", "return (h.P = x).HasValue;")]
-    [TestCase("Holder h, bool b", "h.N = b ? 1 : 2; return true;")]
     [TestCase("Holder h, System.Guid g", "h.G = g; var x = 1; return x == 1;")]
     public async Task TheRestOfTheBodyIsStillProven(string parameters, string body)
     {
@@ -45,6 +44,24 @@ public sealed class UnmodeledFieldStoreTests
         var claim = await VerifyAsync(parameters, body);
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
+    // A branching RHS captures its target before the branch. Only a field
+    // of this has a stable receiver that the lowerer can recover here.
+    [Test]
+    public async Task AConditionalCanAssignAFieldOfThis()
+    {
+        var claim = await VerifySourceAsync("public sealed class Subject { public int? N; " +
+            "public bool Target(bool b) { Contract.Ensures(Contract.Result<bool>()); N = b ? 1 : 2; return true; } }");
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+    }
+
+    [Test]
+    public async Task ACapturedParameterFieldStillAbstains()
+    {
+        var claim = await VerifyAsync("Holder h, bool b", "h.N = b ? 1 : 2; return true;");
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
     // When T is int, the two fields can be one storage, so a store into a field
@@ -80,11 +97,15 @@ public sealed class UnmodeledFieldStoreTests
         Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    private static async Task<WorkerClaimResult> VerifyAsync(string parameters, string body)
+    private static Task<WorkerClaimResult> VerifyAsync(string parameters, string body)
     {
-        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types +
-            "public static class Subject { public static bool Target(" + parameters +
+        return VerifySourceAsync("public static class Subject { public static bool Target(" + parameters +
             ") { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+    }
+
+    private static async Task<WorkerClaimResult> VerifySourceAsync(string source)
+    {
+        using var project = new ShadowTestProject("using SharpProof.Attributes; " + Types + source);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
