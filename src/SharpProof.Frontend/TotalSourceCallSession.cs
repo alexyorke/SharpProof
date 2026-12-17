@@ -131,6 +131,19 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         return refused;
     }
 
+    // Without a model for the receiver there is no value to write back.
+    // Only the verifier's ordinary unknown-call retry may bind this contract.
+    // Keep computing field getters on their separate initialization path.
+    private bool CanOmitStructReceiver(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return UnknownInitializerCalls && method.ContainingType.TypeKind == TypeKind.Struct && method.IsReadOnly &&
+            method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet &&
+            !CSharpOperationSemantics.IsComputingFieldGetter(method) &&
+            method.Parameters.All(static p => p.RefKind == RefKind.None &&
+                p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true });
+    }
+
     // Whether a source callee is run as an unknown call, after its
     // preconditions are checked, instead of by its body. Only explicit ref
     // and out arguments can be forgotten among the caller's locals. A local
@@ -502,8 +515,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                     !(contractOnly && method.ContainingType.TypeKind == TypeKind.Class)
                 : method.MethodKind == MethodKind.LocalFunction ? instance != null : method.IsStatic != (instance == null)) ||
             instance != null && (instance.Type?.IsReferenceType != true || !method.ContainingType.IsReferenceType) &&
-                !(CSharpOperationSemantics.IsModeledStruct(method.ContainingType) &&
-                    SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType)) ||
+                !(SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType) &&
+                    (CSharpOperationSemantics.IsModeledStruct(method.ContainingType) ||
+                     contractOnly && unexpanded && CanOmitStructReceiver(method))) ||
             // A dispatched member runs this body only when the caller resolved
             // it as the call's exact target.
             !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract || method.IsAsync && !asynchronous && !unknownInitializer || method.IsExtern ||

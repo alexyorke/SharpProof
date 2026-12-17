@@ -675,7 +675,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             ? Bridge(_context.Factory.Variable(resultStorage), _context.Type(awaited ? awaitedType : method.ReturnType))
             : _context.Factory.Boolean(false);
         IrTerm? receiver = null;
-        if (instance != null && !_expressions.IsImplicitThis(instance) && liveReceiver == null)
+        // An unmodeled struct has no receiver binding. Its own this has no
+        // evaluation effects, but an explicit receiver may write or throw.
+        var opaqueStructReceiver = instance != null && method.ContainingType.TypeKind == TypeKind.Struct && callee.Receiver == null;
+        if (instance != null && !_expressions.IsImplicitThis(instance) && liveReceiver == null &&
+            !(opaqueStructReceiver && instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }))
         {
             var lowered = _expressions.LowerBodyValue(instance, block, depth + 1);
             if (!lowered.Classification.IsExact)
@@ -806,7 +810,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             _builder.Assign(block, site, entered.Entry, Bridge(_context.Factory.Variable(variable),
                 _context.Factory.GetVariableInfo(entered.Entry).Type));
         }
-        if (receiver != null && !CSharpOperationSemantics.IsModeledStruct(method.ContainingType))
+        if (receiver != null && method.ContainingType.IsReferenceType)
         { block = _expressions.CheckReceiver(invocation, receiver, block); }
         if (prelude != null)
         { block = prelude(block); }
@@ -821,9 +825,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 CompilerIdentityBridge.CreateSymbolDisplay(callee.Target), callSpan));
         }
         RecordCallPreconditions(callee, arguments, block, site, callAncestry);
-        // The elements ran, but their values are absent from the array.
-        // Neither an inlined body nor an inductive call may consume it.
-        if (opaqueParams)
+        // Neither an inlined body nor an inductive call may consume a
+        // missing receiver or an array whose element values are absent.
+        if (opaqueParams || opaqueStructReceiver)
         { return Opaque(); }
         // A recursive call checks its callee's preconditions, then runs the
         // callee as an unknown call: it may do anything, throw included.

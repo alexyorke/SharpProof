@@ -567,6 +567,23 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
+    public void AReadonlyCallCannotDiscardARequirementOnAnUnmodeledReceiver()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public readonly struct S<T> {
+                public readonly int Number;
+                public int Read() { Contract.Requires(Number > 0); return Number; }
+            }
+            public static class C {
+                public static int Caller(S<int> s) => s.Read();
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
     public void CallToAVirtualCalleeIsCountedAsUnchecked()
     {
         var (_, artifact) = Census("""

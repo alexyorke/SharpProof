@@ -114,7 +114,7 @@
         "^UnsupportedType: DefaultValue of struct",
         "^UnsupportedOperationKind: field System.ValueTuple"
       ],
-      "note": "Defaults, omitted optional arguments and framework tuple literals with two through seven elements lower as unknown struct values. A plain assignment can replace such a value in a class field. The tuple change recovered 1,796 methods in this group. Investigate struct instance calls, deconstruction and writes to members inside the struct."
+      "note": "Defaults, omitted optional arguments and framework tuples of two through seven elements lower as unknown values. The retry for readonly methods and getters on unmodeled source structs recovered 1,415 methods in this group. Mutating calls, deconstruction and writes inside a struct still need work. See docs/analyzer-audit.md."
     },
     {
       "id": "source-calls",
