@@ -198,6 +198,16 @@ The comparison across 100 repositories gained 1,900 methods, 317 operators, 199 
 
 The ranked row fell to 7,136. Besides the 1,415 gains, 195 methods left the row while still blocked. For example, the census now reports construction of `RocBankValue` as the only blocker for 46 of them. Three methods previously blocked by both a property read and an instance call entered the row with one remaining blocker.
 
+#### Native imports declared in source
+
+At `c64698c69`, 8,542 methods were blocked only by `source-calls`. The verifier looked for a body even when a call to a native import needed only the parameter attributes on its declaration.
+
+The [source-call retry](../SEMANTICS.md) now admits static `[DllImport]` methods on source classes. It checks parameter attributes and any companion preconditions before emitting a call with unknown effects and result. A native call can throw or change shared state. The same restrictions on type initialization and writable argument storage apply. The import itself still has no body to verify.
+
+Of the ranked methods, 744 became exact, including 198 with a `ref/out` label. Six others now report `sizeof` as their only blocker, leaving 7,792 in the row.
+
+Across 100 repositories the comparison gained 912 methods, 26 constructors, nine accessors and seven expression properties. No entry lost exactness, appeared or disappeared. The totals are 563,065 of 855,133 methods and 1,393,146 of 1,980,813 entries.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
