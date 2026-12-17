@@ -67,6 +67,9 @@ internal enum CalleeExtension
     // A separate retry can evaluate the elements and leave the call opaque.
     ExpandedParamsCallee = 16384,
 
+    // A framework tuple literal evaluates its elements and yields an opaque struct.
+    TupleLiteral = 32768,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
-        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead
+        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral
 }

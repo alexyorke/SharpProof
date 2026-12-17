@@ -507,6 +507,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             return read;
         }
+        if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.FrameworkTupleLiteral(operation) is { } tuple &&
+            AdmitExtension(CalleeExtension.TupleLiteral))
+        {
+            // Roslyn includes each element's conversion. Keep its effects and
+            // faults in source order even though the fields are unmodeled.
+            foreach (var component in tuple.Elements)
+            {
+                var lowered = LowerBodyValue(component, block, depth + 1);
+                if (!lowered.Classification.IsExact)
+                { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+                block = lowered.Continuation;
+            }
+            var value = _context.Temporary(_context.Type(tuple.Type));
+            _builder!.Havoc(block, _context.Site(tuple), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+            return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
+        }
         // `default` is the value `default(T)` is, inside a conversion.
         var isDefault = operation is IDefaultValueOperation ||
             !operation.ConstantValue.HasValue && IsDefaultLiteral(operation);

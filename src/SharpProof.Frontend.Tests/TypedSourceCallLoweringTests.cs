@@ -427,6 +427,28 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(calls, Has.Exactly(1).EqualTo("opaque-call:await"));
     }
 
+    [TestCase("var p = (x, x++); return p.Item1;", true)]
+    [TestCase("var p = (A: x, B: (x, x++)); return p.A;", true)]
+    [TestCase("var p = (x, new { X = x }); return x;", false)]
+    [TestCase("var p = (1, 2, 3, 4, 5, 6, 7, x); return x;", false)]
+    [TestCase("var p = (x, x); p.Item1 = 7; return x;", false)]
+    [TestCase("(x, _) = (1, 2); return x;", false)]
+    public void TupleLiteralsRequireSupportedElementsAndValueUses(string body, bool exact)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }");
+        Assert.That(LowerClaim(subject).IsExact, Is.EqualTo(exact));
+    }
+
+    [Test]
+    public void ASourceDefinedTupleConstructorCannotBeIgnored()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int x) { var p = (x, 1); return x; }",
+            "namespace System { public struct ValueTuple<T, U> { public T Item1; public U Item2; " +
+            "public ValueTuple(T a, U b) { throw new Exception(); } } }");
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)
     {
         ArgumentNullException.ThrowIfNull(subject);
