@@ -237,12 +237,14 @@ public sealed class CallPreconditionClaimTests
         Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
-    [Test]
-    public async Task CompanionClauseIsAnObligation()
+    [TestCase("public static int F(int x) => x;")]
+    [TestCase("[System.Runtime.InteropServices.DllImport(\"unused\")] public static extern int F(int x);")]
+    public async Task CompanionClauseIsAnObligation(string declaration)
     {
-        var response = await Verify("""
+        ArgumentNullException.ThrowIfNull(declaration);
+        var response = await Verify($$"""
             using SharpProof.Attributes;
-            public static class Target { public static int F(int x) => x; }
+            public static class Target { {{declaration}} }
             [ContractFor(typeof(Target))]
             public static class TargetContracts {
                 public static int F(int x) { Contract.Requires(x > 0); return 0; }

@@ -150,6 +150,8 @@ public sealed class BlockerCensusTests
     [TestCase("public readonly struct S<T> { public int Read() => 1; } public static int M(S<int> s) => s.Read();", "(lowers exactly)")]
     [TestCase("public struct S<T> { public readonly int Value => 1; } public static int M(S<int> s) => s.Value;", "(lowers exactly)")]
     [TestCase("public readonly struct S<T> { public int Read() => 1; public int M() => Read(); }", "(lowers exactly)")]
+    [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern int H(int x); public static int M(int x) => H(x);", "(lowers exactly)")]
+    [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern void H(out int x); public static int M() { H(out var x); return x; }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
