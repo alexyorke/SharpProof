@@ -182,6 +182,25 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
+    [TestCase("int n = 0; Read(n++, n++); return n == 2;", "Proven")]
+    [TestCase("return Read(0, 1) == 0;", "Unknown")]
+    [TestCase("N = 0; Read(0, 1); return N == 0;", "Unknown")]
+    [TestCase("try { Read(0, 1); } catch { return false; } return true;", "Unknown")]
+    [TestCase("int n = 1; Write(ref n, out var m); return true;", "Proven")]
+    [TestCase("int n = 1; Write(ref n, out var m); return n == 1;", "Unknown")]
+    [TestCase("int n = 1; Write(ref n, out var m); return m == 0;", "Unknown")]
+    public async Task NativeImportsKeepArgumentEvaluationAndForgetEffects(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("",
+            "public static int N; [System.Runtime.InteropServices.DllImport(\"unused\")] static extern int Read(int x, int y); " +
+            "[System.Runtime.InteropServices.DllImport(\"unused\")] static extern void Write(ref int n, out int m);", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("Imported(1)", "Proven")]
+    [TestCase("Imported(0)", "Refuted")]
     [TestCase("Checked(1)", "Proven")]
     [TestCase("Checked(0)", "Refuted")]
     [TestCase("CheckOutput(1, out _)", "Proven")]
@@ -196,6 +215,7 @@ public sealed class UnexpandedSourceCalleeTests
         System.ArgumentNullException.ThrowIfNull(outcome);
         using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
             "public readonly struct S<T> { public int Read(int x) { Contract.Requires(x > 0); return x; } } " +
+            "[System.Runtime.InteropServices.DllImport(\"unused\")] static extern int Imported([Positive] int x); " +
             "public static int Checked(int x) { Contract.Requires(x > 0); " + Opaque + "return x; } " +
             "public static int CheckOutput(int x, out int y) { Contract.Requires(x > 0); " + Opaque + "y = x; return x; } " +
             "public static int CheckGeneric<T>(int x, out T y) { Contract.Requires(x > 0); y = default; return x; } " +

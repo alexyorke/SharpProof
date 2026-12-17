@@ -494,6 +494,37 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("int Target(int x) => Read(x);")]
+    [TestCase("int Target(int x) { Write(ref x, out var y); return y; }")]
+    public void NativeImportsRequireTheVerifierRetryAndHaveAllEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member +
+            " [System.Runtime.InteropServices.DllImport(\"unused\")] static extern int Read(int x);" +
+            " [System.Runtime.InteropServices.DllImport(\"unused\")] static extern void Write(ref int x, out int y);");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
+    [TestCase("int Target(int x) => Read(x); static extern int Read(int n);")]
+    [TestCase("int Target(int x) { Write(ref x, out x); return x; }")]
+    [TestCase("int Target(int x) { Write(ref x, out f); return x; } static int f;")]
+    [TestCase("int Target(int x) { try { Write(ref x, out _); } catch { return x; } return 1; }")]
+    [TestCase("int Target(int x) => Native.Read(x);")]
+    public void NativeImportRetryKeepsDeclarationStorageAndInitializerChecks(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member +
+            " [System.Runtime.InteropServices.DllImport(\"unused\")] static extern void Write(ref int x, out int y);",
+            "static class Native { static int n = System.Environment.TickCount;" +
+            " [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern int Read(int x); }");
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)
     {
         ArgumentNullException.ThrowIfNull(subject);

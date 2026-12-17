@@ -63,12 +63,15 @@ internal static class TotalBodyLowering
                 frame.SourceCallPreconditions = [];
                 return true;
             }
-            var contracts = (binder ??= new TotalContractBinder(compilation, context.Factory)).BindTotalRequires(frame,
+            var contracts = (binder ??= new TotalContractBinder(compilation, context.Factory)).BindTotalCalleeRequires(frame,
                 cancellationToken: cancellationToken);
             if (!contracts.IsSuccess || frame.Target.DeclaringSyntaxReferences.Length != 1)
             { return false; }
             frame.SourceCallPreconditions = [.. contracts.Clauses.Where(clause => clause.Kind == BoundContractKind.Requires)
                 .Select(clause => new TotalSourcePrecondition(clause.Value, clause.SafeCondition, clause.SourceOperation))];
+            // A native import has no body to scan for specification calls.
+            if (frame.Target.IsExtern)
+            { return true; }
             var syntax = frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
             var operation = CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree)
                 .GetOperation(syntax, cancellationToken);

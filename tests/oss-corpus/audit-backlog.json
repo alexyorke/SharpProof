@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "The writable-argument retry now binds contracts for generic and struct `ref` and `out` parameters, recovering another 1,136 entries in this group. It checks preconditions and forgets outputs. Expanded `params` arrays still require a contract with no preconditions. Investigate unresolved dispatch and unsupported generic signatures. See docs/analyzer-audit.md."
+      "note": "The verifier checks preconditions on source `[DllImport]` calls and treats their effects and results as unknown. This recovered 744 methods in this group. Investigate unresolved dispatch and unsupported generic signatures next. Expanded `params` arrays still require a contract with no preconditions. See docs/analyzer-audit.md."
     },
     {
       "id": "spans",

@@ -504,6 +504,12 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                     TotalLoweringContext.IsHashSetReceiverType(parameter.Type) || TotalLoweringContext.IsQueueReceiverType(parameter.Type));
             return collectionElementSpecialization.Value ? caller.KnownValueType(type) : caller.KnownSourceSpecialization(type);
         }
+        // A source P/Invoke has a signature and possibly preconditions, but
+        // no body. Only the verifier's unknown-call retry can run it. Keep
+        // the ordinary argument, storage and type initialization checks.
+        var nativeImport = contractOnly && unexpanded && method.IsExtern && method.IsStatic &&
+            method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class &&
+            !method.IsVararg && method.GetDllImportData() != null;
         var valueReturnSpecialization = method.OriginalDefinition.ReturnType is ITypeParameterSymbol &&
             KnownSourceValue(method.ReturnType) != null;
         if (!contractOnly && IsActive(method) ||
@@ -520,7 +526,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                      contractOnly && unexpanded && CanOmitStructReceiver(method))) ||
             // A dispatched member runs this body only when the caller resolved
             // it as the call's exact target.
-            !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract || method.IsAsync && !asynchronous && !unknownInitializer || method.IsExtern ||
+            !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract || method.IsAsync && !asynchronous && !unknownInitializer ||
+            method.IsExtern && !nativeImport ||
             method.ReducedFrom != null || method.ReturnsByRef || method.ReturnsByRefReadonly ||
             method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
             method.Parameters.Where((parameter, ordinal) =>
