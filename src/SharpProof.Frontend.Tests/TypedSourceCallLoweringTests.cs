@@ -367,6 +367,10 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { ref int y = ref x; H(ref y, out _); return x; }")]
     [TestCase("int Target(int x) { return System.Threading.Interlocked.Increment(ref x); }")]
     [TestCase("int Target(int x) { G(ref x, default); return x; } static void G(ref int n, System.Span<int> s) { n++; var v = new { N = n }; }")]
+    [TestCase("int Target(int x) { G(ref x, out x); return x; } static void G<T>(ref T a, out T b) { b = a; }")]
+    [TestCase("int Target(int x) { G(out f); return x; } static int f; static void G<T>(out T n) { n = default; }")]
+    [TestCase("int Target(int x) { try { G(ref x); } catch { return x; } return 0; } static void G<T>(ref T n) { n = default; }")]
+    [TestCase("int Target(System.Span<int> s) { G(ref s); return 1; } static void G(ref System.Span<int> s) { s = default; }")]
     public void UnknownReferenceCallsStillRequireIsolatedStorage(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

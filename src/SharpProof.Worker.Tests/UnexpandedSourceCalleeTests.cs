@@ -148,6 +148,8 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("ref int x, ref int y", "int before = y; Clear(ref x); return y == before;", "Unknown")]
     [TestCase("System.Guid g", "N = 0; Change(ref g); return N == 0;", "Unknown")]
     [TestCase("System.Guid g", "Change(ref g); return true;", "Proven")]
+    [TestCase("", "int? x = 1; Reset(ref x); return x.HasValue;", "Unknown")]
+    [TestCase("", "var x = new Cell(1); Clear(ref x); return x.Value == 1;", "Unknown")]
     public async Task UnknownGenericAndStructCallsForgetOutputsAndEffects(string parameters, string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(parameters);
@@ -155,6 +157,8 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(outcome);
         var claim = await VerifyAsync(Subject(parameters,
             "static int N; static void Change(ref System.Guid g) { g = default; N++; } " +
+            "static void Reset(ref int? x) { x = null; } " +
+            "public readonly struct Cell { public readonly int Value; public Cell(int n) { Value = n; } } " +
             "static void Clear<T>(ref T x) { x = default; } static void Get<T>(out T y) { y = default; }", body));
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
