@@ -290,7 +290,8 @@ internal sealed partial class TotalLoweringContext
         !Target.ReturnsByRef && !Target.ReturnsByRefReadonly &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
-                    (CSharpOperationSemantics.IsScalar(binding.Parameter.Type) || CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type)) ||
+                    (ForgetsReferenceOutputs || CSharpOperationSemantics.IsScalar(binding.Parameter.Type) ||
+                        CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type)) ||
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
@@ -346,6 +347,11 @@ internal sealed partial class TotalLoweringContext
     // parameter back on normal return. Such a parameter is an ordinary
     // variable of the frame.
     internal bool WritesBackReferences { get; set; }
+
+    // Only the contract frame of an unknown ref/out call can accept other
+    // value domains. The caller checks Requires against the inputs, then
+    // forgets the outputs without copying a value from a callee body.
+    internal bool ForgetsReferenceOutputs { get; set; }
 
     // Parameters of an inlined frame whose entry and current cell are the
     // caller's own by-reference parameter: the caller passed its storage on,

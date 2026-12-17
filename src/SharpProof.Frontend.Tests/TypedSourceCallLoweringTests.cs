@@ -375,6 +375,22 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("int Target(int n) { H(ref n); return n; } static void H<T>(ref T x) { x = default; }")]
+    [TestCase("int Target() { H<int>(out var n); return n; } static void H<T>(out T x) { x = default; }")]
+    [TestCase("int Target(System.Guid g) { H(ref g); return 1; } static void H(ref System.Guid x) { x = default; }")]
+    public void OpaqueReferenceParametersAreAdmittedOnlyForAnUnknownCall(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { AdmitsUnknownInitializerCalls = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static frame => frame.HasScalarSignature,
+            null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local), Is.EqualTo(1));
+    }
+
     [Test]
     public void APreciseWritebackWinsBeforeTheUnknownReferenceRetry()
     {

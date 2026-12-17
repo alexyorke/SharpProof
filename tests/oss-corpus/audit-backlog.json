@@ -119,7 +119,7 @@
     {
       "id": "source-calls",
       "title": "Calls to source methods that did not expand",
-      "status": "open",
+      "status": "in-progress",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
       "note": "Separate retries recovered 817 entries with writable arguments and 1,180 more from this group with expanded `params` arrays. The array retry evaluates each element and treats the call as unknown only when the bound contract has no preconditions. Investigate failures to resolve the target or bind the contract, especially for generic and dispatched calls. See docs/analyzer-audit.md."
     },

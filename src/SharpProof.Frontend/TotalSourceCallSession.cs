@@ -634,6 +634,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
         frame.WritesBackReferences = referenceArguments;
+        frame.ForgetsReferenceOutputs = referenceArguments && contractOnly && unexpanded;
         if (readsOwner)
         { frame.CaptureOwner = caller; }
         // A constructed symbol supplies exact scalar/reference type arguments even when no
@@ -725,6 +726,17 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 { frame.SpecializeDictionaryOriginParameter(parameter); }
                 if (TotalLoweringContext.IsHashSetReceiverType(parameter.Type) && caller.IsDefaultHashSetOrigin(argument.Value))
                 { frame.SpecializeHashSetOriginParameter(parameter); }
+            }
+        }
+        // A forwarded ref T must use the caller's type identity. Unlike a
+        // by-value argument, its storage cannot be bridged by a cast.
+        if (frame.ForgetsReferenceOutputs && !sharedReferences.IsDefaultOrEmpty)
+        {
+            foreach (var (ordinal, _) in sharedReferences)
+            {
+                if (method.OriginalDefinition.Parameters[ordinal].Type is ITypeParameterSymbol declared &&
+                    caller.KnownValueType(method.Parameters[ordinal].Type) is { } actual)
+                { frame.SpecializeTypeParameter(declared, actual); }
             }
         }
         frame.RefreshSourceBindingTypes();
