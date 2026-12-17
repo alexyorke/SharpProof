@@ -164,17 +164,38 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
+    [TestCase("int i = 0; s.Read(i++); return i == 1;", "Proven")]
+    [TestCase("int i = 0; At(i++).Read(i *= 2); return i == 2;", "Proven")]
+    [TestCase("return s.Read(1) == 1;", "Unknown")]
+    [TestCase("N = 0; var value = s.Computed; return N == 0;", "Unknown")]
+    [TestCase("try { s.Read(-1); } catch { return false; } return true;", "Unknown")]
+    // A null or empty array faults before the unknown call. That failure can be replayed.
+    [TestCase("try { a[0].Read(1); } catch { return false; } return true;", "Refuted")]
+    public async Task ReadonlyStructCallsKeepEvaluationFaultsAndEffects(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("S<int> s, S<int>[] a",
+            "static int N; static S<int> At(int i) => default; public readonly struct S<T> { " +
+            "public int Read(int x) { if (x < 0) throw new System.Exception(); return x; } public int Computed => ++N; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+        Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     [TestCase("Checked(1)", "Proven")]
     [TestCase("Checked(0)", "Refuted")]
     [TestCase("CheckOutput(1, out _)", "Proven")]
     [TestCase("CheckOutput(0, out _)", "Refuted")]
     [TestCase("CheckGeneric<int>(1, out _)", "Proven")]
     [TestCase("CheckGeneric<int>(0, out _)", "Refuted")]
+    [TestCase("default(S<int>).Read(1)", "Proven")]
+    [TestCase("default(S<int>).Read(0)", "Refuted")]
     public async Task ItsPreconditionsAreChecked(string call, string outcome)
     {
         System.ArgumentNullException.ThrowIfNull(call);
         System.ArgumentNullException.ThrowIfNull(outcome);
         using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+            "public readonly struct S<T> { public int Read(int x) { Contract.Requires(x > 0); return x; } } " +
             "public static int Checked(int x) { Contract.Requires(x > 0); " + Opaque + "return x; } " +
             "public static int CheckOutput(int x, out int y) { Contract.Requires(x > 0); " + Opaque + "y = x; return x; } " +
             "public static int CheckGeneric<T>(int x, out T y) { Contract.Requires(x > 0); y = default; return x; } " +

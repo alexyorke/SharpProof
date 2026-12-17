@@ -107,7 +107,7 @@
     {
       "id": "struct-values",
       "title": "Struct values: assignment, tuples, defaults and member reads",
-      "status": "open",
+      "status": "in-progress",
       "patterns": [
         "^UnsupportedOperationKind: (SimpleAssignment|Tuple|DeconstructionAssignment) of struct",
         "source struct",

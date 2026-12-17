@@ -469,6 +469,31 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("s.Read(1)")]
+    [TestCase("s.Computed")]
+    public void AReadonlyMemberOfAnUnmodeledStructUsesAnUnknownCall(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        using var subject = TypedProgramSubject.Create("int Target(S<int> s) => " + expression + ";",
+            "public struct S<T> { public readonly int Read(int x) => x; public readonly int Computed => 1; }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
+    }
+
+    [TestCase("int Target(S<int> s) => s.Change();", "public struct S<T> { public int Change() { this = default; return 1; } }")]
+    [TestCase("int Target(S s) => s.Read();", "public readonly ref struct S { public int Read() => 1; }")]
+    [TestCase("int Target(S<int> s, int x) => s.Read(ref x);", "public readonly struct S<T> { public int Read(ref int x) => ++x; }")]
+    [TestCase("int Target(S<int> s) => s.Read();", "public readonly struct S<T> { static int n = System.Environment.TickCount; public int Read() => n; }")]
+    public void OmittedStructReceiversStillRequireSafeCalls(string member, string type)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(type);
+        using var subject = TypedProgramSubject.Create(member, type);
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)
     {
         ArgumentNullException.ThrowIfNull(subject);
