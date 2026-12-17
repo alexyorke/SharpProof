@@ -188,6 +188,16 @@ Of the ranked methods, 1,136 became exact. All had a `ref/out` label and 394 als
 
 The ranked row fell to 8,518. In addition to the 1,136 gains, 74 still-blocked methods left the row and 24 entered it. The census can now identify an anonymous object in 33 of the departures. Two source-call labels fell below the 400-label cutoff and one entered it.
 
+#### Readonly members of unmodeled structs
+
+At `ddab7f3b7`, the ranked `struct-values` row contained 8,743 methods. Of these, 1,415 now lower exactly, including 739 blocked by a struct call and 676 blocked by a property read.
+
+The [source-call retry](../SEMANTICS.md) can bind a readonly member's contract even when the verifier has no model for the receiver's fields. It evaluates an explicit receiver and the arguments in order, checks preconditions and treats the call as unknown. A readonly getter can still change shared state. The retry preserves faults in the receiver expression, including an invalid array index, without adding a null check to the struct itself.
+
+The comparison across 100 repositories gained 1,900 methods, 317 operators, 199 expression properties, 129 local functions, 44 accessors, 24 conversions, five expression indexers and four constructors. No entry lost exactness, appeared or disappeared. The totals are 562,153 of 855,133 methods and 1,392,192 of 1,980,813 entries.
+
+The ranked row fell to 7,136. Besides the 1,415 gains, 195 methods left the row while still blocked. For example, the census now reports construction of `RocBankValue` as the only blocker for 46 of them. Three methods previously blocked by both a property read and an instance call entered the row with one remaining blocker.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
