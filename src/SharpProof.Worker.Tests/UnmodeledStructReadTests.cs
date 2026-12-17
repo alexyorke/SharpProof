@@ -13,6 +13,9 @@ public sealed class UnmodeledStructReadTests
         public record struct Point(int X, int Y);
         public struct Box<T> { public T Value; public int Count { get; set; } }
         public sealed class Holder { public Pair P; }
+        public sealed class Throwing {
+            public static implicit operator int(Throwing value) => throw new System.InvalidOperationException();
+        }
 
         """;
 
@@ -52,6 +55,7 @@ public sealed class UnmodeledStructReadTests
     [TestCase("Pair[] p", "[DoesNotThrow]", "var x = p[0].X;")]
     [TestCase("Holder h", "[DoesNotThrow]", "var p = (1, h.P.X);")]
     [TestCase("Holder h", "[EnforcePure]", "var p = (1, h.P = default);")]
+    [TestCase("Throwing t", "[DoesNotThrow]", "(int A, int B) p = (1, t);")]
     public async Task ItsReceiverStillFaults(string parameters, string attribute, string body)
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
@@ -101,6 +105,7 @@ public sealed class UnmodeledStructReadTests
     // A precondition over such a read cannot be established, and is not a
     // violation either.
     [TestCase("Positive(p.Y);")]
+    [TestCase("var t = (A: 1, B: 2); Positive(t.A);")]
     [TestCase("if (p.X > 0) { Positive(p.X); }")]
     public async Task APreconditionOverItIsUnknown(string body)
     {

@@ -107,14 +107,14 @@
     {
       "id": "struct-values",
       "title": "Struct values: assignment, tuples, defaults and member reads",
-      "status": "in-progress",
+      "status": "open",
       "patterns": [
         "^UnsupportedOperationKind: (SimpleAssignment|Tuple|DeconstructionAssignment) of struct",
         "source struct",
         "^UnsupportedType: DefaultValue of struct",
         "^UnsupportedOperationKind: field System.ValueTuple"
       ],
-      "note": "`default` values and omitted optional arguments of unmodeled structs lower as unknown values. A plain assignment can replace such a value in a class field. Writes to members inside the struct, tuples and member calls still need a value model."
+      "note": "Defaults, omitted optional arguments and framework tuple literals with two through seven elements lower as unknown struct values. A plain assignment can replace such a value in a class field. The tuple change recovered 1,796 methods in this group. Investigate struct instance calls, deconstruction and writes to members inside the struct."
     },
     {
       "id": "source-calls",
