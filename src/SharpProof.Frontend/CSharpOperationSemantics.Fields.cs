@@ -368,6 +368,24 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
+    // A source-defined ValueTuple can run arbitrary constructor code. The
+    // eighth framework parameter is a nested Rest with its own validation.
+    internal static ITupleOperation? FrameworkTupleLiteral(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        // A target-typed literal may have a conversion that only changes
+        // element names. All actual conversions must be in the elements.
+        if (operation is IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false },
+                Type: INamedTypeSymbol { IsTupleType: true } target,
+                Operand: ITupleOperation { Type: INamedTypeSymbol { IsTupleType: true } source } literal
+            } && SymbolEqualityComparer.Default.Equals(source.TupleUnderlyingType ?? source, target.TupleUnderlyingType ?? target))
+        { operation = literal; }
+        return operation is ITupleOperation { Elements.Length: >= 2 and <= 7, Type: INamedTypeSymbol { IsTupleType: true } type } tuple &&
+            IsFrameworkSymbol(type.OriginalDefinition) && IsUnmodeledStruct(type) ? tuple : null;
+    }
+
     private static bool IsUnmodeledStruct(ITypeSymbol type)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, SpecialType: SpecialType.None } &&

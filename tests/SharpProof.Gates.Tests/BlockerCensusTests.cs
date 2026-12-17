@@ -142,6 +142,8 @@ public sealed class BlockerCensusTests
     [TestCase("static void H(ref int n, out int y) { n++; y = 2; var v = new { N = n }; } public static int M(int x) { H(ref x, out var y); return y; }", "(lowers exactly)")]
     [TestCase("static void Log(string format, params object[] args) { } public static void M(int x) { Log(\"x\", x); }", "(lowers exactly)")]
     [TestCase("static async System.Threading.Tasks.Task Log(params object[] args) { await System.Threading.Tasks.Task.Yield(); } public static async System.Threading.Tasks.Task M(int x) { await Log(x); }", "(lowers exactly)")]
+    [TestCase("public static (int A, int B) M(int x) => (x, x + 1);", "(lowers exactly)")]
+    [TestCase("static void H(params (int, int)[] args) { } public static void M(int x) { H((x, 1), (x, 2)); }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);

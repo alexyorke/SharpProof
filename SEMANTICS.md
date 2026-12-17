@@ -54,6 +54,8 @@ Objects have runtime types. An allocation of a class, delegate or array records 
 
 A plain assignment can replace a nullable or other unmodeled struct value in an admitted source class field or auto-property. For example, `h.N = 5` for an `int?` field evaluates the receiver and the right-hand side, checks for a null receiver and records the write. The assignment expression yields the assigned value. Each later read of `h.N` is independent and unknown, even immediately after the store. The same rule applies to a constructor assigning its own readonly field or get-only auto-property. If Roslyn captures the target across a branch, only a field of `this` is admitted by this rule. Changing a member inside the stored struct, incrementing the field and using a compound assignment remain unsupported.
 
+For a framework tuple literal with two through seven elements, the verifier evaluates each element and its conversions once, from left to right. Effects and exceptions remain visible. The resulting struct and each read of its fields are unknown. For example, after `int n = 0;` and `var p = (n++, n++);`, the verifier can prove `n == 2`. It cannot use the literal to prove `p.Item1 == 0`. A target type may rename the fields when the underlying tuple type matches. This rule excludes source-defined tuple constructors, longer tuples that require a nested `Rest`, deconstruction and writes to tuple fields.
+
 Approximation values can support sound over-approximate proof obligations only within the checks implemented by the worker. They cannot be treated as independently executable concrete counterexamples.
 
 ## Calls and loops

@@ -170,6 +170,14 @@ Across all 100 repositories, the comparison gained 1,488 methods and two accesso
 
 The ranked row fell to 9,641. Besides the 1,180 gains, 163 entries left the row while still blocked. The census can now name a failing argument inside the call, including a tuple in 83 of these entries. Two source-call labels also fell below the 400-label cutoff.
 
+#### Framework tuple literals
+
+At `66d78f6c8`, 2,323 of the 10,623 methods in the ranked `struct-values` group had `Tuple of struct` as their sole blocker. Of these, 1,796 now lower exactly. Another 357 expose a different blocker or more than one blocker, including 79 with anonymous functions. The remaining 170 still report only the original label.
+
+The verifier [evaluates tuple elements](../SEMANTICS.md) in order and leaves the struct contents unknown. A callee containing a tuple literal can now expand and use work previously available to later calls. The existing retry mechanism can refuse tuple literals in callees to recover an earlier exact result.
+
+The 100-repository audit gained 1,859 methods, 580 lambdas, 534 expression properties, 11 local functions, eight conversions, one constructor and one accessor. No entry lost exactness, appeared or disappeared. The totals are 558,763 of 855,133 methods and 1,388,078 of 1,980,813 entries.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
