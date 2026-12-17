@@ -34,10 +34,14 @@
       "url": "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz",
       "sha256": "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
     },
+    "goCompiler": {
+      "version": "1.27.5",
+      "url": "https://dl.google.com/go/go1.27.5.linux-amd64.tar.gz",
+      "sha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+    },
     "shfmt": {
       "version": "3.14.1",
-      "url": "https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64",
-      "sha256": "76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf"
+      "moduleSha256": "744b518b28db4b256f88954b7f5461fe2d2822f6f5818b137887bf9713175e25"
     }
   },
   "z3": {
