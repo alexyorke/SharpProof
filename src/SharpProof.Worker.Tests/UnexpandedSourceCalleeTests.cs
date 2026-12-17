@@ -141,10 +141,35 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int x", "Clear(ref x); return true;", "Proven")]
+    [TestCase("int x", "x = 1; Clear(ref x); return x == 1;", "Unknown")]
+    [TestCase("int x", "Clear(ref x); return x == 0;", "Unknown")]
+    [TestCase("", "Get<int>(out var y); return y == 0;", "Unknown")]
+    [TestCase("ref int x, ref int y", "int before = y; Clear(ref x); return y == before;", "Unknown")]
+    [TestCase("System.Guid g", "N = 0; Change(ref g); return N == 0;", "Unknown")]
+    [TestCase("System.Guid g", "Change(ref g); return true;", "Proven")]
+    [TestCase("", "int? x = 1; Reset(ref x); return x.HasValue;", "Unknown")]
+    [TestCase("", "var x = new Cell(1); Clear(ref x); return x.Value == 1;", "Unknown")]
+    public async Task UnknownGenericAndStructCallsForgetOutputsAndEffects(string parameters, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject(parameters,
+            "static int N; static void Change(ref System.Guid g) { g = default; N++; } " +
+            "static void Reset(ref int? x) { x = null; } " +
+            "public readonly struct Cell { public readonly int Value; public Cell(int n) { Value = n; } } " +
+            "static void Clear<T>(ref T x) { x = default; } static void Get<T>(out T y) { y = default; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+        Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     [TestCase("Checked(1)", "Proven")]
     [TestCase("Checked(0)", "Refuted")]
     [TestCase("CheckOutput(1, out _)", "Proven")]
     [TestCase("CheckOutput(0, out _)", "Refuted")]
+    [TestCase("CheckGeneric<int>(1, out _)", "Proven")]
+    [TestCase("CheckGeneric<int>(0, out _)", "Refuted")]
     public async Task ItsPreconditionsAreChecked(string call, string outcome)
     {
         System.ArgumentNullException.ThrowIfNull(call);
@@ -152,6 +177,7 @@ public sealed class UnexpandedSourceCalleeTests
         using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
             "public static int Checked(int x) { Contract.Requires(x > 0); " + Opaque + "return x; } " +
             "public static int CheckOutput(int x, out int y) { Contract.Requires(x > 0); " + Opaque + "y = x; return x; } " +
+            "public static int CheckGeneric<T>(int x, out T y) { Contract.Requires(x > 0); y = default; return x; } " +
             "public static int Caller() { return " + call + "; } }");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);

@@ -178,6 +178,16 @@ The verifier [evaluates tuple elements](../SEMANTICS.md) in order and leaves the
 
 The 100-repository audit gained 1,859 methods, 580 lambdas, 534 expression properties, 11 local functions, eight conversions, one constructor and one accessor. No entry lost exactness, appeared or disappeared. The totals are 558,763 of 855,133 methods and 1,388,078 of 1,980,813 entries.
 
+#### Generic and struct arguments passed by reference
+
+At `9d70e558b`, the ranked `source-calls` row contained 9,704 methods. The verifier required a scalar or reference type for a writable argument even on the retry that only binds the contract and forgets the outputs. This blocked calls such as `Get<int>(out var value)` when the parameter was declared as `out T`.
+
+The [writable-argument retry](../SEMANTICS.md) now accepts the other supported value types when the caller has already validated the storage. For a forwarded generic reference the verifier specializes the callee's type parameter before checking that the two frames can share the same variable. A failed check still blocks the call. The rules for inlining a body and copying back its values are unchanged.
+
+Of the ranked methods, 1,136 became exact. All had a `ref/out` label and 394 also had a generic label. Across all 100 repositories the comparison gained 1,490 methods, one local function and one accessor. The method gains include 72 previously marked as exhausting the work budget. No entry lost exactness, appeared or disappeared. The totals are 560,253 of 855,133 methods and 1,389,570 of 1,980,813 entries.
+
+The ranked row fell to 8,518. In addition to the 1,136 gains, 74 still-blocked methods left the row and 24 entered it. The census can now identify an anonymous object in 33 of the departures. Two source-call labels fell below the 400-label cutoff and one entered it.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
