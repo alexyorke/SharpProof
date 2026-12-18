@@ -268,6 +268,14 @@ Compared with `51b9ff69d`, the full audit gained 288 methods and two expression 
 
 Of the 4,774 ranked `source-calls` methods, 151 became exact and one fell below the ranking cutoff, leaving 4,622. Counting all labels, 205 of the original 5,058 methods became exact. Source calls alone still block 4,838 methods and 1,038 other entries. A further 11,036 methods and 138 other entries have a source-call blocker alongside another reason.
 
+#### Outputs visible to exception handlers
+
+A resolved source method can write an `out` argument before throwing. The [verifier](../SEMANTICS.md) can now model a call inside a protected region when its only reference arguments are outputs with independent storage or discards. It checks preconditions and records the inputs before forgetting the output values. That order covers normal return, exception filters, catch and finally blocks.
+
+Compared with `2122e3c94`, the full audit gained 379 methods and one accessor. No entry lost exactness, appeared or disappeared. The totals are 569,250 of 855,133 methods and 1,399,548 of 1,980,813 entries.
+
+Of the 4,622 ranked `source-calls` methods, 220 became exact and four fell below the ranking cutoff, leaving 4,398. Counting all labels, 234 of the original 4,838 methods became exact. Source calls alone still block 4,604 methods and 1,037 other entries. A further 10,966 methods and 138 other entries have a source-call blocker alongside another reason.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

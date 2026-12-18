@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Async iterator creation recovered 151 ranked methods. Including labels below the cutoff, 4,838 methods remain blocked solely by source calls. Investigate outputs visible to handlers and local functions with class receivers next. See docs/analyzer-audit.md."
+      "note": "Outputs visible to handlers recovered 220 ranked methods. Including labels below the cutoff, 4,604 methods remain blocked solely by source calls. Investigate local functions with class receivers and calls returning generic tasks next. See docs/analyzer-audit.md."
     },
     {
       "id": "spans",
