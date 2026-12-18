@@ -221,6 +221,44 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("I s, ref State state, ref int x", "int old = x; s.Read(ref state); return x == old;", "Unknown")]
+    [TestCase("I s, ref State state", "return s.Read(ref state) == 0;", "Unknown")]
+    [TestCase("I s, ref State state", "int keep = 1; s.Read(ref state); return keep == 1;", "Proven")]
+    [TestCase("ref State state, ref int x", "int old = x; Read(ref state); return x == old;", "Unknown")]
+    [TestCase("System.Span<int> data, int[] a", "int old = a[0]; Write(data, out var n); return a[0] == old;", "Unknown")]
+    [TestCase("System.Span<int> data", "Write(data, out var n); return n == 1;", "Unknown")]
+    [TestCase("System.Span<int> data", "int i = 0; Write(data, out var n, i++); return i == 1;", "Proven")]
+    public async Task ForwardedRefLikeInputsInvalidateReachableStorage(string parameters, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject(parameters,
+            "public ref struct State { public ref int Value; } public interface I { int Read(ref State state); } " +
+            "static int Read(ref State state) => ++state.Value; " +
+            "static void Write(System.Span<int> data, out int n, int i = 0) { n = 1; data[i]++; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("CheckState(ref state, 1, 0)", "Proven")]
+    [TestCase("CheckState(ref state, 0, 1)", "Refuted")]
+    [TestCase("CheckState(ref state, i, ++i)", "Refuted")]
+    public async Task RefLikeCallsCheckPreconditionsWithArgumentsEvaluatedInOrder(string call, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(outcome);
+        using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { " +
+            "public ref struct State { public int N; } " +
+            "static void CheckState(ref State s, int x, int y) { Contract.Requires(x > 0); s.N = y; } " +
+            "public static bool Caller(ref State state) { Contract.Ensures(Contract.Result<bool>()); int i = 0; " + call + "; return true; } }");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.CallPrecondition &&
+            claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
+        Assert.That(response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome,
+            Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
+    }
+
     [TestCase("Imported(1)", "Proven")]
     [TestCase("Imported(0)", "Refuted")]
     [TestCase("Checked(1)", "Proven")]

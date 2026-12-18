@@ -543,6 +543,36 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
+    [TestCase("int Target(I s, ref State state) => s.Read(ref state);")]
+    [TestCase("int Target(ref State state) => Read(ref state);")]
+    [TestCase("int Target(System.Span<byte> s) { Write(s, out var n); return n; }")]
+    public void ForwardedRefLikeInputsRunWithUnknownEffectsAfterExpansionFails(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member +
+            " static int Read(ref State state) => state.Value; static void Write(System.Span<byte> s, out int n) { n = s[0]; }",
+            "public ref struct State { public int Value; } public interface I { int Read(ref State state); }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
+    [TestCase("int Target(I s, scoped ref State state) => s.Read(ref state);")]
+    [TestCase("int Target(I s, State state) => s.Read(ref state);")]
+    [TestCase("int Target(I s, ref State state) { State copy = state; return s.Read(ref copy); }")]
+    [TestCase("int Target(I s, scoped System.Span<byte> data) { int n = 0; s.Write(data, ref n); return n; }")]
+    [TestCase("int Target(I s, ref State state) { try { return s.Read(ref state); } catch { return 1; } }")]
+    public void RefLikeRetryRequiresCallerLifetimeAndSafeStorage(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member,
+            "public ref struct State { } public interface I { int Read(ref State state); void Write(System.Span<byte> s, ref int n); }");
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     [TestCase("int Target(I s, int n) { s.Read(ref n, out n); return n; }")]
     [TestCase("int Target(I s, int[] a) { s.Read(ref a[0], out _); return 1; }")]
     [TestCase("int Target(I s, int n) { try { s.Read(ref n, out _); } finally { n++; } return n; }")]

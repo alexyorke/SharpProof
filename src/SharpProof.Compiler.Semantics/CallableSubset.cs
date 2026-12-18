@@ -11,19 +11,28 @@ internal static class CallableSubset
     // With allowAsync, an async method the lowering admits as a root
     // (TotalLoweringContext.IsAdmittedAsync) is supported; whether its body
     // never awaits is decided by lowering.
-    internal static bool IsSupported(IMethodSymbol method, SyntaxNode declaration, bool allowOutParameter = false, bool allowAsync = false)
+    // The compiler can also check calls from a root that forwards ref-like
+    // inputs. This does not enable ref-like returns or change analyzer admission.
+    internal static bool IsSupported(IMethodSymbol method, SyntaxNode declaration, bool allowOutParameter = false, bool allowAsync = false,
+        bool allowRefLikeInputs = false)
     {
         method = ArgumentNullGuard.NotNull(method, nameof(method));
         declaration = ArgumentNullGuard.NotNull(declaration, nameof(declaration));
         var outParameters = allowOutParameter && HasOneScalarOutParameter(method) ? 1 : 0;
         return (!method.IsAsync || allowAsync && TotalLoweringContext.IsAdmittedAsync(method)) && method.TypeParameters.Length == 0 && !method.ReturnsByRef && !method.ReturnsByRefReadonly &&
             !IsUnsupportedType(method.ReturnType) &&
-            method.Parameters.Count(static parameter => parameter.RefKind != RefKind.None) == outParameters &&
-            !method.Parameters.Any(static parameter => IsUnsupportedType(parameter.Type)) &&
+            method.Parameters.Count(parameter => parameter.RefKind != RefKind.None && !IsForwardable(parameter)) == outParameters &&
+            !method.Parameters.Any(parameter => !IsForwardable(parameter) && IsUnsupportedType(parameter.Type)) &&
             !ContainsUnsafeSyntax(declaration) && declaration is not TypeDeclarationSyntax &&
             method.MethodKind is MethodKind.Ordinary or MethodKind.AnonymousFunction or MethodKind.Constructor or
                 MethodKind.StaticConstructor or MethodKind.PropertyGet or MethodKind.PropertySet or
                 MethodKind.ExplicitInterfaceImplementation;
+
+        bool IsForwardable(IParameterSymbol parameter)
+        {
+            return allowRefLikeInputs && parameter.ScopedKind == ScopedKind.None && parameter.RefKind is RefKind.None or RefKind.Ref &&
+                parameter.Type is INamedTypeSymbol { IsRefLikeType: true } type && !type.TypeArguments.Any(IsUnsupportedType);
+        }
     }
 
     internal static bool HasOneScalarOutParameter(IMethodSymbol method)

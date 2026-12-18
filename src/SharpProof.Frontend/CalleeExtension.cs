@@ -70,6 +70,9 @@ internal enum CalleeExtension
     // A framework tuple literal evaluates its elements and yields an opaque struct.
     TupleLiteral = 32768,
 
+    // A separate retry for a root's forwarded ref-like inputs.
+    ExpandedRefLikeCallee = 65536,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral
 }
