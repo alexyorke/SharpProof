@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-18",
-  "commit": "cf34fb1b9",
+  "commit": "b861732b8",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 569250,
+  "methodsExact": 569545,
   "entries": 1980813,
-  "entriesExact": 1399548,
+  "entriesExact": 1399843,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 569250
+      "exact": 569545
     },
     {
       "kind": "accessor",
@@ -233,10 +233,6 @@
       "methods": 560
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [same-type]",
-      "methods": 533
-    },
-    {
       "label": "UnsupportedControlFlow: field initializer store",
       "methods": 525
     },
@@ -319,6 +315,10 @@
     {
       "label": "UnsupportedOperationKind: Literal of System_String",
       "methods": 380
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance [same-type]",
+      "methods": 372
     },
     {
       "label": "UnsupportedOperationKind: new System.DateTime",
@@ -498,7 +498,7 @@
     },
     {
       "label": "UnsupportedOperationKind: Await of class",
-      "methods": 236
+      "methods": 235
     },
     {
       "label": "UnsupportedOperationKind: binary Subtract on System_Double",
@@ -535,10 +535,6 @@
     {
       "label": "UnsupportedOperationKind: call source class static [same-type]",
       "methods": 212
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class instance [type-initializer] [same-type]",
-      "methods": 211
     },
     {
       "label": "UnsupportedOperationKind: downcast to class",
@@ -585,6 +581,10 @@
       "methods": 180
     },
     {
+      "label": "UnsupportedOperationKind: call source class instance [type-initializer] [same-type]",
+      "methods": 176
+    },
+    {
       "label": "UnsupportedOperationKind: Tuple of struct",
       "methods": 171
     },
@@ -617,12 +617,12 @@
       "methods": 164
     },
     {
-      "label": "UnsupportedOperationKind: Await of System_Void",
-      "methods": 163
-    },
-    {
       "label": "UnsupportedOperationKind: ImplicitIndexerReference of struct",
       "methods": 161
+    },
+    {
+      "label": "UnsupportedOperationKind: Await of System_Void",
+      "methods": 157
     },
     {
       "label": "UnsupportedOperationKind: call System.Collections.Generic.IDictionary interface ref/out",
@@ -1013,10 +1013,6 @@
       "methods": 66
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [iterator] [same-type]",
-      "methods": 66
-    },
-    {
       "label": "UnsupportedOperationKind: call source struct instance [type-initializer] [throws] [same-type]",
       "methods": 66
     },
@@ -1103,10 +1099,6 @@
     {
       "label": "UnsupportedOperationKind: call source interface interface ref/out generic",
       "methods": 53
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class instance [throws] [same-type]",
-      "methods": 52
     },
     {
       "label": "UnsupportedOperationKind: call System.Threading.Tasks.Task static",
@@ -1281,10 +1273,6 @@
       "methods": 36
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance generic [same-type]",
-      "methods": 36
-    },
-    {
       "label": "UnsupportedType: property Microsoft.CodeAnalysis.ITypeSymbol",
       "methods": 36
     },
@@ -1322,6 +1310,10 @@
     },
     {
       "label": "UnsupportedControlFlow: field initializer UnsupportedType",
+      "methods": 33
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance generic [same-type]",
       "methods": 33
     },
     {
@@ -1365,10 +1357,6 @@
       "methods": 31
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [type-initializer] [throws] [same-type]",
-      "methods": 31
-    },
-    {
       "label": "UnsupportedOperationKind: ImplicitIndexerReference of class",
       "methods": 31
     },
@@ -1391,10 +1379,6 @@
     {
       "label": "UnsupportedType: LocalReference of System_DateTime",
       "methods": 31
-    },
-    {
-      "label": "UnsupportedOperationKind: Await of interface",
-      "methods": 30
     },
     {
       "label": "UnsupportedOperationKind: Await of System_Boolean",
@@ -1466,6 +1450,10 @@
     },
     {
       "label": "UnsupportedOperationKind: call Server.Utility static generic",
+      "methods": 28
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance [throws] [same-type]",
       "methods": 28
     },
     {
@@ -1565,6 +1553,10 @@
       "methods": 25
     },
     {
+      "label": "UnsupportedOperationKind: call source class instance [type-initializer] [throws] [same-type]",
+      "methods": 25
+    },
+    {
       "label": "UnsupportedOperationKind: call source class instance generic [type-initializer] [same-type]",
       "methods": 25
     },
@@ -1610,6 +1602,10 @@
     },
     {
       "label": "UnsupportedMutation: CompoundAssignment of System_Decimal",
+      "methods": 24
+    },
+    {
+      "label": "UnsupportedOperationKind: Await of interface",
       "methods": 24
     },
     {
@@ -1663,15 +1659,19 @@
     {
       "label": "UserDefinedOperator: unboxing to System_Boolean",
       "methods": 24
+    },
+    {
+      "label": "UnsupportedOperationKind: call Microsoft.AspNetCore.Components.Forms.ValidationMessageStore instance ref/out",
+      "methods": 23
     }
   ],
-  "soleBlockersOther": 9502,
+  "soleBlockersOther": 9490,
   "previous": {
     "generated": "2026-12-18",
-    "commit": "cb5c1b782",
+    "commit": "cf34fb1b9",
     "methods": 855133,
-    "methodsExact": 568871,
+    "methodsExact": 569250,
     "entries": 1980813,
-    "entriesExact": 1399168
+    "entriesExact": 1399548
   }
 }

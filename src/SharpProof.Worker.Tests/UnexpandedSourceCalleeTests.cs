@@ -311,6 +311,20 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("N = 7; int Read() => this.N; return Read() == 7;", true)]
+    [TestCase("N = 7; int Read() => N; N = 8; return Read() == 7;", false)]
+    [TestCase("N = 5; int Add() => N + x; x = 4; return Add() == 9;", true)]
+    [TestCase("N = 5; void Change() { N = 8; } Change(); return N == 8;", true)]
+    [TestCase("N = 5; void Change() { N = 8; } Change(); return N == 5;", false)]
+    [TestCase("N = 5; int y = 3; void Change() { y += N; } Change(); return y == 3;", false)]
+    public async Task LocalFunctionUsesItsOwnersActualReceiver(string body, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var claim = await VerifyAsync("public class B { public int N; public bool Target(int x) { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
+    }
+
     [TestCase("string[] a", "string old = a[0]; Read(a); return a[0] == old;", "Unknown")]
     [TestCase("string[] a", "return Read(a) == 1;", "Unknown")]
     [TestCase("System.ArraySegment<int> a", "int old = N; Copy(a, out var n); return N == old;", "Unknown")]
