@@ -226,6 +226,14 @@ The ranked `contract-targets` row fell from 7,784 to 5,245. Of the original row,
 
 Comparing the reports for `906075a4d` and `f87f54d96` entry by entry confirmed that these diagnostic changes did not change which entries lower exactly.
 
+#### Forwarding ref-like inputs
+
+At `4f1ae6bc4`, the ranked `source-calls` row had 7,424 methods. The [verifier retry](../SEMANTICS.md) can now forward a ref-like input with caller lifetime, including a serializer state passed by reference or a span passed alongside an output. An unknown write invalidates facts about reachable storage. The compiler also discovers preconditions at these calls in eligible callers without contracts of their own.
+
+Across 100 repositories, 971 methods and 14 local functions became exact. The gains included 532 methods in protobuf-net and 207 in MessagePack. No entry lost exactness, appeared or disappeared. That brings the totals to 564,364 of 855,133 methods and 1,394,459 of 1,980,813 entries.
+
+Of the ranked methods, 702 became exact and 36 left the row with other blockers. The row now has 6,686 methods. Counting all labels assigned to this backlog item, including those below the snapshot cutoff, the number of methods blocked only by source calls fell from 7,775 to 7,019. A further 11,660 methods have a source-call blocker alongside another reason. Among other entry kinds, 1,231 have only a source-call blocker and 138 have one alongside another reason.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
