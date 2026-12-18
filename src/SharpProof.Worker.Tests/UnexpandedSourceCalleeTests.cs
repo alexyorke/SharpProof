@@ -259,6 +259,23 @@ public sealed class UnexpandedSourceCalleeTests
             Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
     }
 
+    [TestCase("string[] a", "string old = a[0]; Read(a); return a[0] == old;", "Unknown")]
+    [TestCase("string[] a", "return Read(a) == 1;", "Unknown")]
+    [TestCase("System.ArraySegment<int> a", "int old = N; Copy(a, out var n); return N == old;", "Unknown")]
+    [TestCase("System.ArraySegment<int> a", "Copy(a, out var n); return n == 1;", "Unknown")]
+    [TestCase("System.ArraySegment<int> a", "int i = 0; Copy(a, out var n, i++); return i == 1;", "Proven")]
+    [TestCase("System.ArraySegment<int>[] a", "int i = 0; Copy(a[i++], out var n); return i == 1;", "Proven")]
+    public async Task ByValueConstructedArgumentsKeepEvaluationAndInvalidateAliases(string parameters, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject(parameters,
+            "public static int N; static int Read<T>(T[] a) { a[0] = default!; return 1; } " +
+            "static void Copy<T>(System.ArraySegment<T> a, out int n, int v = 0) { N++; n = 1; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("return Empty<int>(1) != null;", "Unknown")]
     [TestCase("return !Get<int?>().HasValue;", "Unknown")]
     [TestCase("int old = N; Empty<int>(1); return N == old;", "Unknown")]

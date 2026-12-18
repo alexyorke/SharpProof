@@ -613,6 +613,19 @@ public sealed class CallPreconditionClaimTests
         Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
     }
 
+    [TestCase("T[]", "string[]")]
+    [TestCase("System.ArraySegment<T>", "System.ArraySegment<int>")]
+    public void AnUnrepresentableArgumentNeverSilentlyDropsARequires(string declared, string actual)
+    {
+        ArgumentNullException.ThrowIfNull(declared);
+        ArgumentNullException.ThrowIfNull(actual);
+        var (_, artifact) = Census("using SharpProof.Attributes; public class C { " +
+            "static int Read<T>(" + declared + " data, int n) { Contract.Requires(n > 0); return n; } " +
+            "public static int Caller(" + actual + " data) => Read(data, 0); }");
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
     [Test]
     public void ScopedRefLikeCallerStillCountsAsUnchecked()
     {
