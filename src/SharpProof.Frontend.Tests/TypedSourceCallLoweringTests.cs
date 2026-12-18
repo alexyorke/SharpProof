@@ -679,6 +679,24 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
+    // Expanding all the awaited bodies exhausts the work needed for Write.
+    // Its dynamic operation also requires the retry for writable arguments.
+    [Test]
+    public void ArrayWideningCanFallBackInsideAnAwaitedCalleeWithWritableArguments()
+    {
+        var members = "async System.Threading.Tasks.Task<int> Target(int[] data) { int n = 0; " +
+            string.Concat(Enumerable.Repeat("await Work(data); ", 20)) + " Write(ref n); return n; } " +
+            "static async System.Threading.Tasks.Task Work(int[] data) { System.Array array = data; int i = 0; " +
+            string.Concat(Enumerable.Repeat("i++; ", 180)) + "} " +
+            "static void Write(ref int n) { dynamic x = n; n = x; }";
+        using var subject = TypedProgramSubject.Create(members, admitsAsync: true);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("System.Collections.Generic.IEnumerable<int> Target() => Read<int>();")]
     [TestCase("System.Collections.Generic.IList<string> Target() => Read<string>();")]
     [TestCase("System.Array Target() => Read<int>();")]
