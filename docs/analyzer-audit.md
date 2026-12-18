@@ -208,6 +208,24 @@ Of the ranked methods, 744 became exact, including 198 with a `ref/out` label. S
 
 Across 100 repositories the comparison gained 912 methods, 26 constructors, nine accessors and seven expression properties. No entry lost exactness, appeared or disappeared. The totals are 563,065 of 855,133 methods and 1,393,146 of 1,980,813 entries.
 
+#### Writable arguments on unresolved calls
+
+At `57f9de4e1`, 7,792 methods were blocked only by `source-calls`. The [source-call retry](../SEMANTICS.md) now handles an interface or virtual call on a reference type when the verifier can identify each writable argument but cannot determine the implementation. It evaluates the receiver and arguments in order. The call can throw or change shared state. On normal return the result and writable arguments have unknown values. A visible precondition stays unchecked because the override may have a different contract.
+
+Of the ranked methods, 224 with interface calls and 96 with virtual class calls became exact. Eight more now have only a static field read blocking them. Two labels covering 40 still-blocked methods fell below the snapshot cutoff of 400 labels. The ranked row now contains 7,424 methods.
+
+Across 100 repositories the change gained 328 methods, bringing the totals to 563,393 of 855,133 methods and 1,393,474 of 1,980,813 entries. No entry lost exactness, appeared or disappeared.
+
+Of the 788 methods still labeled `call source interface interface ref/out`, 378 are in protobuf-net and 165 in FASTER. Examples in `Level240DefaultSerializer` pass a reader or writer state that is a `ref struct`. In FASTER, `AlignedKeySize` passes the reference returned by `GetKey`. Both cases need more information about aliasing than the retry has.
+
+#### Declarations without a body
+
+The census now checks for a missing body before naming a signature limitation. Across the corpus it moved 2,511 methods into the group with no body, including 2,161 of the 2,164 previously labeled as unsupported by-reference combinations. It also distinguishes pointer, function pointer and dynamic types. For example, 819 methods previously labeled as taking a class parameter take a pointer.
+
+The ranked `contract-targets` row fell from 7,784 to 5,245. Of the original row, 2,504 declarations had no body and 35 methods now have labels below the snapshot cutoff. Async iterators are the largest remaining group with 1,271 methods.
+
+Comparing the reports for `906075a4d` and `f87f54d96` entry by entry confirmed that these diagnostic changes did not change which entries lower exactly.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

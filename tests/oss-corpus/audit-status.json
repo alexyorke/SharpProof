@@ -1,16 +1,16 @@
 {
-  "generated": "2026-12-17",
-  "commit": "c709e1283",
+  "generated": "2026-12-18",
+  "commit": "f87f54d96",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 563065,
+  "methodsExact": 563393,
   "entries": 1980813,
-  "entriesExact": 1393146,
+  "entriesExact": 1393474,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 563065
+      "exact": 563393
     },
     {
       "kind": "accessor",
@@ -66,7 +66,7 @@
   "soleBlockers": [
     {
       "label": "ContractBinding: UnsupportedTarget: declaration has no body",
-      "methods": 68438
+      "methods": 70949
     },
     {
       "label": "UnsupportedOperationKind: AnonymousFunction",
@@ -74,7 +74,7 @@
     },
     {
       "label": "UnsupportedOperationKind: field source class static",
-      "methods": 9209
+      "methods": 9217
     },
     {
       "label": "UnsupportedOperationKind: MethodReference",
@@ -91,10 +91,6 @@
     {
       "label": "UnsupportedOperationKind: new source class",
       "methods": 3082
-    },
-    {
-      "label": "ContractBinding: UnsupportedTarget: by-reference parameters in a combination not admitted",
-      "methods": 2164
     },
     {
       "label": "UnsupportedOperationKind: AnonymousObjectCreation of class",
@@ -149,10 +145,6 @@
       "methods": 1119
     },
     {
-      "label": "ContractBinding: UnsupportedTarget: parameter of class",
-      "methods": 1117
-    },
-    {
       "label": "UnsupportedOperationKind: EventReference of delegate",
       "methods": 1099
     },
@@ -189,10 +181,6 @@
       "methods": 945
     },
     {
-      "label": "UnsupportedOperationKind: call source interface interface ref/out",
-      "methods": 932
-    },
-    {
       "label": "UnsupportedOperationKind: property source struct",
       "methods": 892
     },
@@ -217,8 +205,16 @@
       "methods": 835
     },
     {
+      "label": "ContractBinding: UnsupportedTarget: parameter of pointer",
+      "methods": 819
+    },
+    {
       "label": "UnsupportedOperationKind: type pattern on class",
-      "methods": 803
+      "methods": 799
+    },
+    {
+      "label": "UnsupportedOperationKind: call source interface interface ref/out",
+      "methods": 788
     },
     {
       "label": "ContractBinding: UnsupportedTarget: async return of struct",
@@ -269,10 +265,6 @@
       "methods": 521
     },
     {
-      "label": "ContractBinding: UnsupportedTarget: Out parameter of struct",
-      "methods": 520
-    },
-    {
       "label": "UnsupportedOperationKind: ParameterReference of array",
       "methods": 508
     },
@@ -283,6 +275,10 @@
     {
       "label": "UnsupportedOperationKind: call source class instance",
       "methods": 490
+    },
+    {
+      "label": "ContractBinding: UnsupportedTarget: Out parameter of struct",
+      "methods": 483
     },
     {
       "label": "UnsupportedOperationKind: call source class instance ref/out generic",
@@ -361,20 +357,16 @@
       "methods": 369
     },
     {
-      "label": "ContractBinding: UnsupportedTarget: parameter of array",
-      "methods": 359
-    },
-    {
       "label": "UnsupportedOperationKind: downcast to System_String",
       "methods": 357
     },
     {
-      "label": "UnsupportedOperationKind: TranslatedQuery of interface",
-      "methods": 346
+      "label": "ContractBinding: UnsupportedTarget: parameter of array",
+      "methods": 356
     },
     {
-      "label": "ContractBinding: UnsupportedTarget: ref return",
-      "methods": 345
+      "label": "UnsupportedOperationKind: TranslatedQuery of interface",
+      "methods": 346
     },
     {
       "label": "UnsupportedOperationKind: call source class instance [type-initializer] [throws]",
@@ -405,12 +397,12 @@
       "methods": 308
     },
     {
-      "label": "ContractBinding: UnsupportedTarget: return of array",
-      "methods": 306
-    },
-    {
       "label": "UnsupportedType: field source class",
       "methods": 303
+    },
+    {
+      "label": "ContractBinding: UnsupportedTarget: return of array",
+      "methods": 300
     },
     {
       "label": "UnsupportedOperationKind: call Microsoft.AspNetCore.Mvc.ControllerBase virtual",
@@ -423,6 +415,10 @@
     {
       "label": "UnsupportedOperationKind: LocalReference of array",
       "methods": 292
+    },
+    {
+      "label": "ContractBinding: UnsupportedTarget: ref return",
+      "methods": 291
     },
     {
       "label": "UnsupportedOperationKind: binary Divide on System_Double",
@@ -522,7 +518,7 @@
     },
     {
       "label": "UnsupportedOperationKind: Await of class",
-      "methods": 241
+      "methods": 236
     },
     {
       "label": "UnsupportedOperationKind: binary Subtract on System_Double",
@@ -569,10 +565,6 @@
       "methods": 225
     },
     {
-      "label": "UnsupportedOperationKind: call source interface interface ref/out generic",
-      "methods": 219
-    },
-    {
       "label": "UnsupportedOperationKind: call System.Array static generic",
       "methods": 216
     },
@@ -599,10 +591,6 @@
     {
       "label": "ConversionMayChangeValue: conversion to System_Int32",
       "methods": 201
-    },
-    {
-      "label": "ContractBinding: UnsupportedTarget: return of class",
-      "methods": 200
     },
     {
       "label": "UnsupportedOperationKind: call source class static ref/out",
@@ -647,6 +635,10 @@
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of enum",
       "methods": 166
+    },
+    {
+      "label": "ContractBinding: UnsupportedTarget: parameter of dynamic",
+      "methods": 165
     },
     {
       "label": "UnsupportedOperationKind: ParameterReference of System_String",
@@ -705,10 +697,6 @@
       "methods": 149
     },
     {
-      "label": "ContractBinding: UnsupportedTarget: Ref parameter of class",
-      "methods": 148
-    },
-    {
       "label": "UnsupportedOperationKind: call source class instance [iterator] [same-type]",
       "methods": 148
     },
@@ -719,6 +707,10 @@
     {
       "label": "UnsupportedOperationKind: call source struct static [type-initializer]",
       "methods": 145
+    },
+    {
+      "label": "ContractBinding: UnsupportedTarget: Ref parameter of pointer",
+      "methods": 144
     },
     {
       "label": "UnsupportedOperationKind: CompoundAssignment of class",
@@ -737,6 +729,10 @@
       "methods": 132
     },
     {
+      "label": "UnsupportedOperationKind: call source interface interface ref/out generic",
+      "methods": 131
+    },
+    {
       "label": "UnsupportedOperationKind: new Server.Point3D",
       "methods": 131
     },
@@ -745,16 +741,16 @@
       "methods": 128
     },
     {
-      "label": "ContractBinding: UnsupportedTarget: In parameter of struct",
-      "methods": 123
-    },
-    {
       "label": "UnsupportedOperationKind: DeclarationPattern",
       "methods": 123
     },
     {
       "label": "UnsupportedType: unboxing to struct",
       "methods": 123
+    },
+    {
+      "label": "ContractBinding: UnsupportedTarget: return of dynamic",
+      "methods": 121
     },
     {
       "label": "UnsupportedOperationKind: new source struct CommandDefinition [mutable]",
@@ -849,10 +845,6 @@
       "methods": 100
     },
     {
-      "label": "ContractBinding: UnsupportedTarget: Out parameter of nullable",
-      "methods": 99
-    },
-    {
       "label": "UnsupportedControlFlow: InterpolatedString of System_String",
       "methods": 99
     },
@@ -889,6 +881,10 @@
       "methods": 96
     },
     {
+      "label": "ContractBinding: UnsupportedTarget: Out parameter of nullable",
+      "methods": 95
+    },
+    {
       "label": "UnsupportedOperationKind: new System.ReadOnlySpan",
       "methods": 94
     },
@@ -899,10 +895,6 @@
     {
       "label": "UnsupportedOperationKind: DelegateCreation of delegate",
       "methods": 91
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class virtual ref/out",
-      "methods": 89
     },
     {
       "label": "UnsupportedOperationKind: conversion to interface",
@@ -989,10 +981,6 @@
       "methods": 75
     },
     {
-      "label": "UnsupportedOperationKind: call source class virtual ref/out [type-initializer] [same-type]",
-      "methods": 74
-    },
-    {
       "label": "UnsupportedType: ParameterReference of System_DateTime",
       "methods": 73
     },
@@ -1005,15 +993,11 @@
       "methods": 72
     },
     {
-      "label": "UnsupportedOperationKind: call source class virtual ref/out [same-type]",
+      "label": "UnsupportedOperationKind: call source class virtual ref/out [type-initializer] [same-type]",
       "methods": 72
     },
     {
       "label": "UnsupportedOperationKind: call source struct static ref/out [same-type]",
-      "methods": 72
-    },
-    {
-      "label": "UnsupportedType: SimpleAssignment of class",
       "methods": 72
     },
     {
@@ -1039,6 +1023,10 @@
     {
       "label": "UnsupportedType: property System.DateTime static",
       "methods": 69
+    },
+    {
+      "label": "ContractBinding: UnsupportedTarget: return of pointer",
+      "methods": 68
     },
     {
       "label": "UnsupportedOperationKind: Await of struct",
@@ -1117,11 +1105,15 @@
       "methods": 56
     },
     {
+      "label": "UnsupportedType: SimpleAssignment of dynamic",
+      "methods": 56
+    },
+    {
       "label": "UnsupportedOperationKind: CompoundAssignment of enum",
       "methods": 54
     },
     {
-      "label": "UnsupportedOperationKind: DynamicInvocation of class",
+      "label": "UnsupportedOperationKind: DynamicInvocation of dynamic",
       "methods": 54
     },
     {
@@ -1151,6 +1143,10 @@
     {
       "label": "UnsupportedOperationKind: call System.Collections.Generic.Dictionary instance",
       "methods": 51
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class virtual ref/out [same-type]",
+      "methods": 50
     },
     {
       "label": "UnsupportedType: Unary of struct",
@@ -1605,10 +1601,6 @@
       "methods": 25
     },
     {
-      "label": "UnsupportedOperationKind: call source class virtual ref/out generic",
-      "methods": 25
-    },
-    {
       "label": "UnsupportedOperationKind: call System.DateTime instance",
       "methods": 25
     },
@@ -1663,15 +1655,23 @@
     {
       "label": "UnsupportedOperationKind: Increment of System_Int64",
       "methods": 24
+    },
+    {
+      "label": "UnsupportedOperationKind: Literal of System_Int32",
+      "methods": 24
+    },
+    {
+      "label": "UnsupportedOperationKind: new MassTransit.SendTuple",
+      "methods": 24
     }
   ],
-  "soleBlockersOther": 9813,
+  "soleBlockersOther": 9858,
   "previous": {
     "generated": "2026-12-17",
-    "commit": "8cb657645",
+    "commit": "c709e1283",
     "methods": 855133,
-    "methodsExact": 562153,
+    "methodsExact": 563065,
     "entries": 1980813,
-    "entriesExact": 1392192
+    "entriesExact": 1393146
   }
 }

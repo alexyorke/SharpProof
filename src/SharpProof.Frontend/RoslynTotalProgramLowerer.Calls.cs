@@ -636,9 +636,19 @@ internal sealed partial class RoslynTotalProgramLowerer
             !TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
                 out liveReceiver, out writeBack, out copiesReceiver))
         { return null; }
+        var dispatchedReferences = !exactTarget && references != null &&
+            invocation is IInvocationOperation { IsVirtual: true, Instance.Type.IsReferenceType: true };
         var unexpanded = readOnly == null && writeBack == null && !awaited && _expressions.AllowOpaqueCalls &&
-            _calls != null && (_calls.RunsUnexpanded(method, references != null) ||
+            _calls != null && (_calls.RunsUnexpanded(method, references != null, dispatchedReferences) ||
                 method.MethodKind == MethodKind.PropertyGet && _calls.RunsFieldGetterUnexpanded(method));
+        // Dispatch can select an implementation with a different contract.
+        // Keep the call unchecked, with all effects and no inductive premise.
+        if (unexpanded && dispatchedReferences)
+        {
+            if (!_calls!.HasNoTypeInitialization(method.ContainingType))
+            { return null; }
+            return _expressions.LowerDispatchedReferenceCall((IInvocationOperation)invocation, references!.Value, block, depth);
+        }
         // An unknown call could change the variable a mutating call is on,
         // so only an expanded body may write it back.
         if (_calls == null || opaqueConstructor && references != null ||

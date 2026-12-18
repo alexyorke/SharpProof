@@ -199,6 +199,28 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("I s", "int n = 1; s.Read(ref n, out var m, 0); return n == 1;", "Unknown")]
+    [TestCase("I s", "int n = 1; s.Read(ref n, out var m, 0); return m == 0;", "Unknown")]
+    [TestCase("I s", "int n = 1; return s.Read(ref n, out var m, 0) == 0;", "Unknown")]
+    [TestCase("I s", "int n = 1; N = 0; s.Read(ref n, out var m, 0); return N == 0;", "Unknown")]
+    [TestCase("I s, ref int n, ref int alias", "int old = alias; s.Read(ref n, out var m, 0); return alias == old;", "Unknown")]
+    [TestCase("I s, out int n", "s.Get(out n); return n == 0;", "Unknown")]
+    [TestCase("I s, int n", "int i = 0; s.Read(ref n, out var m, i++); return i == 1;", "Proven")]
+    [TestCase("I s, int n", "s.Read(ref n, out var m, (s = null) == null ? 1 : 0); return false;", "Unknown")]
+    [TestCase("B b, int n", "b.Change(ref n); return n == 1;", "Unknown")]
+    [TestCase("D d, int n", "d.Change(ref n); return n == 2;", "Proven")]
+    public async Task DispatchedWritesForgetOutputsAndAliasesButKeepArgumentEvaluation(string parameters, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject(parameters,
+            "public static int N; public interface I { int Read(ref int n, out int m, int arg); void Get(out int x); } " +
+            "public class B { public virtual void Change(ref int n) { n = 1; } } " +
+            "public sealed class D : B { public override void Change(ref int n) { n = 2; } }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("Imported(1)", "Proven")]
     [TestCase("Imported(0)", "Refuted")]
     [TestCase("Checked(1)", "Proven")]

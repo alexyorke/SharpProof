@@ -88,7 +88,7 @@
       "title": "Parameters and returns the contract binding refuses",
       "status": "open",
       "patterns": [ "^ContractBinding: UnsupportedTarget" ],
-      "note": "In, out and ref parameters of structs, by-reference combinations, async iterators and async returns. Each needs an aliasing argument."
+      "note": "The census separates declarations without bodies from unsupported signatures. The largest remaining groups are async iterators (1,271), pointer parameters (819) and async methods returning structs (765). See docs/analyzer-audit.md."
     },
     {
       "id": "interpolated-strings",
@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "The verifier checks preconditions on source `[DllImport]` calls and treats their effects and results as unknown. This recovered 744 methods in this group. Investigate unresolved dispatch and unsupported generic signatures next. Expanded `params` arrays still require a contract with no preconditions. See docs/analyzer-audit.md."
+      "note": "The verifier treats unresolved interface and virtual calls with supported writable arguments as unknown calls. This recovered 320 methods in this group. Investigate the remaining interface calls and generic signatures next. See docs/analyzer-audit.md."
     },
     {
       "id": "spans",

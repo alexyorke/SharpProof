@@ -28,6 +28,7 @@ public sealed class BlockerCensusTests
         "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = UnsupportedCallable: expression tree",
         "lambda = ContractBinding: UnsupportedTarget: async anonymous function",
+        "lambda = ContractBinding: UnsupportedTarget: by-reference parameters in a combination not admitted",
         "accessor = ContractBinding: UnsupportedTarget: declaration has no body",
         "constructor = UnsupportedCallable: constructor of a type with member initializers",
         "constructor = UnsupportedCallable: constructor of a derived class",
@@ -152,6 +153,9 @@ public sealed class BlockerCensusTests
     [TestCase("public readonly struct S<T> { public int Read() => 1; public int M() => Read(); }", "(lowers exactly)")]
     [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern int H(int x); public static int M(int x) => H(x);", "(lowers exactly)")]
     [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern void H(out int x); public static int M() { H(out var x); return x; }", "(lowers exactly)")]
+    [TestCase("public interface I { int Read(ref int n); } public static int M(I s, ref int n) => s.Read(ref n);", "(lowers exactly)")]
+    [TestCase("public interface I<T> { bool Get(out T x); } public static bool M(I<int> s, out int n) => s.Get(out n);", "(lowers exactly)")]
+    [TestCase("public class B { public virtual void Set(ref int x) { x = 1; } } public static int M(B b, int x) { b.Set(ref x); return x; }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -317,6 +321,8 @@ public sealed class BlockerCensusTests
                 public System.Func<int, int> Captured(int k) => y => y + k;
                 public System.Linq.Expressions.Expression<System.Func<int, int>> Tree() => y => y + 1;
                 public System.Func<System.Threading.Tasks.Task<int>> Later() => async () => 1;
+                public delegate void Change(ref int value);
+                public Change Writer() => (ref int value) => value++;
             }
             public interface IBox { int Size { get; } }
             public sealed class Initial { private int n = 1; public Initial() { n++; } }
@@ -336,12 +342,32 @@ public sealed class BlockerCensusTests
 
     // An abstract declaration has no body. The census names it as such instead of as a callable
     // shape the analyzer lacks, so the label does not suggest a lowering gap.
-    [Test]
-    public void BodylessDeclarationIsNamedAsSuch()
+    [TestCase("public abstract class C { public abstract void M(); }")]
+    [TestCase("public interface I { void M(ref int x, out int y); }")]
+    [TestCase("public interface I { ref int M(); }")]
+    [TestCase("public abstract class C { public abstract int[][] M(out int x); }")]
+    [TestCase("public static class C { public static extern void M(int[][] values); }")]
+    public void BodylessDeclarationIsNamedAsSuch(string source)
     {
-        var (compilation, declaration) = Compile("public abstract class C { public abstract void M(); }");
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, declaration) = Compile(source);
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Does.Contain("ContractBinding: UnsupportedTarget: declaration has no body"), string.Join(" ; ", labels));
+    }
+
+    [TestCase("public static void M(int* value) { }", "parameter of pointer")]
+    [TestCase("public static void M(delegate*<int> callback) { }", "parameter of function pointer")]
+    [TestCase("public static void M(dynamic value) { }", "parameter of dynamic")]
+    [TestCase("public static int* M(ref int x) => null;", "return of pointer")]
+    [TestCase("public static int[][] M(ref int x) => new int[0][];", "return of array")]
+    public void UnsupportedSignatureNamesTheTypeThatBlocksTheBody(string member, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(expected);
+        var (compilation, declaration) = Compile("public static unsafe class C { " + member + " }");
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
     }
 
     // Conversions out of floating point and arithmetic still abstain.

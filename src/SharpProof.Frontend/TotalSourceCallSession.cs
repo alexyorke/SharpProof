@@ -144,14 +144,14 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true });
     }
 
-    // Whether a source callee is run as an unknown call, after its
-    // preconditions are checked, instead of by its body. Only explicit ref
+    // Whether a source callee runs as an unknown call. Resolved targets
+    // check their preconditions. Unresolved dispatch stays unchecked. Only explicit ref
     // and out arguments can be forgotten among the caller's locals. A local
     // function can reach other locals, as can a ref struct, so those calls
     // still require expansion. Only claim lowering does this:
     // the callee may never return, and the advisory analyzer reports
     // violations after it without replaying them.
-    internal bool RunsUnexpanded(IMethodSymbol method, bool writesReferences)
+    internal bool RunsUnexpanded(IMethodSymbol method, bool writesReferences, bool dispatchedReferences)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync || method.ContainingType.IsRefLikeType || method.ReturnType.IsRefLikeType ||
@@ -159,7 +159,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
                 MethodKind.UserDefinedOperator))
         { return false; }
-        if (writesReferences && (method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class ||
+        if (writesReferences && (method.MethodKind != MethodKind.Ordinary ||
+            method.ContainingType.TypeKind != TypeKind.Class && !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface) ||
             method.DeclaringSyntaxReferences.IsEmpty || method.Parameters.Any(static p => p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
         var feature = writesReferences ? CalleeExtension.ExpandedReferenceCallee : CalleeExtension.ExpandedCallee;
