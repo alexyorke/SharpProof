@@ -364,6 +364,18 @@ Compared with `084736880`, 83 more methods became exact. These included 26 in pr
 
 The ranked `source-calls` row fell from 2,285 to 2,200 methods. Of the earlier set, 69 became exact and 16 delegate calls fell below the ranking cutoff. Across all labels, 73 methods blocked only by source calls became exact. This leaves 2,467 methods and 634 other entries with only source-call blockers, including 688 methods and 549 other entries matched to the existing initialization rule. Another 10,612 methods and 172 other entries have additional blockers.
 
+#### Converting source call results and passing mixed references
+
+The [verifier](../SEMANTICS.md) keeps the identity of an array widened to a base class or interface. It can also evaluate an implicit conversion from a struct to a class, including an operator taking a call result by `in`. A resolved call can take both writable and readonly arguments when the verifier can check the storage and the callee has no preconditions. It forgets the exposed variables and possible aliases.
+
+Expanding more callees exhausted the lowering budget for ABP's `SolutionModuleAdder.AddAsync` on six target frameworks. Retrying without array widening inside callees on the writable argument path recovered all six. The work budget and the ten-second audit timeout are unchanged.
+
+Compared with `d72316c4c`, 2,163 methods and 769 other entries became exact. Every previously exact entry stayed exact. The comparison found no added or removed entries. The 100 repositories now have 576,879 exact methods out of 855,133 and 1,409,283 exact entries out of 1,980,813.
+
+The ranked `source-calls` row fell from 2,200 to 2,063 methods. Of the earlier set, 138 became exact and 26 now report a different blocker. Another 27 entered the ranking. Across all labels, 172 methods and 21 other entries blocked only by source calls became exact. This leaves 2,279 methods and 613 other entries blocked only by source calls. Another 10,399 methods and 167 other entries have additional blockers.
+
+Among entries blocked only by source calls, the unchanged type initialization checks matched 757 methods and 549 other entries. These include 304 methods in Spectre.Console and 66 in MessagePack. Another 29 methods hit an initialization check on a conversion operator, 28 in MassTransit and one in language-ext. A failed check can coexist with other reasons to refuse the call.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
