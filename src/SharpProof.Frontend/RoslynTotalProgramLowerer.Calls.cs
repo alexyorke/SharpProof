@@ -656,7 +656,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         // A handler may see an output after a callee throws. Only the
         // contract-only retry for a resolved method forgets these outputs
         // before control can reach a handler.
-        if (protectedOutputs && (!unexpanded || dispatchedReferences))
+        if (protectedOutputs && (!unexpanded || dispatchedReferences ||
+            method.IsExtern && method.Parameters.Any(static p => p.RefKind == RefKind.Ref)))
         { return null; }
         // Dispatch can select an implementation with a different contract.
         // Keep the call unchecked, with all effects and no inductive premise.
@@ -1127,7 +1128,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     // Each ref or out argument names a caller variable passed once, or
     // an out discard. A writeback on normal return only works when no
     // handler can observe a partial write. A separate source-call retry
-    // forgets out variables before either exit. Return null if any
+    // forgets ref and out variables before either exit. Return null if any
     // argument is inadmissible or there are no reference arguments.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments)
     {
@@ -1153,7 +1154,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (argument.Parameter is not { RefKind: RefKind.Ref or RefKind.Out } parameter)
             { continue; }
-            if ((!allowProtectedOutputs || parameter.RefKind != RefKind.Out) && !OutsideProtectedRegions())
+            if (!allowProtectedOutputs && !OutsideProtectedRegions())
             { return null; }
             var value = argument.Value is IDeclarationExpressionOperation { Expression: var declared } ? declared : argument.Value;
             if (value is IDiscardOperation && parameter.RefKind == RefKind.Out)

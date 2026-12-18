@@ -363,13 +363,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { H(ref x, out x); return x; }")]
     [TestCase("int Target(int x) { H(ref x, out s_field); return x; } static int s_field;")]
     [TestCase("int Target(int x) { var a = new int[1]; H(ref a[0], out x); return x; }")]
-    [TestCase("int Target(int x) { try { H(ref x, out _); } catch { return x; } return 0; }")]
     [TestCase("int Target(int x) { ref int y = ref x; H(ref y, out _); return x; }")]
     [TestCase("int Target(int x) { return System.Threading.Interlocked.Increment(ref x); }")]
     [TestCase("int Target(int x) { G(ref x, default); return x; } static void G(ref int n, System.Span<int> s) { n++; var v = new { N = n }; }")]
     [TestCase("int Target(int x) { G(ref x, out x); return x; } static void G<T>(ref T a, out T b) { b = a; }")]
     [TestCase("int Target(int x) { G(out f); return x; } static int f; static void G<T>(out T n) { n = default; }")]
-    [TestCase("int Target(int x) { try { G(ref x); } catch { return x; } return 0; } static void G<T>(ref T n) { n = default; }")]
     [TestCase("int Target(System.Span<int> s) { G(ref s); return 1; } static void G(ref System.Span<int> s) { s = default; }")]
     public void UnknownReferenceCallsStillRequireIsolatedStorage(string member)
     {
@@ -567,6 +565,8 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("int Target(int x) { try { H(ref x, out _); } catch { return x; } return 0; }")]
+    [TestCase("int Target(int x) { try { G(ref x); } catch { return x; } return 0; } static void G<T>(ref T n) { n = default; }")]
     [TestCase("int Target(int x) { try { Fill(out x); } catch { return x; } return 1; }")]
     [TestCase("int Target(int x) { try { Fill(out var n); return n; } finally { x++; } }")]
     [TestCase("int Target() { try { Fill(out _); } catch { } return 1; }")]
@@ -574,7 +574,9 @@ public sealed class TypedSourceCallLoweringTests
     public void ProtectedOutputsAreOnlyAdmittedOnTheVerifierRetry(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(member + " static void Fill(out int n) { n = 1; throw new System.Exception(); }");
+        using var subject = TypedProgramSubject.Create(member +
+            " static void Fill(out int n) { n = 1; throw new System.Exception(); }" +
+            " static void H(ref int n, out int v) { n++; v = 2; var a = new { N = n }; }");
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
@@ -796,7 +798,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(scoped ref State<int> s) => Read(ref s);", false)]
     [TestCase("int Target(ref State<int> s) { var copy = s; return Read(ref copy); }", false)]
     [TestCase("int Target(State<int> s) => Read(ref s);", false)]
-    [TestCase("int Target(ref State<int> s) { try { return Read(ref s); } catch { return 0; } }", false)]
+    [TestCase("int Target(ref State<int> s) { try { return Read(ref s); } catch { return 0; } }", true)]
     public void ForwardingAConstructedRefStructRequiresCallerStorage(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);

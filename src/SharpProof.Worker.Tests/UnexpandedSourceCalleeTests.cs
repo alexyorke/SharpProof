@@ -294,6 +294,12 @@ public sealed class UnexpandedSourceCalleeTests
         { Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable)); }
     }
 
+    [TestCase("", "int n = 0; try { Change(ref n); } catch { return n == 0; } return true;", "Unknown")]
+    [TestCase("", "int n = 0; try { Change(ref n); } catch when (n != 0) { return false; } return true;", "Unknown")]
+    [TestCase("", "int n = 0; int seen = 0; try { try { Change(ref n); } finally { seen = n; } } catch { return seen == 0; } return true;", "Unknown")]
+    [TestCase("ref int n, ref int alias", "int old = alias; try { Change(ref n); } catch { return alias == old; } return true;", "Unknown")]
+    [TestCase("", "int n = 0; int keep = 4; try { Change(ref n); } catch { } return keep == 4;", "Proven")]
+    [TestCase("", "int n = 0; int i = 0; try { Change(ref n, i++); } catch { } return i == 1;", "Proven")]
     [TestCase("", "int n = 0; try { Fill(out n); } catch { return n == 0; } return true;", "Unknown")]
     [TestCase("", "int n = 0; try { Fill(out n); } catch { } return n == 0;", "Unknown")]
     [TestCase("", "int n = 0; int seen = 0; try { try { Fill(out n); } finally { seen = n; } } catch { return seen == 0; } return true;", "Unknown")]
@@ -307,6 +313,7 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
         var claim = await VerifyAsync(Subject(parameters,
+            "static void Change(ref int n, int arg = 0) { n = 1; throw new System.Exception(); } " +
             "static void Fill(out int n, int arg = 0) { n = 1; throw new System.Exception(); }", body));
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
