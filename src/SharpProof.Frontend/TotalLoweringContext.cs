@@ -364,8 +364,8 @@ internal sealed partial class TotalLoweringContext
     // forgets the outputs without copying a value from a callee body.
     internal bool ForgetsReferenceOutputs { get; set; }
 
-    // Only an opaque call with no entry clauses may keep by-value arguments
-    // in the caller's types instead of transferring them to the declaration.
+    // Only an opaque call without entry clauses can keep arguments in
+    // the caller's types. A forwarded ref struct stays in caller storage.
     internal bool UsesCallSiteArguments { get; set; }
 
     // Parameters of an inlined frame whose entry and current cell are the

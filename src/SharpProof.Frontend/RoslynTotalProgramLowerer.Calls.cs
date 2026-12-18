@@ -803,8 +803,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (local is { } storage && (method.Parameters[ordinal].RefKind == RefKind.Ref || shared.Contains(ordinal)))
             {
-                argumentBuffer[ordinal] = Bridge(_context.Factory.Variable(storage),
-                    _context.Factory.GetVariableInfo(callee.Parameters[ordinal].Entry).Type);
+                var input = _context.Factory.Variable(storage);
+                argumentBuffer[ordinal] = callee.UsesCallSiteArguments && method.Parameters[ordinal].Type.IsRefLikeType
+                    ? input : Bridge(input, _context.Factory.GetVariableInfo(callee.Parameters[ordinal].Entry).Type);
             }
         }
         foreach (var (ordinal, local) in readOnly ?? [])

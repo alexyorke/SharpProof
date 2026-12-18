@@ -603,9 +603,20 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
             method.DeclaringSyntaxReferences.Length != 1 || argumentCount + (assigned ? 1 : 0) != method.Parameters.Length)
         { return false; }
-        // A by-value argument to an opaque method can retain its constructed
-        // type if no precondition needs a declaration variable. By-reference
-        // arguments still have to match the callee's storage.
+        // RunsUnexpanded has checked that a ref-like argument is an
+        // unscoped input of the root. Its cell stays in the caller when
+        // the declaration has no way to represent its constructed type.
+        bool ForwardsRefStruct(IParameterSymbol parameter)
+        {
+            return opaqueMethod && referenceArguments && parameter.RefKind == RefKind.Ref &&
+                parameter.Type is INamedTypeSymbol { IsRefLikeType: true } actual &&
+                method.OriginalDefinition.Parameters[parameter.Ordinal].Type is INamedTypeSymbol { IsRefLikeType: true } declared &&
+                SymbolEqualityComparer.Default.Equals(actual.OriginalDefinition, declared.OriginalDefinition) &&
+                !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(item => item.Ordinal == parameter.Ordinal);
+        }
+
+        // A by-value argument or forwarded ref struct can retain its
+        // constructed type if no precondition needs a declaration variable.
         var useCallSiteArguments = false;
         foreach (var parameter in method.Parameters)
         {
@@ -616,7 +627,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 (declared is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } ||
                  declared is ITypeParameterSymbol && KnownSourceValue(parameter.Type) != null))
             { continue; }
-            if (!opaqueMethod || parameter.RefKind != RefKind.None)
+            if (!opaqueMethod || parameter.RefKind != RefKind.None && !ForwardsRefStruct(parameter))
             { return false; }
             useCallSiteArguments = true;
         }
@@ -856,7 +867,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         {
             var binding = frame.Parameters.Single(item => item.Parameter.Ordinal == ordinal);
             var same = caller.Factory.GetVariableInfo(storage).Type == frame.Factory.GetVariableInfo(binding.Entry).Type;
-            represented &= same;
+            represented &= same || useCallSiteArguments && ForwardsRefStruct(method.Parameters[ordinal]);
             if (same)
             { frame.ShareReference(binding.Parameter, storage); }
         }

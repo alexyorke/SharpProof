@@ -742,6 +742,26 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
+    [TestCase("int Target(ref State<int> s) => Read(ref s);", true)]
+    [TestCase("int Target(scoped ref State<int> s) => Read(ref s);", false)]
+    [TestCase("int Target(ref State<int> s) { var copy = s; return Read(ref copy); }", false)]
+    [TestCase("int Target(State<int> s) => Read(ref s);", false)]
+    [TestCase("int Target(ref State<int> s) { try { return Read(ref s); } catch { return 0; } }", false)]
+    public void ForwardingAConstructedRefStructRequiresCallerStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member + " static int Read<T>(ref State<T> state) => state.N;",
+            "public ref struct State<T> { public int N; }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
     [TestCase("int Target(I s, ref State state) => s.Read(ref state);")]
     [TestCase("int Target(ref State state) => Read(ref state);")]
     [TestCase("int Target(System.Span<byte> s) { Write(s, out var n); return n; }")]
