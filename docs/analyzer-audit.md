@@ -276,6 +276,14 @@ Compared with `2122e3c94`, the full audit gained 379 methods and one accessor. N
 
 Of the 4,622 ranked `source-calls` methods, 220 became exact and four fell below the ranking cutoff, leaving 4,398. Counting all labels, 234 of the original 4,838 methods became exact. Source calls alone still block 4,604 methods and 1,037 other entries. A further 10,966 methods and 138 other entries have a source-call blocker alongside another reason.
 
+#### Local functions sharing a class receiver
+
+A local function called directly by the class method that declares it can read that method's `this`. The [verifier](../SEMANTICS.md) now binds the local function's receiver to the same object, so both frames observe writes to its fields. The local function can read its owner's variables, but a write to one of those variables still prevents the retry. Constructors, struct receivers and nested delegates stay outside it.
+
+Compared with `6d5be87e6`, the full audit gained 295 methods, including 132 in MassTransit and 45 in Orleans across target frameworks. No other entry kind changed. No entry lost exactness, appeared or disappeared. The totals are 569,545 of 855,133 methods and 1,399,843 of 1,980,813 entries.
+
+Of 4,398 ranked `source-calls` methods, 231 became exact, 20 fell below the ranking cutoff and three also reported a method group, leaving 4,144. Counting all labels, source calls alone still block 4,370 methods and 1,037 other entries. A further 10,969 methods and 138 other entries have a source-call blocker alongside another reason.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

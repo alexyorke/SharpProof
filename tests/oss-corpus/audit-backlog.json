@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Outputs visible to handlers recovered 220 ranked methods. Including labels below the cutoff, 4,604 methods remain blocked solely by source calls. Investigate local functions with class receivers and calls returning generic tasks next. See docs/analyzer-audit.md."
+      "note": "Local functions sharing a class receiver recovered 231 ranked methods. Counting labels below the cutoff, 4,370 methods remain blocked solely by source calls. Investigate generic task results and forwarded generic ref structs next. See docs/analyzer-audit.md."
     },
     {
       "id": "spans",
