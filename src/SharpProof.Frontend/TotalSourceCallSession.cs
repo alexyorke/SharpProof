@@ -536,7 +536,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // The retry binds only entry clauses. It never uses the result of
         // the declaration's body, so no value has to cross from e.g. T[]
         // to int[]. The call produces a fresh value of the constructed type.
-        var unknownResult = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
+        var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
         if (!contractOnly && IsActive(method) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor or
                 MethodKind.LocalFunction) && !(method.MethodKind == MethodKind.UserDefinedOperator && !operands.IsDefault) ||
@@ -562,16 +562,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                     implementation.Parameters.Length == method.Parameters.Length &&
                     implementation.Parameters.All(p => p.RefKind == method.Parameters[p.Ordinal].RefKind &&
                         SymbolEqualityComparer.Default.Equals(p.Type, method.Parameters[p.Ordinal].Type))) ||
-            method.Parameters.Where((parameter, ordinal) =>
-            {
-                parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-                var declared = method.OriginalDefinition.Parameters[ordinal].Type;
-                return !CSharpOperationSemantics.SharesValueDomain(parameter.Type, declared) &&
-                    (assigned && ordinal == method.Parameters.Length - 1 ||
-                     declared is not IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
-                     (declared is not ITypeParameterSymbol || KnownSourceValue(parameter.Type) == null));
-            }).Any() ||
-            !CSharpOperationSemantics.SharesValueDomain(method.ReturnType, method.OriginalDefinition.ReturnType) && !valueReturnSpecialization && !unknownResult ||
+            !CSharpOperationSemantics.SharesValueDomain(method.ReturnType, method.OriginalDefinition.ReturnType) && !valueReturnSpecialization && !opaqueMethod ||
             // A ref or out parameter is admitted only when the caller has checked
             // that each such argument is a local it can write back, and an
             // in parameter only when each in argument is a place nothing
@@ -585,6 +576,23 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
             method.DeclaringSyntaxReferences.Length != 1 || argumentCount + (assigned ? 1 : 0) != method.Parameters.Length)
         { return false; }
+        // A by-value argument to an opaque method can retain its constructed
+        // type if no precondition needs a declaration variable. By-reference
+        // arguments still have to match the callee's storage.
+        var useCallSiteArguments = false;
+        foreach (var parameter in method.Parameters)
+        {
+            var declared = method.OriginalDefinition.Parameters[parameter.Ordinal].Type;
+            if (CSharpOperationSemantics.SharesValueDomain(parameter.Type, declared))
+            { continue; }
+            if (!(assigned && parameter.Ordinal == method.Parameters.Length - 1) &&
+                (declared is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } ||
+                 declared is ITypeParameterSymbol && KnownSourceValue(parameter.Type) != null))
+            { continue; }
+            if (!opaqueMethod || parameter.RefKind != RefKind.None)
+            { return false; }
+            useCallSiteArguments = true;
+        }
         var ordinals = ImmutableHashSet.CreateBuilder<int>();
         foreach (var argument in arguments)
         {
@@ -601,8 +609,11 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
                 (parameter.Type is not IArrayTypeSymbol { IsSZArray: true } constructed ||
                  caller.ConcreteArray(argument.Value) is not { } array || caller.Type(constructed.ElementType) != caller.Type(array.ElementType)))
-            { return false; }
-
+            {
+                if (!opaqueMethod || parameter.RefKind != RefKind.None)
+                { return false; }
+                useCallSiteArguments = true;
+            }
         }
         // Roslyn binds named and optional arguments to the defining
         // declaration. Once checked by ordinal, use the implementation
@@ -815,8 +826,10 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // An iterator checks its preconditions only once enumerated, so a
         // call cannot be checked against them. A static constructor may run
         // between the check and the callee, so neither can a call that runs one.
-        if ((iterator || initializes) && !frame.SourceCallPreconditions.IsEmpty)
+        // A call-site value may have no representation in a Requires clause.
+        if ((iterator || initializes || useCallSiteArguments) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
+        frame.UsesCallSiteArguments = useCallSiteArguments;
         if (contractOnly)
         { return true; }
         cancellationToken.ThrowIfCancellationRequested();

@@ -772,8 +772,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             block = value.Continuation;
             if (!value.Classification.IsExact)
             { return new(marker, block, value.Classification); }
-            argumentBuffer[parameter.Ordinal] = Bridge(value.Value,
-                _context.Factory.GetVariableInfo(callee.Parameters[parameter.Ordinal].Entry).Type);
+            argumentBuffer[parameter.Ordinal] = callee.UsesCallSiteArguments
+                ? value.Value : Bridge(value.Value, _context.Factory.GetVariableInfo(callee.Parameters[parameter.Ordinal].Entry).Type);
             if (constructedReceiver != null)
             {
                 var pinned = _context.Temporary(argumentBuffer[parameter.Ordinal].Type);
@@ -857,7 +857,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             return references != null || writeBack != null || awaited && !_expressions.AllowOpaqueCalls
                 ? new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape))
-                : Opaque(inductiveRoot: callee.SourceCallPreconditions.IsEmpty && _calls.IsRecursiveRootCall(method));
+                : Opaque(inductiveRoot: !callee.UsesCallSiteArguments && callee.SourceCallPreconditions.IsEmpty && _calls.IsRecursiveRootCall(method));
         }
         // A detached callee that may suspend lets its caller go on while the
         // rest of its body runs, or never ends: the caller does not wait for

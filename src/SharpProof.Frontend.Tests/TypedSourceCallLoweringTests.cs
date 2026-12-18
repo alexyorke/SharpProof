@@ -567,6 +567,31 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("int Target(string[] a) => Read(a); static int Read<T>(T[] a) => a.Length;")]
+    [TestCase("int Target((string, int) pair) => Read(pair); static int Read<T>((T, int) p) => p.Item2;")]
+    [TestCase("bool Target(System.Threading.Tasks.ValueTask<int> t) => Ready(t); static bool Ready<T>(System.Threading.Tasks.ValueTask<T> t) => t.IsCompleted;")]
+    [TestCase("int Target(System.ArraySegment<byte> s) { Copy(s, out var n); return n; } static void Copy<T>(System.ArraySegment<T> s, out int n) { n = s.Count; }")]
+    public void ContractFreeCallsCanKeepConstructedArgumentTypes(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
+    [TestCase("int Target(ref System.ArraySegment<byte> s) => Read(ref s); static int Read<T>(ref System.ArraySegment<T> s) => s.Count;")]
+    [TestCase("int Target(ref string[] a) => Read(ref a); static int Read<T>(ref T[] a) => a.Length;")]
+    public void ConstructedArgumentRetryDoesNotBridgeWritableStorage(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     [Test]
     public void ImplementedPartialMethodUsesTheVerifierRetry()
     {

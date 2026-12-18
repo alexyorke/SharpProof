@@ -353,6 +353,10 @@ internal sealed partial class TotalLoweringContext
     // forgets the outputs without copying a value from a callee body.
     internal bool ForgetsReferenceOutputs { get; set; }
 
+    // Only an opaque call with no entry clauses may keep by-value arguments
+    // in the caller's types instead of transferring them to the declaration.
+    internal bool UsesCallSiteArguments { get; set; }
+
     // Parameters of an inlined frame whose entry and current cell are the
     // caller's own by-reference parameter: the caller passed its storage on,
     // not a copy. A store to it is a store to that parameter, which the
