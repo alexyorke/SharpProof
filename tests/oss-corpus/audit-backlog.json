@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Receiver fields and expanded arrays recovered 215 ranked methods and eight ranked lambdas. Source calls alone still block 3,040 methods. Preserve the initializer rule and investigate accessor field arguments and calls on opaque struct fields. See docs/analyzer-audit.md."
+      "note": "Accessors can pass their own mutable fields by reference. Opaque nullable structs support null tests, and generic fields of unmodeled struct receivers support interface calls. Investigate immediate copies of reference results and omitted null defaults. Keep the existing type initialization rule."
     },
     {
       "id": "spans",
