@@ -56,6 +56,24 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
+    [TestCase("int n = 1; void Set() { n++; } Set(); return n == 1;", "Unknown")]
+    [TestCase("int old = x; void Set() { x++; } Set(); return x == old;", "Unknown")]
+    [TestCase("int n = 1; void Set() { n++; throw new System.Exception(); } try { Set(); } catch { return n == 1; } return true;", "Unknown")]
+    [TestCase("int i = 0; void Set(int a) { x = a; } Set(i++); return i == 1;", "Proven")]
+    [TestCase("int n = 1; void Set() { System.Action write = () => n++; write(); } Set(); return n == 1;", "Unknown")]
+    [TestCase("int n = 1; void Set() { n++; } int keep = 2; Set(); return keep == 2;", "Proven")]
+    [TestCase("int old = N; void Set() { x++; N++; } Set(); return N == old;", "Unknown")]
+    [TestCase("int old = x; int Read(int i) { x++; return i == 0 ? x : Read(i - 1); } Read(1); return old == x;", "Unknown")]
+    [TestCase("void Set(int i) { Contract.Requires(i > 0); x++; } Set(0); return true;", "Unknown")]
+    [TestCase("int n = 0; void Set() { n++; throw new System.Exception(); } try { Set(); } catch when (n != 0) { return false; } return true;", "Unknown")]
+    public async Task UnknownLocalCallsInvalidateCapturedCellsOnEitherExit(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("int x", "static int N;", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("int n = 0; H(n = 1, n += 2, n *= 3); return n == 9;", "Proven")]
     [TestCase("int n = 0; H(n++, n++, n++); return n == 3;", "Proven")]
     [TestCase("return H(0, 1) == 1;", "Unknown")]

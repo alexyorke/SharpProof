@@ -190,6 +190,19 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
                     p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
+        if (method.MethodKind == MethodKind.LocalFunction)
+        {
+            if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync || method.ReturnType.IsRefLikeType ||
+                Root is not { MethodKind: MethodKind.Ordinary, ContainingType.TypeKind: TypeKind.Class, IsAsync: false } ||
+                !SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, Root) ||
+                method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
+                    p.Type is ITypeParameterSymbol { AllowsRefLikeType: true }))
+            { return false; }
+            if ((RefusedExtensions & CalleeExtension.ExpandedLocalFunction) != CalleeExtension.None)
+            { return true; }
+            BoundExtensions |= CalleeExtension.ExpandedLocalFunction;
+            return false;
+        }
         // A ref-like result can carry a reference back into the caller.
         // Only accept it here when the call has no way to receive a local
         // address through the receiver or arguments.
@@ -782,7 +795,19 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         ControlFlowGraph? localGraph = null;
         var readsOwner = false;
         var capturesReceiver = false;
-        if (declaration is LocalFunctionStatementSyntax localFunction)
+        var opaqueLocal = method.MethodKind == MethodKind.LocalFunction && contractOnly && unexpanded;
+        if (opaqueLocal)
+        {
+            // Include every sibling and every nested function, even one
+            // in unreachable code. The owner invalidates all such scalar
+            // cells on writes. A captured reference might retain stale
+            // collection or alias facts, so refuse it.
+            if (!SymbolEqualityComparer.Default.Equals(caller.Target, Root) ||
+                caller.OwnerCapturedStorage(() => Spend(), this) is not { IsDefault: false } captures ||
+                !captures.All(caller.HasCapturedScalarStorage))
+            { return false; }
+        }
+        else if (declaration is LocalFunctionStatementSyntax localFunction)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
@@ -990,7 +1015,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // call cannot be checked against them. A static constructor may run
         // between the check and the callee, so neither can a call that runs one.
         // A call-site value may have no representation in a Requires clause.
-        if ((iterator || conversion || opaqueAsync || initializes || useCallSiteArguments ||
+        if ((iterator || conversion || opaqueAsync || opaqueLocal || initializes || useCallSiteArguments ||
             unexpanded && Root?.MethodKind == MethodKind.AnonymousFunction) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
         if (contractOnly)
