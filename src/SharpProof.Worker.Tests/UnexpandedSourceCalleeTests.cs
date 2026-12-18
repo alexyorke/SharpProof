@@ -317,6 +317,63 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("Read(out int x, int i)", "x = 1;", "Read", 0)]
+    [TestCase("Read<T>(out T x, int i)", "x = default;", "Read<int>", 1)]
+    public void ExtensionBlockPreconditionsRequireARepresentableCall(string signature, string body, string call, int uncheckedCount)
+    {
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(call);
+        var source = $$"""
+            using SharpProof.Attributes;
+            public class Node { }
+            public static class E {
+                extension(Node node) {
+                    public void {{signature}} { Contract.Requires(i > 0); {{body}} }
+                }
+            }
+            public static class Subject {
+                public static void Caller(Node n) { n.{{call}}(out _, 0); }
+            }
+            """;
+        var compilation = TestCompilation.Create("ExtensionContract", [("Subject.cs", source)],
+            Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
+        TestCompilation.AssertNoErrors(compilation);
+        var discovery = new ClaimManifestBuilder(compilation).Build();
+        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
+            WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
+        Assert.That(project.Artifact.Manifest.UncheckedCallSites, Is.EqualTo(uncheckedCount));
+        Assert.That(project.Artifact.Manifest.Claims.Count(static claim => claim.Kind == WorkerClaimKind.CallPrecondition),
+            Is.EqualTo(1 - uncheckedCount));
+    }
+
+    [TestCase("int i = 0; n.Read(out var x, i++); return i == 1;", "Proven")]
+    [TestCase("if (n != null) return true; n.Read(out var x, 0); return false;", "Refuted")]
+    [TestCase("n.Read(out var x, 0); return x == 1;", "Proven")]
+    [TestCase("if (n != null) return true; n.Fetch<int>(out var x); return false;", "Unknown")]
+    [TestCase("n.Fetch<int>(out var x); return x == 0;", "Unknown")]
+    [TestCase("int i = 0; nodes[i++].Fetch<int>(out var x); return i == 1;", "Proven")]
+    [TestCase("int i = 0; nodes[i++].Read(out var x, i++); return i == 2;", "Proven")]
+    [TestCase("int i = 0; if (nodes != null) return true; try { nodes[i++].Read(out var x, i++); } catch { return i == 1; } return false;", "Proven")]
+    [TestCase("int x = 0; try { n.Read(out x, 0); } catch { return x == 0; } return true;", "Unknown")]
+    public async Task ExtensionReceiversMayBeNullAndRunBeforeTheArguments(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var source = "using SharpProof.Attributes; public class Node { } public static class E { " +
+            "extension(Node node) { public void Read(out int x, int i) { x = 1; } public void Fetch<T>(out T x) { x = default; } } } " +
+            "public static class Subject { public static bool Target(Node n, Node[] nodes) { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }";
+        var compilation = TestCompilation.Create("ExtensionBlock", [("Subject.cs", source)],
+            Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
+        TestCompilation.AssertNoErrors(compilation);
+        var discovery = new ClaimManifestBuilder(compilation).Build();
+        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
+            WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
+        var claim = await VerifyAsync(project);
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("I s, ref State state, ref int x", "int old = x; s.Read(ref state); return x == old;", "Unknown")]
     [TestCase("I s, ref State state", "return s.Read(ref state) == 0;", "Unknown")]
     [TestCase("I s, ref State state", "int keep = 1; s.Read(ref state); return keep == 1;", "Proven")]

@@ -410,6 +410,16 @@ The ranked `source-calls` row fell from 1,772 to 1,696 methods. Of the earlier s
 
 The unchanged type initialization checks still matched 757 methods and 549 other entries among those blocked only by source calls. Another 29 methods hit the check on a conversion operator. A failed check can coexist with other reasons to refuse the call.
 
+#### Instance methods in C# extension blocks
+
+The [verifier](../SEMANTICS.md) evaluates the receiver once before the other arguments. A null receiver can reach the method, although evaluating the receiver can throw. If expansion fails, the verifier can retry a method with a by-value receiver and no bound preconditions. It checks the enclosing static class for initialization effects, assumes no result and forgets exposed outputs. Existing method and property expansions still take precedence.
+
+Compared with `ed600e2ee`, 41 methods and two conversion operators became exact. All previously exact entries stayed exact and no entries were added or removed. The 100 repositories now have 577,404 exact methods out of 855,133 and 1,409,519 exact entries out of 1,980,813. The gains include 21 methods and both conversions in language-ext, 12 methods in Elsa, six in RestSharp and one each in Refit and DSharpPlus.
+
+The ranked `source-calls` row fell from 1,696 to 1,626 methods. Of the 70 that left the row, 34 became exact, 22 now report parameter references, eight report method references and six fell below the ranking cutoff. Seven more methods with multiple blockers became exact. Across all labels, 1,880 methods and 626 other entries still have only source-call blockers. Another 10,347 methods and 166 other entries have additional blockers.
+
+Earlier traces matched failed type initialization checks on 757 of the remaining methods and 549 other entries blocked only by source calls. Another 29 methods hit the check on a conversion operator. These checks can coexist with other reasons to refuse the call. The initialization policy is unchanged.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

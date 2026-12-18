@@ -897,7 +897,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             _builder.Assign(block, site, entered.Entry, Bridge(_context.Factory.Variable(variable),
                 _context.Factory.GetVariableInfo(entered.Entry).Type));
         }
-        if (receiver != null && method.ContainingType.IsReferenceType)
+        if (receiver != null && method.ContainingType.IsReferenceType && !method.ContainingType.IsExtension)
         { block = _expressions.CheckReceiver(invocation, receiver, block); }
         if (prelude != null)
         { block = prelude(block); }

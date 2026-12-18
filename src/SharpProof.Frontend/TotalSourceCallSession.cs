@@ -226,7 +226,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 : writesReferences && method.Parameters.Any(static p => p.RefKind == RefKind.In))
         { return false; }
         if ((writesReferences || readsReferences) && (!invokesDelegate && (method.MethodKind != MethodKind.Ordinary ||
-            method.ContainingType.TypeKind != TypeKind.Class && !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface)) ||
+            method.ContainingType.TypeKind != TypeKind.Class && (instance == null || !method.ContainingType.IsExtension) &&
+                !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface)) ||
             method.DeclaringSyntaxReferences.IsEmpty || method.Parameters.Any(static p => p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
         var feature = method.IsAsync && method.ReturnType.TypeKind == TypeKind.Struct ? CalleeExtension.ExpandedValueTaskCallee :
@@ -654,6 +655,20 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // the declaration's body, so no value has to cross from e.g. T[]
         // to int[]. The call produces a fresh value of the constructed type.
         var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
+        // A C# extension block passes its receiver as the first argument
+        // of a static method. Its containing class owns the initializer.
+        // Do not infer a non-null receiver or bind a clause to a synthetic this.
+        var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
+        if (extension && (!UnknownInitializerCalls || method.IsAsync || method.IsExtern ||
+            method.ReturnType.IsRefLikeType || method.ReturnsByRef || method.ReturnsByRefReadonly ||
+            method.ContainingType is not
+            {
+                ContainingType: { TypeKind: TypeKind.Class, IsStatic: true } extensionClass,
+                ExtensionParameter: { RefKind: RefKind.None, Type.IsRefLikeType: false }
+            } || instance?.Type is not { IsRefLikeType: false } receiverType ||
+            !CSharpOperationSemantics.IsValueDomain(receiverType) || receiverType is ITypeParameterSymbol { AllowsRefLikeType: true } ||
+            !HasNoTypeInitialization(extensionClass)))
+        { return false; }
         var referenceCopy = opaqueMethod && copyResult && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
             method.IsStatic && !method.IsExtern &&
             method.ContainingType.TypeKind == TypeKind.Class && !method.ReturnType.IsRefLikeType;
@@ -665,7 +680,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 ? instance != null || !CSharpOperationSemantics.IsDirectObjectConstructor(method, constructorInitializers, cancellationToken) &&
                     !(contractOnly && method.ContainingType.TypeKind == TypeKind.Class)
                 : method.MethodKind == MethodKind.LocalFunction ? instance != null : method.IsStatic != (instance == null)) ||
-            instance != null && (instance.Type?.IsReferenceType != true || !method.ContainingType.IsReferenceType) &&
+            instance != null && !extension && (instance.Type?.IsReferenceType != true || !method.ContainingType.IsReferenceType) &&
                 !(SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType) &&
                     (CSharpOperationSemantics.IsModeledStruct(method.ContainingType) ||
                      contractOnly && unexpanded && CanOmitStructReceiver(method))) ||
@@ -718,7 +733,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // constructed types when no precondition needs a declaration variable.
         // A mixed call might alias a readonly input through a writable
         // argument. Use only the caller's values and require no clauses.
-        var useCallSiteArguments = referenceCopy || opaqueMethod && readOnlyArguments && referenceArguments;
+        var useCallSiteArguments = extension || referenceCopy || opaqueMethod && readOnlyArguments && referenceArguments;
         foreach (var parameter in method.Parameters)
         {
             var declared = method.OriginalDefinition.Parameters[parameter.Ordinal].Type;
@@ -1006,7 +1021,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             if (same)
             { frame.ShareReference(binding.Parameter, storage); }
         }
-        if (instance != null || capturesReceiver || constructorInitializers && method.MethodKind == MethodKind.Constructor)
+        if (instance != null && !extension || capturesReceiver || constructorInitializers && method.MethodKind == MethodKind.Constructor)
         { frame.ModelReceiver(); }
         frame.UsesCallSiteArguments = useCallSiteArguments;
         if (!represented || prepareCallee == null || !prepareCallee(frame))

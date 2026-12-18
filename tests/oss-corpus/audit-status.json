@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-18",
-  "commit": "312e9fe3a",
+  "commit": "cefb6aaa1",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 577363,
+  "methodsExact": 577404,
   "entries": 1980813,
-  "entriesExact": 1409476,
+  "entriesExact": 1409519,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 577363
+      "exact": 577404
     },
     {
       "kind": "accessor",
@@ -30,7 +30,7 @@
     {
       "kind": "conversion",
       "entries": 2175,
-      "exact": 1240
+      "exact": 1242
     },
     {
       "kind": "destructor",
@@ -78,7 +78,7 @@
     },
     {
       "label": "UnsupportedOperationKind: MethodReference",
-      "methods": 7194
+      "methods": 7202
     },
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer]",
@@ -142,7 +142,7 @@
     },
     {
       "label": "UnsupportedOperationKind: ParameterReference of class",
-      "methods": 1212
+      "methods": 1218
     },
     {
       "label": "UnsupportedOperationKind: EventReference of delegate",
@@ -153,12 +153,12 @@
       "methods": 1101
     },
     {
-      "label": "UnsupportedOperationKind: SimpleAssignment of class",
-      "methods": 1062
+      "label": "UnsupportedOperationKind: ParameterReference of interface",
+      "methods": 1071
     },
     {
-      "label": "UnsupportedOperationKind: ParameterReference of interface",
-      "methods": 1056
+      "label": "UnsupportedOperationKind: SimpleAssignment of class",
+      "methods": 1062
     },
     {
       "label": "UnsupportedOperationKind: downcast to System_String",
@@ -349,12 +349,12 @@
       "methods": 320
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance",
-      "methods": 318
-    },
-    {
       "label": "UnsupportedOperationKind: SimpleAssignment of type parameter",
       "methods": 315
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance",
+      "methods": 314
     },
     {
       "label": "UnsupportedOperationKind: field source struct",
@@ -433,12 +433,12 @@
       "methods": 260
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [same-type]",
-      "methods": 255
-    },
-    {
       "label": "UnsupportedType: Literal of System_String",
       "methods": 254
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance [same-type]",
+      "methods": 253
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance [throws]",
@@ -677,15 +677,15 @@
       "methods": 116
     },
     {
+      "label": "UnsupportedOperationKind: ParameterReference of struct",
+      "methods": 115
+    },
+    {
       "label": "UnsupportedOperationKind: call System.String static",
       "methods": 114
     },
     {
       "label": "UnsupportedOperationKind: new System.Diagnostics.ActivityEvent",
-      "methods": 114
-    },
-    {
-      "label": "UnsupportedOperationKind: ParameterReference of struct",
       "methods": 114
     },
     {
@@ -831,10 +831,6 @@
     {
       "label": "UnsupportedOperationKind: binary LessThan on System_Single",
       "methods": 84
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class instance ref/out generic",
-      "methods": 83
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance generic [type-initializer]",
@@ -1015,6 +1011,10 @@
     {
       "label": "UnsupportedOperationKind: type pattern on array",
       "methods": 52
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance ref/out generic",
+      "methods": 50
     },
     {
       "label": "UnsupportedOperationKind: call System.Collections.Generic.Dictionary instance",
@@ -1258,10 +1258,6 @@
     },
     {
       "label": "UnsupportedOperationKind: binary LessThan on System_Decimal",
-      "methods": 31
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class instance generic",
       "methods": 31
     },
     {
@@ -1663,15 +1659,19 @@
     {
       "label": "UnsupportedOperationKind: new source struct SqlEndpointAddress",
       "methods": 20
+    },
+    {
+      "label": "UnsupportedOperationKind: TranslatedQuery of struct",
+      "methods": 20
     }
   ],
-  "soleBlockersOther": 8478,
+  "soleBlockersOther": 8464,
   "previous": {
     "generated": "2026-12-18",
-    "commit": "f9da8628f",
+    "commit": "312e9fe3a",
     "methods": 855133,
-    "methodsExact": 577233,
+    "methodsExact": 577363,
     "entries": 1980813,
-    "entriesExact": 1409346
+    "entriesExact": 1409476
   }
 }
