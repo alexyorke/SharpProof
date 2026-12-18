@@ -1,21 +1,21 @@
 {
   "generated": "2026-12-18",
-  "commit": "ab16f9e02",
+  "commit": "c0487547d",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 574436,
+  "methodsExact": 574633,
   "entries": 1980813,
-  "entriesExact": 1406030,
+  "entriesExact": 1406268,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 574436
+      "exact": 574633
     },
     {
       "kind": "accessor",
       "entries": 682677,
-      "exact": 647480
+      "exact": 647520
     },
     {
       "kind": "anonymous method",
@@ -50,7 +50,7 @@
     {
       "kind": "lambda",
       "entries": 193391,
-      "exact": 69164
+      "exact": 69165
     },
     {
       "kind": "local function",
@@ -325,10 +325,6 @@
       "methods": 349
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [same-type]",
-      "methods": 344
-    },
-    {
       "label": "UnsupportedOperationKind: call source class instance [type-initializer] [throws]",
       "methods": 341
     },
@@ -355,6 +351,10 @@
     {
       "label": "UnsupportedOperationKind: field source struct",
       "methods": 316
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance [same-type]",
+      "methods": 312
     },
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of type parameter",
@@ -514,7 +514,7 @@
     },
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer] [same-type]",
-      "methods": 195
+      "methods": 194
     },
     {
       "label": "UnsupportedType: ParameterReference of struct",
@@ -531,10 +531,6 @@
     {
       "label": "UnsupportedOperationKind: property Microsoft.Extensions.Localization.IStringLocalizer",
       "methods": 182
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class static",
-      "methods": 181
     },
     {
       "label": "UnsupportedControlFlow: ref local",
@@ -583,10 +579,6 @@
     {
       "label": "UnsupportedOperationKind: ImplicitIndexerReference of struct",
       "methods": 162
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class static ref/out [same-type]",
-      "methods": 161
     },
     {
       "label": "UnsupportedOperationKind: call System.Collections.Generic.IDictionary interface ref/out",
@@ -714,6 +706,10 @@
     },
     {
       "label": "UnsupportedOperationKind: call Kogel.Dapper.Extension.Core.Interfaces.IResolveExpression virtual ref/out",
+      "methods": 112
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static",
       "methods": 112
     },
     {
@@ -893,6 +889,10 @@
       "methods": 78
     },
     {
+      "label": "UnsupportedOperationKind: call source class static ref/out [same-type]",
+      "methods": 77
+    },
+    {
       "label": "ConversionMayChangeValue: conversion to System_Int64",
       "methods": 75
     },
@@ -925,10 +925,6 @@
       "methods": 72
     },
     {
-      "label": "UnsupportedOperationKind: call source class static generic",
-      "methods": 72
-    },
-    {
       "label": "UnsupportedOperationKind: call source struct static ref/out [same-type]",
       "methods": 72
     },
@@ -950,6 +946,10 @@
     },
     {
       "label": "UnsupportedOperationKind: call source class instance ref/out [same-type]",
+      "methods": 68
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static generic",
       "methods": 68
     },
     {
@@ -1668,10 +1668,10 @@
   "soleBlockersOther": 8737,
   "previous": {
     "generated": "2026-12-18",
-    "commit": "d6771350f",
+    "commit": "ab16f9e02",
     "methods": 855133,
-    "methodsExact": 574290,
+    "methodsExact": 574436,
     "entries": 1980813,
-    "entriesExact": 1405884
+    "entriesExact": 1406030
   }
 }

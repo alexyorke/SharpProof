@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "The verifier can copy reference results immediately, keep compatible generic structs in caller storage and supply an omitted dynamic null. Investigate calls to async void methods and slices of caller spans. Keep the type initialization rule."
+      "note": "Calls to async void helpers keep all effects. Direct slices of caller spans can accompany writable arguments. Investigate delegate calls with writable arguments, explicit params collections and output fields. Keep the existing type initialization rule."
     },
     {
       "id": "spans",
