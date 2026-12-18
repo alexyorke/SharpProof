@@ -1089,6 +1089,18 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [Test]
+    public void AnAttributeOnTheGetterCanLeaveTheReceiverScoped()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(I s, Buffer b) { int x = 0; s.Write(b.View, ref x); return x; }",
+            "public struct Buffer { public System.DateTime Created; public int[] Data; " +
+            "public readonly System.ReadOnlySpan<int> View { [System.Diagnostics.DebuggerStepThrough] get => Data; } } " +
+            "public interface I { void Write(System.ReadOnlySpan<int> s, ref int n); }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
     [TestCase("int Target<T>(TryRead<T> r, out Item<T> x) => r.Read(out x);")]
     public void AConstructedOutputCanStayInCallerStorage(string member)
     {
