@@ -228,6 +228,10 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("System.Span<int> data, int[] a", "int old = a[0]; Write(data, out var n); return a[0] == old;", "Unknown")]
     [TestCase("System.Span<int> data", "Write(data, out var n); return n == 1;", "Unknown")]
     [TestCase("System.Span<int> data", "int i = 0; Write(data, out var n, i++); return i == 1;", "Proven")]
+    [TestCase("System.Span<int> data", "int i = 0; Write(data.Slice(i++), out var n); return i == 1;", "Proven")]
+    [TestCase("System.Span<int> data", "Write(data.Slice(1), out var n); return n == 1;", "Unknown")]
+    [TestCase("System.Span<int> data, int[] a", "int old = a[0]; Write(data.Slice(1, 2), out var n); return a[0] == old;", "Unknown")]
+    [TestCase("System.Span<int> data", "int i = 0; try { Write(data.Slice(1), out var n, i++); } catch { return i == 1; } return true;", "Unknown")]
     public async Task ForwardedRefLikeInputsInvalidateReachableStorage(string parameters, string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(parameters);
@@ -274,6 +278,21 @@ public sealed class UnexpandedSourceCalleeTests
         var claim = await VerifyAsync(Subject(parameters,
             "public static int N; public interface I { int Read(in int n, int arg = 0); } " +
             "public struct S { public int X; } static int Read(in S s, int arg = 0) { N++; return s.X; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("", "int i = 0; Fire(i++); return i == 1;", "Proven")]
+    [TestCase("", "N = 0; Fire(1); return N == 0;", "Unknown")]
+    [TestCase("", "N = 0; Fire(1); return N == 1;", "Unknown")]
+    [TestCase("", "try { Fire(0); } catch { return false; } return true;", "Unknown")]
+    [TestCase("Contract.Requires(n > 0);", "Fire(0); return true;", "Unknown")]
+    public async Task AsyncVoidCallsEvaluateArgumentsWithoutAssumingCompletion(string contract, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("", "static int N; static async void Fire(int n) { " +
+            contract + " await System.Threading.Tasks.Task.Yield(); N = n; }", body));
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 

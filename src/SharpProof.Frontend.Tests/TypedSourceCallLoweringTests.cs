@@ -554,13 +554,27 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
-    [TestCase("void Target() { Fire(); } static async void Fire() { await System.Threading.Tasks.Task.Yield(); }")]
+    [Test]
+    public void AsyncVoidInvocationsHaveAllEffectsWithoutRunningTheirBodies()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "void Target() { Fire(); } static async void Fire() { await System.Threading.Tasks.Task.Yield(); }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
+    [TestCase("void Target() { B.Fire(); }")]
     [TestCase("object Target() => B.Values();")]
-    public void AsyncIteratorCallsKeepBuilderAndInitializationRestrictions(string member)
+    public void OpaqueAsyncCallsKeepInitializationRestrictions(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member,
             "public class B { static int N = System.Environment.TickCount; " +
+            "public static async void Fire() { await System.Threading.Tasks.Task.Yield(); } " +
             "public static async System.Collections.Generic.IAsyncEnumerable<int> Values() { await System.Threading.Tasks.Task.Yield(); yield return N; } }");
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
@@ -911,6 +925,22 @@ public sealed class TypedSourceCallLoweringTests
         var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
+    [TestCase("System.ReadOnlySpan<int>", "data.Slice(1)", true)]
+    [TestCase("System.Span<int>", "data.Slice(1, 2)", true)]
+    [TestCase("scoped System.ReadOnlySpan<int>", "data.Slice(1)", false)]
+    [TestCase("System.Span<int>", "copy.Slice(1)", false)]
+    public void OnlySlicesOfCallerSpansCanCarryReferences(string parameter, string argument, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(argument);
+        using var subject = TypedProgramSubject.Create("int Target(I s, " + parameter +
+            " data) { int x = 0; var copy = data; s.Write(" + argument + ", ref x); return x; }",
+            "public interface I { void Write(System.Span<int> s, ref int n); void Write(System.ReadOnlySpan<int> s, ref int n); }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("int Target(I s, scoped ref State state) => s.Read(ref state);")]
