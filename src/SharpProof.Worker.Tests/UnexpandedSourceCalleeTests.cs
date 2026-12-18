@@ -463,6 +463,49 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("", "int n = 0; Run(n++); return n == 1;", "Proven")]
+    [TestCase("", "return Run(1) == 1;", "Unknown")]
+    [TestCase("", "N = 0; Run(1); return N == 0;", "Unknown")]
+    [TestCase("Contract.Requires(n > 0);", "Run(0); return true;", "Unknown")]
+    public async Task OmittingAnOptionalDynamicArgumentPreservesAllEffects(string contract, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("", "static int N; static int Run(int n, dynamic state = null) { " +
+            contract + " N++; return n; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("", "int x = 0; int v = Read(ref x); return v == 0;", "Unknown")]
+    [TestCase("", "int x = 0; int v = Read(ref x); return x == 0;", "Unknown")]
+    [TestCase("", "int x = 0; int i = 0; int v = Read(ref x, i++); return i == 1;", "Proven")]
+    [TestCase("Contract.Requires(n > 0);", "int x = 0; int v = Read(ref x); return true;", "Unknown")]
+    [TestCase("", "int x = 0; int i = 0; Consume(Read(ref x, i++)); return i == 1;", "Proven")]
+    public async Task CopyingAReferenceResultRetainsTheCallEffects(string contract, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("", "static ref int Read(ref int n, int unused = 0) { " +
+            contract + " n++; return ref n; } static void Consume(int n) { }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("", "N = 0; Write(ref a); return N == 0;", "Unknown")]
+    [TestCase("", "int i = 0; Write(ref a, i++); return i == 1;", "Proven")]
+    [TestCase("Contract.Requires(n > 0);", "Write(ref a); return true;", "Unknown")]
+    public async Task ConstructedStructReferenceKeepsCallerStorage(string contract, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("ref System.ArraySegment<int> a",
+            "static int N; static void Write<T>(ref System.ArraySegment<T> s, int n = 0) { " +
+            contract + " N++; s = default; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("string[] a", "string old = a[0]; Read(a); return a[0] == old;", "Unknown")]
     [TestCase("string[] a", "return Read(a) == 1;", "Unknown")]
     [TestCase("System.ArraySegment<int> a", "int old = N; Copy(a, out var n); return N == old;", "Unknown")]

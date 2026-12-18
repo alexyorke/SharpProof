@@ -706,6 +706,53 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("Read(1)", true)]
+    [TestCase("Read(1, null)", false)]
+    [TestCase("Read(1, new object())", false)]
+    public void OnlyAnOmittedDynamicNullCanUseTheStaticCallRetry(string call, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        using var subject = TypedProgramSubject.Create("int Target() => " + call +
+            "; static int Read(int n, dynamic state = null) => n;");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var opaque = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, opaque.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, opaque.Operation), Is.False);
+        }
+    }
+
+    [Test]
+    public void AReadOnlyReferenceResultCanBeCopied()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int n) { var value = Read(ref n); return value; } " +
+            "static ref readonly int Read(ref int n) => ref n;");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int copy = Read(ref n); return copy;", true)]
+    [TestCase("var copy = Read(ref n); return n;", true)]
+    [TestCase("ref int alias = ref Read(ref n); alias++; return n;", false)]
+    [TestCase("Read(ref n) = 1; return n;", false)]
+    [TestCase("Send(ref Read(ref n)); return n;", false)]
+    [TestCase("return Read(ref n);", false)]
+    public void AReferenceReturnRequiresAnImmediateCopy(string body, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target(int n) { " + body + " } static ref int Read(ref int value) => ref value; static void Send(ref int n) { }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var opaque = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, opaque.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, opaque.Operation), Is.False);
+        }
+    }
+
     [TestCase("int Target(I s, int n) => s.Read(in n);")]
     [TestCase("int Target(I s, int n) => s.Read(n + 1);")]
     [TestCase("int Target(I s, in int n) => s.Read(in n);")]
@@ -795,6 +842,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target((string, int) pair) => Read(pair); static int Read<T>((T, int) p) => p.Item2;")]
     [TestCase("bool Target(System.Threading.Tasks.ValueTask<int> t) => Ready(t); static bool Ready<T>(System.Threading.Tasks.ValueTask<T> t) => t.IsCompleted;")]
     [TestCase("int Target(System.ArraySegment<byte> s) { Copy(s, out var n); return n; } static void Copy<T>(System.ArraySegment<T> s, out int n) { n = s.Count; }")]
+    [TestCase("int Target(ref System.ArraySegment<byte> s) => Read(ref s); static int Read<T>(ref System.ArraySegment<T> s) => s.Count;")]
     public void ContractFreeCallsCanKeepConstructedArgumentTypes(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -807,7 +855,7 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
-    [TestCase("int Target(ref System.ArraySegment<byte> s) => Read(ref s); static int Read<T>(ref System.ArraySegment<T> s) => s.Count;")]
+    [TestCase("int Target(out System.ArraySegment<byte> s) { Read(out s); return 0; } static void Read<T>(out System.ArraySegment<T> s) { s = default; }")]
     [TestCase("int Target(ref string[] a) => Read(ref a); static int Read<T>(ref T[] a) => a.Length;")]
     public void ConstructedArgumentRetryDoesNotBridgeWritableStorage(string member)
     {
