@@ -147,15 +147,16 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // Whether a source callee runs as an unknown call. Resolved targets
     // check their preconditions. Unresolved dispatch stays unchecked. Only explicit ref
     // and out arguments can be forgotten among the caller's locals. A local
-    // function can reach other locals, as can a ref struct, so those calls
-    // still require expansion. Only claim lowering does this:
+    // function can reach other locals, as can a ref struct made in this
+    // frame. Only claim lowering does this:
     // the callee may never return, and the advisory analyzer reports
     // violations after it without replaying them.
-    internal bool RunsUnexpanded(IMethodSymbol method, bool writesReferences, bool dispatchedReferences)
+    internal bool RunsUnexpanded(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments,
+        bool writesReferences, bool dispatchedReferences)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync || method.ContainingType.IsRefLikeType || method.ReturnType.IsRefLikeType ||
-            method.Parameters.Any(static parameter => parameter.Type.IsRefLikeType) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
                 MethodKind.UserDefinedOperator))
         { return false; }
@@ -164,6 +165,20 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             method.DeclaringSyntaxReferences.IsEmpty || method.Parameters.Any(static p => p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
         var feature = writesReferences ? CalleeExtension.ExpandedReferenceCallee : CalleeExtension.ExpandedCallee;
+        if (method.Parameters.Any(static parameter => parameter.Type.IsRefLikeType))
+        {
+            // An unscoped ref-like input of the root has caller lifetime. It
+            // cannot contain a reference to this frame's locals. Anything it
+            // can reach in the heap or through another caller reference is
+            // invalidated by the opaque call. A scoped input, local, or value
+            // supplied by an inlined caller has no such guarantee.
+            if (!writesReferences || arguments.Any(argument => argument.Parameter is { Type.IsRefLikeType: true } parameter &&
+                (argument.Value is not IParameterReferenceOperation { Parameter.ScopedKind: ScopedKind.None } input ||
+                 !SymbolEqualityComparer.Default.Equals(input.Parameter.ContainingSymbol, Root) ||
+                 parameter.RefKind != RefKind.None && !(parameter.RefKind == RefKind.Ref && input.Parameter.RefKind == RefKind.Ref))))
+            { return false; }
+            feature = CalleeExtension.ExpandedRefLikeCallee;
+        }
         if ((RefusedExtensions & feature) != CalleeExtension.None)
         { return true; }
         BoundExtensions |= feature;

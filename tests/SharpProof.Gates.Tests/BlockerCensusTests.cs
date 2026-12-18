@@ -154,6 +154,9 @@ public sealed class BlockerCensusTests
     [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern int H(int x); public static int M(int x) => H(x);", "(lowers exactly)")]
     [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern void H(out int x); public static int M() { H(out var x); return x; }", "(lowers exactly)")]
     [TestCase("public interface I { int Read(ref int n); } public static int M(I s, ref int n) => s.Read(ref n);", "(lowers exactly)")]
+    [TestCase("public ref struct State { } public interface I { int Read(ref State state); } public static int M(I s, ref State state) => s.Read(ref state);", "(lowers exactly)")]
+    [TestCase("static int Read(ref System.Span<byte> state) => state[0]; public static int M(ref System.Span<byte> state) => Read(ref state);", "(lowers exactly)")]
+    [TestCase("static bool Write(System.Span<byte> s, out int count) { count = 1; s[0] = 1; return true; } public static bool M(System.Span<byte> s, out int n) => Write(s, out n);", "(lowers exactly)")]
     [TestCase("public interface I<T> { bool Get(out T x); } public static bool M(I<int> s, out int n) => s.Get(out n);", "(lowers exactly)")]
     [TestCase("public class B { public virtual void Set(ref int x) { x = 1; } } public static int M(B b, int x) { b.Set(ref x); return x; }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)

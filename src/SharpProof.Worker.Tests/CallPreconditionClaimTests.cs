@@ -599,6 +599,36 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
+    public async Task AForwardingRefLikeCallerIsDiscoveredWithoutItsOwnContract()
+    {
+        var response = await Verify("""
+            using SharpProof.Attributes;
+            public class C {
+                public ref struct State { public int N; }
+                static void CheckState(ref State state, int n) { Contract.Requires(n > 0); state.N = n; }
+                public static void Caller(ref State state) { CheckState(ref state, 0); }
+            }
+            """);
+        Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+    }
+
+    [Test]
+    public void ScopedRefLikeCallerStillCountsAsUnchecked()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                public ref struct State { public int N; }
+                static void CheckState(ref State state, int n) { Contract.Requires(n > 0); state.N = n; }
+                public static void Caller(scoped ref State state) { CheckState(ref state, 0); }
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
     public void ADispatchedCallWithWritableArgumentsStillCountsAsUnchecked()
     {
         var (_, artifact) = Census("""

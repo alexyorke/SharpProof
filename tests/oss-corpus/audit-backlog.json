@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "The verifier treats unresolved interface and virtual calls with supported writable arguments as unknown calls. This recovered 320 methods in this group. Investigate the remaining interface calls and generic signatures next. See docs/analyzer-audit.md."
+      "note": "Forwarding unscoped ref-like inputs recovered 702 ranked methods. The full report has 7,019 methods blocked only by source calls, including 333 below the snapshot cutoff. Generic static methods form the largest group. See docs/analyzer-audit.md."
     },
     {
       "id": "spans",
