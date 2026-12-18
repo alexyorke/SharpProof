@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-18",
-  "commit": "d6771350f",
+  "commit": "ab16f9e02",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 574290,
+  "methodsExact": 574436,
   "entries": 1980813,
-  "entriesExact": 1405884,
+  "entriesExact": 1406030,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 574290
+      "exact": 574436
     },
     {
       "kind": "accessor",
@@ -637,10 +637,6 @@
       "methods": 144
     },
     {
-      "label": "UnsupportedOperationKind: call source class static ref/out generic",
-      "methods": 143
-    },
-    {
       "label": "UnsupportedOperationKind: Increment of System_Int32",
       "methods": 143
     },
@@ -849,10 +845,6 @@
       "methods": 86
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance ref/out generic [same-type]",
-      "methods": 85
-    },
-    {
       "label": "UnsupportedOperationKind: call source struct instance generic [same-type]",
       "methods": 85
     },
@@ -929,12 +921,20 @@
       "methods": 72
     },
     {
+      "label": "UnsupportedOperationKind: call source class instance ref/out generic [same-type]",
+      "methods": 72
+    },
+    {
       "label": "UnsupportedOperationKind: call source class static generic",
       "methods": 72
     },
     {
       "label": "UnsupportedOperationKind: call source struct static ref/out [same-type]",
       "methods": 72
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static ref/out generic",
+      "methods": 71
     },
     {
       "label": "UnsupportedOperationKind: property source struct static",
@@ -1043,10 +1043,6 @@
     {
       "label": "UnsupportedOperationKind: new source struct XRect [mutable]",
       "methods": 54
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class instance [non-value-domain]",
-      "methods": 53
     },
     {
       "label": "UnsupportedOperationKind: call source delegate virtual ref/out",
@@ -1663,15 +1659,19 @@
     {
       "label": "UnsupportedType: property System.Reflection.Metadata.MetadataReader",
       "methods": 21
+    },
+    {
+      "label": "UnsupportedType: Unary of System_Double",
+      "methods": 21
     }
   ],
-  "soleBlockersOther": 8754,
+  "soleBlockersOther": 8737,
   "previous": {
     "generated": "2026-12-18",
-    "commit": "13102953c",
+    "commit": "d6771350f",
     "methods": 855133,
-    "methodsExact": 573063,
+    "methodsExact": 574290,
     "entries": 1980813,
-    "entriesExact": 1403996
+    "entriesExact": 1405884
   }
 }

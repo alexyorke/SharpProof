@@ -336,6 +336,16 @@ Compared with `6deca8291`, 1,227 more methods became exact, including 427 in Mas
 
 The ranked `source-calls` row fell from 2,802 to 2,612 methods. Of the earlier set, 178 became exact and 20 moved out of the row. Eight entered it. Across all labels, source calls alone still block 2,851 methods and 675 other entries. Another 10,642 methods and 172 other entries have additional blockers. The same initialization checks still matched 673 methods and 499 other entries. The replay did not cover the eight new methods.
 
+#### Copying reference results and supplying optional arguments
+
+The [verifier](../SEMANTICS.md) can take an immediate copy of a static method's reference result in a local declaration or by-value argument. It can keep a generic struct argument in caller storage when both types use the same struct definition. A statically bound call can also omit a `dynamic` argument whose default is null. These retries require a bound contract without preconditions and retain all possible call effects.
+
+Compared with `47110fc21`, the audit gained 146 methods, including 72 in protobuf-net. The other entries were unchanged in exactness. No entry lost exactness, appeared or disappeared. The totals are 574,436 of 855,133 methods and 1,406,030 of 1,980,813 entries.
+
+The ranked `source-calls` row fell from 2,612 to 2,474 methods. Of the earlier set, 120 became exact. Sixteen fell below the ranking cutoff and two gained another blocker. Across all labels, source calls alone still block 2,729 methods and 675 other entries. Another 10,630 methods and 172 other entries have additional blockers.
+
+The type initialization rule remains unchanged. Counting checks on later retries as well as the first attempt matched 688 of the remaining methods and 509 other entries, including 301 Spectre.Console methods and 441 LiteDB lambdas. The broader check found 27 additional matches before comparing the audits. Two of those entries now have another blocker.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

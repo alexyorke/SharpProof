@@ -8,18 +8,18 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-18, code at `d6771350f` |
+| Snapshot | 2026-12-18, code at `ab16f9e02` |
 | Repositories | 100 |
-| Methods that lower exactly | 574,290 of 855,133 (67.2%) |
-| All entries that lower exactly | 1,405,884 of 1,980,813 (71.0%) |
-| Methods that do not | 280,843 |
-| Of those, blocked by one reason | 200,551 (71.4%) |
-| Since 2026-12-18 (`13102953c`), methods exact | +1,227 |
-| Since 2026-12-18 (`13102953c`), all entries exact | +1,888 |
+| Methods that lower exactly | 574,436 of 855,133 (67.2%) |
+| All entries that lower exactly | 1,406,030 of 1,980,813 (71.0%) |
+| Methods that do not | 280,697 |
+| Of those, blocked by one reason | 200,417 (71.4%) |
+| Since 2026-12-18 (`d6771350f`), methods exact | +146 |
+| Since 2026-12-18 (`d6771350f`), all entries exact | +146 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 855,133 | 574,290 | 67.2% |
+| method | 855,133 | 574,436 | 67.2% |
 | accessor | 682,677 | 647,480 | 94.8% |
 | lambda | 193,391 | 69,164 | 35.8% |
 | constructor | 133,708 | 32,757 | 24.5% |
@@ -46,11 +46,11 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Calls to framework and package methods without a model (`framework-calls`) | open | 6,148 | 2.2% | Each API needs an effect or specification model; rank by count. Calls with an expanded `params` array, `ILogger.Log...` among them, lower now. |
 | Parameters and returns the contract binding refuses (`contract-targets`) | open | 5,245 | 1.9% | The census separates declarations without bodies from unsupported signatures. The largest remaining groups are async iterators (1,271), pointer parameters (819) and async methods returning structs (765). See docs/analyzer-audit.md. |
 | Collection expressions and array creation (`collections-and-arrays`) | open | 5,080 | 1.8% |  |
-| Type, declaration, property and switch patterns (`patterns`) | open | 4,352 | 1.5% |  |
+| Type, declaration, property and switch patterns (`patterns`) | open | 4,352 | 1.6% |  |
 | Reads of a primary constructor's parameter in a member (`captured-parameters`) | open | 3,940 | 1.4% | PR #620. Class, interface, string and scalar reads lower as unconstrained values. Arrays, delegates, type parameters and nullables are not admitted. Why some class and interface reads are still refused has not been investigated. |
 | Creating framework types and types from other assemblies (`framework-value-types`) | open | 3,234 | 1.2% | ValueTask, DateTime, KeyValuePair and String constructors, and types of referenced projects. |
 | Property and field reads of source classes (`class-members`) | open | 2,639 | 0.9% | Reads that did not lower and are not static state. Capture the refusing case before choosing a fix. |
-| Calls to source methods that did not expand (`source-calls`) | open | 2,612 | 0.9% | Accessors can pass their own mutable fields by reference. Opaque nullable structs support null tests, and generic fields of unmodeled struct receivers support interface calls. Investigate immediate copies of reference results and omitted null defaults. Keep the existing type initialization rule. |
+| Calls to source methods that did not expand (`source-calls`) | open | 2,474 | 0.9% | The verifier can copy reference results immediately, keep compatible generic structs in caller storage and supply an omitted dynamic null. Investigate calls to async void methods and slices of caller spans. Keep the type initialization rule. |
 | Floating-point arithmetic and comparison (`floating-point`) | open | 2,474 | 0.9% | Needs a decision on how NaN, infinities and rounding are modeled. |
 | Locals and parameters of types the IR does not hold (`unmodeled-locals`) | open | 2,025 | 0.7% | Pointers, arrays, dynamic, ref locals and structs. |
 | Anonymous object creation (`anonymous-objects`) | open | 2,003 | 0.7% |  |
@@ -76,7 +76,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 ## Not yet triaged
 
-2,021 methods are blocked only by a reason no backlog item claims, and 8,754 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
+2,042 methods are blocked only by a reason no backlog item claims, and 8,737 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
 
 | Reason | Methods |
 | --- | ---: |
