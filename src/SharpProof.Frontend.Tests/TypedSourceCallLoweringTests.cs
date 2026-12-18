@@ -1150,6 +1150,21 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
+    [TestCase("n.Size")]
+    [TestCase("n.Length()")]
+    public void ExtensionMembersStillExpandWhenTheirBodiesAreSupported(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        using var subject = TypedProgramSubject.Create(
+            "int Target(Node n) => " + expression + ";",
+            "public class Node { } public static class E { " +
+            "extension(Node node) { public int Size => 7; public int Length() => 7; } }",
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
     [Test]
     public void AStaticExtensionDoesNotUseTheReceiverRetry()
     {
@@ -1189,7 +1204,7 @@ public sealed class TypedSourceCallLoweringTests
         using var subject = TypedProgramSubject.Create(
             "int Target(" + parameter + ") { n.Read(out var x); return x; }",
             "public class Node { } public interface I { } public static class E { " + initializer +
-            " extension(" + receiver + " item) { public void Read(out int x) { x = 1; } } }",
+            " extension(" + receiver + " item) { public void Read(out int x) { x = new { Value = 1 }.Value; } } }",
             languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());

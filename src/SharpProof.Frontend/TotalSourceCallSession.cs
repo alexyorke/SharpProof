@@ -658,8 +658,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // A C# extension block passes its receiver as the first argument
         // of a static method. Its containing class owns the initializer.
         // Do not infer a non-null receiver or bind a clause to a synthetic this.
-        var extension = instance != null && method.ContainingType.IsExtension;
-        if (extension && (!opaqueMethod || !UnknownInitializerCalls || method.IsAsync || method.IsExtern ||
+        var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
+        if (extension && (!UnknownInitializerCalls || method.IsAsync || method.IsExtern ||
             method.ReturnType.IsRefLikeType || method.ReturnsByRef || method.ReturnsByRefReadonly ||
             method.ContainingType is not
             {

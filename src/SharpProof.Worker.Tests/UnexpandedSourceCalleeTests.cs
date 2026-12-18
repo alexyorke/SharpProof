@@ -317,19 +317,23 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
-    [Test]
-    public void ExtensionBlockPreconditionsRemainUnchecked()
+    [TestCase("Read(out int x, int i)", "x = 1;", "Read", 0)]
+    [TestCase("Read<T>(out T x, int i)", "x = default;", "Read<int>", 1)]
+    public void ExtensionBlockPreconditionsRequireARepresentableCall(string signature, string body, string call, int uncheckedCount)
     {
-        const string source = """
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(call);
+        var source = $$"""
             using SharpProof.Attributes;
             public class Node { }
             public static class E {
                 extension(Node node) {
-                    public void Read(out int x, int i) { Contract.Requires(i > 0); x = 1; }
+                    public void {{signature}} { Contract.Requires(i > 0); {{body}} }
                 }
             }
             public static class Subject {
-                public static void Caller(Node n) { n.Read(out _, 0); }
+                public static void Caller(Node n) { n.{{call}}(out _, 0); }
             }
             """;
         var compilation = TestCompilation.Create("ExtensionContract", [("Subject.cs", source)],
@@ -338,13 +342,17 @@ public sealed class UnexpandedSourceCalleeTests
         var discovery = new ClaimManifestBuilder(compilation).Build();
         using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
             WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
-        Assert.That(project.Artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
-        Assert.That(project.Artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+        Assert.That(project.Artifact.Manifest.UncheckedCallSites, Is.EqualTo(uncheckedCount));
+        Assert.That(project.Artifact.Manifest.Claims.Count(static claim => claim.Kind == WorkerClaimKind.CallPrecondition),
+            Is.EqualTo(1 - uncheckedCount));
     }
 
     [TestCase("int i = 0; n.Read(out var x, i++); return i == 1;", "Proven")]
-    [TestCase("if (n != null) return true; n.Read(out var x, 0); return false;", "Unknown")]
-    [TestCase("n.Read(out var x, 0); return x == 1;", "Unknown")]
+    [TestCase("if (n != null) return true; n.Read(out var x, 0); return false;", "Refuted")]
+    [TestCase("n.Read(out var x, 0); return x == 1;", "Proven")]
+    [TestCase("if (n != null) return true; n.Fetch<int>(out var x); return false;", "Unknown")]
+    [TestCase("n.Fetch<int>(out var x); return x == 0;", "Unknown")]
+    [TestCase("int i = 0; nodes[i++].Fetch<int>(out var x); return i == 1;", "Proven")]
     [TestCase("int i = 0; nodes[i++].Read(out var x, i++); return i == 2;", "Proven")]
     [TestCase("int i = 0; if (nodes != null) return true; try { nodes[i++].Read(out var x, i++); } catch { return i == 1; } return false;", "Proven")]
     [TestCase("int x = 0; try { n.Read(out x, 0); } catch { return x == 0; } return true;", "Unknown")]
@@ -353,7 +361,7 @@ public sealed class UnexpandedSourceCalleeTests
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
         var source = "using SharpProof.Attributes; public class Node { } public static class E { " +
-            "extension(Node node) { public void Read(out int x, int i) { x = 1; } } } " +
+            "extension(Node node) { public void Read(out int x, int i) { x = 1; } public void Fetch<T>(out T x) { x = default; } } } " +
             "public static class Subject { public static bool Target(Node n, Node[] nodes) { " +
             "Contract.Ensures(Contract.Result<bool>()); " + body + " } }";
         var compilation = TestCompilation.Create("ExtensionBlock", [("Subject.cs", source)],
