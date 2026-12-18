@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Protected reference writes recovered 249 ranked methods. Counting all labels, 3,255 methods remain blocked solely by source calls. Preserve the initializer rule and investigate calls passing fields of the current receiver by reference. See docs/analyzer-audit.md."
+      "note": "Receiver fields and expanded arrays recovered 215 ranked methods and eight ranked lambdas. Source calls alone still block 3,040 methods. Preserve the initializer rule and investigate accessor field arguments and calls on opaque struct fields. See docs/analyzer-audit.md."
     },
     {
       "id": "spans",

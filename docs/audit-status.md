@@ -8,20 +8,20 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-18, code at `46febf95f` |
+| Snapshot | 2026-12-18, code at `13102953c` |
 | Repositories | 100 |
-| Methods that lower exactly | 572,759 of 855,133 (67.0%) |
-| All entries that lower exactly | 1,403,654 of 1,980,813 (70.9%) |
-| Methods that do not | 282,374 |
-| Of those, blocked by one reason | 201,346 (71.3%) |
-| Since 2026-12-18 (`36c39fbbf`), methods exact | +341 |
-| Since 2026-12-18 (`36c39fbbf`), all entries exact | +453 |
+| Methods that lower exactly | 573,063 of 855,133 (67.0%) |
+| All entries that lower exactly | 1,403,996 of 1,980,813 (70.9%) |
+| Methods that do not | 282,070 |
+| Of those, blocked by one reason | 201,062 (71.3%) |
+| Since 2026-12-18 (`46febf95f`), methods exact | +304 |
+| Since 2026-12-18 (`46febf95f`), all entries exact | +342 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 855,133 | 572,759 | 67.0% |
+| method | 855,133 | 573,063 | 67.0% |
 | accessor | 682,677 | 647,258 | 94.8% |
-| lambda | 193,391 | 69,016 | 35.7% |
+| lambda | 193,391 | 69,054 | 35.7% |
 | constructor | 133,708 | 32,752 | 24.5% |
 | expression property | 97,248 | 75,439 | 77.6% |
 | local function | 11,316 | 2,102 | 18.6% |
@@ -37,7 +37,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 | Item | Status | Methods | Share of methods that do not lower | Where it stands |
 | --- | --- | ---: | ---: | --- |
-| Static fields and type initializers (`static-state`) | design | 24,525 | 8.7% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644). |
+| Static fields and type initializers (`static-state`) | design | 24,446 | 8.7% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644). |
 | Lambdas and anonymous methods (`anonymous-functions`) | design | 12,303 | 4.4% | Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs. |
 | Method groups converted to delegates (`method-references`) | design | 7,186 | 2.5% | Same captured-storage design as lambdas. An earlier attempt (#553) had six false proofs. |
 | Assignments, compound assignments and increments of storage the IR does not model (`assignments`) | open | 7,036 | 2.5% | Plain assignments to nullable and unmodeled struct fields of classes record a write and leave reads unknown. Compound assignments and increments on those fields still abstain. |
@@ -48,8 +48,8 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Collection expressions and array creation (`collections-and-arrays`) | open | 5,031 | 1.8% |  |
 | Type, declaration, property and switch patterns (`patterns`) | open | 4,324 | 1.5% |  |
 | Reads of a primary constructor's parameter in a member (`captured-parameters`) | open | 4,115 | 1.5% | PR #620. Class, interface, string and scalar reads lower as unconstrained values. Arrays, delegates, type parameters and nullables are not admitted. Why some class and interface reads are still refused has not been investigated. |
-| Creating framework types and types from other assemblies (`framework-value-types`) | open | 3,187 | 1.1% | ValueTask, DateTime, KeyValuePair and String constructors, and types of referenced projects. |
-| Calls to source methods that did not expand (`source-calls`) | open | 3,017 | 1.1% | Protected reference writes recovered 249 ranked methods. Counting all labels, 3,255 methods remain blocked solely by source calls. Preserve the initializer rule and investigate calls passing fields of the current receiver by reference. See docs/analyzer-audit.md. |
+| Creating framework types and types from other assemblies (`framework-value-types`) | open | 3,208 | 1.1% | ValueTask, DateTime, KeyValuePair and String constructors, and types of referenced projects. |
+| Calls to source methods that did not expand (`source-calls`) | open | 2,802 | 1.0% | Receiver fields and expanded arrays recovered 215 ranked methods and eight ranked lambdas. Source calls alone still block 3,040 methods. Preserve the initializer rule and investigate accessor field arguments and calls on opaque struct fields. See docs/analyzer-audit.md. |
 | Property and field reads of source classes (`class-members`) | open | 2,791 | 1.0% | Reads that did not lower and are not static state. Capture the refusing case before choosing a fix. |
 | Floating-point arithmetic and comparison (`floating-point`) | open | 2,439 | 0.9% | Needs a decision on how NaN, infinities and rounding are modeled. |
 | Locals and parameters of types the IR does not hold (`unmodeled-locals`) | open | 2,055 | 0.7% | Pointers, arrays, dynamic, ref locals and structs. |
@@ -76,7 +76,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 ## Not yet triaged
 
-2,267 methods are blocked only by a reason no backlog item claims, and 8,850 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
+2,267 methods are blocked only by a reason no backlog item claims, and 8,839 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
 
 | Reason | Methods |
 | --- | ---: |
