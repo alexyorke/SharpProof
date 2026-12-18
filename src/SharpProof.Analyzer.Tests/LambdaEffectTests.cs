@@ -32,15 +32,18 @@ public sealed class LambdaEffectTests
     }
 
     [TestCase("", "", true)]
+    [TestCase("", "", true, true)]
     [TestCase("", "Contract.Requires(x > 0);", false)]
     [TestCase("static Helper() { System.Console.WriteLine(); }", "", false)]
-    public void AnUnexpandedCallInALambdaKeepsEveryEffect(string initializer, string contract, bool admitted)
+    public void AnUnexpandedCallInALambdaKeepsEveryEffect(string initializer, string contract, bool admitted, bool expanded = false)
     {
         ArgumentNullException.ThrowIfNull(initializer);
         ArgumentNullException.ThrowIfNull(contract);
-        var source = Usings + "public static class Helper { " + initializer +
-            " public static T[] Read<T>(int x) { " + contract + " return new T[x]; } } " +
-            "public static class Subject { public static void Configure() { var f = static (int x) => Helper.Read<int>(x); } }";
+        var member = expanded ? "public static int Read(params object[] a) => a.Length;" :
+            "public static T[] Read<T>(int x) { " + contract + " return new T[x]; }";
+        var callText = expanded ? "Helper.Read(x, x++)" : "Helper.Read<int>(x)";
+        var source = Usings + "public static class Helper { " + initializer + member + " } " +
+            "public static class Subject { public static void Configure() { var f = static (int x) => " + callText + "; } }";
         var compilation = AnalyzerTestHost.CreateCompilation(source, Ids);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var tree = compilation.SyntaxTrees.Single();
@@ -50,7 +53,10 @@ public sealed class LambdaEffectTests
         Assert.That(body != null, Is.EqualTo(admitted), gap);
         if (body != null)
         {
-            var call = body.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
+            var instructions = body.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+            if (expanded)
+            { Assert.That(instructions.OfType<IrAllocationInstruction>().Any(item => item.Length != null), Is.True); }
+            var call = instructions.OfType<IrCallInstruction>().Single();
             Assert.That(IrOpaqueCallSite.Effects(body.Program.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(body.Program.Factory, call.Operation), Is.False);
         }

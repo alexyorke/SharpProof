@@ -627,7 +627,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // An async callee whose task is not awaited runs detached from it.
         var detached = !awaited && method.IsAsync;
         var shared = new HashSet<int>();
-        var references = ReferenceArguments(callArguments, shared, allowProtectedOutputs: _expressions.AllowOpaqueCalls);
+        var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls);
         var protectedOutputs = references != null && !OutsideProtectedRegions();
         var readOnly = ReadOnlyArguments(callArguments, references, shared);
         IrVarId? liveReceiver = null;
@@ -659,6 +659,13 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (protectedOutputs && (!unexpanded || dispatchedReferences ||
             method.IsExtern && method.Parameters.Any(static p => p.RefKind == RefKind.Ref)))
         { return null; }
+        // A ref argument without a local is a field of this. Its address
+        // needs no evaluation. Only a resolved, opaque source call can
+        // invalidate the field and all possible aliases on both exits.
+        var referencesField = references is { } validated &&
+            validated.Any(r => r.Local == null && method.Parameters[r.Ordinal].RefKind == RefKind.Ref);
+        if (referencesField && (!unexpanded || dispatchedReferences || method.IsExtern))
+        { return null; }
         // Dispatch can select an implementation with a different contract.
         // Keep the call unchecked, with all effects and no inductive premise.
         if (unexpanded && dispatchedReferences)
@@ -687,6 +694,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                         contractOnly: true, operands: operands, exactTarget: exactTarget, unknownInitializer: true)))))
         { return null; }
         var callee = frame!;
+        if (referencesField && !callee.SourceCallPreconditions.IsEmpty)
+        { return null; }
         callee.CopiesReceiver = copiesReceiver;
         var site = _context.Site(invocation);
         // Nested lowering has its own region state. Capture the caller's lexical
@@ -812,7 +821,15 @@ internal sealed partial class RoslynTotalProgramLowerer
         // A shared parameter's entry is its reference cell itself.
         foreach (var (ordinal, local) in references ?? [])
         {
-            if (local is { } storage && (method.Parameters[ordinal].RefKind == RefKind.Ref || shared.Contains(ordinal)))
+            if (local == null && method.Parameters[ordinal].RefKind == RefKind.Ref)
+            {
+                // Later arguments could have changed the field. No clause
+                // reads this input, and the call takes an unknown value.
+                var input = _context.Temporary(_context.Type(method.Parameters[ordinal].Type));
+                _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, input);
+                argumentBuffer[ordinal] = _context.Factory.Variable(input);
+            }
+            else if (local is { } storage && (method.Parameters[ordinal].RefKind == RefKind.Ref || shared.Contains(ordinal)))
             {
                 var input = _context.Factory.Variable(storage);
                 argumentBuffer[ordinal] = callee.UsesCallSiteArguments && method.Parameters[ordinal].Type.IsRefLikeType
@@ -1145,7 +1162,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     // the root's own body, on every path out of the call. It is not
     // written back.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
-        bool allowProtectedOutputs = false)
+        bool allowOpaqueStorage = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         var references = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>();
@@ -1154,10 +1171,27 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (argument.Parameter is not { RefKind: RefKind.Ref or RefKind.Out } parameter)
             { continue; }
-            if (!allowProtectedOutputs && !OutsideProtectedRegions())
+            if (!allowOpaqueStorage && !OutsideProtectedRegions())
             { return null; }
             var value = argument.Value is IDeclarationExpressionOperation { Expression: var declared } ? declared : argument.Value;
             if (value is IDiscardOperation && parameter.RefKind == RefKind.Out)
+            {
+                references.Add((parameter.Ordinal, null));
+                continue;
+            }
+            // The root's own mutable field has no receiver evaluation or
+            // null check. A class field is in the heap. Reads of fields
+            // on an unmodeled struct already give unrelated unknowns.
+            if (allowOpaqueStorage && parameter.RefKind == RefKind.Ref &&
+                value is IFieldReferenceOperation
+                {
+                    Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance },
+                    Field: { IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } field
+                } && _context.Target.MethodKind == MethodKind.Ordinary && !_context.Target.IsStatic &&
+                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
+                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, field.ContainingType) &&
+                (field.ContainingType.TypeKind == TypeKind.Class || CSharpOperationSemantics.UnmodeledStructReadReceiver(value) != null) &&
+                variables.Add(field))
             {
                 references.Add((parameter.Ordinal, null));
                 continue;

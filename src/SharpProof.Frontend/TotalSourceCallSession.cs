@@ -446,7 +446,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         array = RepositoryParameterGuard.NotNull(array, nameof(array));
-        if (!OpaqueCalls || !UnknownInitializerCalls || method.MethodKind != MethodKind.Ordinary ||
+        if (!OpaqueCalls || !UnknownInitializerCalls && (Root?.MethodKind != MethodKind.AnonymousFunction || method.IsAsync) ||
+            method.MethodKind != MethodKind.Ordinary ||
             method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
             method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None || parameter.Type.IsRefLikeType ||
                 parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||

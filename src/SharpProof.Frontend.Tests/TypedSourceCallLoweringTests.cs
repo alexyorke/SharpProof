@@ -609,14 +609,7 @@ public sealed class TypedSourceCallLoweringTests
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target() => 0;",
             "public class B { public int N; public int Run(int x) { " + body + " } }");
-        var method = subject.Compilation.GetTypeByMetadataName("B")!.GetMembers("Run").OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
-        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
-        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
-        var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, default)!;
-        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsUnknownInitializerCalls = true };
-        context.ModelReceiver();
-        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static frame => frame.HasScalarSignature,
-            null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var lowered = LowerRun(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         { Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty); }
@@ -670,6 +663,32 @@ public sealed class TypedSourceCallLoweringTests
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member);
         Assert.That(LowerClaim(subject).IsExact, Is.EqualTo(admitted));
+    }
+
+    [TestCase("class", "Change(ref n);", true)]
+    [TestCase("class", "Change(ref this.n);", true)]
+    [TestCase("class", "try { Change(ref n); } catch { }", true)]
+    [TestCase("class", "Change(ref other.n);", false)]
+    [TestCase("class", "Change(ref shared);", false)]
+    [TestCase("class", "Both(ref n, ref n);", false)]
+    [TestCase("class", "other.ChangeVirtual(ref n);", false)]
+    [TestCase("struct", "Change(ref n);", false)]
+    public void ReferenceArgumentsAcceptOnlyFieldsOfTheRootReceiver(string kind, string statement, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(statement);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public " + kind +
+            " B { public int n; public static int shared; public int Run(B other) { " + statement + " return 1; } " +
+            (kind == "class" ? "public virtual void ChangeVirtual(ref int x) { x++; } " : "") +
+            "static void Change(ref int x) { x++; } static void Both(ref int x, ref int y) { x++; y++; } }");
+        var lowered = LowerRun(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
     }
 
     [TestCase("int Target(I s, int n) => s.Read(in n);")]
@@ -857,6 +876,19 @@ public sealed class TypedSourceCallLoweringTests
             "public interface I { void Read(ref int n, out int m); void Move(ref System.Span<int> a); void Copy(in int n, out int m); } " +
             "public class B { static int N = System.Environment.TickCount; public virtual void Change(ref int x) { x = N; } }");
         Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
+    private static FrontendProgramLoweringResult LowerRun(TypedProgramSubject subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        var method = subject.Compilation.GetTypeByMetadataName("B")!.GetMembers("Run").OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
+        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, default)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        return RoslynProgramLowering.LowerCandidate(graph, context, static frame => frame.HasScalarSignature,
+            null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
     }
 
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)

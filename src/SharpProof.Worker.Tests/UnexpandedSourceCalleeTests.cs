@@ -408,6 +408,23 @@ public sealed class UnexpandedSourceCalleeTests
         { Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable)); }
     }
 
+    [TestCase("", "", "N = 0; Change(ref N); return N == 0;", "Unknown")]
+    [TestCase("", "", "N = 0; try { Change(ref N); } catch { return N == 0; } return true;", "Unknown")]
+    [TestCase("", "", "int i = 0; Change(ref N, i++); return i == 1;", "Proven")]
+    [TestCase("ref int alias", "", "int old = alias; Change(ref N); return alias == old;", "Unknown")]
+    [TestCase("", "Contract.Requires(x > 0);", "Change(ref N); return true;", "Unknown")]
+    public async Task ACallByReferenceToAFieldInvalidatesAliases(string inputs, string contract, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class Box { public int N; static void Change(ref int x, int i = 0) { " +
+            contract + " x++; if (i == 0) throw new System.Exception(); } public bool Target(" + inputs +
+            ") { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("string[] a", "string old = a[0]; Read(a); return a[0] == old;", "Unknown")]
     [TestCase("string[] a", "return Read(a) == 1;", "Unknown")]
     [TestCase("System.ArraySegment<int> a", "int old = N; Copy(a, out var n); return N == old;", "Unknown")]
