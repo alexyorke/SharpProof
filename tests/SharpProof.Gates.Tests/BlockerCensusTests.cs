@@ -152,6 +152,9 @@ public sealed class BlockerCensusTests
     [TestCase("public readonly struct S<T> { public int Read() => 1; public int M() => Read(); }", "(lowers exactly)")]
     [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern int H(int x); public static int M(int x) => H(x);", "(lowers exactly)")]
     [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern void H(out int x); public static int M() { H(out var x); return x; }", "(lowers exactly)")]
+    [TestCase("public interface I { int Read(ref int n); } public static int M(I s, ref int n) => s.Read(ref n);", "(lowers exactly)")]
+    [TestCase("public interface I<T> { bool Get(out T x); } public static bool M(I<int> s, out int n) => s.Get(out n);", "(lowers exactly)")]
+    [TestCase("public class B { public virtual void Set(ref int x) { x = 1; } } public static int M(B b, int x) { b.Set(ref x); return x; }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);

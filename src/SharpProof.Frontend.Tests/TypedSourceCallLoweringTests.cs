@@ -525,6 +525,39 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("int Target(I<int> s, ref int n) { s.Read(ref n, out var m); return m; }")]
+    [TestCase("int Target(I<int> s, int n) { s.Read(outValue: out _, value: ref n); return n; }")]
+    [TestCase("int Target(I<int> s, out int n) { s.Get(out n); return n; }")]
+    [TestCase("int Target(B b, int n) { b.Change(ref n); return n; }")]
+    public void UnresolvedDispatchForgetsWritableStorageOnlyOnTheVerifierRetry(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member,
+            "public interface I<T> { void Read(ref T value, out T outValue); void Get(out T value); } " +
+            "public class B { public virtual void Change(ref int x) { x = 0; } }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
+    [TestCase("int Target(I s, int n) { s.Read(ref n, out n); return n; }")]
+    [TestCase("int Target(I s, int[] a) { s.Read(ref a[0], out _); return 1; }")]
+    [TestCase("int Target(I s, int n) { try { s.Read(ref n, out _); } finally { n++; } return n; }")]
+    [TestCase("int Target(I s, System.Span<int> a) { s.Move(ref a); return 1; }")]
+    [TestCase("int Target(I s, int n) { s.Copy(in n, out _); return n; }")]
+    [TestCase("int Target(B b, int n) { b.Change(ref n); return n; }")]
+    public void DispatchStillRequiresSafeStorageAndInitialization(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member,
+            "public interface I { void Read(ref int n, out int m); void Move(ref System.Span<int> a); void Copy(in int n, out int m); } " +
+            "public class B { static int N = System.Environment.TickCount; public virtual void Change(ref int x) { x = N; } }");
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject)
     {
         ArgumentNullException.ThrowIfNull(subject);

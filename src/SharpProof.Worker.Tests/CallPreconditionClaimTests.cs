@@ -599,6 +599,20 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
+    public void ADispatchedCallWithWritableArgumentsStillCountsAsUnchecked()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                public virtual int M(int n, ref int x) { Contract.Requires(n > 0); return ++x; }
+                public static int Caller(C c, int x) { return c.M(0, ref x); }
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
     public void SameNameWithoutAPreconditionIsNotCounted()
     {
         var (_, artifact) = Census("""
