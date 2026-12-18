@@ -599,6 +599,24 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
+    public void AsyncIteratorPreconditionsAreNotCheckedAtCreation()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) {
+                    Contract.Requires(n > 0);
+                    await System.Threading.Tasks.Task.Yield();
+                    yield return n;
+                }
+                public static System.Collections.Generic.IAsyncEnumerable<int> Caller() => Values(0);
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
     public async Task AnUnknownReadOnlyCallStillChecksItsPrecondition()
     {
         var response = await Verify("""

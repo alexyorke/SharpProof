@@ -525,6 +525,33 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("IAsyncEnumerable")]
+    [TestCase("IAsyncEnumerator")]
+    public void AsyncIteratorCallsProduceUnknownValuesOnlyOnTheVerifierRetry(string type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        using var subject = TypedProgramSubject.Create(
+            "System.Collections.Generic." + type + "<int> Target(int n) => Values(n); " +
+            "static async System.Collections.Generic." + type + "<T> Values<T>(T value) { await System.Threading.Tasks.Task.Yield(); yield return value; }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
+    [TestCase("void Target() { Fire(); } static async void Fire() { await System.Threading.Tasks.Task.Yield(); }")]
+    [TestCase("object Target() => B.Values();")]
+    public void AsyncIteratorCallsKeepBuilderAndInitializationRestrictions(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member,
+            "public class B { static int N = System.Environment.TickCount; " +
+            "public static async System.Collections.Generic.IAsyncEnumerable<int> Values() { await System.Threading.Tasks.Task.Yield(); yield return N; } }");
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     [TestCase("int Target(I s, int n) => s.Read(in n);")]
     [TestCase("int Target(I s, int n) => s.Read(n + 1);")]
     [TestCase("int Target(I s, in int n) => s.Read(in n);")]
