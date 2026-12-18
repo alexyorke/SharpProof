@@ -222,6 +222,40 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int i = 0; Write(b.View, ref x, i++); return i == 1;", "Proven")]
+    [TestCase("int old = a[0]; Write(b.View, ref x, 0); return a[0] == old;", "Unknown")]
+    [TestCase("int old = alias; Write(b.View, ref x, 0); return alias == old;", "Unknown")]
+    [TestCase("int old = N; Write(b.View, ref x, 0); return N == old;", "Unknown")]
+    [TestCase("int i = 0; try { Write(b.View, ref x, i++); } catch { return i == 1; } return true;", "Unknown")]
+    public async Task ASpanGetterCanThrowBeforeLaterArgumentsAndChangeStorage(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("Buffer b, ref int x, ref int alias, int[] a",
+            "public static int N; public struct Buffer { public System.DateTime Created; public int[] Data; " +
+            "public readonly System.ReadOnlySpan<int> View { get { N++; if (Data == null) throw new System.Exception(); return Data; } } } " +
+            "static void Write(System.ReadOnlySpan<int> data, ref int n, int i) { n = data[i]; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("", "int i = 0; r.Read(out x, i++); return i == 1;", "Proven")]
+    [TestCase("", "r.Read(out x, 0); return x == null;", "Unknown")]
+    [TestCase("", "var old = alias; r.Read(out x, 0); return old == alias;", "Unknown")]
+    [TestCase("", "x = null; try { r.Read(out x, 0); } catch { return x == null; } return true;", "Unknown")]
+    [TestCase("Contract.Requires(n > 0);", "r.Read(out x, 0); return true;", "Unknown")]
+    public async Task ConstructedOutputsInvalidateCallerStorage(string contract, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public static class Subject { " +
+            "public class Item<T> { } public class TryRead<T> { public void Read(out Item<T> item, int n) { " +
+            contract + " item = new Item<T>(); if (n == 0) throw new System.Exception(); } } " +
+            "public static bool Target<U>(TryRead<U> r, ref Item<U> x, ref Item<U> alias) { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("I s, ref State state, ref int x", "int old = x; s.Read(ref state); return x == old;", "Unknown")]
     [TestCase("I s, ref State state", "return s.Read(ref state) == 0;", "Unknown")]
     [TestCase("I s, ref State state", "int keep = 1; s.Read(ref state); return keep == 1;", "Proven")]
@@ -285,6 +319,11 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("I s, in int n, ref int other", "int old = other; s.Read(n); return other == old;", "Unknown")]
     [TestCase("I s", "int i = 0; s.Read(i++); return i == 1;", "Proven")]
     [TestCase("I s", "int i = 0; int n = 1; s.Read(in n, i++); return i == 1;", "Proven")]
+    [TestCase("I s", "int n = 1; try { s.Read(in n); } catch { return n == 1; } return true;", "Unknown")]
+    [TestCase("I s", "int i = 0; int n = 1; try { s.Read(in n, i++); } catch { return i == 1; } return i == 1;", "Proven")]
+    [TestCase("I s, in int n, ref int alias", "int old = alias; try { s.Read(in n); } catch { return alias == old; } return true;", "Unknown")]
+    [TestCase("S s", "int i = 0; try { Read(in s, i++); } catch { return i == 1; } return i == 1;", "Proven")]
+    [TestCase("S s", "int old = N; try { Read(in s); } catch { return N == old; } return true;", "Unknown")]
     [TestCase("S s", "int old = N; Read(in s); return N == old;", "Unknown")]
     [TestCase("S s", "int i = 0; Read(in s, i++); return i == 1;", "Proven")]
     public async Task UnknownReadOnlyCallsForgetExposedStorageAndEvaluateArgumentsOnce(string parameters, string body, string outcome)

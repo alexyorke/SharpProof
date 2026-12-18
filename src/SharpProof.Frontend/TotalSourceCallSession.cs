@@ -176,7 +176,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // frame. A callee may never return. Ordinary advisory checks report
     // violations without replay, so they skip this retry. A lambda is
     // checked only for effects and the unknown call has all effects.
-    internal bool RunsUnexpanded(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments,
+    internal bool RunsUnexpanded(IMethodSymbol method, IOperation? instance, ImmutableArray<IArgumentOperation> arguments,
         bool writesReferences, bool readsReferences, bool dispatchedReferences)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -198,7 +198,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         var invokesDelegate = dispatchedReferences && writesReferences &&
             method is { MethodKind: MethodKind.DelegateInvoke, ContainingType.TypeKind: TypeKind.Delegate };
         if (!OpaqueCalls || method.IsAsync && !CanBindOpaqueAsync(method) || method.ContainingType.IsRefLikeType ||
-            method.ReturnType.IsRefLikeType && (method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class ||
+            method.ReturnType.IsRefLikeType && !ReturnsCallerSpan(method, instance) &&
+                (method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })) ||
             !invokesDelegate && method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
                 MethodKind.UserDefinedOperator or MethodKind.Conversion))
@@ -236,8 +237,31 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         return false;
     }
 
+    // A readonly getter with a scoped receiver cannot return a
+    // reference into the receiver. Require an unmodeled by-value
+    // input of the root and evaluate the getter with all its effects.
+    // A referenced struct can expose the same property. Check the
+    // receiver annotations on both the getter and the property.
+    private bool ReturnsCallerSpan(IMethodSymbol getter, IOperation? instance)
+    {
+        return getter is
+        {
+            MethodKind: MethodKind.PropertyGet, IsReadOnly: true, IsStatic: false, Parameters.IsEmpty: true,
+            ReturnsByRef: false, ReturnsByRefReadonly: false, ContainingType: { TypeKind: TypeKind.Struct, IsRefLikeType: false },
+            AssociatedSymbol: IPropertySymbol property, ReturnType: INamedTypeSymbol result
+        } && instance is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, ScopedKind: ScopedKind.None } } source &&
+            SymbolEqualityComparer.Default.Equals(source.Parameter.ContainingSymbol, Root) &&
+            CSharpOperationSemantics.IsOpaqueDomain(getter.ContainingType) && !CSharpOperationSemantics.IsModeledStruct(getter.ContainingType) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(result, "System.ReadOnlySpan`1", _compilation) &&
+            !getter.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute") &&
+            !property.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute");
+    }
+
     private bool HasCallerLifetime(IOperation value, RefKind kind)
     {
+        if (kind == RefKind.None && value is IPropertyReferenceOperation { Property.GetMethod: { } getter } read &&
+            ReturnsCallerSpan(getter, read.Instance))
+        { return true; }
         // A slice of the caller's span still refers to caller storage.
         // Evaluate the call and its indices normally, including faults.
         if (kind == RefKind.None && value is IInvocationOperation
@@ -943,7 +967,14 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         {
             var binding = frame.Parameters.Single(item => item.Parameter.Ordinal == ordinal);
             var same = caller.Factory.GetVariableInfo(storage).Type == frame.Factory.GetVariableInfo(binding.Entry).Type;
-            represented &= same || useCallSiteArguments && HasCompatibleStructStorage(method.Parameters[ordinal]);
+            // An out argument carries no input to the method. Keep the constructed
+            // reference cell in the caller and forget it on return. As for other
+            // call-site arguments, a precondition still disqualifies this retry.
+            if (!same && opaqueMethod && referenceArguments && method.Parameters[ordinal] is
+                { RefKind: RefKind.Out, Type: INamedTypeSymbol { IsGenericType: true, IsReferenceType: true } })
+            { useCallSiteArguments = true; }
+            else
+            { represented &= same || useCallSiteArguments && HasCompatibleStructStorage(method.Parameters[ordinal]); }
             if (same)
             { frame.ShareReference(binding.Parameter, storage); }
         }
