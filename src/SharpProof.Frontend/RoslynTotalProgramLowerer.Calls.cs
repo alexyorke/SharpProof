@@ -662,18 +662,16 @@ internal sealed partial class RoslynTotalProgramLowerer
             (!protectedInputs || references == null && !method.IsExtern) &&
             (_calls.RunsUnexpanded(method, instance, callArguments, references != null, readOnly != null, dispatchedReferences) ||
                 readOnly == null && method.MethodKind == MethodKind.PropertyGet && _calls.RunsFieldGetterUnexpanded(method));
-        // A handler may see an output after a callee throws. Only the
-        // contract-only retry for a resolved method forgets these outputs
-        // before control can reach a handler.
-        if (protectedOutputs && (!unexpanded || dispatchedReferences ||
+        // Both resolved and dispatched opaque calls forget outputs
+        // before a handler can observe a write followed by a throw.
+        if (protectedOutputs && (!unexpanded ||
             method.IsExtern && method.Parameters.Any(static p => p.RefKind == RefKind.Ref)))
         { return null; }
-        // A field argument is a mutable field of this. Its address
-        // needs no evaluation. Only a resolved, opaque source call can
-        // invalidate the field and all possible aliases on both exits.
-        var referencesField = references != null && callArguments.Any(static a =>
-            a.Parameter?.RefKind is RefKind.Ref or RefKind.Out && a.Value is IFieldReferenceOperation);
-        if (referencesField && (!unexpanded || dispatchedReferences || method.IsExtern))
+        // Only a resolved opaque source call may take a heap address.
+        // It invalidates the storage and possible aliases on both exits.
+        var referencesHeap = references != null && callArguments.Any(static a =>
+            a.Parameter?.RefKind is RefKind.Ref or RefKind.Out && a.Value is IFieldReferenceOperation or IArrayElementReferenceOperation);
+        if (referencesHeap && (!unexpanded || dispatchedReferences || method.IsExtern))
         { return null; }
         // Dispatch can select an implementation with a different contract.
         // Keep the call unchecked, with all effects and no inductive premise.
@@ -714,7 +712,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                         contractOnly: true, operands: operands, exactTarget: exactTarget, unknownInitializer: true)))))
         { return null; }
         var callee = frame!;
-        if (referencesField && !callee.SourceCallPreconditions.IsEmpty)
+        if (referencesHeap && !callee.SourceCallPreconditions.IsEmpty)
         { return null; }
         callee.CopiesReceiver = copiesReceiver;
         var site = _context.Site(invocation);
@@ -782,6 +780,21 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             SpendRegion();
             var parameter = argument.Parameter!;
+            // Taking a heap address evaluates the receiver and index
+            // now. A fault prevents all later arguments from running.
+            if (referencesHeap && parameter.RefKind == RefKind.Ref &&
+                argument.Value is IArrayElementReferenceOperation or
+                    IFieldReferenceOperation { Instance: ILocalReferenceOperation or IParameterReferenceOperation })
+            {
+                var address = argument.Value is IArrayElementReferenceOperation access
+                    ? _expressions.ElementAddress(access, block, depth + 1)
+                    : _expressions.LowerBodyValue(((IFieldReferenceOperation)argument.Value).Instance!, block, depth + 1);
+                if (!address.Classification.IsExact)
+                { return address; }
+                block = argument.Value is IFieldReferenceOperation field
+                    ? _expressions.CheckReceiver(field, address.Value, address.Continuation)
+                    : address.Continuation;
+            }
             // An out argument's value is never read: the callee assigns it
             // first. A ref argument passes the variable itself, so its value
             // is read when the callee is entered, after every argument.
@@ -848,7 +861,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (local == null && method.Parameters[ordinal].RefKind == RefKind.Ref)
             {
-                // Later arguments could have changed the field. No clause
+                // Later arguments could have changed the location. No clause
                 // reads this input, and the call takes an unknown value.
                 var input = _context.Temporary(_context.Type(method.Parameters[ordinal].Type));
                 _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, input);
@@ -1203,6 +1216,19 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return null; }
             var value = argument.Value is IDeclarationExpressionOperation { Expression: var declared } ? declared : argument.Value;
             if (value is IDiscardOperation && parameter.RefKind == RefKind.Out)
+            {
+                references.Add((parameter.Ordinal, null));
+                continue;
+            }
+            if (allowOpaqueStorage && parameter.RefKind == RefKind.Ref && parameter.Type.TypeKind is TypeKind.Class or TypeKind.Interface &&
+                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
+                (value is IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } access &&
+                    CSharpOperationSemantics.IsModeledElementAccess(access) ||
+                 value is IFieldReferenceOperation
+                 {
+                     Instance: ILocalReferenceOperation or IParameterReferenceOperation, Instance.Type.TypeKind: TypeKind.Class,
+                     Field: { IsStatic: false, IsReadOnly: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } member
+                 } && CSharpOperationSemantics.IsSupportedFieldRead(member) && variables.Add(member)))
             {
                 references.Add((parameter.Ordinal, null));
                 continue;

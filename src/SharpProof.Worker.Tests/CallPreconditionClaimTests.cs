@@ -636,6 +636,23 @@ public sealed class CallPreconditionClaimTests
         Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
     }
 
+    [TestCase("a[0]")]
+    [TestCase("n.Next")]
+    public void AHeapAddressDoesNotSupplyAStalePreconditionInput(string place)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        var (_, artifact) = Census($$"""
+            using SharpProof.Attributes;
+            public class C {
+                public class Node { public Node Next; }
+                static void Write(ref Node x, Node later) { Contract.Requires(x != null); x = later; }
+                public static void Caller(Node[] a, Node n) { Write(ref {{place}}, {{place}} = null); }
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
     [Test]
     public void AForwardedGenericOutputWithAContractStaysUnchecked()
     {

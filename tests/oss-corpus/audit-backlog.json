@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Source calls now support readonly span getters on root inputs, constructed generic outputs and readonly arguments in protected regions. Investigate writable references to array elements and fields, and dispatch in protected regions. Preserve the initialization rule."
+      "note": "Source calls now handle selected heap locations passed by reference, writable dispatch in protected regions and by-value spans with caller lifetime. Investigate local functions and remaining generic and ref-like arguments. Preserve the initialization rule."
     },
     {
       "id": "spans",

@@ -177,6 +177,8 @@ public sealed class BlockerCensusTests
     [TestCase("public interface I { int Read(in int n); } public static int M(I s, int n) => s.Read(in n);", "(lowers exactly)")]
     [TestCase("public interface I { int Read(in int n); } public static int M(I s, int n) => s.Read(n + 1);", "(lowers exactly)")]
     [TestCase("public struct S { public int N; } static int Read(in S s) => s.N; public static int M(S s) => Read(in s);", "(lowers exactly)")]
+    [TestCase("public class Node { public Node Next; } static void Write(ref Node x) => x = null; public static void M(Node[] a, Node n) { Write(ref a[0]); Write(ref n.Next); }", "(lowers exactly)")]
+    [TestCase("public interface I { void Get(out int n); } public static int M(I s) { int n = 0; try { s.Get(out n); } catch { return n; } return 1; }", "(lowers exactly)")]
     [TestCase("static void H(out int n) => n = 1; public static int M(out int n) { try { H(out n); return n; } catch { n = 2; return n; } }", "(lowers exactly)")]
     [TestCase("static void H(ref int n) { n++; throw new System.Exception(); } public static int M(int n) { try { H(ref n); } catch { return n; } return 0; }", "(lowers exactly)")]
     [TestCase("static int H(out int n) => n = 1; public static int M() { try { return H(out _); } catch { return 0; } }", "(lowers exactly)")]

@@ -388,6 +388,18 @@ The ranked `source-calls` row fell from 2,063 to 1,890 methods. Of the earlier s
 
 The initialization rule is unchanged. Among entries blocked only by source calls, failed type initialization checks still matched 757 methods and 549 other entries, including 304 methods in Spectre.Console and 441 lambdas in LiteDB. Another 29 methods hit the check on a conversion operator. A failed check can coexist with other reasons to refuse the call.
 
+#### References to fields and array elements, and dispatch in protected regions
+
+For a resolved source method with no preconditions, the [verifier](../SEMANTICS.md) can take a writable reference to a class or interface reference in an array element or a mutable field of a class local or parameter. It evaluates the address in argument order and allows a null receiver, an invalid index or an incompatible array type to prevent later arguments from running. It forgets the heap and possible aliases on both exits.
+
+Interface, virtual and delegate calls can now expose writable variables to exception handlers. The verifier forgets those variables before control reaches a filter, catch or finally block. A source call can also take a span with caller lifetime by value without a writable argument. A separate retry combines constructed results and implicit `params` arrays.
+
+Compared with `9200e7e25`, 180 methods and two constructors became exact, with no losses, additions or removals. The 100 repositories now have 577,233 exact methods out of 855,133 and 1,409,346 exact entries out of 1,980,813.
+
+The ranked `source-calls` row fell from 1,890 to 1,772 methods. Of the earlier set, 86 became exact, 16 fell below the ranking cutoff and 16 now report an anonymous function. Across all labels, 99 methods and one constructor blocked only by source calls became exact. This leaves 2,004 methods and 628 other entries blocked only by source calls. Another 10,348 methods and 166 other entries have additional blockers.
+
+The unchanged type initialization checks still matched 757 methods and 549 other entries among those blocked only by source calls. Another 29 methods hit the check on a conversion operator. A failed check can coexist with other reasons to refuse the call.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

@@ -226,8 +226,11 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             // can reach in the heap or through another caller reference is
             // invalidated by the opaque call. A scoped input, local, or value
             // supplied by an inlined caller has no such guarantee.
-            if (!writesReferences || arguments.Any(argument => argument.Parameter is { Type.IsRefLikeType: true } parameter &&
-                !HasCallerLifetime(argument.Value, parameter.RefKind)))
+            if (!writesReferences && (readsReferences || method.MethodKind != MethodKind.Ordinary ||
+                method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
+                method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })) ||
+                arguments.Any(argument => argument.Parameter is { Type.IsRefLikeType: true } parameter &&
+                    !HasCallerLifetime(argument.Value, parameter.RefKind)))
             { return false; }
             feature = CalleeExtension.ExpandedRefLikeCallee;
         }

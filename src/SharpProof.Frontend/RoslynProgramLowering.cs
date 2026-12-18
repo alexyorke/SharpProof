@@ -165,6 +165,10 @@ internal static class RoslynProgramLowering
             var (unknown, _) = Attempt(CalleeExtension.ExpandedParamsCallee, EnlargedBudget, true);
             if (unknown.IsExact)
             { return unknown; }
+            // A constructed call can need both its call-site types and
+            // an implicit params array whose elements cannot be stored.
+            if (Retry(CalleeExtension.ExpandedParamsCallee | CalleeExtension.ExpandedCallee, EnlargedBudget) is { } combined)
+            { return combined; }
         }
         if ((bound & CalleeExtension.ExpandedRefLikeCallee) != CalleeExtension.None)
         {
