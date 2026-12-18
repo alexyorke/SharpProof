@@ -637,6 +637,23 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
+    public void AForwardedGenericOutputWithAContractStaysUnchecked()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                public class Item<T> { }
+                public class TryRead<T> {
+                    public void Read(out Item<T> item, int n) { Contract.Requires(n > 0); item = null; }
+                }
+                public static void Caller<U>(TryRead<U> r, out Item<U> x) { r.Read(out x, 0); }
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
     public void AnUnrepresentableRefStructWithAContractStaysUnchecked()
     {
         var (_, artifact) = Census("""

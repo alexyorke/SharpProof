@@ -902,6 +902,7 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("int Target(I s, int n) { try { return s.Read(in n); } catch { return n; } }")]
     [TestCase("int Target(I s, int n) => s.Read(in n);")]
     [TestCase("int Target(I s, int n) => s.Read(n + 1);")]
     [TestCase("int Target(I s, in int n) => s.Read(in n);")]
@@ -930,7 +931,6 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("int Target(I s, int[] a) => s.Read(in a[0]);")]
-    [TestCase("int Target(I s, int n) { try { return s.Read(in n); } catch { return n; } }")]
     [TestCase("int Target(I s, int n) => s.Change(ref n, in n);")]
     [TestCase("int Target(I s, int n) => s.Change(ref n, in f); static int f;")]
     [TestCase("int Target(I s, int n) => s.Change(ref f, in n); static int f;")]
@@ -1055,6 +1055,58 @@ public sealed class TypedSourceCallLoweringTests
             " static int Read(ref State state) => state.Value; static void Write(System.Span<byte> s, out int n) { n = s[0]; }",
             "public ref struct State { public int Value; } public interface I { int Read(ref State state); }");
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
+    [TestCase("Buffer b", "b.View", "readonly", true)]
+    [TestCase("System.ReadOnlyMemory<int> b", "b.Span", "readonly", true)]
+    [TestCase("Buffer b", "copy.View", "readonly", false)]
+    [TestCase("ref Buffer b", "b.View", "readonly", false)]
+    [TestCase("Buffer b", "b.View", "", false)]
+    [TestCase("Buffer b", "b.View", "[System.Diagnostics.CodeAnalysis.UnscopedRef] readonly", false)]
+    public void OnlyReadonlySpanGettersOfRootInputsCanForwardStorage(string parameter, string argument, string modifier, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(argument);
+        ArgumentNullException.ThrowIfNull(modifier);
+        using var subject = TypedProgramSubject.Create("int Target(I s, " + parameter +
+            ") { int x = 0; var copy = b; s.Write(" + argument + ", ref x); return x; }",
+            "public struct Buffer { public System.DateTime Created; public int[] Data; " + modifier +
+            " public System.ReadOnlySpan<int> View => Data; } " +
+            "public interface I { void Write(System.ReadOnlySpan<int> s, ref int n); }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+            Assert.That(calls, Has.Length.EqualTo(2));
+            Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All &&
+                !IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation)), Is.True);
+        }
+    }
+
+    [Test]
+    public void AnAttributeOnTheGetterCanLeaveTheReceiverScoped()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(I s, Buffer b) { int x = 0; s.Write(b.View, ref x); return x; }",
+            "public struct Buffer { public System.DateTime Created; public int[] Data; " +
+            "public readonly System.ReadOnlySpan<int> View { [System.Diagnostics.DebuggerStepThrough] get => Data; } } " +
+            "public interface I { void Write(System.ReadOnlySpan<int> s, ref int n); }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target<T>(TryRead<T> r, out Item<T> x) => r.Read(out x);")]
+    public void AConstructedOutputCanStayInCallerStorage(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public class Item<T> { } " +
+            "public class TryRead<T> { public int Read(out Item<T> item) { item = null; return 1; } }");
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();

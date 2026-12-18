@@ -378,6 +378,16 @@ The ranked `source-calls` row fell from 2,200 to 2,063 methods. Of the earlier s
 
 Among entries blocked only by source calls, the unchanged type initialization checks matched 757 methods and 549 other entries. These include 304 methods in Spectre.Console and 66 in MessagePack. Another 29 methods hit an initialization check on a conversion operator, 28 in MassTransit and one in language-ext. A failed check can coexist with other reasons to refuse the call.
 
+#### Readonly span getters, forwarded outputs and exception handlers
+
+A readonly getter on an unmodeled struct input can produce a `ReadOnlySpan<T>` for a source call. The [verifier](../SEMANTICS.md) checks receiver lifetime and evaluates the getter before later arguments. A forwarded `out` argument of a constructed reference type can keep its caller storage when the declaration uses a different representation and the bound contract has no preconditions. With `in` arguments in protected regions, the verifier forgets exposed storage before a handler can observe the call.
+
+Compared with `f79ec3535`, 176 methods and one conversion became exact. Every previously exact entry stayed exact and no entries were added or removed. The 100 repositories now have 577,053 exact methods out of 855,133 and 1,409,164 exact entries out of 1,980,813.
+
+The ranked `source-calls` row fell from 2,063 to 1,890 methods. Of the earlier set, 155 became exact, 17 fell below the ranking cutoff and one now reports a struct receiver. Across all labels, 159 methods blocked only by source calls became exact. This leaves 2,119 methods and 629 other entries blocked only by source calls. Another 10,398 methods and 167 other entries have additional blockers.
+
+The initialization rule is unchanged. Among entries blocked only by source calls, failed type initialization checks still matched 757 methods and 549 other entries, including 304 methods in Spectre.Console and 441 lambdas in LiteDB. Another 29 methods hit the check on a conversion operator. A failed check can coexist with other reasons to refuse the call.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

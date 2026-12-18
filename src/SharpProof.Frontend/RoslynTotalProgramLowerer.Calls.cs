@@ -630,6 +630,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var references = ReferenceArguments(callArguments, shared, allowOpaqueStorage: _expressions.AllowOpaqueCalls);
         var protectedOutputs = references != null && !OutsideProtectedRegions();
         var readOnly = ReadOnlyArguments(callArguments, references, shared);
+        var protectedInputs = readOnly != null && !OutsideProtectedRegions();
         IrVarId? liveReceiver = null;
         IrVarId? writeBack = null;
         var copiesReceiver = false;
@@ -658,8 +659,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                     CSharpOperationSemantics.UnmodeledStructReadReceiver(fieldReceiver) != null &&
                     _context.Target.MethodKind == MethodKind.Ordinary && SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root)));
         var unexpanded = writeBack == null && !awaited && _expressions.AllowOpaqueCalls && _calls != null &&
-            (readOnly == null || OutsideProtectedRegions()) &&
-            (_calls.RunsUnexpanded(method, callArguments, references != null, readOnly != null, dispatchedReferences) ||
+            (!protectedInputs || references == null && !method.IsExtern) &&
+            (_calls.RunsUnexpanded(method, instance, callArguments, references != null, readOnly != null, dispatchedReferences) ||
                 readOnly == null && method.MethodKind == MethodKind.PropertyGet && _calls.RunsFieldGetterUnexpanded(method));
         // A handler may see an output after a callee throws. Only the
         // contract-only retry for a resolved method forgets these outputs
@@ -908,10 +909,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             // The snapshot reads the inputs before the call changes any
             // output. Forget the outputs before choosing either exit.
-            if (protectedOutputs)
+            if (protectedOutputs || unexpanded && protectedInputs)
             {
                 return _expressions.EmitOpaqueCall(invocation, method, arguments, block, null, IrOpaqueCallEffects.All,
-                    exposedOutputs: references!.Value);
+                    exposedOutputs: references ?? readOnly!.Value);
             }
             // No handler can observe a partial write. The opaque call
             // invalidates shared references and their aliases on both exits.

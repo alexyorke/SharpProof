@@ -1206,6 +1206,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (preconditions != null &&
             ByParameter(method, arguments, values.ToImmutable(), assigned != null) is { } byParameter)
         { MetadataPreconditions!(operation, preconditions, byParameter, block); }
+        // A source dispatch may write through an alias and then throw.
+        // Forget validated storage before either exit can reach a handler.
+        if (!validatedReferences.IsDefault)
+        {
+            return EmitOpaqueCall(operation, method, values.ToImmutable(), block, null, IrOpaqueCallEffects.All,
+                exposedOutputs: validatedReferences);
+        }
         // A dispatched call may run an override the specification does not describe.
         var call = EmitOpaqueCall(operation, method, values.ToImmutable(), block, assigned != null ? values[values.Count - 1] : null,
             (dispatched ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
