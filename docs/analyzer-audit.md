@@ -356,6 +356,14 @@ The ranked `source-calls` row fell from 2,474 to 2,285 methods. All 189 became e
 
 The unchanged initialization checks matched 688 of those methods and 549 other entries. The retry exposed 40 additional checks on Quartz.NET lambdas. A replay selected by source line can include several declarations. The gains above count only entries that changed from blocked to exact in the full comparison.
 
+#### Dispatching delegates with writable arguments
+
+A delegate type is sealed, but its invocation list can still contain different targets. The [verifier](../SEMANTICS.md) can now pass validated writable arguments to a source delegate while leaving the target contract unchecked. It can also pass a mutable receiver field as an output to a resolved source method. For a method with a `params` collection, it can evaluate an explicitly supplied collection without assuming how a builder would behave.
+
+Compared with `084736880`, 83 more methods became exact. These included 26 in protobuf-net, 12 in Spectre.Console and ten in MessagePack. No other entry changed exactness. No entry lost exactness, appeared or disappeared. The totals are 574,716 of 855,133 methods and 1,406,351 of 1,980,813 entries.
+
+The ranked `source-calls` row fell from 2,285 to 2,200 methods. Of the earlier set, 69 became exact and 16 delegate calls fell below the ranking cutoff. Across all labels, 73 methods blocked only by source calls became exact. This leaves 2,467 methods and 634 other entries with only source-call blockers, including 688 methods and 549 other entries matched to the existing initialization rule. Another 10,612 methods and 172 other entries have additional blockers.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

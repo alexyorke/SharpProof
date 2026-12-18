@@ -8,18 +8,18 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-18, code at `c0487547d` |
+| Snapshot | 2026-12-18, code at `917b3e48e` |
 | Repositories | 100 |
-| Methods that lower exactly | 574,633 of 855,133 (67.2%) |
-| All entries that lower exactly | 1,406,268 of 1,980,813 (71.0%) |
-| Methods that do not | 280,500 |
-| Of those, blocked by one reason | 200,227 (71.4%) |
-| Since 2026-12-18 (`ab16f9e02`), methods exact | +197 |
-| Since 2026-12-18 (`ab16f9e02`), all entries exact | +238 |
+| Methods that lower exactly | 574,716 of 855,133 (67.2%) |
+| All entries that lower exactly | 1,406,351 of 1,980,813 (71.0%) |
+| Methods that do not | 280,417 |
+| Of those, blocked by one reason | 200,153 (71.4%) |
+| Since 2026-12-18 (`c0487547d`), methods exact | +83 |
+| Since 2026-12-18 (`c0487547d`), all entries exact | +83 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 855,133 | 574,633 | 67.2% |
+| method | 855,133 | 574,716 | 67.2% |
 | accessor | 682,677 | 647,520 | 94.9% |
 | lambda | 193,391 | 69,165 | 35.8% |
 | constructor | 133,708 | 32,757 | 24.5% |
@@ -37,7 +37,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 | Item | Status | Methods | Share of methods that do not lower | Where it stands |
 | --- | --- | ---: | ---: | --- |
-| Static fields and type initializers (`static-state`) | design | 24,499 | 8.7% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644). |
+| Static fields and type initializers (`static-state`) | design | 24,498 | 8.7% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644). |
 | Lambdas and anonymous methods (`anonymous-functions`) | design | 12,396 | 4.4% | Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs. |
 | Method groups converted to delegates (`method-references`) | design | 7,216 | 2.6% | Same captured-storage design as lambdas. An earlier attempt (#553) had six false proofs. |
 | Assignments, compound assignments and increments of storage the IR does not model (`assignments`) | open | 7,119 | 2.5% | Plain assignments to nullable and unmodeled struct fields of classes record a write and leave reads unknown. Compound assignments and increments on those fields still abstain. |
@@ -51,7 +51,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Creating framework types and types from other assemblies (`framework-value-types`) | open | 3,234 | 1.2% | ValueTask, DateTime, KeyValuePair and String constructors, and types of referenced projects. |
 | Property and field reads of source classes (`class-members`) | open | 2,639 | 0.9% | Reads that did not lower and are not static state. Capture the refusing case before choosing a fix. |
 | Floating-point arithmetic and comparison (`floating-point`) | open | 2,474 | 0.9% | Needs a decision on how NaN, infinities and rounding are modeled. |
-| Calls to source methods that did not expand (`source-calls`) | open | 2,285 | 0.8% | Calls to async void helpers keep all effects. Direct slices of caller spans can accompany writable arguments. Investigate delegate calls with writable arguments, explicit params collections and output fields. Keep the existing type initialization rule. |
+| Calls to source methods that did not expand (`source-calls`) | open | 2,200 | 0.8% | Source delegates can take writable arguments, and resolved class methods can take receiver output fields or explicit params collections. Investigate conversions of call results and mixed readonly and writable arguments. Preserve the initialization rule. |
 | Locals and parameters of types the IR does not hold (`unmodeled-locals`) | open | 2,025 | 0.7% | Pointers, arrays, dynamic, ref locals and structs. |
 | Anonymous object creation (`anonymous-objects`) | open | 2,003 | 0.7% |  |
 | Event references and assignments (`events`) | open | 1,982 | 0.7% |  |
@@ -63,7 +63,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Lowering work budget exhausted (`work-budget`) | open | 1,111 | 0.4% | The census also reports the first refusal known to precede exhaustion. The source-call retry recovered 689 methods that previously exhausted work. See docs/analyzer-audit.md. Separate fixed block and instruction limits from shared work in the remaining cases, starting with OoplesFinance (391). |
 | Field initializers run while constructing a source object (`field-initializers`) | open | 1,087 | 0.4% | A constructor call runs the field initializers; one that does not lower, or a store the IR does not model, refuses the body. |
 | Operators on nullable, object and decimal values (`operators`) | open | 1,004 | 0.4% |  |
-| Unspecified control flow and statements (`control-flow`) | open | 813 | 0.3% | Each label names its throw site; fix the largest first. |
+| Unspecified control flow and statements (`control-flow`) | open | 833 | 0.3% | Each label names its throw site; fix the largest first. |
 | Await expressions that do not lower (`await-values`) | open | 667 | 0.2% | `await using` and `await foreach` lower since #645; `await foreach` over `ConfigureAwait(...)` still abstains on its struct enumerator. |
 | LINQ query syntax (`queries`) | open | 349 | 0.1% |  |
 
@@ -76,7 +76,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 ## Not yet triaged
 
-2,042 methods are blocked only by a reason no backlog item claims, and 8,737 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
+2,042 methods are blocked only by a reason no backlog item claims, and 8,729 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
 
 | Reason | Methods |
 | --- | ---: |
