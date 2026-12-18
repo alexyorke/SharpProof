@@ -167,6 +167,8 @@ public sealed class BlockerCensusTests
     [TestCase("public interface I { int Read(in int n); } public static int M(I s, int n) => s.Read(in n);", "(lowers exactly)")]
     [TestCase("public interface I { int Read(in int n); } public static int M(I s, int n) => s.Read(n + 1);", "(lowers exactly)")]
     [TestCase("public struct S { public int N; } static int Read(in S s) => s.N; public static int M(S s) => Read(in s);", "(lowers exactly)")]
+    [TestCase("static void H(out int n) => n = 1; public static int M(out int n) { try { H(out n); return n; } catch { n = 2; return n; } }", "(lowers exactly)")]
+    [TestCase("static int H(out int n) => n = 1; public static int M() { try { return H(out _); } catch { return 0; } }", "(lowers exactly)")]
     [TestCase("public interface I { int Read(ref int n); } public static int M(I s, ref int n) => s.Read(ref n);", "(lowers exactly)")]
     [TestCase("public ref struct State { } public interface I { int Read(ref State state); } public static int M(I s, ref State state) => s.Read(ref state);", "(lowers exactly)")]
     [TestCase("static int Read(ref System.Span<byte> state) => state[0]; public static int M(ref System.Span<byte> state) => Read(ref state);", "(lowers exactly)")]

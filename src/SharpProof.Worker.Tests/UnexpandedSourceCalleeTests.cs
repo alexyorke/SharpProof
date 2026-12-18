@@ -294,6 +294,23 @@ public sealed class UnexpandedSourceCalleeTests
         { Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable)); }
     }
 
+    [TestCase("", "int n = 0; try { Fill(out n); } catch { return n == 0; } return true;", "Unknown")]
+    [TestCase("", "int n = 0; try { Fill(out n); } catch { } return n == 0;", "Unknown")]
+    [TestCase("", "int n = 0; int seen = 0; try { try { Fill(out n); } finally { seen = n; } } catch { return seen == 0; } return true;", "Unknown")]
+    [TestCase("", "int n = 0; try { Fill(out n); } catch when (n != 0) { return false; } return true;", "Unknown")]
+    [TestCase("ref int n, ref int alias", "int old = alias; try { Fill(out n); } catch { return alias == old; } return true;", "Unknown")]
+    [TestCase("", "int n = 0; int keep = 4; try { Fill(out n); } catch { } return keep == 4;", "Proven")]
+    [TestCase("", "int i = 0; try { Fill(out _, i++); } catch { } return i == 1;", "Proven")]
+    public async Task AHandlerCanObserveAWriteBeforeTheCalleeThrows(string parameters, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject(parameters,
+            "static void Fill(out int n, int arg = 0) { n = 1; throw new System.Exception(); }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("string[] a", "string old = a[0]; Read(a); return a[0] == old;", "Unknown")]
     [TestCase("string[] a", "return Read(a) == 1;", "Unknown")]
     [TestCase("System.ArraySegment<int> a", "int old = N; Copy(a, out var n); return N == old;", "Unknown")]

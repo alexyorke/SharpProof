@@ -552,6 +552,35 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("int Target(int x) { try { Fill(out x); } catch { return x; } return 1; }")]
+    [TestCase("int Target(int x) { try { Fill(out var n); return n; } finally { x++; } }")]
+    [TestCase("int Target() { try { Fill(out _); } catch { } return 1; }")]
+    [TestCase("int Target(out int n) { try { Fill(out n); } catch { n = 0; } return n; }")]
+    public void ProtectedOutputsAreOnlyAdmittedOnTheVerifierRetry(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member + " static void Fill(out int n) { n = 1; throw new System.Exception(); }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
+    [TestCase("int Target(I s) { try { s.Fill(out var n); return n; } catch { return 0; } }")]
+    [TestCase("int Target() { try { Fill(out f); return f; } catch { return 0; } } static int f;")]
+    [TestCase("int Target(int[] a) { try { Fill(out a[0]); return 1; } catch { return 0; } }")]
+    [TestCase("int Target(int x) { try { Both(out x, out x); return x; } catch { return 0; } }")]
+    public void ProtectedOutputsRequireResolvedCallsAndIndependentVariables(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member +
+            " static void Fill(out int n) => n = 1; static void Both(out int x, out int y) { x = 1; y = 2; }",
+            "public interface I { void Fill(out int n); }");
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     [TestCase("int Target(I s, int n) => s.Read(in n);")]
     [TestCase("int Target(I s, int n) => s.Read(n + 1);")]
     [TestCase("int Target(I s, in int n) => s.Read(in n);")]
