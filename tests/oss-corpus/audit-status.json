@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-18",
-  "commit": "f9da8628f",
+  "commit": "312e9fe3a",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 577233,
+  "methodsExact": 577363,
   "entries": 1980813,
-  "entriesExact": 1409346,
+  "entriesExact": 1409476,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 577233
+      "exact": 577363
     },
     {
       "kind": "accessor",
@@ -102,7 +102,7 @@
     },
     {
       "label": "UnsupportedOperationKind: ArrayCreation of array",
-      "methods": 1683
+      "methods": 1684
     },
     {
       "label": "UnsupportedOperationKind: property source class static",
@@ -150,7 +150,7 @@
     },
     {
       "label": "(lowering work budget exhausted)",
-      "methods": 1103
+      "methods": 1101
     },
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of class",
@@ -385,10 +385,6 @@
       "methods": 294
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [same-type]",
-      "methods": 292
-    },
-    {
       "label": "ContractBinding: UnsupportedTarget: ref return",
       "methods": 291
     },
@@ -435,6 +431,10 @@
     {
       "label": "UnsupportedOperationKind: call source struct instance [type-initializer] [same-type]",
       "methods": 260
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance [same-type]",
+      "methods": 255
     },
     {
       "label": "UnsupportedType: Literal of System_String",
@@ -525,10 +525,6 @@
       "methods": 180
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [type-initializer] [same-type]",
-      "methods": 178
-    },
-    {
       "label": "UnsupportedOperationKind: Tuple of struct",
       "methods": 178
     },
@@ -541,10 +537,6 @@
       "methods": 173
     },
     {
-      "label": "UnsupportedControlFlow: callee frame abstained",
-      "methods": 171
-    },
-    {
       "label": "UnsupportedType: as type parameter",
       "methods": 170
     },
@@ -553,7 +545,15 @@
       "methods": 169
     },
     {
+      "label": "UnsupportedControlFlow: callee frame abstained",
+      "methods": 166
+    },
+    {
       "label": "ContractBinding: UnsupportedTarget: parameter of dynamic",
+      "methods": 165
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance [type-initializer] [same-type]",
       "methods": 165
     },
     {
@@ -563,10 +563,6 @@
     {
       "label": "UnsupportedOperationKind: ImplicitIndexerReference of struct",
       "methods": 162
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class static [type-initializer] [same-type]",
-      "methods": 158
     },
     {
       "label": "UnsupportedOperationKind: call System.Collections.Generic.IDictionary interface ref/out",
@@ -641,6 +637,10 @@
       "methods": 132
     },
     {
+      "label": "UnsupportedOperationKind: call source class static [type-initializer] [same-type]",
+      "methods": 123
+    },
+    {
       "label": "UnsupportedOperationKind: call System.Threading.Volatile static ref/out generic",
       "methods": 123
     },
@@ -707,10 +707,6 @@
     {
       "label": "UnsupportedType: Conditional of nullable",
       "methods": 109
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class static [same-type]",
-      "methods": 108
     },
     {
       "label": "UnsupportedOperationKind: call source class static ref/out [type-initializer] [same-type]",
@@ -795,6 +791,10 @@
     {
       "label": "UnsupportedOperationKind: PropertyPatternClause",
       "methods": 93
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static [same-type]",
+      "methods": 92
     },
     {
       "label": "UnsupportedOperationKind: field source struct static",
@@ -1537,10 +1537,6 @@
       "methods": 23
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [iterator] [same-type]",
-      "methods": 23
-    },
-    {
       "label": "UnsupportedOperationKind: LocalReference of System_String",
       "methods": 23
     },
@@ -1663,15 +1659,19 @@
     {
       "label": "UnsupportedOperationKind: new source struct AmazonSqsEndpointAddress",
       "methods": 20
+    },
+    {
+      "label": "UnsupportedOperationKind: new source struct SqlEndpointAddress",
+      "methods": 20
     }
   ],
-  "soleBlockersOther": 8491,
+  "soleBlockersOther": 8478,
   "previous": {
     "generated": "2026-12-18",
-    "commit": "7a840816c",
+    "commit": "f9da8628f",
     "methods": 855133,
-    "methodsExact": 577053,
+    "methodsExact": 577233,
     "entries": 1980813,
-    "entriesExact": 1409164
+    "entriesExact": 1409346
   }
 }
