@@ -14,7 +14,7 @@ internal static class RoslynProgramLowering
     // which is how it lowered before that admission.
     private static readonly CalleeExtension[] s_newest =
     [
-        CalleeExtension.ArrayWidening, CalleeExtension.TupleLiteral, CalleeExtension.UnmodeledStructRead, CalleeExtension.FieldGetterBody, CalleeExtension.UnknownInitializer,
+        CalleeExtension.TupleLiteral, CalleeExtension.UnmodeledStructRead, CalleeExtension.FieldGetterBody, CalleeExtension.UnknownInitializer,
         CalleeExtension.LongConcatenation, CalleeExtension.ExpandedParams, CalleeExtension.AsyncDisposal,
         CalleeExtension.PatternInitializer
     ];
