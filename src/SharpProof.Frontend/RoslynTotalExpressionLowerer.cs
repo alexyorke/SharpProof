@@ -348,7 +348,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     ? Approximate(operation, operand.Continuation, FrontendAbstention.UnsupportedType)
                     : new(_factory.Cast(_factory.ObjectType, operand.Value), operand.Continuation, operand.Classification);
         }
-        if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && CSharpOperationSemantics.ReferenceUpcast(operation) is { } upcast)
+        if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && CSharpOperationSemantics.ReferenceUpcast(operation) is { } upcast &&
+            (upcast.Operand.Type is not IArrayTypeSymbol || AdmitExtension(CalleeExtension.ArrayWidening)))
         {
             var operand = LowerBodyValue(upcast.Operand, block, depth + 1);
             if (!operand.Classification.IsExact)

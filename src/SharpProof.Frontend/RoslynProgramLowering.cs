@@ -14,7 +14,7 @@ internal static class RoslynProgramLowering
     // which is how it lowered before that admission.
     private static readonly CalleeExtension[] s_newest =
     [
-        CalleeExtension.TupleLiteral, CalleeExtension.UnmodeledStructRead, CalleeExtension.FieldGetterBody, CalleeExtension.UnknownInitializer,
+        CalleeExtension.ArrayWidening, CalleeExtension.TupleLiteral, CalleeExtension.UnmodeledStructRead, CalleeExtension.FieldGetterBody, CalleeExtension.UnknownInitializer,
         CalleeExtension.LongConcatenation, CalleeExtension.ExpandedParams, CalleeExtension.AsyncDisposal,
         CalleeExtension.PatternInitializer
     ];
@@ -150,7 +150,13 @@ internal static class RoslynProgramLowering
         // successes that needed ordinary callees to run as unknown calls.
         if ((bound & CalleeExtension.ExpandedReferenceCallee) != CalleeExtension.None)
         {
-            var (unknown, _) = Attempt(CalleeExtension.ExpandedReferenceCallee | CalleeExtension.ExpandedCallee, EnlargedBudget, true);
+            const CalleeExtension references = CalleeExtension.ExpandedReferenceCallee | CalleeExtension.ExpandedCallee;
+            var (unknown, calls) = Attempt(references, EnlargedBudget, true);
+            // Awaited callees can still expand on this retry. Keep its
+            // previous result if widening arrays in them consumed the
+            // remaining budget. Retry skips an equivalent attempt.
+            if (!unknown.IsExact && (calls.BoundExtensions & CalleeExtension.ArrayWidening) != 0)
+            { unknown = Retry(references | CalleeExtension.ArrayWidening, EnlargedBudget) ?? unknown; }
             if (unknown.IsExact)
             { return unknown; }
         }
