@@ -292,6 +292,16 @@ Compared with `0c7f7e67b`, the full audit gained 512 methods, including 202 in O
 
 Of 4,144 ranked `source-calls` methods, 407 became exact and 78 left the ranking while still blocked, leaving 3,659. Counting all labels, 421 methods blocked solely by source calls became exact. Of those, 250 used value tasks and 171 forwarded generic ref structs. Source calls alone still block 3,928 methods and 1,037 other entries. A further 10,928 methods and 138 other entries have a source-call blocker alongside another reason.
 
+#### Interface dispatch on readonly generic fields
+
+A readonly field of a class can hold a type parameter constrained to an interface. When a call through the field passes arguments by reference, the [verifier](../SEMANTICS.md) now accounts for a default struct as well as an object. A mutable struct method runs on a copy. The unknown call can still write through its arguments, change memory or throw.
+
+Compared with `be0f6a6c8`, the full audit gained 129 methods, 120 in FASTER and nine in Garnet. No other entry kind changed. No entry lost exactness, appeared or disappeared. The totals are 570,186 of 855,133 methods and 1,400,484 of 1,980,813 entries.
+
+All 129 gains came from the ranked `source-calls` row, which fell from 3,659 to 3,530 methods. Counting all labels, source calls alone still block 3,799 methods and 1,037 other entries. A further 10,928 methods and 138 other entries have a source-call blocker alongside another reason.
+
+The type initialization rule stays in force. A diagnostic replay found 318 calls to `ThrowIfNull` across 287 method entries in Spectre.Console. The static extension belongs to a partial class with other static initializers. The verifier checks the enclosing type even when the method itself only checks its argument.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

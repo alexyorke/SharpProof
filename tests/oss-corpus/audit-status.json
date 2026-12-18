@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-18",
-  "commit": "adbacf633",
+  "commit": "38bc1b79b",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 570057,
+  "methodsExact": 570186,
   "entries": 1980813,
-  "entriesExact": 1400355,
+  "entriesExact": 1400484,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 570057
+      "exact": 570186
     },
     {
       "kind": "accessor",
@@ -253,10 +253,6 @@
       "methods": 483
     },
     {
-      "label": "UnsupportedOperationKind: call source interface interface ref/out",
-      "methods": 475
-    },
-    {
       "label": "UnsupportedOperationKind: SimpleAssignment of struct",
       "methods": 459
     },
@@ -335,6 +331,10 @@
     {
       "label": "UnsupportedOperationKind: call source class instance ref/out generic",
       "methods": 353
+    },
+    {
+      "label": "UnsupportedOperationKind: call source interface interface ref/out",
+      "methods": 346
     },
     {
       "label": "UnsupportedOperationKind: TranslatedQuery of interface",
@@ -1668,10 +1668,10 @@
   "soleBlockersOther": 9395,
   "previous": {
     "generated": "2026-12-18",
-    "commit": "b861732b8",
+    "commit": "adbacf633",
     "methods": 855133,
-    "methodsExact": 569545,
+    "methodsExact": 570057,
     "entries": 1980813,
-    "entriesExact": 1399843
+    "entriesExact": 1400355
   }
 }
