@@ -1,4 +1,8 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Analyzer.Test;
 
@@ -25,6 +29,31 @@ public sealed class LambdaEffectTests
         ArgumentNullException.ThrowIfNull(expected);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(Usings + source, "effects", Ids);
         AnalyzerTestHost.AssertIds(diagnostics, [.. expected]);
+    }
+
+    [TestCase("", "", true)]
+    [TestCase("", "Contract.Requires(x > 0);", false)]
+    [TestCase("static Helper() { System.Console.WriteLine(); }", "", false)]
+    public void AnUnexpandedCallInALambdaKeepsEveryEffect(string initializer, string contract, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(initializer);
+        ArgumentNullException.ThrowIfNull(contract);
+        var source = Usings + "public static class Helper { " + initializer +
+            " public static T[] Read<T>(int x) { " + contract + " return new T[x]; } } " +
+            "public static class Subject { public static void Configure() { var f = static (int x) => Helper.Read<int>(x); } }";
+        var compilation = AnalyzerTestHost.CreateCompilation(source, Ids);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var tree = compilation.SyntaxTrees.Single();
+        var lambda = tree.GetRoot().DescendantNodes().OfType<LambdaExpressionSyntax>().Single();
+        var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetSymbolInfo(lambda).Symbol!;
+        var (body, gap) = AdvisoryLowering.Lower(compilation, method, lambda, TestContext.CurrentContext.CancellationToken);
+        Assert.That(body != null, Is.EqualTo(admitted), gap);
+        if (body != null)
+        {
+            var call = body.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(body.Program.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(body.Program.Factory, call.Operation), Is.False);
+        }
     }
 
     // A precondition on a lambda is not enforced where the delegate is called,

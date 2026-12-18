@@ -174,10 +174,19 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
+        // Only the advisory analyzer lowers an anonymous function as a
+        // root. It can still account for all effects of a source method
+        // called by value, with the usual type initialization checks.
+        if (!UnknownInitializerCalls &&
+            (Root?.MethodKind != MethodKind.AnonymousFunction || method.MethodKind != MethodKind.Ordinary ||
+                method.ContainingType.TypeKind != TypeKind.Class || method.IsAsync || method.ReturnType.IsRefLikeType ||
+                method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
+                    p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
+        { return false; }
         // A ref-like result can carry a reference back into the caller.
         // Only accept it here when the call has no way to receive a local
         // address through the receiver or arguments.
-        if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync && !CanBindOpaqueAsync(method) || method.ContainingType.IsRefLikeType ||
+        if (!OpaqueCalls || method.IsAsync && !CanBindOpaqueAsync(method) || method.ContainingType.IsRefLikeType ||
             method.ReturnType.IsRefLikeType && (method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
@@ -881,7 +890,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // call cannot be checked against them. A static constructor may run
         // between the check and the callee, so neither can a call that runs one.
         // A call-site value may have no representation in a Requires clause.
-        if ((iterator || conversion || opaqueAsync || initializes || useCallSiteArguments) && !frame.SourceCallPreconditions.IsEmpty)
+        if ((iterator || conversion || opaqueAsync || initializes || useCallSiteArguments ||
+            unexpanded && Root?.MethodKind == MethodKind.AnonymousFunction) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
         frame.UsesCallSiteArguments = useCallSiteArguments;
         if (contractOnly)

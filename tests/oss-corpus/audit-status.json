@@ -1,21 +1,21 @@
 {
   "generated": "2026-12-18",
-  "commit": "36c39fbbf",
+  "commit": "46febf95f",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 572418,
+  "methodsExact": 572759,
   "entries": 1980813,
-  "entriesExact": 1403201,
+  "entriesExact": 1403654,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 572418
+      "exact": 572759
     },
     {
       "kind": "accessor",
       "entries": 682677,
-      "exact": 647254
+      "exact": 647258
     },
     {
       "kind": "anonymous method",
@@ -50,7 +50,7 @@
     {
       "kind": "lambda",
       "entries": 193391,
-      "exact": 68908
+      "exact": 69016
     },
     {
       "kind": "local function",
@@ -321,10 +321,6 @@
       "methods": 356
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance ref/out generic",
-      "methods": 353
-    },
-    {
       "label": "UnsupportedOperationKind: TranslatedQuery of interface",
       "methods": 349
     },
@@ -397,16 +393,16 @@
       "methods": 289
     },
     {
+      "label": "UnsupportedOperationKind: call source class instance ref/out generic",
+      "methods": 286
+    },
+    {
       "label": "UnsupportedOperationKind: SimpleAssignment of System_Int32",
       "methods": 286
     },
     {
       "label": "InvalidOperation: field source class",
       "methods": 283
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class static ref/out generic",
-      "methods": 280
     },
     {
       "label": "UnsupportedOperationKind: property MassTransit.LogContext static",
@@ -454,7 +450,7 @@
     },
     {
       "label": "UnsupportedOperationKind: call source class static ref/out [type-initializer]",
-      "methods": 254
+      "methods": 253
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance [throws]",
@@ -545,10 +541,6 @@
       "methods": 196
     },
     {
-      "label": "UnsupportedOperationKind: call source class static ref/out [same-type]",
-      "methods": 189
-    },
-    {
       "label": "UnsupportedType: ParameterReference of struct",
       "methods": 187
     },
@@ -563,6 +555,10 @@
     {
       "label": "UnsupportedOperationKind: property Microsoft.Extensions.Localization.IStringLocalizer",
       "methods": 182
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static ref/out [same-type]",
+      "methods": 181
     },
     {
       "label": "UnsupportedControlFlow: callee frame abstained",
@@ -637,6 +633,10 @@
       "methods": 155
     },
     {
+      "label": "UnsupportedOperationKind: call source class static ref/out generic",
+      "methods": 154
+    },
+    {
       "label": "UnsupportedType: property source class",
       "methods": 154
     },
@@ -679,10 +679,6 @@
     {
       "label": "UnsupportedOperationKind: new Server.Point3D",
       "methods": 131
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class static ref/out [type-initializer] [same-type]",
-      "methods": 125
     },
     {
       "label": "UnsupportedOperationKind: DeclarationPattern",
@@ -745,16 +741,16 @@
       "methods": 109
     },
     {
+      "label": "UnsupportedOperationKind: call source class static ref/out [type-initializer] [same-type]",
+      "methods": 106
+    },
+    {
       "label": "UnsupportedOperationKind: call source class static ref/out generic [type-initializer]",
       "methods": 105
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance [throws] [same-type]",
       "methods": 105
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class static ref/out",
-      "methods": 104
     },
     {
       "label": "UnsupportedOperationKind: new System.DateTimeOffset",
@@ -767,6 +763,10 @@
     {
       "label": "UnsupportedControlFlow: local of <no-assembly>::/DynamicType:dynamic",
       "methods": 102
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static ref/out",
+      "methods": 101
     },
     {
       "label": "UnsupportedOperationKind: SizeOf of System_Int32",
@@ -869,10 +869,6 @@
       "methods": 86
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance ref/out [same-type]",
-      "methods": 85
-    },
-    {
       "label": "UnsupportedOperationKind: call source struct instance generic [same-type]",
       "methods": 85
     },
@@ -950,6 +946,10 @@
     },
     {
       "label": "UnsupportedOperationKind: binary Divide on System_Decimal",
+      "methods": 71
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance ref/out [same-type]",
       "methods": 71
     },
     {
@@ -1157,16 +1157,8 @@
       "methods": 42
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance ref/out generic [throws]",
-      "methods": 41
-    },
-    {
       "label": "UnsupportedOperationKind: new System.Xml.Linq.XElement",
       "methods": 41
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class instance ref/out [type-initializer] [same-type]",
-      "methods": 40
     },
     {
       "label": "UnsupportedOperationKind: LocalReference of class",
@@ -1290,6 +1282,10 @@
     },
     {
       "label": "UnsupportedInvocationShape: call source class static",
+      "methods": 32
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance ref/out [type-initializer] [same-type]",
       "methods": 32
     },
     {
@@ -1545,10 +1541,6 @@
       "methods": 24
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance ref/out generic [type-initializer] [same-type]",
-      "methods": 24
-    },
-    {
       "label": "UnsupportedOperationKind: call source struct static ref/out",
       "methods": 24
     },
@@ -1625,10 +1617,6 @@
       "methods": 23
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance ref/out [type-initializer] [throws]",
-      "methods": 22
-    },
-    {
       "label": "UnsupportedOperationKind: call source struct instance ref/out generic [same-type]",
       "methods": 22
     },
@@ -1663,15 +1651,27 @@
     {
       "label": "UnsupportedOperationKind: call source interface interface",
       "methods": 21
+    },
+    {
+      "label": "UnsupportedOperationKind: call System.Guid static ref/out",
+      "methods": 21
+    },
+    {
+      "label": "UnsupportedOperationKind: call System.Text.Json.JsonSerializer static generic",
+      "methods": 21
+    },
+    {
+      "label": "UnsupportedOperationKind: CoalesceAssignment of array",
+      "methods": 21
     }
   ],
-  "soleBlockersOther": 8885,
+  "soleBlockersOther": 8850,
   "previous": {
     "generated": "2026-12-18",
-    "commit": "38bc1b79b",
+    "commit": "36c39fbbf",
     "methods": 855133,
-    "methodsExact": 570186,
+    "methodsExact": 572418,
     "entries": 1980813,
-    "entriesExact": 1400484
+    "entriesExact": 1403201
   }
 }

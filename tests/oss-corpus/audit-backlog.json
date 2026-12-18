@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Implicit class conversions and nullable struct results recovered 313 ranked methods. Counting all labels, 3,504 methods remain blocked solely by source calls. Keep the initializer rule and investigate reference writes in protected regions and calls from lambdas. See docs/analyzer-audit.md."
+      "note": "Protected reference writes recovered 249 ranked methods. Counting all labels, 3,255 methods remain blocked solely by source calls. Preserve the initializer rule and investigate calls passing fields of the current receiver by reference. See docs/analyzer-audit.md."
     },
     {
       "id": "spans",

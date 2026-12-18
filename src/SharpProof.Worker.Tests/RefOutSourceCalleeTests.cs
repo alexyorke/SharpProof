@@ -64,12 +64,12 @@ public sealed class RefOutSourceCalleeTests
         Assert.That((await ResultAsync(member)).Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    // A field passed by reference, a variable passed twice, and a call inside
-    // a try region whose handler sees the variable stay unmodeled.
+    // Static fields and repeated variables stay unmodeled. Inside a try
+    // the unknown call may change the variable even when it throws.
     [TestCase("public static int F; public static int M() { Contract.Ensures(Contract.Result<int>() == 1); F = 0; T.Bump(ref F); return F; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var y = x; T.Swap(ref y, ref y); return y; }")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; try { T.Bump(ref y); } catch (System.Exception) { } return y; }")]
-    public async Task UnadmittedReferenceArgumentsStayUnknown(string member)
+    public async Task ReferenceArgumentsWithoutReliableWritebackStayUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
