@@ -234,6 +234,16 @@ Across 100 repositories, 971 methods and 14 local functions became exact. The ga
 
 Of the ranked methods, 702 became exact and 36 left the row with other blockers. The row now has 6,686 methods. Counting all labels assigned to this backlog item, including those below the snapshot cutoff, the number of methods blocked only by source calls fell from 7,775 to 7,019. A further 11,660 methods have a source-call blocker alongside another reason. Among other entry kinds, 1,231 have only a source-call blocker and 138 have one alongside another reason.
 
+#### Implemented partial methods and generic results
+
+The [verifier](../SEMANTICS.md) now checks a partial implementation's preconditions with arguments bound to the defining declaration. When expansion fails, a generic call can also return an unknown value of its constructed type. For example, a method declared to return `ReadOnlySpan<T>` can give the caller a `ReadOnlySpan<int>` even if the verifier cannot represent the transfer of a span between frames.
+
+Compared with `c30a1c26c`, the full audit gained 3,344 methods, 58 expression properties, 44 accessors, 12 constructors, nine operators, two local functions and two conversions. No entry lost exactness, appeared or disappeared. The totals are 567,708 of 855,133 methods and 1,397,930 of 1,980,813 entries.
+
+Of 6,686 ranked `source-calls` methods, 1,154 became exact, 96 left the row with outstanding blockers and one entered, leaving 5,437. Including labels below the snapshot cutoff, 1,161 of the original 7,019 became exact and 5,766 remain in the group. Among other entry kinds, 1,118 have only a source-call blocker. A further 11,089 methods and 138 other entries have both a source-call blocker and another reason.
+
+The wider gains include 514 methods previously labeled with both an exhausted work budget and a generic static call. They also include 1,108 methods labeled with a static or instance call in their own type and initializer syntax. The existing rules for checking type initialization still apply.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
