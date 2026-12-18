@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Calls to async void helpers keep all effects. Direct slices of caller spans can accompany writable arguments. Investigate delegate calls with writable arguments, explicit params collections and output fields. Keep the existing type initialization rule."
+      "note": "Source delegates can take writable arguments, and resolved class methods can take receiver output fields or explicit params collections. Investigate conversions of call results and mixed readonly and writable arguments. Preserve the initialization rule."
     },
     {
       "id": "spans",

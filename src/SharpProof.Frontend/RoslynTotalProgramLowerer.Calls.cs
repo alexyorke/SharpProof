@@ -640,7 +640,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         // For a readonly field on a class, a struct implementation runs
         // on a defensive copy. A reference implementation can change the
         // object, which is covered by the call's unknown heap effects.
-        var dispatchedReferences = !exactTarget && (references != null || readOnly != null) &&
+        // A delegate type is sealed, but Invoke still calls an unknown
+        // list of targets. Never bind it to a single implementation.
+        var dispatchedReferences = (!exactTarget || method.MethodKind == MethodKind.DelegateInvoke) &&
+            (references != null || readOnly != null) &&
             invocation is IInvocationOperation { IsVirtual: true } &&
             (instance?.Type?.IsReferenceType == true ||
                 method.ContainingType.TypeKind == TypeKind.Interface &&
@@ -664,11 +667,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (protectedOutputs && (!unexpanded || dispatchedReferences ||
             method.IsExtern && method.Parameters.Any(static p => p.RefKind == RefKind.Ref)))
         { return null; }
-        // A ref argument without a local is a field of this. Its address
+        // A field argument is a mutable field of this. Its address
         // needs no evaluation. Only a resolved, opaque source call can
         // invalidate the field and all possible aliases on both exits.
-        var referencesField = references is { } validated &&
-            validated.Any(r => r.Local == null && method.Parameters[r.Ordinal].RefKind == RefKind.Ref);
+        var referencesField = references != null && callArguments.Any(static a =>
+            a.Parameter?.RefKind is RefKind.Ref or RefKind.Out && a.Value is IFieldReferenceOperation);
         if (referencesField && (!unexpanded || dispatchedReferences || method.IsExtern))
         { return null; }
         // Dispatch can select an implementation with a different contract.
@@ -1203,7 +1206,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             // The root's own mutable field has no receiver evaluation or
             // null check. A class field is in the heap. Reads of fields
             // on an unmodeled struct already give unrelated unknowns.
-            if (allowOpaqueStorage && parameter.RefKind == RefKind.Ref &&
+            if (allowOpaqueStorage &&
                 value is IFieldReferenceOperation
                 {
                     Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance },

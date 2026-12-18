@@ -344,12 +344,12 @@ internal sealed class TypedProgramSubject : IDisposable
     internal IrFactory Factory => Context.Factory;
 
     internal static TypedProgramSubject Create(string members, string additionalSource = "", IEnumerable<string>? preprocessorSymbols = null,
-        bool admitsAsync = false)
+        bool admitsAsync = false, LanguageVersion languageVersion = LanguageVersion.CSharp12)
     {
         System.ArgumentNullException.ThrowIfNull(additionalSource);
         System.ArgumentNullException.ThrowIfNull(members);
         var source = FrontendTestHelpers.WrapSubjectMembers("public static " + members) + additionalSource;
-        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12, preprocessorSymbols: preprocessorSymbols), "typed.cs");
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(languageVersion, preprocessorSymbols: preprocessorSymbols), "typed.cs");
         var compilation = CSharpCompilation.Create("TypedSubject", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);

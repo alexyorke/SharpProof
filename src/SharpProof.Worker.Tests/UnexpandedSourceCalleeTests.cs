@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
@@ -427,6 +428,56 @@ public sealed class UnexpandedSourceCalleeTests
         { Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable)); }
     }
 
+    [TestCase("int n = 0; d(ref n, 1); return n == 0;", "Unknown")]
+    [TestCase("int n = 0; return d(ref n, 1) == 0;", "Unknown")]
+    [TestCase("int i = 0; int n = 0; d(ref n, i++); return i == 1;", "Proven")]
+    [TestCase("int old = alias; d(ref x, 1); return alias == old;", "Unknown")]
+    public async Task WritableDelegateArgumentsKeepEffectsAndForgetAliases(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("D d, ref int x, ref int alias",
+            "public delegate int D(ref int n, int i);", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("", "int i = 0; Read(i++, xs); return i == 1;", "Proven")]
+    [TestCase("", "return Read(1, xs) == 1;", "Unknown")]
+    [TestCase("", "N = 0; Read(1, xs); return N == 0;", "Unknown")]
+    [TestCase("Contract.Requires(n > 0);", "Read(0, xs); return true;", "Unknown")]
+    public async Task ExplicitParamsCollectionsPreserveArgumentEffects(string contract, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var source = "using SharpProof.Attributes; " + Subject("System.Collections.Generic.List<int> xs",
+            "static int N; static int Read(int n, params System.Collections.Generic.List<int> values) { " +
+            contract + " N++; return n; }", body);
+        var compilation = TestCompilation.Create("ParamsCollection", [("Subject.cs", source)],
+            Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13);
+        TestCompilation.AssertNoErrors(compilation);
+        var discovery = new ClaimManifestBuilder(compilation).Build();
+        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0",
+            WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
+        var claim = await VerifyAsync(project);
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("", "int i = 0; Write(out N, i++); return i == 1;", "Proven")]
+    [TestCase("", "int old = alias; Write(out N, 1); return alias == old;", "Unknown")]
+    [TestCase("", "N = 0; try { Write(out N, 0); } catch { return N == 0; } return true;", "Unknown")]
+    [TestCase("Contract.Requires(i > 0);", "Write(out N, 0); return true;", "Unknown")]
+    public async Task OutputFieldsAreForgottenOnBothExits(string contract, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class Box { public int N; static void Write(out int x, int i) { " +
+            contract + " x = 1; if (i == 0) throw new System.Exception(); } public bool Target(ref int alias) { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("", "", "N = 0; Change(ref N); return N == 0;", "Unknown")]
     [TestCase("", "", "N = 0; try { Change(ref N); } catch { return N == 0; } return true;", "Unknown")]
     [TestCase("", "", "int i = 0; Change(ref N, i++); return i == 1;", "Proven")]
@@ -636,6 +687,12 @@ public sealed class UnexpandedSourceCalleeTests
     private static async Task<WorkerClaimResult> VerifyAsync(string subject)
     {
         using var project = new ShadowTestProject("using SharpProof.Attributes; " + subject);
+        return await VerifyAsync(project);
+    }
+
+    private static async Task<WorkerClaimResult> VerifyAsync(ShadowTestProject project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
