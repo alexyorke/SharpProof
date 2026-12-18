@@ -328,6 +328,14 @@ The ranked `source-calls` row fell from 3,017 to 2,802 methods. All 215 became e
 
 The existing type initialization rule remains in force. A diagnostic replay matched failed initialization checks to 673 of the remaining methods and 499 other entries, including 301 Spectre.Console methods and 441 LiteDB lambdas. The replay matched calls by type and member name within an entry and excluded ambiguous matches with a successful expansion. A matched check can be one of several reasons the entry failed.
 
+#### Accessor arguments and calls on struct fields
+
+The [verifier](../SEMANTICS.md) now allows ordinary getters and setters to pass a mutable field of the receiver by reference. It can also dispatch through a generic field on a struct whose fields are already read as unknown values. Null tests on opaque nullable structs evaluate the operand once and allow either outcome.
+
+Compared with `6deca8291`, 1,227 more methods became exact, including 427 in MassTransit. The audit also gained 314 expression properties, 222 accessors, 110 lambdas, ten local functions and five constructors. No entry lost exactness, appeared or disappeared. The totals are 574,290 of 855,133 methods and 1,405,884 of 1,980,813 entries.
+
+The ranked `source-calls` row fell from 2,802 to 2,612 methods. Of the earlier set, 178 became exact and 20 moved out of the row. Eight entered it. Across all labels, source calls alone still block 2,851 methods and 675 other entries. Another 10,642 methods and 172 other entries have additional blockers. The same initialization checks still matched 673 methods and 499 other entries. The replay did not cover the eight new methods.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
