@@ -1150,6 +1150,57 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
+    [Test]
+    public void AStaticExtensionDoesNotUseTheReceiverRetry()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target() { Node.Read(out var x); return x; }",
+            "public class Node { } public static class E { static int N = System.Environment.TickCount; " +
+            "extension(Node) { public static void Read(out int x) { x = N; } } }",
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
+    [Test]
+    public void AGenericExtensionBlockCanSupplyAnOutput()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(I a, string key) { a.Read<int>(key, out var value); return value; }",
+            "public interface I { } public static class E { " +
+            "extension(I item) { public void Read<T>(string key, out T value) { value = default; } } }",
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("Node n", "Node", "", true)]
+    [TestCase("I n", "I", "", true)]
+    [TestCase("int n", "int", "", true)]
+    [TestCase("int n", "ref int", "", false)]
+    [TestCase("Node n", "Node", "static int N = System.Environment.TickCount;", false)]
+    public void ExtensionBlocksNeedAByValueReceiverAndAnAdmittedClass(string parameter, string receiver,
+        string initializer, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(receiver);
+        ArgumentNullException.ThrowIfNull(initializer);
+        using var subject = TypedProgramSubject.Create(
+            "int Target(" + parameter + ") { n.Read(out var x); return x; }",
+            "public class Node { } public interface I { } public static class E { " + initializer +
+            " extension(" + receiver + " item) { public void Read(out int x) { x = 1; } } }",
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
     [TestCase("int Target(Node[] a, int i) { Write(ref a[i]); return i; }", true)]
     [TestCase("int Target(I[] a) { Set(ref a[0]); return 1; } static void Set(ref I s) { s = null; }", true)]
     [TestCase("int Target(Node n) { Write(ref n.Next); return 1; }", true)]
