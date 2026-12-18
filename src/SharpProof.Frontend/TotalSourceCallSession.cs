@@ -145,14 +145,14 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     }
 
     // Whether a source callee runs as an unknown call. Resolved targets
-    // check their preconditions. Unresolved dispatch stays unchecked. Only explicit ref
-    // and out arguments can be forgotten among the caller's locals. A local
+    // check their preconditions. Unresolved dispatch stays unchecked. Only validated
+    // reference arguments can be forgotten among the caller's locals. A local
     // function can reach other locals, as can a ref struct made in this
     // frame. Only claim lowering does this:
     // the callee may never return, and the advisory analyzer reports
     // violations after it without replaying them.
     internal bool RunsUnexpanded(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments,
-        bool writesReferences, bool dispatchedReferences)
+        bool writesReferences, bool readsReferences, bool dispatchedReferences)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
@@ -165,11 +165,17 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
                 MethodKind.UserDefinedOperator))
         { return false; }
-        if (writesReferences && (method.MethodKind != MethodKind.Ordinary ||
+        // A failed storage check also gives a null argument list. Do not
+        // mistake it for a call with no reference arguments on dispatch.
+        if (readsReferences ? method.Parameters.Any(static p => p.RefKind is not (RefKind.None or RefKind.In)) :
+            writesReferences && method.Parameters.Any(static p => p.RefKind == RefKind.In))
+        { return false; }
+        if ((writesReferences || readsReferences) && (method.MethodKind != MethodKind.Ordinary ||
             method.ContainingType.TypeKind != TypeKind.Class && !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface) ||
             method.DeclaringSyntaxReferences.IsEmpty || method.Parameters.Any(static p => p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
-        var feature = writesReferences ? CalleeExtension.ExpandedReferenceCallee : CalleeExtension.ExpandedCallee;
+        var feature = readsReferences ? CalleeExtension.ExpandedReadOnlyCallee :
+            writesReferences ? CalleeExtension.ExpandedReferenceCallee : CalleeExtension.ExpandedCallee;
         if (method.Parameters.Any(static parameter => parameter.Type.IsRefLikeType))
         {
             // An unscoped ref-like input of the root has caller lifetime. It
@@ -702,7 +708,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
         frame.WritesBackReferences = referenceArguments;
-        frame.ForgetsReferenceOutputs = referenceArguments && contractOnly && unexpanded;
+        frame.ForgetsReferenceOutputs = (referenceArguments || readOnlyArguments) && contractOnly && unexpanded;
         if (readsOwner)
         { frame.CaptureOwner = caller; }
         // A constructed symbol supplies exact scalar/reference type arguments even when no

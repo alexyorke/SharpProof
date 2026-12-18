@@ -289,6 +289,7 @@ internal sealed partial class TotalLoweringContext
         Target.PartialImplementationPart == null &&
         !Target.ReturnsByRef && !Target.ReturnsByRefReadonly &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
+                ForgetsReferenceOutputs && binding.Parameter.RefKind == RefKind.In ||
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
                     (ForgetsReferenceOutputs || CSharpOperationSemantics.IsScalar(binding.Parameter.Type) ||
                         CSharpOperationSemantics.IsReferenceDomain(binding.Parameter.Type)) ||
@@ -348,7 +349,7 @@ internal sealed partial class TotalLoweringContext
     // variable of the frame.
     internal bool WritesBackReferences { get; set; }
 
-    // Only the contract frame of an unknown ref/out call can accept other
+    // Only the contract frame of an unknown by-reference call accepts other
     // value domains. The caller checks Requires against the inputs, then
     // forgets the outputs without copying a value from a callee body.
     internal bool ForgetsReferenceOutputs { get; set; }

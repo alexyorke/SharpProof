@@ -259,6 +259,24 @@ public sealed class UnexpandedSourceCalleeTests
             Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
     }
 
+    [TestCase("I s", "int n = 1; s.Read(in n); return n == 1;", "Unknown")]
+    [TestCase("I s, int n", "return s.Read(in n) == n;", "Unknown")]
+    [TestCase("I s, in int n, ref int other", "int old = other; s.Read(n); return other == old;", "Unknown")]
+    [TestCase("I s", "int i = 0; s.Read(i++); return i == 1;", "Proven")]
+    [TestCase("I s", "int i = 0; int n = 1; s.Read(in n, i++); return i == 1;", "Proven")]
+    [TestCase("S s", "int old = N; Read(in s); return N == old;", "Unknown")]
+    [TestCase("S s", "int i = 0; Read(in s, i++); return i == 1;", "Proven")]
+    public async Task UnknownReadOnlyCallsForgetExposedStorageAndEvaluateArgumentsOnce(string parameters, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject(parameters,
+            "public static int N; public interface I { int Read(in int n, int arg = 0); } " +
+            "public struct S { public int X; } static int Read(in S s, int arg = 0) { N++; return s.X; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("string[] a", "string old = a[0]; Read(a); return a[0] == old;", "Unknown")]
     [TestCase("string[] a", "return Read(a) == 1;", "Unknown")]
     [TestCase("System.ArraySegment<int> a", "int old = N; Copy(a, out var n); return N == old;", "Unknown")]

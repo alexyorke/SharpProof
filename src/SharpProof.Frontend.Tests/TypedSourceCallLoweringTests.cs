@@ -525,6 +525,49 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("int Target(I s, int n) => s.Read(in n);")]
+    [TestCase("int Target(I s, int n) => s.Read(n + 1);")]
+    [TestCase("int Target(I s, in int n) => s.Read(in n);")]
+    [TestCase("int Target(B s, int n) => s.Read(in n);")]
+    [TestCase("int Target(S s) => Read(in s); static int Read(in S s) => s.N;")]
+    [TestCase("int Target(S s) => Read(s); static int Read<T>(in T s) => 0;")]
+    public void ReadOnlySourceRetryKeepsAllEffects(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member,
+            "public interface I { int Read(in int n); } public struct S { public int N; } " +
+            "public class B { public virtual int Read(in int n) => n; }");
+        FrontendProgramLoweringResult Lower(bool retry)
+        {
+            var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+            { AdmitsUnknownInitializerCalls = retry, AdmitsReferenceParameters = true };
+            return RoslynProgramLowering.LowerCandidate(subject.Graph, context, static frame => frame.HasScalarSignature,
+                null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        }
+        Assert.That(Lower(false).IsExact, Is.False);
+        var lowered = Lower(true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
+    [TestCase("int Target(I s, int[] a) => s.Read(in a[0]);")]
+    [TestCase("int Target(I s, int n) { try { return s.Read(in n); } catch { return n; } }")]
+    [TestCase("int Target(I s, int n) => s.Change(ref n, in n);")]
+    [TestCase("int Target(I s, int n) => s.Change(ref n, in f); static int f;")]
+    [TestCase("int Target(I s, int n) => s.Change(ref f, in n); static int f;")]
+    [TestCase("int Target(I s, int n, int m) => s.Change(ref n, in m);")]
+    [TestCase("int Target(I s, System.Span<int> a) => s.Use(in a);")]
+    [TestCase("int Target(I s, in int n) => s.Two(in n, in n);")]
+    public void ReadOnlySourceRetryRequiresIsolatedArguments(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public interface I { int Read(in int n); " +
+            "int Change(ref int x, in int y); int Use(in System.Span<int> a); int Two(in int a, in int b); }");
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     [TestCase("int Target(I<int> s, ref int n) { s.Read(ref n, out var m); return m; }")]
     [TestCase("int Target(I<int> s, int n) { s.Read(outValue: out _, value: ref n); return n; }")]
     [TestCase("int Target(I<int> s, out int n) { s.Get(out n); return n; }")]
