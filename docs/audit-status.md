@@ -8,18 +8,18 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-18, code at `adbacf633` |
+| Snapshot | 2026-12-18, code at `38bc1b79b` |
 | Repositories | 100 |
-| Methods that lower exactly | 570,057 of 855,133 (66.7%) |
-| All entries that lower exactly | 1,400,355 of 1,980,813 (70.7%) |
-| Methods that do not | 285,076 |
-| Of those, blocked by one reason | 202,660 (71.1%) |
-| Since 2026-12-18 (`b861732b8`), methods exact | +512 |
-| Since 2026-12-18 (`b861732b8`), all entries exact | +512 |
+| Methods that lower exactly | 570,186 of 855,133 (66.7%) |
+| All entries that lower exactly | 1,400,484 of 1,980,813 (70.7%) |
+| Methods that do not | 284,947 |
+| Of those, blocked by one reason | 202,531 (71.1%) |
+| Since 2026-12-18 (`adbacf633`), methods exact | +129 |
+| Since 2026-12-18 (`adbacf633`), all entries exact | +129 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 855,133 | 570,057 | 66.7% |
+| method | 855,133 | 570,186 | 66.7% |
 | accessor | 682,677 | 647,151 | 94.8% |
 | lambda | 193,391 | 68,705 | 35.5% |
 | constructor | 133,708 | 32,712 | 24.5% |
@@ -48,7 +48,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Collection expressions and array creation (`collections-and-arrays`) | open | 5,003 | 1.8% |  |
 | Type, declaration, property and switch patterns (`patterns`) | open | 4,223 | 1.5% |  |
 | Reads of a primary constructor's parameter in a member (`captured-parameters`) | open | 4,097 | 1.4% | PR #620. Class, interface, string and scalar reads lower as unconstrained values. Arrays, delegates, type parameters and nullables are not admitted. Why some class and interface reads are still refused has not been investigated. |
-| Calls to source methods that did not expand (`source-calls`) | open | 3,659 | 1.3% | Value tasks and forwarded generic ref structs recovered 407 ranked methods. Including labels below the cutoff, 3,928 methods remain blocked solely by source calls. Investigate interface calls on generic receivers with reference arguments next. See docs/analyzer-audit.md. |
+| Calls to source methods that did not expand (`source-calls`) | open | 3,530 | 1.2% | Interface calls on readonly generic fields recovered 129 ranked methods. Counting all labels, 3,799 methods remain blocked solely by source calls. Keep the type initialization rule and investigate conversions around calls next. See docs/analyzer-audit.md. |
 | Creating framework types and types from other assemblies (`framework-value-types`) | open | 3,076 | 1.1% | ValueTask, DateTime, KeyValuePair and String constructors, and types of referenced projects. |
 | Property and field reads of source classes (`class-members`) | open | 2,983 | 1.0% | Reads that did not lower and are not static state. Capture the refusing case before choosing a fix. |
 | Locals and parameters of types the IR does not hold (`unmodeled-locals`) | open | 2,670 | 0.9% | Pointers, arrays, dynamic, ref locals and structs. |

@@ -620,6 +620,26 @@ public sealed class TypedSourceCallLoweringTests
         { Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty); }
     }
 
+    [TestCase("int Target<T>(B<T> b, int n) where T : I => b.Item.Read(ref n);", true)]
+    [TestCase("int Target<T>(B<T> b, int n) where T : struct, I => b.Item.Read(ref n);", true)]
+    [TestCase("int Target<T>(B<T> b, int n) where T : I => b.Mutable.Read(ref n);", false)]
+    [TestCase("int Target<T>(T item, int n) where T : I => item.Read(ref n);", false)]
+    [TestCase("int Target<T>(B<T> b, int[] a) where T : I => b.Item.Read(ref a[0]);", false)]
+    public void InterfaceCallsOnGenericFieldsRequireAStableReceiver(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public interface I { int Read(ref int n); } " +
+            "public class B<T> where T : I { public readonly T Item; public T Mutable; }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
     [TestCase("int Target(I s, int n) => s.Read(in n);")]
     [TestCase("int Target(I s, int n) => s.Read(n + 1);")]
     [TestCase("int Target(I s, in int n) => s.Read(in n);")]

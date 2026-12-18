@@ -353,6 +353,24 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("I", "int n = 0; Item.Read(ref n); return n == 0;", "Unknown")]
+    [TestCase("I", "int n = 0; Item.Read(ref n); return false;", "Unknown")]
+    [TestCase("struct, I", "int n = 0; Item.Read(ref n); return false;", "Unknown")]
+    [TestCase("I", "int n = 0; new B<T>().Item.Read(ref n); return false;", "Unknown")]
+    [TestCase("I", "int i = 0; int n = 1; Item.Read(ref n, i++); return i == 1;", "Proven")]
+    [TestCase("struct, I", "int n = 0; int keep = 2; Item.Read(ref n); return keep == 2;", "Proven")]
+    public async Task DispatchOnAReadOnlyGenericFieldIncludesDefaultStructs(string constraint, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(constraint);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public interface I { int Read(ref int n, int arg = 0); } " +
+            "public struct Counter : I { public int Read(ref int n, int arg) => ++n; } " +
+            "public class B<T> where T : " + constraint + " { public readonly T Item; " +
+            "public bool Target() { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("string[] a", "string old = a[0]; Read(a); return a[0] == old;", "Unknown")]
     [TestCase("string[] a", "return Read(a) == 1;", "Unknown")]
     [TestCase("System.ArraySegment<int> a", "int old = N; Copy(a, out var n); return N == old;", "Unknown")]
