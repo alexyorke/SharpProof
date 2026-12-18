@@ -599,6 +599,35 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
+    public async Task AnUnknownReadOnlyCallStillChecksItsPrecondition()
+    {
+        var response = await Verify("""
+            using SharpProof.Attributes;
+            public class C {
+                public struct S { public int X; }
+                static int Read(in S s, int n) { Contract.Requires(n > 0); return s.X; }
+                public static int Caller(S s) => Read(in s, 0);
+            }
+            """);
+        Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+    }
+
+    [Test]
+    public void VirtualReadOnlyCallsStayUnchecked()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                public virtual int Read(in int n) { Contract.Requires(n > 0); return n; }
+                public static int Caller(C c) => c.Read(0);
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
     public async Task AForwardingRefLikeCallerIsDiscoveredWithoutItsOwnContract()
     {
         var response = await Verify("""

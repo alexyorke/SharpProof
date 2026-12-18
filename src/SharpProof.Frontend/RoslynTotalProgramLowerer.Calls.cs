@@ -636,18 +636,19 @@ internal sealed partial class RoslynTotalProgramLowerer
             !TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
                 out liveReceiver, out writeBack, out copiesReceiver))
         { return null; }
-        var dispatchedReferences = !exactTarget && references != null &&
+        var dispatchedReferences = !exactTarget && (references != null || readOnly != null) &&
             invocation is IInvocationOperation { IsVirtual: true, Instance.Type.IsReferenceType: true };
-        var unexpanded = readOnly == null && writeBack == null && !awaited && _expressions.AllowOpaqueCalls &&
-            _calls != null && (_calls.RunsUnexpanded(method, callArguments, references != null, dispatchedReferences) ||
-                method.MethodKind == MethodKind.PropertyGet && _calls.RunsFieldGetterUnexpanded(method));
+        var unexpanded = writeBack == null && !awaited && _expressions.AllowOpaqueCalls && _calls != null &&
+            (readOnly == null || OutsideProtectedRegions()) &&
+            (_calls.RunsUnexpanded(method, callArguments, references != null, readOnly != null, dispatchedReferences) ||
+                readOnly == null && method.MethodKind == MethodKind.PropertyGet && _calls.RunsFieldGetterUnexpanded(method));
         // Dispatch can select an implementation with a different contract.
         // Keep the call unchecked, with all effects and no inductive premise.
         if (unexpanded && dispatchedReferences)
         {
             if (!_calls!.HasNoTypeInitialization(method.ContainingType))
             { return null; }
-            return _expressions.LowerDispatchedReferenceCall((IInvocationOperation)invocation, references!.Value, block, depth);
+            return _expressions.LowerDispatchedReferenceCall((IInvocationOperation)invocation, references ?? readOnly!.Value, block, depth);
         }
         // An unknown call could change the variable a mutating call is on,
         // so only an expanded body may write it back.
@@ -845,11 +846,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         // callee as an unknown call: it may do anything, throw included.
         if (graph == null)
         {
-            // ReferenceArguments rejected handlers that could observe a
-            // partial write. The opaque call invalidates shared references
-            // and their aliases on both exits. Forget copy-backed arguments
-            // on normal return too. Never assume purity by induction here.
-            if (unexpanded && references is { } outputs)
+            // No handler can observe a partial write. The opaque call
+            // invalidates shared references and their aliases on both exits.
+            // Forget exposed variables on normal return too, even for in
+            // arguments. Never assume purity by induction here.
+            if (unexpanded && (references ?? readOnly) is { } outputs)
             {
                 var called = Opaque();
                 _expressions.ForgetOutputs(invocation, called.Continuation, outputs);
@@ -1088,6 +1089,16 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
     }
 
+    private bool OutsideProtectedRegions()
+    {
+        for (var region = _regionGraph == null ? null : _regionSource.EnclosingRegion; region != null; region = region.EnclosingRegion)
+        {
+            if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
+            { return false; }
+        }
+        return true;
+    }
+
     // The ref and out arguments of a call, with the caller variable each one
     // writes back to (none for a discard), when every one is a local or
     // parameter of the caller passed once and no handler of the caller can
@@ -1117,11 +1128,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (argument.Parameter is not { RefKind: RefKind.Ref or RefKind.Out } parameter)
             { continue; }
-            for (var region = _regionGraph == null ? null : _regionSource.EnclosingRegion; region != null; region = region.EnclosingRegion)
-            {
-                if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
-                { return null; }
-            }
+            if (!OutsideProtectedRegions())
+            { return null; }
             var value = argument.Value is IDeclarationExpressionOperation { Expression: var declared } ? declared : argument.Value;
             if (value is IDiscardOperation && parameter.RefKind == RefKind.Out)
             {

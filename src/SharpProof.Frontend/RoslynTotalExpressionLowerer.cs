@@ -1087,7 +1087,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // A setter takes the assigned value last; the assignment's value is it.
     private TotalBodyValue? OpaqueCall(IOperation operation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> arguments, IrBlockId block, int depth, IOperation? assigned = null,
-        ImmutableArray<(int Ordinal, IrVarId? Local)> writable = default)
+        ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences = default)
     {
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched ||
@@ -1096,7 +1096,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
             !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             method.Parameters.Any(parameter => parameter.RefKind != RefKind.None &&
-                (parameter.RefKind != RefKind.Out && !(parameter.RefKind == RefKind.Ref && !writable.IsDefault) ||
+                (parameter.RefKind != RefKind.Out && !(parameter.RefKind is RefKind.Ref or RefKind.In && !validatedReferences.IsDefault) ||
                     !CSharpOperationSemantics.IsValueDomain(parameter.Type))) ||
             arguments.Any(argument => argument.Parameter == null ||
                 argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !IsExpandedArray(argument)) ||
@@ -1109,10 +1109,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (IsForkJoinJoin(method) || !AdmitExtension(CalleeExtension.ExpandedParams) ||
                 !dispatched && MetadataCallee?.Invoke(method) != null))
         { return null; }
-        // The dispatch retry already checked every writable argument, including
+        // The dispatch retry already checked every reference argument, including
         // forwarded reference cells. Ordinary out calls require isolated storage.
-        var outputs = writable.IsDefault ? ImmutableArray<(int Ordinal, IrVarId? Local)>.Empty : writable;
-        if (writable.IsDefault && method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out))
+        var outputs = validatedReferences.IsDefault ? ImmutableArray<(int Ordinal, IrVarId? Local)>.Empty : validatedReferences;
+        if (validatedReferences.IsDefault && method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out))
         {
             if (OutArgumentStorage?.Invoke(arguments) is not { } storage)
             { return null; }
@@ -1124,7 +1124,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var lowered = LowerBodyValue(instance, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-            receiver = writable.IsDefault ? lowered.Value : Pin(instance, lowered.Value, lowered.Continuation);
+            receiver = validatedReferences.IsDefault ? lowered.Value : Pin(instance, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
         // Requires over a callee with writable parameters are not checked here.
@@ -1141,12 +1141,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 values[arguments.IndexOf(argument)] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
                 continue;
             }
-            // A validated ref argument names a variable. Read its storage
-            // at the call, after later arguments may have changed it.
-            if (argument.Parameter.RefKind == RefKind.Ref)
+            // Read a ref or in variable after later arguments have run.
+            // A temporary or readonly field is evaluated here as usual.
+            if (argument.Parameter.RefKind is RefKind.Ref or RefKind.In &&
+                outputs.Single(item => item.Ordinal == argument.Parameter.Ordinal).Local is { } variable)
             {
-                var reference = outputs.Single(item => item.Ordinal == argument.Parameter.Ordinal);
-                values[arguments.IndexOf(argument)] = _factory.Variable(reference.Local!.Value);
+                values[arguments.IndexOf(argument)] = _factory.Variable(variable);
                 continue;
             }
             var lowered = IsExpandedArray(argument)
@@ -1154,7 +1154,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-            values[arguments.IndexOf(argument)] = preconditions == null && writable.IsDefault
+            values[arguments.IndexOf(argument)] = preconditions == null && validatedReferences.IsDefault
                 ? lowered.Value : Pin(argument.Value, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
@@ -1181,16 +1181,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     }
 
     internal TotalBodyValue? LowerDispatchedReferenceCall(IInvocationOperation invocation,
-        ImmutableArray<(int Ordinal, IrVarId? Local)> writable, IrBlockId block, int depth)
+        ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences, IrBlockId block, int depth)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
-        RepositoryParameterGuard.RequireInitialized(writable.IsDefault, nameof(writable), "Array must be initialized.");
+        RepositoryParameterGuard.RequireInitialized(validatedReferences.IsDefault, nameof(validatedReferences), "Array must be initialized.");
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return OpaqueCall(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth, writable: writable);
+        return OpaqueCall(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth, validatedReferences: validatedReferences);
     }
 
-    // On normal return each writable argument holds whatever the callee
-    // stored. A discard has no storage and an out argument is never read.
+    // Forget every variable passed by reference on normal return. A
+    // discard or temporary has no caller variable to invalidate.
     internal void ForgetOutputs(IOperation operation, IrBlockId continued, ImmutableArray<(int Ordinal, IrVarId? Local)> outputs)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));

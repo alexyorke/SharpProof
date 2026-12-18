@@ -73,6 +73,9 @@ internal enum CalleeExtension
     // A separate retry for a root's forwarded ref-like inputs.
     ExpandedRefLikeCallee = 65536,
 
+    // Preserve precise reads of in parameters until every earlier attempt fails.
+    ExpandedReadOnlyCallee = 131072,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral
 }
