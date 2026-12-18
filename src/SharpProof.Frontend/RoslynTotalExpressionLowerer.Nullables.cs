@@ -233,6 +233,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return Capture(operation, new(parts.Value, held, FrontendSubsetClassification.Exact));
     }
 
+    private TotalBodyValue UnknownNullableResult(IOperation operation, IOperation input, IrBlockId block, int depth)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        input = RepositoryParameterGuard.NotNull(input, nameof(input));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var operand = LowerBodyValue(input, block, depth + 1);
+        if (!operand.Classification.IsExact)
+        { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
+        var result = _context.Temporary(_context.Type(operation.Type));
+        _builder!.Havoc(operand.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, result);
+        return new(_factory.Variable(result), operand.Continuation, FrontendSubsetClassification.Exact);
+    }
+
     private TotalBodyValue? NullableBody(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -266,14 +279,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 Operand.Type: INamedTypeSymbol { TypeKind: TypeKind.Struct } source
             } wrap when AllowOpaqueCalls && CSharpOperationSemantics.ModeledNullableUnderlying(nullable) == null &&
                 SymbolEqualityComparer.Default.Equals(source, nullable.TypeArguments[0]):
-                {
-                    var operand = LowerBodyValue(wrap.Operand, block, depth + 1);
-                    if (!operand.Classification.IsExact)
-                    { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
-                    var result = _context.Temporary(_context.Type(nullable));
-                    _builder!.Havoc(operand.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, result);
-                    return new(_factory.Variable(result), operand.Continuation, FrontendSubsetClassification.Exact);
-                }
+                return UnknownNullableResult(operation, wrap.Operand, block, depth);
             // `(T)x` unwraps, then converts an integer value as `(U)x.Value` would.
             case IConversionOperation
             {
@@ -317,6 +323,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IIsNullOperation { Operand: var tested } when CSharpOperationSemantics.ModeledNullableUnderlying(tested.Type) is { }:
                 return WithParts(operation, tested, block, depth, (parts, current) =>
                     new(Not(parts.HasValue), current, FrontendSubsetClassification.Exact));
+            // For any other nullable struct the operand still runs once.
+            // Either branch may run, including a fallback with effects.
+            case IIsNullOperation { Operand: { Type: INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } } opaque }
+                when AllowOpaqueCalls:
+                return UnknownNullableResult(operation, opaque, block, depth);
             case IIsPatternOperation { Value: var input } isPattern when CSharpOperationSemantics.ModeledNullableUnderlying(input.Type) is { } underlying:
                 return WithParts(operation, input, block, depth, (parts, current) =>
                 {

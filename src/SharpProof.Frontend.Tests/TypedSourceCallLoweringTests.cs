@@ -609,7 +609,7 @@ public sealed class TypedSourceCallLoweringTests
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target() => 0;",
             "public class B { public int N; public int Run(int x) { " + body + " } }");
-        var lowered = LowerRun(subject);
+        var lowered = LowerMember(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         { Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty); }
@@ -654,6 +654,8 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("System.Guid Target(System.Guid? x) => x ?? Read(); static System.Guid Read() => default;", true)]
+    [TestCase("System.Guid Target(B b) => b?.Read() ?? default; public class B { public System.Guid Read() => default; }", true)]
     [TestCase("System.Guid? Target(System.Guid x) => x;", true)]
     [TestCase("System.Guid? Target(dynamic x) => x.Read();", false)]
     [TestCase("System.Guid? Target(int i) => Read(i++); static System.Guid Read(int i) => default;", true)]
@@ -681,7 +683,7 @@ public sealed class TypedSourceCallLoweringTests
             " B { public int n; public static int shared; public int Run(B other) { " + statement + " return 1; } " +
             (kind == "class" ? "public virtual void ChangeVirtual(ref int x) { x++; } " : "") +
             "static void Change(ref int x) { x++; } static void Both(ref int x, ref int y) { x++; y++; } }");
-        var lowered = LowerRun(subject);
+        var lowered = LowerMember(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
@@ -689,6 +691,19 @@ public sealed class TypedSourceCallLoweringTests
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
         }
+    }
+
+    [TestCase("get { Change(ref n); return n; }", "get_Value", true)]
+    [TestCase("set { Change(ref n); }", "set_Value", true)]
+    [TestCase("init { Change(ref n); }", "set_Value", false)]
+    public void OrdinaryAccessorsMayPassTheirOwnFieldsByReference(string accessor, string name, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(accessor);
+        ArgumentNullException.ThrowIfNull(name);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public int Value { " +
+            accessor + " } static void Change(ref int x) { x++; } }");
+        var lowered = LowerMember(subject, name);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("int Target(I s, int n) => s.Read(in n);")]
@@ -878,10 +893,11 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
-    private static FrontendProgramLoweringResult LowerRun(TypedProgramSubject subject)
+    private static FrontendProgramLoweringResult LowerMember(TypedProgramSubject subject, string name = "Run")
     {
         ArgumentNullException.ThrowIfNull(subject);
-        var method = subject.Compilation.GetTypeByMetadataName("B")!.GetMembers("Run").OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
+        ArgumentNullException.ThrowIfNull(name);
+        var method = subject.Compilation.GetTypeByMetadataName("B")!.GetMembers(name).OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
         var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
         var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
         var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, default)!;

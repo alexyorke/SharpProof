@@ -425,6 +425,44 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("N = 0; Change(ref N); return N == 0;", "Unknown")]
+    [TestCase("int i = 0; Change(ref N, i++); return i == 1;", "Proven")]
+    [TestCase("N = 0; try { Change(ref N); } catch { return N == 0; } return true;", "Unknown")]
+    public async Task AGetterMayExposeItsOwnFieldByReference(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class Box { public int N; static void Change(ref int x, int i = 0) { " +
+            "x++; if (i == 0) throw new System.Exception(); } public bool Value { get { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("int n = 0; Item.Read(ref n); return n == 0;", "Unknown")]
+    [TestCase("int n = 0; Item.Read(ref n); return false;", "Unknown")]
+    [TestCase("int n = 0; int keep = 4; Item.Read(ref n); return keep == 4;", "Proven")]
+    public async Task DispatchThroughAnOpaqueStructFieldForgetsWrites(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public interface I { void Read(ref int n); } public struct S<T> where T : I { " +
+            "public T Item; public bool Target() { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("return i == 0;", "Unknown")]
+    [TestCase("return i == 1;", "Unknown")]
+    [TestCase("return i == 0 || i == 1;", "Proven")]
+    public async Task CoalescingAnOpaqueNullableKeepsBothPaths(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public static class C { static System.Guid Read(int n) => default; " +
+            "public static bool Target(System.Guid? input) { Contract.Ensures(Contract.Result<bool>()); " +
+            "int i = 0; var x = input ?? Read(i++); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("string[] a", "string old = a[0]; Read(a); return a[0] == old;", "Unknown")]
     [TestCase("string[] a", "return Read(a) == 1;", "Unknown")]
     [TestCase("System.ArraySegment<int> a", "int old = N; Copy(a, out var n); return N == old;", "Unknown")]

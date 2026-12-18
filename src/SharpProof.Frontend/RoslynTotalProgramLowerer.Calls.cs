@@ -646,9 +646,14 @@ internal sealed partial class RoslynTotalProgramLowerer
                 method.ContainingType.TypeKind == TypeKind.Interface &&
                 instance is IFieldReferenceOperation
                 {
-                    Field: { IsStatic: false, IsReadOnly: true, ContainingType.TypeKind: TypeKind.Class },
-                    Type: ITypeParameterSymbol { AllowsRefLikeType: false }
-                } && IsUnchangingPlace(instance));
+                    Field.IsStatic: false, Type: ITypeParameterSymbol { AllowsRefLikeType: false }
+                } fieldReceiver &&
+                (fieldReceiver.Field is { IsReadOnly: true, ContainingType.TypeKind: TypeKind.Class } && IsUnchangingPlace(instance) ||
+                    // The call can change a field of an unmodeled struct.
+                    // Each read of that field already produces a new unknown.
+                    fieldReceiver.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
+                    CSharpOperationSemantics.UnmodeledStructReadReceiver(fieldReceiver) != null &&
+                    _context.Target.MethodKind == MethodKind.Ordinary && SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root)));
         var unexpanded = writeBack == null && !awaited && _expressions.AllowOpaqueCalls && _calls != null &&
             (readOnly == null || OutsideProtectedRegions()) &&
             (_calls.RunsUnexpanded(method, callArguments, references != null, readOnly != null, dispatchedReferences) ||
@@ -1187,7 +1192,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 {
                     Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance },
                     Field: { IsStatic: false, IsReadOnly: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } field
-                } && _context.Target.MethodKind == MethodKind.Ordinary && !_context.Target.IsStatic &&
+                } && _context.Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
+                !_context.Target.IsStatic && !_context.Target.IsInitOnly &&
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
                 SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, field.ContainingType) &&
                 (field.ContainingType.TypeKind == TypeKind.Class || CSharpOperationSemantics.UnmodeledStructReadReceiver(value) != null) &&
