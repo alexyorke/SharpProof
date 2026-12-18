@@ -153,6 +153,10 @@ public sealed class BlockerCensusTests
     [TestCase("public readonly struct S<T> { public int Read() => 1; public int M() => Read(); }", "(lowers exactly)")]
     [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern int H(int x); public static int M(int x) => H(x);", "(lowers exactly)")]
     [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern void H(out int x); public static int M() { H(out var x); return x; }", "(lowers exactly)")]
+    [TestCase("static T[] Empty<T>() => System.Array.Empty<T>(); public static int[] M() => Empty<int>();", "(lowers exactly)")]
+    [TestCase("static T Get<T>() => default!; public static int? M() => Get<int?>();", "(lowers exactly)")]
+    [TestCase("static System.ReadOnlySpan<T> Read<T>(T x) => default; public static System.ReadOnlySpan<int> M() => Read(1);", "(lowers exactly)")]
+    [TestCase("static System.Span<T> Read<T>(System.Collections.Generic.List<T> x) => default; public static System.Span<int> M(System.Collections.Generic.List<int> x) => Read(x);", "(lowers exactly)")]
     [TestCase("public interface I { int Read(ref int n); } public static int M(I s, ref int n) => s.Read(ref n);", "(lowers exactly)")]
     [TestCase("public ref struct State { } public interface I { int Read(ref State state); } public static int M(I s, ref State state) => s.Read(ref state);", "(lowers exactly)")]
     [TestCase("static int Read(ref System.Span<byte> state) => state[0]; public static int M(ref System.Span<byte> state) => Read(ref state);", "(lowers exactly)")]
@@ -341,6 +345,18 @@ public sealed class BlockerCensusTests
             .ToArray();
 
         Assert.That(entries, Is.EqualTo(NonMethodRows), string.Join(Environment.NewLine, entries));
+    }
+
+    [TestCase("public static partial class C { private static partial int Generated(); private static partial int Generated() => 1; public static int M() => Generated(); }")]
+    [TestCase("public static partial class C { private static partial int Check(int n); private static partial int Check(int n) => n; public static int M() => Check(1); }")]
+    public void ImplementedPartialMethodsLowerExactly(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var labels = BlockerCensus.Blockers(compilation, declaration, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
     // An abstract declaration has no body. The census names it as such instead of as a callable

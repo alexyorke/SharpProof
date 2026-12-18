@@ -676,7 +676,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         var callerRegion = _regionGraph == null ? null : _regionSource.EnclosingRegion;
         var callerFilter = callerRegion == null ? null : EnclosingRegionFilter(callerRegion);
         var externalFilterSearch = _externalFilterSearch || callerFilter != null || HasEnclosingCatchFilter(callerRegion);
-        var returned = callee.Result is { } result ? _context.Temporary(_context.Factory.GetVariableInfo(result).Type) : (IrVarId?)null;
+        var returned = callee.Result is { } result
+            ? _context.Temporary(unexpanded ? _context.Type(method.ReturnType) : _context.Factory.GetVariableInfo(result).Type)
+            : (IrVarId?)null;
         // A generic container's declaration types bridge to the caller's.
         var awaitedType = awaited ? TotalLoweringContext.ReturnedType(method) : null;
         // A detached call's value is its task, known only once the callee ran.

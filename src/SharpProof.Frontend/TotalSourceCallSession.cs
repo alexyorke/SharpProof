@@ -156,7 +156,12 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
-        if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync || method.ContainingType.IsRefLikeType || method.ReturnType.IsRefLikeType ||
+        // A ref-like result can carry a reference back into the caller.
+        // Only accept it here when the call has no way to receive a local
+        // address through the receiver or arguments.
+        if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync || method.ContainingType.IsRefLikeType ||
+            method.ReturnType.IsRefLikeType && (method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class ||
+                method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
                 MethodKind.UserDefinedOperator))
         { return false; }
@@ -528,6 +533,10 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             !method.IsVararg && method.GetDllImportData() != null;
         var valueReturnSpecialization = method.OriginalDefinition.ReturnType is ITypeParameterSymbol &&
             KnownSourceValue(method.ReturnType) != null;
+        // The retry binds only entry clauses. It never uses the result of
+        // the declaration's body, so no value has to cross from e.g. T[]
+        // to int[]. The call produces a fresh value of the constructed type.
+        var unknownResult = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
         if (!contractOnly && IsActive(method) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor or
                 MethodKind.LocalFunction) && !(method.MethodKind == MethodKind.UserDefinedOperator && !operands.IsDefault) ||
@@ -545,7 +554,14 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract || method.IsAsync && !asynchronous && !unknownInitializer ||
             method.IsExtern && !nativeImport ||
             method.ReducedFrom != null || method.ReturnsByRef || method.ReturnsByRefReadonly ||
-            method.PartialDefinitionPart != null || method.PartialImplementationPart != null ||
+            method.PartialDefinitionPart != null || method.PartialImplementationPart is { } implementation &&
+                !(contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary && !implementation.IsAsync &&
+                    !implementation.IsExtern && !implementation.IsVararg && implementation.DeclaringSyntaxReferences.Length == 1 &&
+                    SymbolEqualityComparer.Default.Equals(implementation.ContainingType, method.ContainingType) &&
+                    SymbolEqualityComparer.Default.Equals(implementation.ReturnType, method.ReturnType) &&
+                    implementation.Parameters.Length == method.Parameters.Length &&
+                    implementation.Parameters.All(p => p.RefKind == method.Parameters[p.Ordinal].RefKind &&
+                        SymbolEqualityComparer.Default.Equals(p.Type, method.Parameters[p.Ordinal].Type))) ||
             method.Parameters.Where((parameter, ordinal) =>
             {
                 parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
@@ -555,7 +571,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                      declared is not IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
                      (declared is not ITypeParameterSymbol || KnownSourceValue(parameter.Type) == null));
             }).Any() ||
-            !CSharpOperationSemantics.SharesValueDomain(method.ReturnType, method.OriginalDefinition.ReturnType) && !valueReturnSpecialization ||
+            !CSharpOperationSemantics.SharesValueDomain(method.ReturnType, method.OriginalDefinition.ReturnType) && !valueReturnSpecialization && !unknownResult ||
             // A ref or out parameter is admitted only when the caller has checked
             // that each such argument is a local it can write back, and an
             // in parameter only when each in argument is a place nothing
@@ -588,6 +604,10 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             { return false; }
 
         }
+        // Roslyn binds named and optional arguments to the defining
+        // declaration. Once checked by ordinal, use the implementation
+        // for its body and Requires, even if the parameter names differ.
+        method = method.PartialImplementationPart ?? method;
         var reference = method.DeclaringSyntaxReferences[0];
         var declaration = reference.GetSyntax(cancellationToken);
         // An expression-bodied property or indexer (`int P => 0;`) declares

@@ -259,6 +259,62 @@ public sealed class UnexpandedSourceCalleeTests
             Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
     }
 
+    [TestCase("return Empty<int>(1) != null;", "Unknown")]
+    [TestCase("return !Get<int?>().HasValue;", "Unknown")]
+    [TestCase("int old = N; Empty<int>(1); return N == old;", "Unknown")]
+    [TestCase("int old = N; View(1); return N == old;", "Unknown")]
+    [TestCase("int i = 1; View(i++); return i == 2;", "Proven")]
+    [TestCase("int i = 1; Empty<int>(i++); return i == 2;", "Proven")]
+    public async Task ConstructedResultsPreserveArgumentEvaluationAndForgetEffects(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("",
+            "public static int N; static T[] Empty<T>(int n) { N += n; return null!; } " +
+            "static T Get<T>() => default!; static System.ReadOnlySpan<T> View<T>(T n) { N++; return default; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("ArrayResult<int>(1)", "Proven")]
+    [TestCase("ArrayResult<int>(0)", "Refuted")]
+    [TestCase("View<int>(1)", "Proven")]
+    [TestCase("View<int>(0)", "Refuted")]
+    [TestCase("Check(value: 1)", "Proven")]
+    [TestCase("Check(0)", "Refuted")]
+    [TestCase("Check()", "Refuted")]
+    public async Task PartialMethodsAndConstructedResultsCheckPreconditions(string call, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(outcome);
+        using var project = new ShadowTestProject("using SharpProof.Attributes; public static partial class Subject { " +
+            "private static partial int Check(int value = 0); " +
+            "private static partial int Check(int actual) { Contract.Requires(actual > 0); return actual; } " +
+            "static T[] ArrayResult<T>(int n) { Contract.Requires(n > 0); return null!; } " +
+            "static System.ReadOnlySpan<T> View<T>(int n) { Contract.Requires(n > 0); return default; } " +
+            "public static void Caller() { " + call + "; } }");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.CallPrecondition &&
+            claim.CallableId.Contains("Subject.Caller", StringComparison.Ordinal));
+        Assert.That(response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId).Outcome,
+            Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
+    }
+
+    [TestCase("int old = P.X; P.Update(out var n); return old == P.X;", "Unknown")]
+    [TestCase("P.Update(out var n); return n == 1;", "Unknown")]
+    [TestCase("int i = 0; P.Update(out var n, i++); return i == 1;", "Proven")]
+    [TestCase("int i = 0; P.Skip(ref i); return i == 0;", "Proven")]
+    public async Task PartialCallsKeepEvaluationAndForgetWrites(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("",
+            "public static partial class P { public static int X; " +
+            "public static partial void Update(out int n, int k = 0); public static partial void Update(out int n, int k) { n = ++X; } " +
+            "static partial void Absent(int n); public static void Skip(ref int i) { Absent(i++); } }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("Imported(1)", "Proven")]
     [TestCase("Imported(0)", "Refuted")]
     [TestCase("Checked(1)", "Proven")]

@@ -543,6 +543,42 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
+    [TestCase("int[] Target() => Empty<int>(); static T[] Empty<T>() => System.Array.Empty<T>();")]
+    [TestCase("int? Target() => Get<int?>(); static T Get<T>() => default!;")]
+    [TestCase("System.ReadOnlySpan<int> Target() => View(1); static System.ReadOnlySpan<T> View<T>(T n) => default;")]
+    public void UnknownCallsUseTheConstructedResultType(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("System.Span<int> Target(ref int x) => View(ref x); static System.Span<T> View<T>(ref T x) => new System.Span<T>(ref x);")]
+    [TestCase("System.Span<int> Target(System.Span<int> x) => View(x); static System.Span<T> View<T>(System.Span<T> x) => x;")]
+    [TestCase("int Target(int[] a) => Read(a); static ref T Read<T>(T[] a) => ref a[0];")]
+    public void UnknownResultDoesNotPermitEscapingReferences(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
+    [Test]
+    public void ImplementedPartialMethodUsesTheVerifierRetry()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int n) => P.Generate(n);",
+            "public static partial class P { public static partial int Generate(int x); public static partial int Generate(int x) => x; }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("int Target(I s, ref State state) => s.Read(ref state);")]
     [TestCase("int Target(ref State state) => Read(ref state);")]
     [TestCase("int Target(System.Span<byte> s) { Write(s, out var n); return n; }")]
