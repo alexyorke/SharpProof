@@ -499,6 +499,16 @@ internal sealed class PassiveCallableVcBuilder
                             Spend(_facts.Count);
                             _checkpoints.Add((invariantOrdinal, reach, value, [.. _facts]));
                         }
+                        // Replay keeps array and nominal model variables separate
+                        // without assignability evidence. Retain this widening of
+                        // a frozen array as an expression so the interpreter can
+                        // reuse the actual array identity, including null.
+                        if (value is IrCastTerm { Operand: IrCastTerm { Operand: IrVariableTerm or IrEmptyArrayTerm } bridge } &&
+                            bridge.Type == _factory.ObjectType && _factory.GetTypeInfo(bridge.Operand.Type).Kind == IrTypeKind.Sequence)
+                        {
+                            SetState(assign.Target, value);
+                            break;
+                        }
                         if (value is IrStringTerm or IrCastTerm { Operand: IrStringTerm } || HasStringConcat(value))
                         {
                             // This domain observes strings through nullness and

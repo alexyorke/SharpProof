@@ -201,8 +201,11 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         { return false; }
         // A failed storage check also gives a null argument list. Do not
         // mistake it for a call with no reference arguments on dispatch.
-        if (readsReferences ? method.Parameters.Any(static p => p.RefKind is not (RefKind.None or RefKind.In)) :
-            writesReferences && method.Parameters.Any(static p => p.RefKind == RefKind.In))
+        if (readsReferences && writesReferences
+            ? dispatchedReferences || method.IsExtern || method.Parameters.Any(static p =>
+                p.RefKind is not (RefKind.None or RefKind.In or RefKind.Out or RefKind.Ref))
+            : readsReferences ? method.Parameters.Any(static p => p.RefKind is not (RefKind.None or RefKind.In))
+                : writesReferences && method.Parameters.Any(static p => p.RefKind == RefKind.In))
         { return false; }
         if ((writesReferences || readsReferences) && (!invokesDelegate && (method.MethodKind != MethodKind.Ordinary ||
             method.ContainingType.TypeKind != TypeKind.Class && !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface)) ||
@@ -570,6 +573,15 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         graph = null;
         if (mismatched || !Spend(method.Parameters.Length + 1))
         { return false; }
+        // A conversion taking a struct by in can receive an ordinary
+        // call result as a temporary. There is no caller variable to
+        // expose, and a conversion retry cannot use any preconditions.
+        readOnlyArguments |= conversion && !operands.IsDefault && operands.Length == 1 &&
+            operands[0] is IInvocationOperation
+            {
+                TargetMethod: { ReturnsByRef: false, ReturnsByRefReadonly: false },
+                Type: INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false }
+            } && method.Parameters[0].RefKind == RefKind.In;
         // Scalar, reference and opaque specialization belongs to a supported collection
         // boundary. Other generic source calls specialize a type parameter only
         // to a type its declaration's values cannot carry by a reference cast
@@ -648,7 +660,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // the declaration has no way to represent its constructed type.
         bool HasCompatibleStructStorage(IParameterSymbol parameter)
         {
-            return opaqueMethod && referenceArguments && parameter.RefKind == RefKind.Ref &&
+            return opaqueMethod && referenceArguments &&
+                (parameter.RefKind == RefKind.Ref || readOnlyArguments && parameter.RefKind == RefKind.In && !parameter.Type.IsRefLikeType) &&
                 parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct } actual &&
                 method.OriginalDefinition.Parameters[parameter.Ordinal].Type is INamedTypeSymbol declared &&
                 SymbolEqualityComparer.Default.Equals(actual.OriginalDefinition, declared.OriginalDefinition) &&
@@ -659,7 +672,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
 
         // By-value arguments and compatible struct cells can retain their
         // constructed types when no precondition needs a declaration variable.
-        var useCallSiteArguments = referenceCopy;
+        // A mixed call might alias a readonly input through a writable
+        // argument. Use only the caller's values and require no clauses.
+        var useCallSiteArguments = referenceCopy || opaqueMethod && readOnlyArguments && referenceArguments;
         foreach (var parameter in method.Parameters)
         {
             var declared = method.OriginalDefinition.Parameters[parameter.Ordinal].Type;

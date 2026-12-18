@@ -354,9 +354,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (!operand.Classification.IsExact)
             { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
             var type = _context.Type(upcast.Type);
-            return !_factory.CanCast(type, operand.Value)
+            // A sequence widens to object in the portable IR. The next
+            // reference cast preserves that same identity, including null.
+            var reference = upcast.Operand.Type is IArrayTypeSymbol
+                ? _factory.Cast(_factory.ObjectType, operand.Value) : operand.Value;
+            return !_factory.CanCast(type, reference)
                 ? Approximate(operation, operand.Continuation, FrontendAbstention.UnsupportedType)
-                : new(_factory.Cast(type, operand.Value), operand.Continuation, operand.Classification);
+                : new(_factory.Cast(type, reference), operand.Continuation, operand.Classification);
         }
         if (depth < 256 && CSharpOperationSemantics.ReferenceDowncast(operation) is { } downcast)
         {
@@ -656,16 +660,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsLastStringIndex(stringLast))
         { return LastStringIndex(stringLast, block, depth); }
         // The conversion can run arbitrary code. Only handle a direct
-        // class-to-class conversion with no lifted or extra conversion steps.
+        // conversion to a class with no lifted or extra conversion steps.
         if (depth < 256 && AllowOpaqueCalls && SourceOperator != null && operation is IConversionOperation
             {
                 IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: true },
                 OperatorMethod:
                 {
-                    DeclaringSyntaxReferences.IsEmpty: false, IsStatic: true, ContainingType.TypeKind: TypeKind.Class,
+                    DeclaringSyntaxReferences.IsEmpty: false, IsStatic: true, ContainingType.TypeKind: TypeKind.Class or TypeKind.Struct,
                     Parameters.Length: 1, ReturnType.TypeKind: TypeKind.Class
                 } convert,
-                Operand.Type.TypeKind: TypeKind.Class
+                Operand.Type: { TypeKind: TypeKind.Class } or INamedTypeSymbol
+                {
+                    TypeKind: TypeKind.Struct, IsRefLikeType: false, OriginalDefinition.SpecialType: not SpecialType.System_Nullable_T
+                }
             } sourceConversion &&
             SymbolEqualityComparer.Default.Equals(sourceConversion.Operand.Type, convert.Parameters[0].Type) &&
             SymbolEqualityComparer.Default.Equals(sourceConversion.Type, convert.ReturnType) &&

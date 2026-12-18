@@ -26,7 +26,7 @@ internal static partial class CSharpOperationSemantics
             type is IArrayTypeSymbol array && array.ElementType is not IArrayTypeSymbol && IsValueDomain(array.ElementType);
     }
 
-    // An implicit conversion from a class, interface or delegate to a base
+    // An implicit conversion from a class, interface, array or delegate to a base
     // class or interface (an IEnumerator<T> to IDisposable) keeps the
     // reference and never throws.
     internal static IConversionOperation? ReferenceUpcast(IOperation operation)
@@ -38,6 +38,7 @@ internal static partial class CSharpOperationSemantics
             Conversion: { IsReference: true, IsImplicit: true },
             Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) },
             Operand.Type: { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate, SpecialType: not SpecialType.System_String }
+                or IArrayTypeSymbol { IsSZArray: true, ElementType: not IArrayTypeSymbol }
         } conversion ? conversion : null;
     }
 

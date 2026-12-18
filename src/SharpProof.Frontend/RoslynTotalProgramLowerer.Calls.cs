@@ -864,8 +864,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (local is { } storage)
             {
-                argumentBuffer[ordinal] = Bridge(_context.Factory.Variable(storage),
-                    _context.Factory.GetVariableInfo(callee.Parameters[ordinal].Entry).Type);
+                var input = _context.Factory.Variable(storage);
+                argumentBuffer[ordinal] = callee.UsesCallSiteArguments
+                    ? input : Bridge(input, _context.Factory.GetVariableInfo(callee.Parameters[ordinal].Entry).Type);
             }
         }
         var arguments = argumentBuffer.ToImmutable();
@@ -920,6 +921,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 var called = Opaque();
                 _expressions.ForgetOutputs(invocation, called.Continuation, outputs);
+                if (references != null && readOnly is { } inputs)
+                { _expressions.ForgetOutputs(invocation, called.Continuation, inputs); }
                 return called;
             }
             return references != null || writeBack != null || awaited && !_expressions.AllowOpaqueCalls
