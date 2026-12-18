@@ -76,6 +76,9 @@ internal enum CalleeExtension
     // Preserve precise reads of in parameters until every earlier attempt fails.
     ExpandedReadOnlyCallee = 131072,
 
+    // A local function invoked by the instance method whose receiver it captures.
+    LocalFunctionReceiver = 262144,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral
 }

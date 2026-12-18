@@ -659,16 +659,28 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // part of its owner's.
         ControlFlowGraph? localGraph = null;
         var readsOwner = false;
+        var capturesReceiver = false;
         if (declaration is LocalFunctionStatementSyntax localFunction)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
             localGraph = CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken);
-            if (localGraph == null && SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, caller.Target) &&
-                ReadsOnlyOwner(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken))
+            if (localGraph == null && SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, caller.Target))
             {
-                localGraph = CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken, readOnlyCaptures: true);
-                readsOwner = localGraph != null;
+                // A class method's receiver is the same object throughout
+                // the call. A constructor can expose an object under
+                // construction and a struct receiver can change in place.
+                readsOwner = ReadsOnlyOwner(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken);
+                if (!readsOwner && OpaqueCalls && UnknownInitializerCalls && !method.IsStatic && caller.Receiver != null &&
+                    caller.Target.MethodKind == MethodKind.Ordinary && caller.Target.ContainingType.TypeKind == TypeKind.Class &&
+                    ReadsOnlyOwner(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken, allowReceiver: true))
+                {
+                    capturesReceiver = (RefusedExtensions & CalleeExtension.LocalFunctionReceiver) != CalleeExtension.None;
+                    if (!capturesReceiver)
+                    { BoundExtensions |= CalleeExtension.LocalFunctionReceiver; }
+                }
+                if (readsOwner || capturesReceiver)
+                { localGraph = CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken, readOnlyCaptures: true); }
             }
             if (localGraph == null)
             { return false; }
@@ -723,7 +735,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         frame.BindsAsyncIterator = asyncIterator;
         frame.WritesBackReferences = referenceArguments;
         frame.ForgetsReferenceOutputs = (referenceArguments || readOnlyArguments) && contractOnly && unexpanded;
-        if (readsOwner)
+        if (readsOwner || capturesReceiver)
         { frame.CaptureOwner = caller; }
         // A constructed symbol supplies exact scalar/reference type arguments even when no
         // value parameter mentions them. Preserve each declaration's own symbols.
@@ -839,7 +851,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             if (same)
             { frame.ShareReference(binding.Parameter, storage); }
         }
-        if (instance != null || constructorInitializers && method.MethodKind == MethodKind.Constructor)
+        if (instance != null || capturesReceiver || constructorInitializers && method.MethodKind == MethodKind.Constructor)
         { frame.ModelReceiver(); }
         if (!represented || prepareCallee == null || !prepareCallee(frame))
         { frame = null; return false; }
@@ -1025,11 +1037,11 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     }
 
     // A local function whose only captures are reads of its owner's own
-    // locals and parameters: no `this`, no nested or referenced function, a
-    // callee local function that captures nothing, and no write to any
-    // captured variable, so the owner's facts about them stay true.
+    // locals and parameters and, on a separate attempt, its class receiver.
+    // No nested function, method group or write to a captured variable
+    // is allowed. A call to another local function must be capture-free.
     internal static bool ReadsOnlyOwner(LocalFunctionStatementSyntax local, IMethodSymbol method, IMethodSymbol owner,
-        SemanticModel model, CancellationToken cancellationToken)
+        SemanticModel model, CancellationToken cancellationToken, bool allowReceiver = false)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -1044,12 +1056,16 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         var visited = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
         visited.Add(method);
         var captured = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+        var receiver = false;
         var owned = true;
         foreach (var operation in body.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
             switch (operation)
             {
+                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } when allowReceiver:
+                    receiver = true;
+                    break;
                 case IInstanceReferenceOperation or ILocalFunctionOperation or IAnonymousFunctionOperation:
                     return false;
                 case IInvocationOperation invocation when LocalFunctionCaptures(body, invocation.TargetMethod, visited, cancellationToken):
@@ -1067,7 +1083,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             }
         }
         SyntaxNode? region = local.Body ?? (SyntaxNode?)local.ExpressionBody?.Expression;
-        if (!owned || captured.Count == 0 || region == null)
+        if (!owned || !receiver && captured.Count == 0 || region == null)
         { return false; }
         var flow = region is ExpressionSyntax expression ? model.AnalyzeDataFlow(expression) : model.AnalyzeDataFlow((StatementSyntax)region);
         return flow is { Succeeded: true } && !flow.WrittenInside.Any(captured.Contains);

@@ -581,6 +581,30 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("int Read() => N; return Read();", true)]
+    [TestCase("int Read() => this.N + x; return Read();", true)]
+    [TestCase("int Read() => ++N; return Read();", true)]
+    [TestCase("int Read() => N + ++x; return Read();", false)]
+    [TestCase("int Read(ref int y) => N + y; return Read(ref x);", false)]
+    [TestCase("int Read() { System.Func<int> get = () => N; return get(); } return Read();", false)]
+    public void LocalFunctionReceiverNeedsItsOwnClassMethod(string body, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;",
+            "public class B { public int N; public int Run(int x) { " + body + " } }");
+        var method = subject.Compilation.GetTypeByMetadataName("B")!.GetMembers("Run").OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
+        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, default)!;
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static frame => frame.HasScalarSignature,
+            null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        { Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty); }
+    }
+
     [TestCase("int Target(I s, int n) => s.Read(in n);")]
     [TestCase("int Target(I s, int n) => s.Read(n + 1);")]
     [TestCase("int Target(I s, in int n) => s.Read(in n);")]

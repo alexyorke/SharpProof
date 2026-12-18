@@ -174,6 +174,12 @@ internal static class RoslynProgramLowering
             if (unknown.IsExact)
             { return unknown; }
         }
+        if ((bound & CalleeExtension.LocalFunctionReceiver) != CalleeExtension.None)
+        {
+            var (capturing, _) = Attempt(CalleeExtension.LocalFunctionReceiver, EnlargedBudget, true);
+            if (capturing.IsExact)
+            { return capturing; }
+        }
         return expanded;
 
         FrontendProgramLoweringResult LowerAsBefore(CalleeExtension refused, int admission)
