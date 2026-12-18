@@ -302,6 +302,14 @@ All 129 gains came from the ranked `source-calls` row, which fell from 3,659 to 
 
 The type initialization rule stays in force. A diagnostic replay found 318 calls to `ThrowIfNull` across 287 method entries in Spectre.Console. The static extension belongs to a partial class with other static initializers. The verifier checks the enclosing type even when the method itself only checks its argument.
 
+#### Conversions around source calls
+
+The [verifier](../SEMANTICS.md) can now account for an implicit conversion between classes that calls an operator declared in source. It checks the types and the contract, evaluates the operand once and retains all possible effects. Separately, wrapping an opaque struct in its own nullable type preserves the operand's effects and gives an unknown value.
+
+Compared with `7b7e3645b`, the full audit gained 2,232 methods and 485 other entries, including 203 lambdas, 112 expression properties and 103 accessors. No entry lost exactness, appeared or disappeared. The totals are 572,418 of 855,133 methods and 1,403,201 of 1,980,813 entries.
+
+Of the 3,530 ranked `source-calls` methods, 313 became exact. These include 216 factory calls in MassTransit and 96 reads in protobuf-net. Another 59 methods entered the ranking as other blockers cleared or the cutoff changed, leaving 3,276. Counting all labels, source calls alone still block 3,504 methods and 1,037 other entries. A further 10,732 methods and 138 other entries have a source-call blocker alongside another reason.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
