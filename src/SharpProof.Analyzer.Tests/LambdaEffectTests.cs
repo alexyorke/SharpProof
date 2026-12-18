@@ -62,6 +62,17 @@ public sealed class LambdaEffectTests
         }
     }
 
+    [Test]
+    public async Task ACallThatMayNotReturnIsTheFirstPossibleAllocation()
+    {
+        var source = Usings + "public static class C { static T[] Stop<T>() { throw new System.Exception(); } " +
+            "public static void Configure() { var f = [ZeroAllocations] static () => { " +
+            "var data = Stop<int>(); return new object(); }; } }";
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, "effects", Ids);
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0045"]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Stop<int>()");
+    }
+
     // A precondition on a lambda is not enforced where the delegate is called,
     // so the write it would rule out is not assumed away.
     [TestCase("public static class Subject { public static int State; public static void Configure() { " +

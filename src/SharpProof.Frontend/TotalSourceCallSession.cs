@@ -166,9 +166,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // check their preconditions. Unresolved dispatch stays unchecked. Only validated
     // reference arguments can be forgotten among the caller's locals. A local
     // function can reach other locals, as can a ref struct made in this
-    // frame. Only claim lowering does this:
-    // the callee may never return, and the advisory analyzer reports
-    // violations after it without replaying them.
+    // frame. A callee may never return. Ordinary advisory checks report
+    // violations without replay, so they skip this retry. A lambda is
+    // checked only for effects and the unknown call has all effects.
     internal bool RunsUnexpanded(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments,
         bool writesReferences, bool readsReferences, bool dispatchedReferences)
     {
@@ -524,7 +524,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         bool assigned = false, bool contractOnly = false, bool constructorInitializers = false, ImmutableArray<IOperation> operands = default,
         bool referenceArguments = false, bool exactTarget = false, bool readOnlyArguments = false,
         ImmutableArray<(int Ordinal, IrVarId Storage)> sharedReferences = default, bool awaited = false, bool detached = false,
-        bool unknownInitializer = false, bool unexpanded = false)
+        bool unknownInitializer = false, bool unexpanded = false, bool copyResult = false)
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -575,6 +575,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // the declaration's body, so no value has to cross from e.g. T[]
         // to int[]. The call produces a fresh value of the constructed type.
         var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
+        var referenceCopy = opaqueMethod && copyResult && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
+            method.IsStatic && !method.IsExtern &&
+            method.ContainingType.TypeKind == TypeKind.Class && !method.ReturnType.IsRefLikeType;
         if (!contractOnly && IsActive(method) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor or
                 MethodKind.LocalFunction) && !(sourceOperator && !operands.IsDefault) ||
@@ -592,7 +595,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract ||
             method.IsAsync && !asynchronous && !unknownInitializer && !opaqueAsync ||
             method.IsExtern && !nativeImport ||
-            method.ReducedFrom != null || method.ReturnsByRef || method.ReturnsByRefReadonly ||
+            method.ReducedFrom != null || !referenceCopy && (method.ReturnsByRef || method.ReturnsByRefReadonly) ||
             method.PartialDefinitionPart != null || method.PartialImplementationPart is { } implementation &&
                 !(contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary && !implementation.IsAsync &&
                     !implementation.IsExtern && !implementation.IsVararg && implementation.DeclaringSyntaxReferences.Length == 1 &&
@@ -610,7 +613,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                     !(referenceArguments && parameter.RefKind is RefKind.Ref or RefKind.Out) &&
                     !(readOnlyArguments && parameter.RefKind == RefKind.In) ||
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } ||
-                !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
+                !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
+                    !(opaqueMethod && parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic })) ||
             !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
             method.DeclaringSyntaxReferences.Length != 1 || argumentCount + (assigned ? 1 : 0) != method.Parameters.Length)
@@ -618,18 +622,20 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // RunsUnexpanded has checked that a ref-like argument is an
         // unscoped input of the root. Its cell stays in the caller when
         // the declaration has no way to represent its constructed type.
-        bool ForwardsRefStruct(IParameterSymbol parameter)
+        bool HasCompatibleStructStorage(IParameterSymbol parameter)
         {
             return opaqueMethod && referenceArguments && parameter.RefKind == RefKind.Ref &&
-                parameter.Type is INamedTypeSymbol { IsRefLikeType: true } actual &&
-                method.OriginalDefinition.Parameters[parameter.Ordinal].Type is INamedTypeSymbol { IsRefLikeType: true } declared &&
+                parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct } actual &&
+                method.OriginalDefinition.Parameters[parameter.Ordinal].Type is INamedTypeSymbol declared &&
                 SymbolEqualityComparer.Default.Equals(actual.OriginalDefinition, declared.OriginalDefinition) &&
-                !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(item => item.Ordinal == parameter.Ordinal);
+                (actual.IsRefLikeType
+                    ? !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(item => item.Ordinal == parameter.Ordinal)
+                    : actual.IsGenericType);
         }
 
-        // A by-value argument or forwarded ref struct can retain its
-        // constructed type if no precondition needs a declaration variable.
-        var useCallSiteArguments = false;
+        // By-value arguments and compatible struct cells can retain their
+        // constructed types when no precondition needs a declaration variable.
+        var useCallSiteArguments = referenceCopy;
         foreach (var parameter in method.Parameters)
         {
             var declared = method.OriginalDefinition.Parameters[parameter.Ordinal].Type;
@@ -639,7 +645,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 (declared is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } ||
                  declared is ITypeParameterSymbol && KnownSourceValue(parameter.Type) != null))
             { continue; }
-            if (!opaqueMethod || parameter.RefKind != RefKind.None && !ForwardsRefStruct(parameter))
+            if (!opaqueMethod || parameter.RefKind != RefKind.None && !HasCompatibleStructStorage(parameter))
             { return false; }
             useCallSiteArguments = true;
         }
@@ -656,6 +662,15 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                     (!parameter.HasExplicitDefaultValue ||
                      !argument.Value.ConstantValue.HasValue && !CSharpOperationSemantics.IsOmittedOpaqueDefault(argument)))
             { return false; }
+            // An omitted null for a dynamic parameter does not invoke
+            // the runtime binder. The selected method is statically known.
+            if (parameter.Type.TypeKind == TypeKind.Dynamic)
+            {
+                if (argument.ArgumentKind != ArgumentKind.DefaultValue || !argument.IsImplicit || parameter.ExplicitDefaultValue != null ||
+                    argument.Value.ConstantValue is not { HasValue: true, Value: null })
+                { return false; }
+                useCallSiteArguments = true;
+            }
             if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
                 (parameter.Type is not IArrayTypeSymbol { IsSZArray: true } constructed ||
                  caller.ConcreteArray(argument.Value) is not { } array || caller.Type(constructed.ElementType) != caller.Type(array.ElementType)))
@@ -765,6 +780,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
         frame.BindsOpaqueAsyncCall = opaqueAsync;
+        frame.CopiesReferenceResult = referenceCopy;
         frame.WritesBackReferences = referenceArguments;
         frame.ForgetsReferenceOutputs = (referenceArguments || readOnlyArguments) && contractOnly && unexpanded;
         if (readsOwner || capturesReceiver)
@@ -879,12 +895,13 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         {
             var binding = frame.Parameters.Single(item => item.Parameter.Ordinal == ordinal);
             var same = caller.Factory.GetVariableInfo(storage).Type == frame.Factory.GetVariableInfo(binding.Entry).Type;
-            represented &= same || useCallSiteArguments && ForwardsRefStruct(method.Parameters[ordinal]);
+            represented &= same || useCallSiteArguments && HasCompatibleStructStorage(method.Parameters[ordinal]);
             if (same)
             { frame.ShareReference(binding.Parameter, storage); }
         }
         if (instance != null || capturesReceiver || constructorInitializers && method.MethodKind == MethodKind.Constructor)
         { frame.ModelReceiver(); }
+        frame.UsesCallSiteArguments = useCallSiteArguments;
         if (!represented || prepareCallee == null || !prepareCallee(frame))
         { frame = null; return false; }
         // An iterator checks its preconditions only once enumerated, so a
@@ -894,7 +911,6 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         if ((iterator || conversion || opaqueAsync || initializes || useCallSiteArguments ||
             unexpanded && Root?.MethodKind == MethodKind.AnonymousFunction) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
-        frame.UsesCallSiteArguments = useCallSiteArguments;
         if (contractOnly)
         { return true; }
         cancellationToken.ThrowIfCancellationRequested();

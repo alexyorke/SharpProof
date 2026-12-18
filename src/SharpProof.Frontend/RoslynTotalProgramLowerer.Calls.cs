@@ -686,6 +686,17 @@ internal sealed partial class RoslynTotalProgramLowerer
                 constructorInitializers: constructedReceiver != null, operands: operands, referenceArguments: references != null,
                 exactTarget: exactTarget, contractOnly: opaqueConstructor || unexpanded, unexpanded: unexpanded,
                 readOnlyArguments: readOnly != null,
+                // Only consume a reference result where the caller takes a value.
+                copyResult: invocation is IInvocationOperation
+                {
+                    Parent: ISimpleAssignmentOperation
+                    {
+                        IsRef: false, Target: ILocalReferenceOperation { IsDeclaration: true, Local.RefKind: RefKind.None }
+                    } or IArgumentOperation
+                    {
+                        ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, InConversion.IsIdentity: true
+                    }
+                },
                 sharedReferences: [.. (references ?? []).Concat(readOnly ?? [])
                     .Where(item => shared.Contains(item.Ordinal)).Select(static item => (item.Ordinal, item.Local!.Value))], awaited: awaited,
                 detached: detached) &&
@@ -779,6 +790,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (parameter.RefKind is RefKind.Ref or RefKind.Out && references != null ||
                 parameter.RefKind == RefKind.In && readOnly?.Any(item => item.Ordinal == parameter.Ordinal && item.Local != null) == true)
             { continue; }
+            if (callee.UsesCallSiteArguments && parameter.Type.TypeKind == TypeKind.Dynamic)
+            {
+                argumentBuffer[parameter.Ordinal] = _context.Factory.Null(_context.Factory.ObjectType);
+                continue;
+            }
             if (TotalSourceCallSession.IsEmptyParamsArray(argument))
             {
                 if (_calls.PrepareEmptyParamsArray(argument) is not { } prepared ||
@@ -837,7 +853,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             else if (local is { } storage && (method.Parameters[ordinal].RefKind == RefKind.Ref || shared.Contains(ordinal)))
             {
                 var input = _context.Factory.Variable(storage);
-                argumentBuffer[ordinal] = callee.UsesCallSiteArguments && method.Parameters[ordinal].Type.IsRefLikeType
+                argumentBuffer[ordinal] = callee.UsesCallSiteArguments
                     ? input : Bridge(input, _context.Factory.GetVariableInfo(callee.Parameters[ordinal].Entry).Type);
             }
         }

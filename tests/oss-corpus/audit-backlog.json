@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Accessors can pass their own mutable fields by reference. Opaque nullable structs support null tests, and generic fields of unmodeled struct receivers support interface calls. Investigate immediate copies of reference results and omitted null defaults. Keep the existing type initialization rule."
+      "note": "The verifier can copy reference results immediately, keep compatible generic structs in caller storage and supply an omitted dynamic null. Investigate calls to async void methods and slices of caller spans. Keep the type initialization rule."
     },
     {
       "id": "spans",

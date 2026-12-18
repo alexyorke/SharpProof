@@ -297,7 +297,7 @@ internal sealed partial class TotalLoweringContext
         (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&
-        !Target.ReturnsByRef && !Target.ReturnsByRefReadonly &&
+        (CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
                 ForgetsReferenceOutputs && binding.Parameter.RefKind == RefKind.In ||
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
@@ -306,7 +306,8 @@ internal sealed partial class TotalLoweringContext
                 AdmitsOutParameters && binding.Parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsScalar(binding.Parameter.Type) &&
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
-            CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type)) &&
+            (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) ||
+                UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic })) &&
         (ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned));
 
     // A root callable verified for its postconditions, and its companion's
@@ -367,6 +368,10 @@ internal sealed partial class TotalLoweringContext
     // Only an opaque call without entry clauses can keep arguments in
     // the caller's types. A forwarded ref struct stays in caller storage.
     internal bool UsesCallSiteArguments { get; set; }
+
+    // Only a contract frame for an immediate by-value copy can admit
+    // a reference return. The caller never receives the address.
+    internal bool CopiesReferenceResult { get; set; }
 
     // Parameters of an inlined frame whose entry and current cell are the
     // caller's own by-reference parameter: the caller passed its storage on,
