@@ -2,30 +2,29 @@
 
 **Keep this notes-only branch separate. Never merge `handoff` into `master`.** Its source tree is old. Read the [current agent instructions](https://github.com/alexyorke/SharpProof/blob/master/AGENTS.md) in the implementation checkout.
 
-The owner paused the continuing goal and asked for this handoff. On resumption, continue the **source-calls** gap until no actionable cases remain. Report any remaining policy blockers explicitly. The next step is to finish the already audited extension-block change, then investigate async local functions. No source-call PR was open at this checkpoint.
+The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof/pull/697). When asked to resume **source-calls**, start with direct returns of async local functions with reference captures. Continue through the remaining actionable cases and report policy blockers separately. No follow-up implementation is in progress.
 
 ## Start here
 
-| Checkout or ref | State verified on 2026-12-18 |
+| Checkout or ref | State at the extension merge |
 | --- | --- |
-| `C:/w/PurelySharp` | Clean `master` at `ed600e2ee05198109bab0178d19bdc96cec7735b`, matching GitHub after [#695](https://github.com/alexyorke/SharpProof/pull/695). |
-| `%USERPROFILE%/.codex/worktrees/struct-field-stores/PurelySharp` | **Active implementation checkout.** The directory name is historical. Local branch `codex/source-extension-receivers`, HEAD `cefb6aaa190edac4778e7d9b113d8cc0057fc743`. No upstream or PR yet. Both commits are required. |
-| Work in that checkout | Keep the uncommitted `SEMANTICS.md` paragraph and the `in-progress` status in `tests/oss-corpus/audit-backlog.json`. The report is complete. The snapshot, history, backlog note, final checks, push and PR are pending. |
-| Other GitHub refs | Preserve `archive/codex/hm-inference-prototype` at the owner's request. [#693](https://github.com/alexyorke/SharpProof/pull/693) and [#694](https://github.com/alexyorke/SharpProof/pull/694) were separate Dependabot CodeQL updates. Recheck current state. Old local staging branches, remote-tracking names, stashes and ignored probes are not a merge queue. |
+| `C:/w/PurelySharp` | Clean `master` at `1f361d8282e6bb473d3c4117d98b7ffda9eaabe6`, matching GitHub. |
+| `%USERPROFILE%/.codex/worktrees/struct-field-stores/PurelySharp` | Reuse this linked checkout for its local reports and probes. Its historical directory name is unrelated to the current work. Branch `codex/source-extension-receivers` is clean at `8c7901c0486cf739cc1b28c870e1ec3ce5f30033`. Its tree matches the squash merge. Do not submit it again. |
+| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is the verified #697 report. The original is still in `artifacts/oss-audit-report/`. Their files match by SHA-256. The #695 baseline is archived in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the new baseline before running any experiments. |
+| Other GitHub refs | Preserve `archive/codex/hm-inference-prototype` at the owner's request. Old local staging branches, remote-tracking names, stashes and ignored probes are not a merge queue. |
 
-Use `git worktree list` to find the active checkout, then run these there. Preserve the two local commits and the two uncommitted edits. Stay on this branch through the documentation commit. Leave unrelated worktrees alone.
+Use `git worktree list` to locate the linked checkout. Run these there. Stop and inspect unexpected local edits or differences from the baseline before starting a new branch.
 
 ```powershell
 git status -sb
-git log -3 --oneline
-git diff -- SEMANTICS.md tests/oss-corpus/audit-backlog.json
 git fetch --no-tags origin master
 git rev-parse HEAD origin/master
-git diff --stat origin/master...HEAD
+git diff --stat 1f361d8282e6bb473d3c4117d98b7ffda9eaabe6 origin/master
 gh pr list --repo alexyorke/SharpProof --state open
+Get-Content artifacts/oss-audit-baseline/comparison.md
 ```
 
-A fresh clone lacks the unpushed commits, worktree edits, corpus and diagnostics. On this machine use the shared Git repository to access the branch. If transferring machines, carry the branch and working diff separately. If they are unavailable, start from current master and use the behavior and regression cases below to reconstruct the change. Do not claim the local audit for a different tree.
+If master has moved, check whether the audited inputs or implementation changed and refresh the baseline if needed. Once ready, use `git switch --no-track -c codex/source-async-local-returns origin/master` in the linked checkout. Start from the merged code. A fresh clone includes the implementation, tests and status snapshot but lacks the full corpus, local reports and draft files. See the runbook below.
 
 ## Non-negotiable checks
 
@@ -35,37 +34,43 @@ A fresh clone lacks the unpushed commits, worktree edits, corpus and diagnostics
 - Use the canonical Linux amd64 tooling container for repository .NET, PowerShell, tests, formatting, packaging and acceptance. Keep the pinned SDK and `eng/common` intact. Use one isolated task at a time per checkout. Leave resource limits to Docker.
 - Use a `codex/` implementation branch, one finished change at a time. The owner authorized commit, push, ready PRs and squash auto-merge. Fix failures through merge, verify the merged tree and fast-forward clean local master. Keep notes on `handoff` only.
 
-## Finish the extension-block change first
+## Extension-block fix completed in #697
 
-1. Verify the refs above and read `artifacts/oss-audit-report/comparison.md` **before starting any new audit**. `artifacts/oss-audit-baseline/` is the full #695 report for the tree merged to master. `artifacts/oss-audit-report/` is the corrected candidate. Preserve both, including `summary.json`, `methods.jsonl` and `non-methods.jsonl`. The latest report replaced the failed run. It was written around 12:12 UTC. No repeat is needed solely because the session ended. If the audited code or base changed, revalidate tree identity or regenerate the baseline and comparison.
-2. Review both commits. `0452781ad` added C# extension-block handling. Alone it lost **53 methods and 23 other entries**. Language-ext gained 21 and lost 21. `cefb6aaa1` restored all 76 by limiting the new restrictions to the opaque fallback. Never ship the first commit alone. The corrected comparison and a separate ordered key-by-key read of all 1,980,813 entries agree.
-3. In `TotalSourceCallSession.cs` and `RoslynTotalProgramLowerer.Calls.cs`, preserve existing property and method expansion. A by-value extension receiver is evaluated once before the arguments and can be null. Computing it can throw. The fallback requires an admitted enclosing static class, no bound preconditions, no by-ref or ref-like receiver and no ref-like result. Keep static extensions on their existing path. Regressions in `TypedSourceCallLoweringTests.cs` and `UnexpandedSourceCalleeTests.cs` cover null receivers, argument faults, output invalidation, inlining, generic outputs and checked versus unchecked contracts. The pinned test Roslyn uses `LanguageVersion.Preview`. Do not upgrade it for this.
-4. The corrected implementation passed 3,849 frontend, 822 focused worker and 141 blocker census tests. Run the outstanding documentation and repository checks below, including canonical corpus/replay tests. Refresh the snapshot with code commit `cefb6aaa1` once. Add the measured deltas and limits to `docs/analyzer-audit.md` before “Seventh pass (50 repositories)”. Update the backlog note, return `source-calls` to `open` because gaps remain, and render and check the generated page.
-5. Commit only the five documentation and tracking files listed below. Fetch master again and confirm the code and baseline still match. Push, open the PR, enable squash auto-merge and watch all checks. If any implementation change is needed, repeat the full comparison before pushing. A test-only correction still needs tests and CI.
-6. Once merged, compare the audited PR tip with the new master tree. Only after equality is verified, archive the former baseline and copy the successful full report to `artifacts/oss-audit-baseline/` for the next branch. Keep the original report until the copy is verified.
+The generated page records pre-squash code `cefb6aaa1`. The first attempt (`0452781ad`) lost 53 methods and 23 other entries. The correction limited the restrictions to the fallback and recovered all 76. Preserve the precise expansion path when changing the fallback. The full comparison and an independent ordered key-by-key read of all 1,980,813 entries agree.
 
-## Measurements to record
+In `TotalSourceCallSession.cs` and `RoslynTotalProgramLowerer.Calls.cs`, preserve existing property and method expansion. A by-value extension receiver is evaluated once before the arguments and can be null. Computing it can throw. The fallback requires an admitted enclosing static class, no bound preconditions, no by-ref or ref-like receiver and no ref-like result. Keep static extensions on their existing path. Regressions in `TypedSourceCallLoweringTests.cs` and `UnexpandedSourceCalleeTests.cs` cover null receivers, argument faults, output invalidation, inlining, generic outputs and checked versus unchecked contracts. The pinned test Roslyn uses `LanguageVersion.Preview`. Do not upgrade it for this.
+Local validation passed 3,849 frontend tests, 822 focused worker tests and 144 census, canonical snapshot and replay tests. The audit status check, layout, format and spelling checks passed. [CI](https://github.com/alexyorke/SharpProof/actions/runs/50401375782) and [CodeQL](https://github.com/alexyorke/SharpProof/actions/runs/50401375808) passed on the PR. Coverage was 60,699 of 60,699 lines. The squash merge and PR head have identical trees.
 
-| Measure | Merged #695 | Local `cefb6aaa1` |
+## Measurements on merged master
+
+| Measure | Merged #695 | Merged #697 |
 | --- | ---: | ---: |
 | Exact methods / 855,133 | 577,363 | 577,404 |
 | Exact other entries / 1,125,680 | 832,113 | 832,115 |
 | Exact total / 1,980,813 | 1,409,476 | 1,409,519 |
-| Ranked source-call methods | 1,696 | 1,626 expected |
+| Ranked source-call methods | 1,696 | 1,626 |
 | Sole source-call methods, all labels | 1,944 | 1,880 |
 | Sole source-call other entries | 628 | 626 |
 | Source calls plus other blockers, methods | 10,354 | 10,347 |
 | Source calls plus other blockers, other entries | 166 | 166 |
 
-The candidate covers 100 repositories and 3,067 projects with no compile errors, missing references, failed builds or missing inputs. Zero entries were lost, added or removed. Gains were 21 methods in language-ext, 12 in Elsa, six in RestSharp, one in Refit, one in DSharpPlus and two language-ext conversions. Of the 41 methods, 34 had only source-call blockers and seven had mixed blockers.
+The audit covers 100 repositories and 3,067 projects with no compile errors, missing references, failed builds or missing inputs. Zero entries were lost, added or removed. Gains were 21 methods in language-ext, 12 in Elsa, six in RestSharp, one in Refit, one in DSharpPlus and two language-ext conversions. Of the 41 methods, 34 had only source-call blockers and seven had mixed blockers.
 
-The ranked count uses the 400 most frequent sole labels and the **first matching** item in `audit-backlog.json`. Confirm the generated number on render. Of the 70 departures, 34 became exact, 30 changed reason and six dropped below the cutoff. New reasons were 15 interface, six class and one struct parameter references, plus eight method references. The ranked row alone cannot establish completion. For the full counts apply the same ordered patterns to each entry's labels in both JSONL files. Key on repository, project including target framework, file, line, method and kind. Keep duplicates. A raw substring count also picks up other backlog categories.
+The ranked count uses the 400 most frequent sole labels and the **first matching** item in `audit-backlog.json`. Of the 70 departures, 34 became exact, 30 changed reason and six dropped below the cutoff. New reasons were 15 interface, six class and one struct parameter references, plus eight method references. The ranked row alone cannot establish completion. For the full counts apply the same ordered patterns to each entry's labels in both JSONL files. Key on repository, project including target framework, file, line, method and kind. Keep duplicates. A raw substring count also picks up other backlog categories.
+
+The merged Git tree is `91177d37976c74f4fb7241cef01736e8afa7f9f1`. To verify the local baseline, compare the SHA-256 digests below with `Get-FileHash artifacts/oss-audit-baseline/*.json* -Algorithm SHA256` in the linked checkout.
+
+| File | SHA-256 |
+| --- | --- |
+| `methods.jsonl` | `CD80C795855005FD9C8C29C52A39674B1F1180901B2C910B862C2BA74A897A6A` |
+| `non-methods.jsonl` | `5CB4E0BE23068F589EEB015B1CECFF6C5E27C20B8AB838EEA0AAABD7EB3F799B` |
+| `summary.json` | `C41F7CFA63AE1B90F1CFA1646C2BFB57E7D3E8D42813D59667C4EDC661565169` |
 
 ## Remaining source-call work
 
 **Policy accounting.** Matching the remaining sole-blocker keys against earlier local traces found failed type-initialization checks on 757 methods and 549 other entries. Examples include 304 Spectre.Console methods, 91 OoplesFinance methods, 66 MessagePack methods and 441 LiteDB lambdas. A further 29 methods hit initialization on a conversion operator, 28 in MassTransit and one in language-ext. A failed check can coexist with other refusal reasons. These counts are diagnostic matches, not a prediction of recoverable entries. Keep these separate from the ranked `static-state` row.
 
-**Next experiment.** In the active checkout, `artifacts/source-terminal-local/` has three untracked draft files based on the corrected extension code. They have **not been built, tested or audited**. Compare each with its counterpart in `src/SharpProof.Frontend/` or `src/SharpProof.Frontend.Tests/`. Port the differences onto a fresh branch after the extension merge. Avoid overwriting newer source. The draft changes `RunsUnexpanded`, adds `ImmediatelyReturnsTask`, and proposes `AnAsyncLocalWithCapturedReferencesRequiresADirectReturn`. The separate instrumented `artifacts/terminal-stage/` is diagnostic only. Never commit files from either directory directly.
+**Next experiment.** In the active checkout, `artifacts/source-terminal-local/` has three untracked draft files based on the corrected extension code. They have **not been built, tested or audited**. Compare each with its counterpart in `src/SharpProof.Frontend/` or `src/SharpProof.Frontend.Tests/`. Review and port only the relevant differences onto the new branch. Avoid overwriting newer source. The draft changes `RunsUnexpanded`, adds `ImmediatelyReturnsTask`, and proposes `AnAsyncLocalWithCapturedReferencesRequiresADirectReturn`. The separate instrumented `artifacts/terminal-stage/` is diagnostic only. Its `input.txt` lists 314 probes. Do not use the sample output in `artifacts/oss-audit-local-stage/` for comparison with the full corpus. Never commit files from either directory directly.
 
 - Investigate 59 direct returns of parameterless async local calls, including Reactive `AsyncObserver.CoreAsync()`. Start with `Buffer.cs` and `Window.cs`. The caller should be a synchronous ordinary class method returning the exact same framework task type. Check the direct return, complete capture inventory, absence of earlier closure exposure, by-ref owner inputs, custom builders, implicit cleanup, conversions, handlers and any postcondition that reads captured cells. Preserve all possible effects, including a throw. Assume neither completion nor any particular result.
 - Try positive and negative frontend, worker and census tests. Cover guard throws, nested captures, unknown tasks, callee preconditions, `using`, `finally`, storing the task and reading captured storage afterward. Respect the existing precise expansion path. Decline cases where safety is unclear. Read [captured storage](https://github.com/alexyorke/SharpProof/blob/master/docs/design/captured-storage.md) before broadening the rule. A captured reference can leave stale collection, identity and alias facts. Review `AnonymousFunctionCreation.cs`, `TotalLoweringContext.cs` and `RoslynTotalProgramLowerer.ReferenceInputs.cs`.
@@ -76,27 +81,27 @@ The ranked count uses the 400 most frequent sole labels and the **first matching
 
 ## Broader backlog on merged master
 
-The [live status page](https://github.com/alexyorke/SharpProof/blob/master/docs/audit-status.md), [ordered backlog](https://github.com/alexyorke/SharpProof/blob/master/tests/oss-corpus/audit-backlog.json) and [audit history](https://github.com/alexyorke/SharpProof/blob/master/docs/analyzer-audit.md) supersede these figures as changes land. This is the full open/design list at #695, ordered down the left column then the right. Counts are methods with one ranked reason. Continue source calls first unless the owner redirects.
+The [live status page](https://github.com/alexyorke/SharpProof/blob/master/docs/audit-status.md), [ordered backlog](https://github.com/alexyorke/SharpProof/blob/master/tests/oss-corpus/audit-backlog.json) and [audit history](https://github.com/alexyorke/SharpProof/blob/master/docs/analyzer-audit.md) supersede these figures as changes land. This is the full open/design list at #697, ordered down the left column then the right. Counts are methods with one ranked reason. Continue source calls first unless the owner redirects.
 
 | Item | Methods | Item | Methods |
 | --- | ---: | --- | ---: |
 | `static-state` (design) | 24,383 | `floating-point` | 2,475 |
 | `anonymous-functions` (design) | 12,553 | `anonymous-objects` | 2,009 |
-| `method-references` (design) | 7,285 | `events` | 1,984 |
+| `method-references` (design) | 7,293 | `events` | 1,984 |
 | `assignments` | 7,139 | `unmodeled-locals` | 1,723 |
-| `struct-values` | 6,970 | `source-calls` | 1,696 |
-| `new-source-types` | 6,433 | `type-parameters` | 1,671 |
+| `struct-values` | 6,970 | `type-parameters` | 1,671 |
+| `new-source-types` | 6,433 | `source-calls` | 1,626 |
 | `framework-calls` | 5,671 | `interpolated-strings` | 1,598 |
 | `contract-targets` | 5,245 | `spans` | 1,294 |
 | `collections-and-arrays` | 5,174 | `work-budget` | 1,101 |
 | `patterns` | 4,367 | `field-initializers` | 1,028 |
-| `captured-parameters` | 3,500 | `operators` | 1,007 |
+| `captured-parameters` | 3,522 | `operators` | 1,007 |
 | `framework-value-types` | 3,248 | `control-flow` | 896 |
 | `conversions` | 2,911 | `await-values` | 659 |
-| `strings` | 2,589 | `queries` | 349 |
+| `strings` | 2,589 | `queries` | 369 |
 | `class-members` | 2,500 |  |  |
 
-At #695, 277,770 methods were inexact, 200,822 with one reason. Of the ranked reasons, 1,937 methods were unclaimed. Another 8,478 were below the cutoff. Start unclaimed triage with integer literals (311), struct instance references (247), nullable conditionals (109) and `sizeof` (101). The 70,949 declarations without a body are classified as `not-a-gap`. Catch variables are done.
+At #697, 277,729 methods were inexact, 200,788 with one reason. Of the ranked reasons, 1,937 methods were unclaimed. Another 8,464 were below the cutoff. Start unclaimed triage with integer literals (311), struct instance references (247), nullable conditionals (109) and `sizeof` (101). The 70,949 declarations without a body are classified as `not-a-gap`. Catch variables are done.
 
 For the next independent open work, investigate compound assignments/increments on unsupported fields, struct mutations and deconstruction, derived constructors, and the highest-count framework calls. Preserve the captured-storage and initialization design boundaries. Earlier broad lambda and method-group attempts produced false proofs. Keep NaN, infinity and rounding semantics explicit before attempting floating-point support.
 
@@ -151,17 +156,17 @@ docker compose run --rm @mounts tooling test -Target tests/SharpProof.Gates.Test
 
 ### Snapshot and PR
 
-Use the first command once for the measured code revision. For later candidates substitute their verified hash. After editing the history and backlog, run the remaining commands. Keep `docs/audit-status.md` generated.
+Commit the implementation and tests locally before measuring. Only after a full no-loss comparison, run the snapshot update once for that code commit. Add the measured deltas to `docs/analyzer-audit.md` before “Seventh pass (50 repositories)”, update `SEMANTICS.md`, then update the backlog note. Mark `source-calls` as `in-progress` while investigating and return it to `open` at the end if gaps remain. Render and check the generated page. Check each exit code.
 
 ```powershell
-docker compose run --rm @mounts tooling dev -lc 'cd /workspace/SharpProof && pwsh -NoProfile -File eng/scripts/Update-OssAuditStatus.ps1 -Commit cefb6aaa1'
+docker compose run --rm @mounts tooling dev -lc 'cd /workspace/SharpProof && pwsh -NoProfile -File eng/scripts/Update-OssAuditStatus.ps1 -Commit "$(git rev-parse --short=9 HEAD)"'
 docker compose run --rm @mounts tooling dev -lc 'cd /workspace/SharpProof && pwsh -NoProfile -File eng/scripts/Update-OssAuditStatus.ps1 -Render && pwsh -NoProfile -File eng/scripts/Update-OssAuditStatus.ps1 -Check'
 docker compose run --rm @mounts tooling layout
 docker compose run --rm @mounts tooling format-check
 docker compose -f compose.yaml -f eng/ci/compose.prebuilt-lint.yaml run --rm @mounts lint dev -lc 'cd /workspace/SharpProof && cspell lint --config cspell.json --no-progress --no-cache'
 git diff --check
 git status -sb
-git diff --exit-code cefb6aaa1 -- src tests/SharpProof.Gates tests/SharpProof.Gates.Tests
+git diff --exit-code HEAD -- src tests/SharpProof.Gates tests/SharpProof.Gates.Tests
 ```
 
 The prebuilt lint command assumes the original machine's lint image. Use `docker compose run --rm @mounts tooling lint` for the standard lint task. Before committing, verify the current branch and the exact list of staged paths.
@@ -172,4 +177,4 @@ git diff --cached --check
 git diff --cached --stat
 ```
 
-After reviewing, commit the documentation, confirm a clean tree and unchanged master, then push `codex/source-extension-receivers`. Make the ready PR against `master` with the audit counts, limitations and tests. Enable squash auto-merge and monitor CI plus CodeQL. If auto-merge stalls, confirm all checks passed and the PR is clean, then use `gh pr merge <number> --squash --match-head-commit <verified-full-PR-head>`. Fetch master and run `git diff --exit-code <verified-full-PR-head> origin/master --stat` before reusing that report. Fast-forward the clean main checkout with `git merge --ff-only origin/master`. If trees differ, inspect the changes and establish a new verified baseline.
+After reviewing, commit the documentation, confirm a clean tree and unchanged master, then push the new implementation branch with `git push -u origin HEAD`. Make the ready PR against `master` with the audit counts, limitations and tests. Enable squash auto-merge and monitor CI plus CodeQL. If auto-merge stalls, confirm all checks passed and the PR is clean, then use `gh pr merge <number> --squash --match-head-commit <verified-full-PR-head>`. Fetch master and run `git diff --exit-code <verified-full-PR-head> origin/master --stat` before reusing that report. Fast-forward the clean main checkout with `git merge --ff-only origin/master`. If the trees match, archive the former baseline, copy the complete report to `artifacts/oss-audit-baseline/` and compare the file hashes before any rerun. If trees differ, inspect the changes and establish a new verified baseline. Update these notes on `handoff` separately.
