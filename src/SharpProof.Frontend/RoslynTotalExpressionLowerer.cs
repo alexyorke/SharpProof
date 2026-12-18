@@ -1189,7 +1189,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return OpaqueCall(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth, validatedReferences: validatedReferences);
     }
 
-    // Forget every variable passed by reference on normal return. A
+    // Forget every variable passed by reference at this point. A
     // discard or temporary has no caller variable to invalidate.
     internal void ForgetOutputs(IOperation operation, IrBlockId continued, ImmutableArray<(int Ordinal, IrVarId? Local)> outputs)
     {
@@ -1335,7 +1335,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // throws are approximation havocs, so no refutation may depend on them. An
     // assignment's value is the assigned one.
     internal TotalBodyValue EmitOpaqueCall(IOperation operation, IMethodSymbol method, ImmutableArray<IrTerm> values, IrBlockId block,
-        IrTerm? assigned, IrOpaqueCallEffects effects, bool inductiveRoot = false)
+        IrTerm? assigned, IrOpaqueCallEffects effects, bool inductiveRoot = false,
+        ImmutableArray<(int Ordinal, IrVarId? Local)> exposedOutputs = default)
     {
         RepositoryParameterGuard.RequireInitialized(values.IsDefault, nameof(values), "Array must be initialized.");
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -1350,6 +1351,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { site = _factory.CreateOperation(IrOpaqueCallSite.DefaultComparerReplay(primitive!.SpecialType.ToString()), _factory.GetOperationInfo(site).SourceSpan); }
         var member = OpaqueCallMember(method, values, resultType, out var display);
         _builder!.CallSnapshot(block, _context.OpaqueCallSite(operation, effects, display, inductiveRoot), null, member, null, values);
+        // The callee may store into any subset of these variables and
+        // then throw. Filters, catches and finally blocks see those writes.
+        if (!exposedOutputs.IsDefault)
+        { ForgetOutputs(operation, block, exposedOutputs); }
         ImmutableArray<TotalThrow> faults = [];
         if ((effects & IrOpaqueCallEffects.Throws) != 0)
         {

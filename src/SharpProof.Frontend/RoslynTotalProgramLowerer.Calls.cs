@@ -627,7 +627,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         // An async callee whose task is not awaited runs detached from it.
         var detached = !awaited && method.IsAsync;
         var shared = new HashSet<int>();
-        var references = ReferenceArguments(callArguments, shared);
+        var references = ReferenceArguments(callArguments, shared, allowProtectedOutputs: _expressions.AllowOpaqueCalls);
+        var protectedOutputs = references != null && !OutsideProtectedRegions();
         var readOnly = ReadOnlyArguments(callArguments, references, shared);
         IrVarId? liveReceiver = null;
         IrVarId? writeBack = null;
@@ -642,6 +643,11 @@ internal sealed partial class RoslynTotalProgramLowerer
             (readOnly == null || OutsideProtectedRegions()) &&
             (_calls.RunsUnexpanded(method, callArguments, references != null, readOnly != null, dispatchedReferences) ||
                 readOnly == null && method.MethodKind == MethodKind.PropertyGet && _calls.RunsFieldGetterUnexpanded(method));
+        // A handler may see an output after a callee throws. Only the
+        // contract-only retry for a resolved method forgets these outputs
+        // before control can reach a handler.
+        if (protectedOutputs && (!unexpanded || dispatchedReferences))
+        { return null; }
         // Dispatch can select an implementation with a different contract.
         // Keep the call unchecked, with all effects and no inductive premise.
         if (unexpanded && dispatchedReferences)
@@ -846,6 +852,13 @@ internal sealed partial class RoslynTotalProgramLowerer
         // callee as an unknown call: it may do anything, throw included.
         if (graph == null)
         {
+            // The snapshot reads the inputs before the call changes any
+            // output. Forget the outputs before choosing either exit.
+            if (protectedOutputs)
+            {
+                return _expressions.EmitOpaqueCall(invocation, method, arguments, block, null, IrOpaqueCallEffects.All,
+                    exposedOutputs: references!.Value);
+            }
             // No handler can observe a partial write. The opaque call
             // invalidates shared references and their aliases on both exits.
             // Forget exposed variables on normal return too, even for in
@@ -1100,12 +1113,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         return true;
     }
 
-    // The ref and out arguments of a call, with the caller variable each one
-    // writes back to (none for a discard), when every one is a local or
-    // parameter of the caller passed once and no handler of the caller can
-    // observe a variable the call
-    // leaves half written: an exception that leaves this frame ends its
-    // locals. Null when the call has no such argument or one is not admitted.
+    // Each ref or out argument names a caller variable passed once, or
+    // an out discard. A writeback on normal return only works when no
+    // handler can observe a partial write. A separate source-call retry
+    // forgets out variables before either exit. Return null if any
+    // argument is inadmissible or there are no reference arguments.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments)
     {
         return ReferenceArguments(arguments, null);
@@ -1120,7 +1132,8 @@ internal sealed partial class RoslynTotalProgramLowerer
     // write forgets every by-reference parameter) apply to it as they do to
     // the root's own body, on every path out of the call. It is not
     // written back.
-    private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared)
+    private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
+        bool allowProtectedOutputs = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         var references = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>();
@@ -1129,7 +1142,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (argument.Parameter is not { RefKind: RefKind.Ref or RefKind.Out } parameter)
             { continue; }
-            if (!OutsideProtectedRegions())
+            if ((!allowProtectedOutputs || parameter.RefKind != RefKind.Out) && !OutsideProtectedRegions())
             { return null; }
             var value = argument.Value is IDeclarationExpressionOperation { Expression: var declared } ? declared : argument.Value;
             if (value is IDiscardOperation && parameter.RefKind == RefKind.Out)

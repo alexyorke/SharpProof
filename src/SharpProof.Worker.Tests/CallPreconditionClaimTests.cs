@@ -598,6 +598,26 @@ public sealed class CallPreconditionClaimTests
         Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
     }
 
+    [TestCase(0, "Refuted")]
+    [TestCase(1, "Proven")]
+    public async Task AProtectedCallChecksItsArgumentBeforeForgettingTheOutput(int input, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        var response = await Verify($$"""
+            using SharpProof.Attributes;
+            public class C {
+                static void Fill(int arg, out int n) { Contract.Requires(arg > 0); n = 0; }
+                public static int Caller() {
+                    int n = {{input}};
+                    try { Fill(n, out n); } catch { }
+                    return n;
+                }
+            }
+            """);
+        Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
+        Assert.That(response.Manifest.UncheckedCallSites, Is.Zero);
+    }
+
     [Test]
     public void AsyncIteratorPreconditionsAreNotCheckedAtCreation()
     {
