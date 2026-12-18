@@ -415,6 +415,19 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(instructions.OfType<IrAllocationInstruction>().Any(static item => item.Length != null), Is.True);
     }
 
+    [Test]
+    public void AConstructedResultAndAnExpandedArrayCanBothRequireOpaqueCalls()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { var a = Empty<int>(); Log(x, x++); return a.Length; } " +
+            "static T[] Empty<T>() => System.Array.Empty<T>(); static void Log(params object[] values) { }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+    }
+
     [TestCase("int Target(int x) { H(ref x, x); return x; } static void H(ref int x, params object[] xs) { x++; }")]
     [TestCase("int Target(int x) { H(x); return x; void H(params object[] xs) { x++; } }")]
     [TestCase("int Target(int x) { H(new object[] { x }); return x; } static void H(params object[] xs) { }")]
@@ -585,12 +598,15 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { try { Fill(out var n); return n; } finally { x++; } }")]
     [TestCase("int Target() { try { Fill(out _); } catch { } return 1; }")]
     [TestCase("int Target(out int n) { try { Fill(out n); } catch { n = 0; } return n; }")]
+    [TestCase("int Target(I s, int n) { try { s.Read(ref n, out _); } finally { n++; } return n; }")]
+    [TestCase("int Target(I s) { try { s.Fill(out var n); return n; } catch { return 0; } }")]
     public void ProtectedOutputsAreOnlyAdmittedOnTheVerifierRetry(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member +
             " static void Fill(out int n) { n = 1; throw new System.Exception(); }" +
-            " static void H(ref int n, out int v) { n++; v = 2; var a = new { N = n }; }");
+            " static void H(ref int n, out int v) { n++; v = 2; var a = new { N = n }; }",
+            "public interface I { void Fill(out int n); void Read(ref int n, out int m); }");
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
@@ -599,16 +615,14 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
-    [TestCase("int Target(I s) { try { s.Fill(out var n); return n; } catch { return 0; } }")]
     [TestCase("int Target() { try { Fill(out f); return f; } catch { return 0; } } static int f;")]
     [TestCase("int Target(int[] a) { try { Fill(out a[0]); return 1; } catch { return 0; } }")]
     [TestCase("int Target(int x) { try { Both(out x, out x); return x; } catch { return 0; } }")]
-    public void ProtectedOutputsRequireResolvedCallsAndIndependentVariables(string member)
+    public void ProtectedOutputsRequireIndependentVariables(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member +
-            " static void Fill(out int n) => n = 1; static void Both(out int x, out int y) { x = 1; y = 2; }",
-            "public interface I { void Fill(out int n); }");
+            " static void Fill(out int n) => n = 1; static void Both(out int x, out int y) { x = 1; y = 2; }");
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
@@ -802,7 +816,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(D d, ref int n) => d(ref n);", true)]
     [TestCase("int Target(D d, int n) => d(ref n);", true)]
     [TestCase("int Target(D d, int[] a) => d(ref a[0]);", false)]
-    [TestCase("int Target(D d, int n) { try { return d(ref n); } catch { return n; } }", false)]
+    [TestCase("int Target(D d, int n) { try { return d(ref n); } catch { return n; } }", true)]
     [TestCase("int Target(Reader d, ref State state) => d(ref state);", true)]
     [TestCase("int Target(Reader d, scoped ref State state) => d(ref state);", false)]
     public void DelegateInvocationsRequireValidatedStorage(string member, bool admitted)
@@ -1048,6 +1062,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(I s, ref State state) => s.Read(ref state);")]
     [TestCase("int Target(ref State state) => Read(ref state);")]
     [TestCase("int Target(System.Span<byte> s) { Write(s, out var n); return n; }")]
+    [TestCase("int Target(I s, ref State state) { try { return s.Read(ref state); } catch { return 1; } }")]
     public void ForwardedRefLikeInputsRunWithUnknownEffectsAfterExpansionFails(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1114,6 +1129,50 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
     }
 
+    [TestCase("int Target(Node[] a, int i) { Write(ref a[i]); return i; }", true)]
+    [TestCase("int Target(I[] a) { Set(ref a[0]); return 1; } static void Set(ref I s) { s = null; }", true)]
+    [TestCase("int Target(Node n) { Write(ref n.Next); return 1; }", true)]
+    [TestCase("int Target(Node[] a) { try { Write(ref a[0]); } catch { return 0; } return 1; }", true)]
+    [TestCase("int Target(Node[] a) { Write(ref a[new { I = 1 }.I]); return 1; }", false)]
+    [TestCase("int Target(I s, Node[] a) { s.Write(ref a[0]); return 1; }", false)]
+    [TestCase("int Target(I s, Node n) { s.Write(ref n.Next); return 1; }", false)]
+    [TestCase("int Target(Node n) { Write(ref n.Shared); return 1; }", false)]
+    public void AHeapAddressRequiresAResolvedCallAndValidatedStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member + " static void Write(ref Node value) { value = null; }",
+            "public class Node { public Node Next; public volatile Node Shared; } public interface I { void Write(ref Node n); }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
+    [TestCase("System.Span<int> a", "a", true)]
+    [TestCase("System.Span<int> a", "a.Slice(1)", true)]
+    [TestCase("System.Span<int> a", "local", false)]
+    [TestCase("scoped System.Span<int> a", "a", false)]
+    public void ByValueSpanArgumentsRequireCallerLifetime(string parameter, string value, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(value);
+        using var subject = TypedProgramSubject.Create(
+            "int Target(" + parameter + ") { var local = a; return Get(" + value + ").Length; } " +
+            "static T[] Get<T>(System.Span<T> data) => data.ToArray();");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Last();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        }
+    }
+
     [TestCase("System.ReadOnlySpan<int>", "data.Slice(1)", true)]
     [TestCase("System.Span<int>", "data.Slice(1, 2)", true)]
     [TestCase("scoped System.ReadOnlySpan<int>", "data.Slice(1)", false)]
@@ -1134,7 +1193,6 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(I s, State state) => s.Read(ref state);")]
     [TestCase("int Target(I s, ref State state) { State copy = state; return s.Read(ref copy); }")]
     [TestCase("int Target(I s, scoped System.Span<byte> data) { int n = 0; s.Write(data, ref n); return n; }")]
-    [TestCase("int Target(I s, ref State state) { try { return s.Read(ref state); } catch { return 1; } }")]
     public void RefLikeRetryRequiresCallerLifetimeAndSafeStorage(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1145,7 +1203,6 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Target(I s, int n) { s.Read(ref n, out n); return n; }")]
     [TestCase("int Target(I s, int[] a) { s.Read(ref a[0], out _); return 1; }")]
-    [TestCase("int Target(I s, int n) { try { s.Read(ref n, out _); } finally { n++; } return n; }")]
     [TestCase("int Target(I s, System.Span<int> a) { s.Move(ref a); return 1; }")]
     [TestCase("int Target(I s, int n) { s.Copy(in n, out _); return n; }")]
     [TestCase("int Target(B b, int n) { b.Change(ref n); return n; }")]

@@ -1579,13 +1579,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // indexes evaluate first. A store evaluates its value before the null and
     // bounds checks; an increment or compound assignment checks first. The
     // element read is an approximation, and every store is an Element write.
-    private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth)
+    internal TotalBodyValue ElementAddress(IArrayElementReferenceOperation access, IrBlockId block, int depth)
+    {
+        access = RepositoryParameterGuard.NotNull(access, nameof(access));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return ElementAccess(access, null, block, depth, addressOnly: true);
+    }
+
+    private TotalBodyValue ElementAccess(IArrayElementReferenceOperation access, IOperation? mutation, IrBlockId block, int depth,
+        bool addressOnly = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var array = LowerBodyValue(access.ArrayReference, block, depth + 1);
         if (!array.Classification.IsExact)
         { return Approximate(mutation ?? access, array.Continuation, array.Classification.Abstention); }
-        var managedReceiver = mutation == null && _context.NeedsManagedValueLocation(access);
+        var managedReceiver = addressOnly || mutation == null && _context.NeedsManagedValueLocation(access);
         if (managedReceiver)
         { array = Pin(access.ArrayReference, array); }
         block = array.Continuation;
@@ -1632,16 +1640,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var modeled = outside == null && (CSharpOperationSemantics.IsScalar(elementType) || _context.KnownScalarType(elementType) != null ||
                 _context.ConcreteArray(access.ArrayReference) is { } knownArray && CSharpOperationSemantics.IsScalar(knownArray.ElementType)) &&
                 _factory.GetTypeInfo(array.Value.Type).ElementType == _context.Type(elementType);
+            if ((addressOnly || stored != null) && !modeled && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
+            {
+                // A covariant array may reject a store or a writable address.
+                var mismatch = _context.Temporary(_factory.BooleanType);
+                _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
+                block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
+                    [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
+            }
+            if (addressOnly)
+            { return new(guarded.Value, block, guarded.Classification); }
             if (stored is { } value)
             {
-                if (!modeled && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
-                {
-                    // A covariant array may reject the stored reference.
-                    var mismatch = _context.Temporary(_factory.BooleanType);
-                    _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, mismatch);
-                    block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
-                        [new(IrExceptionKind.Unknown, _factory.Variable(mismatch))], FrontendSubsetClassification.Exact), block).Continuation;
-                }
                 // A store of a modeled struct names its array too, so a store
                 // into one this body allocated is not taken for a write to
                 // state the caller can see. Such an array aliases no array of

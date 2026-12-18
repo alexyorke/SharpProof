@@ -61,11 +61,14 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("return H(0, 1) == 1;", "Unknown")]
     [TestCase("var box = new Box(); H(0, box); return box.X == 0;", "Unknown")]
     [TestCase("try { H(-1, 1); } catch { return false; } return true;", "Unknown")]
+    [TestCase("var a = Empty<int>(); int i = 0; H(i++, i++); return i == 2;", "Proven")]
+    [TestCase("var a = Empty<int>(); H(0, 1); return a.Length == 0;", "Unknown")]
     public async Task ExpandedSourceArgumentsKeepEvaluationButDoNotExposeArrayContents(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(outcome);
         var claim = await VerifyAsync(Subject("",
+            "static T[] Empty<T>() => System.Array.Empty<T>(); " +
             "public sealed class Box { public int X; } static int H(int first, params object[] values) { " +
             "if (values[0] is Box b) b.X++; if (first < 0) throw new System.Exception(); return values.Length; }", body));
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
@@ -210,6 +213,11 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("I s, int n", "s.Read(ref n, out var m, (s = null) == null ? 1 : 0); return false;", "Unknown")]
     [TestCase("B b, int n", "b.Change(ref n); return n == 1;", "Unknown")]
     [TestCase("D d, int n", "d.Change(ref n); return n == 2;", "Proven")]
+    [TestCase("I s, int n", "int i = 0; try { s.Read(ref n, out var m, i++); } catch { return i == 1; } return i == 1;", "Proven")]
+    [TestCase("I s", "int n = 0; try { s.Get(out n); } catch { return n == 0; } return true;", "Unknown")]
+    [TestCase("I s", "int n = 0; try { s.Get(out n); } catch when (n != 0) { return false; } return true;", "Unknown")]
+    [TestCase("B b, ref int n, ref int alias", "int old = alias; try { b.Change(ref n); } catch { return alias == old; } return true;", "Unknown")]
+    [TestCase("B b", "int n = 0; int seen = 0; try { try { b.Change(ref n); } finally { seen = n; } } catch { return seen == 0; } return true;", "Unknown")]
     public async Task DispatchedWritesForgetOutputsAndAliasesButKeepArgumentEvaluation(string parameters, string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(parameters);
@@ -253,6 +261,41 @@ public sealed class UnexpandedSourceCalleeTests
             contract + " item = new Item<T>(); if (n == 0) throw new System.Exception(); } } " +
             "public static bool Target<U>(TryRead<U> r, ref Item<U> x, ref Item<U> alias) { " +
             "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("", "int i = 0; Write(ref a[i++], i++); return i == 2;", "Proven")]
+    [TestCase("", "int i = 0; Write(ref node.Next, i++); return i == 1;", "Proven")]
+    [TestCase("", "int i = 0; if (a != null) return true; try { Write(ref a[i++], i++); } catch { return i == 2; } return true;", "Refuted")]
+    [TestCase("", "int i = 0; if (a != null) return true; try { Write(ref a[i++], i++); } catch { return i == 1; } return false;", "Proven")]
+    [TestCase("", "int i = 0; if (node != null) return true; try { Write(ref node.Next, i++); } catch { return i == 0; } return false;", "Proven")]
+    [TestCase("", "int i = 0; if (a == null || a.Length == 0) return true; try { Write(ref a[0], i++); } catch { return i == 1; } return true;", "Unknown")]
+    [TestCase("", "int i = 0; if (a == null) return true; try { Write(ref a[a.Length], i++); } catch { return i == 0; } return false;", "Proven")]
+    [TestCase("", "var old = alias; Write(ref a[0], 0); return alias == old;", "Unknown")]
+    [TestCase("", "var old = node.Next; Write(ref node.Next, 0); return node.Next == old;", "Unknown")]
+    [TestCase("", "var old = alias; try { Write(ref node.Next, 0); } catch { return alias == old; } return true;", "Unknown")]
+    [TestCase("Contract.Requires(i > 0);", "Write(ref a[0], 0); return true;", "Unknown")]
+    public async Task TakingAHeapAddressPreservesFaultOrderAndForgetsAliases(string contract, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("Node[] a, Node node, ref Node alias",
+            "public class Node { public Node Next; } static void Write(ref Node value, int i) { " +
+            contract + " value = null; if (i == 0) throw new System.Exception(); }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("int i = 0; Set(data, i++); return i == 1;", "Proven")]
+    [TestCase("int old = a[0]; Set(data, 0); return a[0] == old;", "Unknown")]
+    [TestCase("int old = alias; Set(data, 0); return alias == old;", "Unknown")]
+    [TestCase("int old = alias; try { Set(data, 0); } catch { return alias == old; } return true;", "Unknown")]
+    public async Task AByValueSpanCanReachOtherCallerStorage(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("System.Span<int> data, int[] a, ref int alias",
+            "static T[] Set<T>(System.Span<T> data, int i) { data[i] = default; throw new System.Exception(); }", body));
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
@@ -536,6 +579,8 @@ public sealed class UnexpandedSourceCalleeTests
     [TestCase("int n = 0; return d(ref n, 1) == 0;", "Unknown")]
     [TestCase("int i = 0; int n = 0; d(ref n, i++); return i == 1;", "Proven")]
     [TestCase("int old = alias; d(ref x, 1); return alias == old;", "Unknown")]
+    [TestCase("int old = alias; try { d(ref x, 1); } catch { return alias == old; } return true;", "Unknown")]
+    [TestCase("int i = 0; try { d(ref x, i++); } catch { } return i == 1;", "Proven")]
     public async Task WritableDelegateArgumentsKeepEffectsAndForgetAliases(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);
