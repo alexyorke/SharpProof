@@ -85,6 +85,9 @@ internal enum CalleeExtension
     // Widening a sequence to an interface or array base class.
     ArrayWidening = 1048576,
 
+    // Try an unknown local call only after all expansions have failed.
+    ExpandedLocalFunction = 2097152,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | ArrayWidening
 }

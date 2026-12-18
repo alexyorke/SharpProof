@@ -626,12 +626,33 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("int Read(int i) { x++; return i == 0 ? x : Read(i - 1); } return Read(2);", true)]
+    [TestCase("int Read(ref int i) { x++; return i++; } return Read(ref x);", false)]
+    [TestCase("int Read() => N + ++x; return Read();", true)]
+    [TestCase("int Read() { System.Func<int> get = () => N; return get(); } return Read();", true)]
+    [TestCase("int Read() => ++x; return Read();", true)]
+    [TestCase("int Read() => ++x; int Other() => a.Length; return Read();", false)]
+    [TestCase("int Read() { a = null; return 1; } return Read();", false)]
+    [TestCase("int Read() { System.Func<int> get = () => a.Length; return get(); } return Read();", false)]
+    public void AnOpaqueLocalCallRequiresAnInventoryOfOnlyScalarCells(string body, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;",
+            "public class B { public int N; public int Run(int x, int[] a) { " + body + " } }");
+        var lowered = LowerMember(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
     [TestCase("int Read() => N; return Read();", true)]
     [TestCase("int Read() => this.N + x; return Read();", true)]
     [TestCase("int Read() => ++N; return Read();", true)]
-    [TestCase("int Read() => N + ++x; return Read();", false)]
     [TestCase("int Read(ref int y) => N + y; return Read(ref x);", false)]
-    [TestCase("int Read() { System.Func<int> get = () => N; return get(); } return Read();", false)]
     public void LocalFunctionReceiverNeedsItsOwnClassMethod(string body, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(body);

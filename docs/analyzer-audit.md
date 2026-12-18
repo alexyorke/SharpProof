@@ -400,6 +400,16 @@ The ranked `source-calls` row fell from 1,890 to 1,772 methods. Of the earlier s
 
 The unchanged type initialization checks still matched 757 methods and 549 other entries among those blocked only by source calls. Another 29 methods hit the check on a conversion operator. A failed check can coexist with other reasons to refuse the call.
 
+#### Local functions that capture scalar variables
+
+A synchronous class method can call its own synchronous local function after attempts to expand it fail. The [verifier](../SEMANTICS.md) checks every nested function in the owner, including unreachable siblings. Every captured local and parameter must be scalar. The verifier forgets those variables before a normal return or an exception handler can observe them. It assumes no result, checks that the bound contract has no preconditions and leaves earlier successful expansions intact.
+
+Compared with `873c3301a`, 130 methods became exact. Every previously exact entry stayed exact, no entries were added or removed and no other entry changed exactness. The 100 repositories now have 577,363 exact methods out of 855,133 and 1,409,476 exact entries out of 1,980,813.
+
+The ranked `source-calls` row fell from 1,772 to 1,696 methods. Of the earlier set, 57 became exact and 19 fell below the ranking cutoff. Across all labels, 58 methods blocked only by source calls became exact. One now reports array creation and another also reports a method reference. This leaves 1,944 methods and 628 other entries blocked only by source calls. Another 10,354 methods and 166 other entries have additional blockers.
+
+The unchanged type initialization checks still matched 757 methods and 549 other entries among those blocked only by source calls. Another 29 methods hit the check on a conversion operator. A failed check can coexist with other reasons to refuse the call.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
