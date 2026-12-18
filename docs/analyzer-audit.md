@@ -310,6 +310,14 @@ Compared with `7b7e3645b`, the full audit gained 2,232 methods and 485 other ent
 
 Of the 3,530 ranked `source-calls` methods, 313 became exact. These include 216 factory calls in MassTransit and 96 reads in protobuf-net. Another 59 methods entered the ranking as other blockers cleared or the cutoff changed, leaving 3,276. Counting all labels, source calls alone still block 3,504 methods and 1,037 other entries. A further 10,732 methods and 138 other entries have a source-call blocker alongside another reason.
 
+#### Reference writes in protected regions and calls from lambdas
+
+When a resolved source call can write through a `ref` argument, the [verifier](../SEMANTICS.md) can now forget its value before either exit. A filter, catch or finally block can see a partial write. The advisory analyzer can also treat a by-value call in a self-contained lambda as unknown after checking its signature, contract and type initialization.
+
+Compared with `c8df326bf`, the full audit gained 341 methods, 108 lambdas and four accessors. No entry lost exactness, appeared or disappeared. The totals are 572,759 of 855,133 methods and 1,403,654 of 1,980,813 entries.
+
+Of 3,276 ranked `source-calls` methods, 249 became exact and ten fell below the ranking cutoff, leaving 3,017. Across all labels, 98 other entries blocked solely by source calls became exact. Another 16 remained blocked, 12 by type parameter construction and four by both a local reference and a call. Source calls alone still block 3,255 methods and 923 other entries. A further 10,711 methods and 142 other entries have a source-call blocker alongside another reason.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
