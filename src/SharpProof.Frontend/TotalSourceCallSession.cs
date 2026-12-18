@@ -147,10 +147,13 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // TryPrepare checks for yield in an iterator's own body. A ValueTask
     // returned directly to the caller may also come from the extensions
     // assembly. No part of the builder's behavior is assumed on this retry.
+    // An async void invocation has no result. Its body can suspend and
+    // send failures to a synchronization context, so retain all effects.
     private static bool CanBindOpaqueAsync(IMethodSymbol method)
     {
         return method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class &&
-            (method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 1, Name: "IAsyncEnumerable" or "IAsyncEnumerator" } ||
+            (method.ReturnsVoid && !TotalLoweringContext.HasMethodBuilder(method) ||
+                method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 1, Name: "IAsyncEnumerable" or "IAsyncEnumerator" } ||
                 method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
                 type.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.HasMethodBuilder(method) &&
                 type.ContainingNamespace is
@@ -179,7 +182,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // called by value, with the usual type initialization checks.
         if (!UnknownInitializerCalls &&
             (Root?.MethodKind != MethodKind.AnonymousFunction || method.MethodKind != MethodKind.Ordinary ||
-                method.ContainingType.TypeKind != TypeKind.Class || method.IsAsync || method.ReturnType.IsRefLikeType ||
+                method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
                     p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
@@ -212,9 +215,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             // invalidated by the opaque call. A scoped input, local, or value
             // supplied by an inlined caller has no such guarantee.
             if (!writesReferences || arguments.Any(argument => argument.Parameter is { Type.IsRefLikeType: true } parameter &&
-                (argument.Value is not IParameterReferenceOperation { Parameter.ScopedKind: ScopedKind.None } input ||
-                 !SymbolEqualityComparer.Default.Equals(input.Parameter.ContainingSymbol, Root) ||
-                 parameter.RefKind != RefKind.None && !(parameter.RefKind == RefKind.Ref && input.Parameter.RefKind == RefKind.Ref))))
+                !HasCallerLifetime(argument.Value, parameter.RefKind)))
             { return false; }
             feature = CalleeExtension.ExpandedRefLikeCallee;
         }
@@ -222,6 +223,24 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         { return true; }
         BoundExtensions |= feature;
         return false;
+    }
+
+    private bool HasCallerLifetime(IOperation value, RefKind kind)
+    {
+        // A slice of the caller's span still refers to caller storage.
+        // Evaluate the call and its indices normally, including faults.
+        if (kind == RefKind.None && value is IInvocationOperation
+            {
+                TargetMethod: { Name: "Slice", IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false } slice,
+                Instance: IParameterReferenceOperation source
+            } && slice.Parameters.Length is 1 or 2 &&
+            slice.Parameters.All(static p => p is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 }) &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.ReadOnlySpan`1", _compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.Span`1", _compilation)))
+        { value = source; }
+        return value is IParameterReferenceOperation { Parameter.ScopedKind: ScopedKind.None } input &&
+            SymbolEqualityComparer.Default.Equals(input.Parameter.ContainingSymbol, Root) &&
+            (kind == RefKind.None || kind == RefKind.Ref && input.Parameter.RefKind == RefKind.Ref);
     }
 
     internal static TotalSourceCallSession CreatePrepared(Compilation compilation,

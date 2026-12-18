@@ -282,7 +282,8 @@ public sealed class WorkerVcSourceCallTests
         var call = asynchronous ? "Callee(x); return x;" : "return Callee(x);";
         using var project = new ShadowTestProject("using SharpProof.Attributes; public static class Subject { public static int Target(int x) { Contract.Ensures(false); " + call + " } " + callee + " }");
         var target = project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("Target", StringComparison.Ordinal));
-        Assert.That(target.Total!.IsBodyAbstraction, Is.EqualTo(asynchronous));
+        // Both caller bodies lower. Only the synchronous call is replayable.
+        Assert.That(target.Total!.IsBodyAbstraction, Is.False);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.ClaimResults.Single().Outcome,

@@ -140,8 +140,8 @@ internal sealed partial class TotalLoweringContext
     // stored, returned or passed on, so its exceptions fault that task.
     internal bool DetachesAsync { get; set; }
 
-    // Only for checking that a call creating an iterator or returning a
-    // ValueTask has no entry clauses. Its body supplies no facts here.
+    // Only for checking that an async void, async iterator or ValueTask
+    // call has no entry clauses. Its body supplies no facts here.
     internal bool BindsOpaqueAsyncCall { get; set; }
 
     // The async methods whose body can be lowered as written: one returning

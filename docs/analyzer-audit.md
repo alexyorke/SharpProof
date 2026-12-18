@@ -346,6 +346,16 @@ The ranked `source-calls` row fell from 2,612 to 2,474 methods. Of the earlier s
 
 The type initialization rule remains unchanged. Counting checks on later retries as well as the first attempt matched 688 of the remaining methods and 509 other entries, including 301 Spectre.Console methods and 441 LiteDB lambdas. The broader check found 27 additional matches before comparing the audits. Two of those entries now have another blocker.
 
+#### Calling async void helpers and passing span slices
+
+The [verifier](../SEMANTICS.md) can account for an `async void` call without analyzing the helper body. It keeps all possible effects and makes no assumptions about completion. The advisory analyzer can also account for detached calls in self-contained lambdas. For a call with writable arguments, a direct slice of an unscoped span parameter can refer to the same caller storage as the span itself. A slice can throw before the next argument runs.
+
+Compared with `da3e00d86`, 197 more methods became exact, including 91 in MessagePack and 56 in MudBlazor. The audit also gained 40 MudBlazor accessors and one Reactive lambda. No entry lost exactness, appeared or disappeared. The totals are 574,633 of 855,133 methods and 1,406,268 of 1,980,813 entries.
+
+The ranked `source-calls` row fell from 2,474 to 2,285 methods. All 189 became exact. Across all labels, source calls alone still block 2,540 methods and 634 other entries. Another 10,622 methods and 172 other entries have additional blockers.
+
+The unchanged initialization checks matched 688 of those methods and 549 other entries. The retry exposed 40 additional checks on Quartz.NET lambdas. A replay selected by source line can include several declarations. The gains above count only entries that changed from blocked to exact in the full comparison.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

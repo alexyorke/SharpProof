@@ -62,6 +62,20 @@ public sealed class LambdaEffectTests
         }
     }
 
+    [TestCase("void Fire()", "", "Fire()")]
+    [TestCase("System.Threading.Tasks.ValueTask Fire<T>(System.Threading.Tasks.ValueTask<T> task)", "System.Threading.Tasks.ValueTask<int> v", "Fire(v)")]
+    public async Task DetachedAsyncCallsInLambdasCanAllocate(string signature, string parameter, string call)
+    {
+        ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(call);
+        var source = Usings + "public static class C { static async " + signature + " { await System.Threading.Tasks.Task.Yield(); } " +
+            "public static void Configure() { var f = [ZeroAllocations] static (" + parameter + ") => { " + call + "; }; } }";
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(source, "effects", Ids);
+        AnalyzerTestHost.AssertIds(diagnostics, ["SP0045"]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "Fire(");
+    }
+
     [Test]
     public async Task ACallThatMayNotReturnIsTheFirstPossibleAllocation()
     {

@@ -724,8 +724,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             : (IrVarId?)null;
         // A generic container's declaration types bridge to the caller's.
         var awaitedType = awaited ? TotalLoweringContext.ReturnedType(method) : null;
-        // A detached call's value is its task, known only once the callee ran.
-        IrTerm marker = detached ? _context.Factory.Null(_context.Type(method.ReturnType))
+        // A detached call can return a task or have no value at all.
+        IrTerm marker = detached && !method.ReturnsVoid ? _context.Factory.Null(_context.Type(method.ReturnType))
             : returned is { } resultStorage
             ? Bridge(_context.Factory.Variable(resultStorage), _context.Type(awaited ? awaitedType : method.ReturnType))
             : _context.Factory.Boolean(false);
