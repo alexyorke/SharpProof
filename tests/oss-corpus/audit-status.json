@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-18",
-  "commit": "d97908322",
+  "commit": "cb5c1b782",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 568583,
+  "methodsExact": 568871,
   "entries": 1980813,
-  "entriesExact": 1398878,
+  "entriesExact": 1399168,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 568583
+      "exact": 568871
     },
     {
       "kind": "accessor",
@@ -45,7 +45,7 @@
     {
       "kind": "expression property",
       "entries": 97248,
-      "exact": 75325
+      "exact": 75327
     },
     {
       "kind": "lambda",
@@ -70,7 +70,7 @@
     },
     {
       "label": "UnsupportedOperationKind: AnonymousFunction",
-      "methods": 12100
+      "methods": 12115
     },
     {
       "label": "UnsupportedOperationKind: field source class static",
@@ -649,10 +649,6 @@
       "methods": 149
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [iterator] [same-type]",
-      "methods": 148
-    },
-    {
       "label": "UnsupportedOperationKind: call source class static ref/out generic [same-type]",
       "methods": 148
     },
@@ -1021,6 +1017,10 @@
       "methods": 66
     },
     {
+      "label": "UnsupportedOperationKind: call source class instance [iterator] [same-type]",
+      "methods": 66
+    },
+    {
       "label": "UnsupportedOperationKind: call source struct instance [type-initializer] [throws] [same-type]",
       "methods": 66
     },
@@ -1063,10 +1063,6 @@
     {
       "label": "UnsupportedOperationKind: call System.Runtime.CompilerServices.Unsafe static ref/out generic",
       "methods": 60
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class instance [type-initializer] [iterator] [same-type]",
-      "methods": 59
     },
     {
       "label": "UnsupportedOperationKind: call source class static generic [same-type]",
@@ -1265,10 +1261,6 @@
       "methods": 38
     },
     {
-      "label": "UnsupportedOperationKind: call source class static generic [iterator]",
-      "methods": 37
-    },
-    {
       "label": "UnsupportedOperationKind: CompoundAssignment of delegate",
       "methods": 37
     },
@@ -1334,10 +1326,6 @@
     },
     {
       "label": "UnsupportedControlFlow: field initializer UnsupportedType",
-      "methods": 33
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class instance [iterator]",
       "methods": 33
     },
     {
@@ -1663,15 +1651,27 @@
     {
       "label": "UnsupportedOperationKind: new source struct HashMap [generic]",
       "methods": 24
+    },
+    {
+      "label": "UnsupportedOperationKind: new source struct Writer [mutable] [generic]",
+      "methods": 24
+    },
+    {
+      "label": "UnsupportedOperationKind: new source struct XMatrix [mutable]",
+      "methods": 24
+    },
+    {
+      "label": "UnsupportedType: call source class instance [same-type]",
+      "methods": 24
     }
   ],
-  "soleBlockersOther": 9704,
+  "soleBlockersOther": 9548,
   "previous": {
     "generated": "2026-12-18",
-    "commit": "409cc7036",
+    "commit": "d97908322",
     "methods": 855133,
-    "methodsExact": 568444,
+    "methodsExact": 568583,
     "entries": 1980813,
-    "entriesExact": 1398734
+    "entriesExact": 1398878
   }
 }

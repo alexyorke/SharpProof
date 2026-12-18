@@ -858,7 +858,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             return references != null || writeBack != null || awaited && !_expressions.AllowOpaqueCalls
                 ? new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape))
-                : Opaque(inductiveRoot: !callee.UsesCallSiteArguments && callee.SourceCallPreconditions.IsEmpty && _calls.IsRecursiveRootCall(method));
+                : Opaque(inductiveRoot: !callee.BindsAsyncIterator && !callee.UsesCallSiteArguments &&
+                    callee.SourceCallPreconditions.IsEmpty && _calls.IsRecursiveRootCall(method));
         }
         // A detached callee that may suspend lets its caller go on while the
         // rest of its body runs, or never ends: the caller does not wait for

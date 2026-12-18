@@ -277,6 +277,23 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int i = 0; Values(i++); return i == 1;", "Proven")]
+    [TestCase("int i = 0; Values(i++); return i == 0;", "Unknown", true)]
+    [TestCase("N = 0; Values(1); return N == 1;", "Unknown")]
+    [TestCase("return Values(1) == null;", "Unknown")]
+    [TestCase("return Values(1) != null;", "Unknown")]
+    public async Task CallingAnAsyncIteratorEvaluatesArgumentsWithoutExecutingTheBody(string body, string outcome, bool needsReplay = false)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("",
+            "public static int N; static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) " +
+            "{ N = n; await System.Threading.Tasks.Task.Yield(); yield return N; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+        if (needsReplay)
+        { Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable)); }
+    }
+
     [TestCase("string[] a", "string old = a[0]; Read(a); return a[0] == old;", "Unknown")]
     [TestCase("string[] a", "return Read(a) == 1;", "Unknown")]
     [TestCase("System.ArraySegment<int> a", "int old = N; Copy(a, out var n); return N == old;", "Unknown")]

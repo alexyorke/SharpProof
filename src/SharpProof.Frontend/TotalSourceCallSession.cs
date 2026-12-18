@@ -144,6 +144,16 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true });
     }
 
+    // An async iterator returns an interface. TryPrepare also checks for
+    // yield in the method's own body before admitting the contract frame.
+    private static bool CanBindAsyncIterator(IMethodSymbol method)
+    {
+        return method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class &&
+            method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 1, Name: "IAsyncEnumerable" or "IAsyncEnumerator" } &&
+            method.Parameters.All(static p => p.RefKind == RefKind.None && !p.Type.IsRefLikeType &&
+                p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true });
+    }
+
     // Whether a source callee runs as an unknown call. Resolved targets
     // check their preconditions. Unresolved dispatch stays unchecked. Only validated
     // reference arguments can be forgotten among the caller's locals. A local
@@ -159,7 +169,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // A ref-like result can carry a reference back into the caller.
         // Only accept it here when the call has no way to receive a local
         // address through the receiver or arguments.
-        if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync || method.ContainingType.IsRefLikeType ||
+        if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync && !CanBindAsyncIterator(method) || method.ContainingType.IsRefLikeType ||
             method.ReturnType.IsRefLikeType && (method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
@@ -543,6 +553,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // the declaration's body, so no value has to cross from e.g. T[]
         // to int[]. The call produces a fresh value of the constructed type.
         var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
+        var asyncIterator = opaqueMethod && method.IsAsync && CanBindAsyncIterator(method);
         if (!contractOnly && IsActive(method) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor or
                 MethodKind.LocalFunction) && !(method.MethodKind == MethodKind.UserDefinedOperator && !operands.IsDefault) ||
@@ -557,7 +568,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                      contractOnly && unexpanded && CanOmitStructReceiver(method))) ||
             // A dispatched member runs this body only when the caller resolved
             // it as the call's exact target.
-            !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract || method.IsAsync && !asynchronous && !unknownInitializer ||
+            !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract ||
+            method.IsAsync && !asynchronous && !unknownInitializer && !asyncIterator ||
             method.IsExtern && !nativeImport ||
             method.ReducedFrom != null || method.ReturnsByRef || method.ReturnsByRefReadonly ||
             method.PartialDefinitionPart != null || method.PartialImplementationPart is { } implementation &&
@@ -680,8 +692,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             }
             _iterators[method.OriginalDefinition] = iterator;
         }
-        if (contractOnly && !unknownInitializer && !unexpanded && !IsActive(method) && !iterator &&
-            !(method.MethodKind == MethodKind.Constructor && !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken)))
+        if (asyncIterator && !iterator ||
+            contractOnly && !unknownInitializer && !unexpanded && !IsActive(method) && !iterator &&
+                !(method.MethodKind == MethodKind.Constructor && !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken)))
         { return false; }
         // A callee declared in the caller's own type runs under the initializer
         // the caller's frame already answers for: its body is as if written in
@@ -707,6 +720,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         frame = caller.CreateFrame(method.OriginalDefinition);
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
+        frame.BindsAsyncIterator = asyncIterator;
         frame.WritesBackReferences = referenceArguments;
         frame.ForgetsReferenceOutputs = (referenceArguments || readOnlyArguments) && contractOnly && unexpanded;
         if (readsOwner)

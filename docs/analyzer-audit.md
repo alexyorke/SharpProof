@@ -260,6 +260,14 @@ Compared with `77557e257`, the full audit gained 139 methods and five constructo
 
 Of the 4,944 ranked `source-calls` methods, 113 became exact and 57 left the row with other blockers, including 40 constructions of a generic `HeaderValue`. That leaves 4,774 ranked methods. Including labels below the cutoff, 118 of the original 5,252 became exact. Source calls alone still block 5,058 methods and 1,038 other entries. A further 11,044 methods and 138 other entries have a source-call blocker alongside another reason.
 
+#### Calls that create async iterators
+
+The [verifier](../SEMANTICS.md) evaluates the receiver and arguments at creation and treats the call as unknown. It checks for `yield` in the method itself and requires a contract without preconditions. A check in the iterator body would only run during enumeration.
+
+Compared with `51b9ff69d`, the full audit gained 288 methods and two expression properties, including 102 methods in Semantic Kernel and 44 in MassTransit across target frameworks. No entry lost exactness, appeared or disappeared. The totals are 568,871 of 855,133 methods and 1,399,168 of 1,980,813 entries.
+
+Of the 4,774 ranked `source-calls` methods, 151 became exact and one fell below the ranking cutoff, leaving 4,622. Counting all labels, 205 of the original 5,058 methods became exact. Source calls alone still block 4,838 methods and 1,038 other entries. A further 11,036 methods and 138 other entries have a source-call blocker alongside another reason.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |

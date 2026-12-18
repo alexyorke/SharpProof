@@ -140,6 +140,10 @@ internal sealed partial class TotalLoweringContext
     // stored, returned or passed on, so its exceptions fault that task.
     internal bool DetachesAsync { get; set; }
 
+    // Only for checking that the call has no entry clauses. Neither the
+    // body nor its deferred preconditions run when the iterator is created.
+    internal bool BindsAsyncIterator { get; set; }
+
     // The async methods whose body can be lowered as written: one returning
     // Task, Task<T>, ValueTask or ValueTask<T> through the default builder
     // of that type. `async void` rethrows on the synchronization context, a
@@ -284,7 +288,8 @@ internal sealed partial class TotalLoweringContext
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
-        (!Target.IsAsync || (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target)) && (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
+        (!Target.IsAsync || BindsAsyncIterator || (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target)) &&
+        (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&
         !Target.ReturnsByRef && !Target.ReturnsByRefReadonly &&
