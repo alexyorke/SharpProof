@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Source calls now support array widening, conversions from structs to classes and combinations of writable and readonly arguments. Investigate spans from getters, generic outputs and readonly arguments in protected regions. Preserve the initialization rule."
+      "note": "Source calls now support readonly span getters on root inputs, constructed generic outputs and readonly arguments in protected regions. Investigate writable references to array elements and fields, and dispatch in protected regions. Preserve the initialization rule."
     },
     {
       "id": "spans",
