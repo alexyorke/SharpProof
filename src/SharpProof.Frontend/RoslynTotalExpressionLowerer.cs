@@ -349,7 +349,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     : new(_factory.Cast(_factory.ObjectType, operand.Value), operand.Continuation, operand.Classification);
         }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && CSharpOperationSemantics.ReferenceUpcast(operation) is { } upcast &&
-            (upcast.Operand.Type is not IArrayTypeSymbol || AdmitExtension(CalleeExtension.ArrayWidening)))
+            // Inlining a compiler-generated enumerator can introduce a
+            // loop into an otherwise replayable caller. Only admit this
+            // conversion in the verifier's root, never an inlined frame.
+            (upcast.Operand.Type is not IArrayTypeSymbol ||
+                (_context.AdmitsUnknownInitializerCalls ||
+                    upcast.Parent is not IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" }) &&
+                AdmitExtension(CalleeExtension.ArrayWidening)))
         {
             var operand = LowerBodyValue(upcast.Operand, block, depth + 1);
             if (!operand.Classification.IsExact)

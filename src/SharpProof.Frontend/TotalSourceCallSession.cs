@@ -79,6 +79,10 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     internal bool AdmitExtension(IMethodSymbol method, CalleeExtension extension)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        // Keep the advisory analyzer's existing classification. Only
+        // the verifier checks a witness by replaying the reference casts.
+        if (extension == CalleeExtension.ArrayWidening && !UnknownInitializerCalls)
+        { return false; }
         if (SymbolEqualityComparer.Default.Equals(method, Root))
         { return true; }
         if ((RefusedExtensions & extension) != CalleeExtension.None)

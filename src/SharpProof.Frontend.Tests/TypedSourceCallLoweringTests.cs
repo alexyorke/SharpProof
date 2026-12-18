@@ -697,6 +697,19 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [Test]
+    public void AnArrayLoopCanLowerAtTheRootWithoutInliningItsEnumeratorIntoACaller()
+    {
+        const string body = "{ int n = 0; foreach (var item in data) n += item; return n; }";
+        using var root = TypedProgramSubject.Create("int Target(int[] data) " + body);
+        Assert.That(LowerClaim(root).IsExact, Is.True);
+        using var caller = TypedProgramSubject.Create("int Target(int[] a) => Sum(a); static int Sum(int[] data) " + body);
+        var lowered = LowerClaim(caller);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(caller.Factory.GetString(caller.Factory.GetMemberInfo(call.Member).Name), Does.Contain("Sum"));
+    }
+
     [TestCase("System.Collections.Generic.IEnumerable<int> Target() => Read<int>();")]
     [TestCase("System.Collections.Generic.IList<string> Target() => Read<string>();")]
     [TestCase("System.Array Target() => Read<int>();")]
@@ -704,6 +717,7 @@ public sealed class TypedSourceCallLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member + " static T[] Read<T>() => new T[0];");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
