@@ -640,6 +640,36 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("B<int> Target(A<int> x) => x;", "", true)]
+    [TestCase("B<T> Target<T>(A<T> x) => x;", "", true)]
+    [TestCase("B<int> Target(A<int> x) => x;", "static B() { System.Console.WriteLine(); }", false)]
+    public void SourceClassConversionHasUnknownEffects(string member, string initializer, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(initializer);
+        using var subject = TypedProgramSubject.Create(member, "public class A<T> { } public class B<T> { " + initializer +
+            " public static implicit operator B<T>(A<T> x) => new B<T>(); }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
+    [TestCase("System.Guid? Target(System.Guid x) => x;", true)]
+    [TestCase("System.Guid? Target(dynamic x) => x.Read();", false)]
+    [TestCase("System.Guid? Target(int i) => Read(i++); static System.Guid Read(int i) => default;", true)]
+    [TestCase("System.Guid? Target(int[] a) => Read(ref a[0]); static System.Guid Read(ref int n) => default;", false)]
+    public void WrappingAnOpaqueStructStillEvaluatesTheOperand(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(LowerClaim(subject).IsExact, Is.EqualTo(admitted));
+    }
+
     [TestCase("int Target(I s, int n) => s.Read(in n);")]
     [TestCase("int Target(I s, int n) => s.Read(n + 1);")]
     [TestCase("int Target(I s, in int n) => s.Read(in n);")]

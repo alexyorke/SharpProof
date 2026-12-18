@@ -655,6 +655,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IImplicitIndexerReferenceOperation stringLast &&
             CSharpOperationSemantics.IsLastStringIndex(stringLast))
         { return LastStringIndex(stringLast, block, depth); }
+        // The conversion can run arbitrary code. Only handle a direct
+        // class-to-class conversion with no lifted or extra conversion steps.
+        if (depth < 256 && AllowOpaqueCalls && SourceOperator != null && operation is IConversionOperation
+            {
+                IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: true },
+                OperatorMethod:
+                {
+                    DeclaringSyntaxReferences.IsEmpty: false, IsStatic: true, ContainingType.TypeKind: TypeKind.Class,
+                    Parameters.Length: 1, ReturnType.TypeKind: TypeKind.Class
+                } convert,
+                Operand.Type.TypeKind: TypeKind.Class
+            } sourceConversion &&
+            SymbolEqualityComparer.Default.Equals(sourceConversion.Operand.Type, convert.Parameters[0].Type) &&
+            SymbolEqualityComparer.Default.Equals(sourceConversion.Type, convert.ReturnType) &&
+            SourceOperator(operation, convert, [sourceConversion.Operand], block, depth) is { } implicitCall)
+        { return implicitCall; }
         if (depth < 256 && SourceOperator != null && operation is IBinaryOperation
             {
                 OperatorMethod: { DeclaringSyntaxReferences.IsEmpty: false } sourceBinary, IsLifted: false,

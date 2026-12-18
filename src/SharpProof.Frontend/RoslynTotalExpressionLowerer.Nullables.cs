@@ -257,6 +257,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     return MaterializeNullable(operation, operation.Type!, parts.HasValue,
                         current => new(parts.Value, current, FrontendSubsetClassification.Exact), converted.Lowered.Continuation);
                 }
+            // Wrapping a struct in its own nullable type runs no user code.
+            // Evaluate the operand once, even when the value is opaque.
+            case IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsImplicit: true, IsNullable: true, IsUserDefined: false },
+                Type: INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable,
+                Operand.Type: INamedTypeSymbol { TypeKind: TypeKind.Struct } source
+            } wrap when AllowOpaqueCalls && CSharpOperationSemantics.ModeledNullableUnderlying(nullable) == null &&
+                SymbolEqualityComparer.Default.Equals(source, nullable.TypeArguments[0]):
+                {
+                    var operand = LowerBodyValue(wrap.Operand, block, depth + 1);
+                    if (!operand.Classification.IsExact)
+                    { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
+                    var result = _context.Temporary(_context.Type(nullable));
+                    _builder!.Havoc(operand.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, result);
+                    return new(_factory.Variable(result), operand.Continuation, FrontendSubsetClassification.Exact);
+                }
             // `(T)x` unwraps, then converts an integer value as `(U)x.Value` would.
             case IConversionOperation
             {

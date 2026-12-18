@@ -181,7 +181,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             method.ReturnType.IsRefLikeType && (method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
-                MethodKind.UserDefinedOperator))
+                MethodKind.UserDefinedOperator or MethodKind.Conversion))
         { return false; }
         // A failed storage check also gives a null argument list. Do not
         // mistake it for a call with no reference arguments on dispatch.
@@ -528,7 +528,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         { throw new ArgumentNullException(nameof(arguments)); }
         // Operands stand for the arguments of a user-defined operator, which
         // takes them positionally and has no optional or params parameters.
-        var mismatched = !operands.IsDefault && (method.MethodKind != MethodKind.UserDefinedOperator || !arguments.IsEmpty || assigned ||
+        var conversion = contractOnly && unexpanded && method.MethodKind == MethodKind.Conversion;
+        var sourceOperator = method.MethodKind == MethodKind.UserDefinedOperator || conversion;
+        var mismatched = !operands.IsDefault && (!sourceOperator || !arguments.IsEmpty || assigned ||
             operands.Length != method.Parameters.Length || operands.Any(static operand => operand is null));
         var argumentCount = operands.IsDefault ? arguments.Length : operands.Length;
         frame = null;
@@ -565,7 +567,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
         if (!contractOnly && IsActive(method) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor or
-                MethodKind.LocalFunction) && !(method.MethodKind == MethodKind.UserDefinedOperator && !operands.IsDefault) ||
+                MethodKind.LocalFunction) && !(sourceOperator && !operands.IsDefault) ||
             assigned != (method.MethodKind == MethodKind.PropertySet) ||
             (method.MethodKind == MethodKind.Constructor
                 ? instance != null || !CSharpOperationSemantics.IsDirectObjectConstructor(method, constructorInitializers, cancellationToken) &&
@@ -668,7 +670,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             declaration is TypeDeclarationSyntax { ParameterList: not null };
         if (!_compilation.ContainsSyntaxTree(reference.SyntaxTree) ||
             !primaryConstructor && declaration is not (MethodDeclarationSyntax or ConstructorDeclarationSyntax or OperatorDeclarationSyntax or
-                AccessorDeclarationSyntax { Body: not null } or
+                ConversionOperatorDeclarationSyntax or AccessorDeclarationSyntax { Body: not null } or
                 AccessorDeclarationSyntax { ExpressionBody: not null } or
                 ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax or IndexerDeclarationSyntax } or
                 LocalFunctionStatementSyntax))
@@ -879,7 +881,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // call cannot be checked against them. A static constructor may run
         // between the check and the callee, so neither can a call that runs one.
         // A call-site value may have no representation in a Requires clause.
-        if ((iterator || opaqueAsync || initializes || useCallSiteArguments) && !frame.SourceCallPreconditions.IsEmpty)
+        if ((iterator || conversion || opaqueAsync || initializes || useCallSiteArguments) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
         frame.UsesCallSiteArguments = useCallSiteArguments;
         if (contractOnly)
