@@ -427,6 +427,13 @@ internal static class BlockerCensus
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(context);
+        // A missing body is decisive even if the signature would also
+        // prevent lowering. Concrete auto-accessors still have storage.
+        if (method.IsAbstract || method.IsExtern ||
+            method.MethodKind == MethodKind.Ordinary && HasOnlyBodylessDeclarations(method))
+        {
+            return "declaration has no body";
+        }
         // The analyzer lowers no async anonymous function.
         if (method.IsAsync && method.MethodKind == MethodKind.AnonymousFunction)
         {
@@ -459,10 +466,6 @@ internal static class BlockerCensus
                 return "parameter of " + Kind(parameter.Type);
             }
         }
-        if (method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None))
-        {
-            return "by-reference parameters in a combination not admitted";
-        }
         if (!method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType))
         {
             return "return of " + Kind(method.ReturnType);
@@ -471,12 +474,11 @@ internal static class BlockerCensus
         // an unsupported async result instead of falling back to callable shape.
         if (method.IsAsync && TotalLoweringContext.ReturnedType(method) is { } result && !CSharpOperationSemantics.IsValueDomain(result))
         {
-            return "async result of " + (result.TypeKind == TypeKind.Dynamic ? "dynamic" : Kind(result));
+            return "async result of " + Kind(result);
         }
 
-        // An abstract, interface or extern declaration has no body, so there is nothing to lower.
-        // The census counts it as a declaration rather than a callable shape the analyzer lacks.
-        return HasOnlyBodylessDeclarations(method) ? "declaration has no body" : "callable shape";
+        return method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None)
+            ? "by-reference parameters in a combination not admitted" : "callable shape";
     }
 
     // True when every syntax declaration of the method is a method or accessor with no body.
@@ -741,6 +743,9 @@ internal static class BlockerCensus
         return type switch
         {
             null => "none",
+            IPointerTypeSymbol => "pointer",
+            IFunctionPointerTypeSymbol => "function pointer",
+            IDynamicTypeSymbol => "dynamic",
             ITypeParameterSymbol => "type parameter",
             IArrayTypeSymbol => "array",
             { SpecialType: not SpecialType.None } => type.SpecialType.ToString(),
