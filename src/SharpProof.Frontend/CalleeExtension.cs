@@ -82,6 +82,9 @@ internal enum CalleeExtension
     // Keep ordinary async body expansion ahead of unknown ValueTask results.
     ExpandedValueTaskCallee = 524288,
 
+    // Widening a sequence to an interface or array base class.
+    ArrayWidening = 1048576,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
-        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral
+        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | ArrayWidening
 }

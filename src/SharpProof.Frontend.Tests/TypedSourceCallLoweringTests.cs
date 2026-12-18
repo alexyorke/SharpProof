@@ -649,6 +649,81 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("", true)]
+    [TestCase("static Address() { System.Console.WriteLine(); }", false)]
+    public void StructConversionToClassRequiresAnAdmittedInitializer(string initializer, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(initializer);
+        using var subject = TypedProgramSubject.Create("System.Uri Target(Address address) => address;",
+            "public readonly struct Address { " + initializer + " public static implicit operator System.Uri(Address value) => null; }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
+    [TestCase("Make()", true)]
+    [TestCase("address", false)]
+    [TestCase("Alias(ref address)", false)]
+    public void AConversionTakingAReadonlyArgumentNeedsATemporary(string operand, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(operand);
+        using var subject = TypedProgramSubject.Create("System.Uri Target(Address address) => " + operand +
+            "; static Address Make() => default; static ref Address Alias(ref Address x) => ref x;",
+            "public readonly struct Address { public static implicit operator System.Uri(in Address x) => null; }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    // Expanding all the awaited bodies exhausts the work needed for Write.
+    // Its dynamic operation also requires the retry for writable arguments.
+    [Test]
+    public void ArrayWideningCanFallBackInsideAnAwaitedCalleeWithWritableArguments()
+    {
+        var members = "async System.Threading.Tasks.Task<int> Target(int[] data) { int n = 0; " +
+            string.Concat(Enumerable.Repeat("await Work(data); ", 20)) + " Write(ref n); return n; } " +
+            "static async System.Threading.Tasks.Task Work(int[] data) { System.Array array = data; int i = 0; " +
+            string.Concat(Enumerable.Repeat("i++; ", 180)) + "} " +
+            "static void Write(ref int n) { dynamic x = n; n = x; }";
+        using var subject = TypedProgramSubject.Create(members, admitsAsync: true);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void AnArrayLoopCanLowerAtTheRootWithoutInliningItsEnumeratorIntoACaller()
+    {
+        const string body = "{ int n = 0; foreach (var item in data) n += item; return n; }";
+        using var root = TypedProgramSubject.Create("int Target(int[] data) " + body);
+        Assert.That(LowerClaim(root).IsExact, Is.True);
+        using var caller = TypedProgramSubject.Create("int Target(int[] a) => Sum(a); static int Sum(int[] data) " + body);
+        var lowered = LowerClaim(caller);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(caller.Factory.GetString(caller.Factory.GetMemberInfo(call.Member).Name), Does.Contain("Sum"));
+    }
+
+    [TestCase("System.Collections.Generic.IEnumerable<int> Target() => Read<int>();")]
+    [TestCase("System.Collections.Generic.IList<string> Target() => Read<string>();")]
+    [TestCase("System.Array Target() => Read<int>();")]
+    public void WideningAnArrayPreservesTheSourceCall(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member + " static T[] Read<T>() => new T[0];");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("B<int> Target(A<int> x) => x;", "", true)]
     [TestCase("B<T> Target<T>(A<T> x) => x;", "", true)]
     [TestCase("B<int> Target(A<int> x) => x;", "static B() { System.Console.WriteLine(); }", false)]
@@ -802,6 +877,28 @@ public sealed class TypedSourceCallLoweringTests
             var opaque = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, opaque.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, opaque.Operation), Is.False);
+        }
+    }
+
+    [TestCase("int Target(ref State state, int n) { Write(ref state, in n); return n; }", true)]
+    [TestCase("int Target(ref State state, in int n) { Write(ref state, in n); return n; }", true)]
+    [TestCase("int Target(ref State state, System.ArraySegment<int> a) { Copy(ref state, in a); return 1; }", true)]
+    [TestCase("int Target(scoped ref State state, int n) { Write(ref state, in n); return n; }", false)]
+    [TestCase("int Target(ref State state, int n) { try { Write(ref state, in n); } catch { } return n; }", false)]
+    public void MixedReferenceArgumentsMustHaveSeparateValidatedStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member +
+            " static void Write(ref State state, in int value) { state.Value = value; } " +
+            "static void Copy<T>(ref State state, in System.ArraySegment<T> data) { state.Value = data.Count; }",
+            "public ref struct State { public ref int Value; }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
         }
     }
 

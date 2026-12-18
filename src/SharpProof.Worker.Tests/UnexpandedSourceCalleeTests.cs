@@ -245,6 +245,22 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("", "int i = 0; Write(ref state, in n, i++); return i == 1;", "Proven")]
+    [TestCase("", "int old = alias; Write(ref state, in n, 1); return alias == old;", "Unknown")]
+    [TestCase("", "int old = n; Write(ref state, in n, 1); return n == old;", "Unknown")]
+    [TestCase("", "int i = 0; Write(ref state, i++, 1); return i == 1;", "Proven")]
+    [TestCase("Contract.Requires(i > 0);", "Write(ref state, in n, 0); return true;", "Unknown")]
+    public async Task MixedReferencesInvalidateBothInputsAndAliases(string contract, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("ref State state, in int n, ref int alias",
+            "public ref struct State { public ref int Value; } static void Write(ref State s, in int value, int i) { " +
+            contract + " s.Value = value + 1; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("CheckState(ref state, 1, 0)", "Proven")]
     [TestCase("CheckState(ref state, 0, 1)", "Refuted")]
     [TestCase("CheckState(ref state, i, ++i)", "Refuted")]
@@ -395,6 +411,55 @@ public sealed class UnexpandedSourceCalleeTests
             "public struct Counter : I { public int Read(ref int n, int arg) => ++n; } " +
             "public class B<T> where T : " + constraint + " { public readonly T Item; " +
             "public bool Target() { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("int i = 0; B b = Make(i++); return i == 1;", "Proven")]
+    [TestCase("N = 0; B b = Make(0); return N == 0;", "Unknown")]
+    public async Task ConversionOfACallTemporaryHasUnknownEffects(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class B { } public readonly struct A { static int N; static A Make(int n) => default; " +
+            "public static implicit operator B(in A x) { N++; return null; } " +
+            "public static bool Target() { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("", "int i = 0; B b = Make(i++); return i == 1;", "Proven")]
+    [TestCase("", "N = 0; B b = Make(0); return N == 0;", "Unknown")]
+    [TestCase("", "B b = Make(0); return b != null;", "Unknown")]
+    [TestCase("", "try { B b = Make(0); } catch { return false; } return true;", "Unknown")]
+    [TestCase("Contract.Requires(false);", "B b = Make(0); return true;", "Unknown")]
+    public async Task AConversionFromAStructPreservesEffects(string requires, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class B { } public struct A { static int N; static A Make(int n) => default; " +
+            "public static implicit operator B(A x) { " + requires + " N++; return null; } " +
+            "public static bool Target() { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("System.Collections.Generic.IList<int> b = a; return (object)b == (object)a;", "Proven")]
+    [TestCase("System.Collections.Generic.IEnumerable<int> b = a; if (a == null) return b == null; return b != null;", "Proven")]
+    [TestCase("System.Collections.Generic.IEnumerable<int> b = a; return (object)b == (object)a;", "Proven")]
+    [TestCase("System.Collections.Generic.IEnumerable<int> b = a; return (b == null) == (a == null);", "Proven")]
+    [TestCase("System.Collections.Generic.IEnumerable<int> b = Forward(a); return (object)b == (object)a;", "Proven")]
+    [TestCase("System.Array b = a; return (object)b == (object)a;", "Proven")]
+    [TestCase("System.Array b = a; return (a is null) == (b is null);", "Proven")]
+    [TestCase("System.Collections.Generic.IEnumerable<int> b = a; return b != null;", "Refuted")]
+    [TestCase("System.Collections.Generic.IEnumerable<int> b = a; return b == null;", "Refuted")]
+    [TestCase("int i = 0; System.Collections.Generic.IList<int> b = Read<int>(i++); return i == 1;", "Proven")]
+    [TestCase("System.Collections.Generic.IList<int> b = Read<int>(0); return b == null;", "Unknown")]
+    [TestCase("int n = a[0]; Mutate(a); return a[0] == n;", "Refuted")]
+    public async Task WideningAnArrayKeepsItsIdentityAndPossibleMutations(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("int[] a", "static T[] Read<T>(int i) => null; " +
+            "static int[] Forward(int[] data) => data; static void Mutate(System.Collections.Generic.IList<int> xs) { xs[0]++; }", body));
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
