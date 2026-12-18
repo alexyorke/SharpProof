@@ -637,8 +637,18 @@ internal sealed partial class RoslynTotalProgramLowerer
             !TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
                 out liveReceiver, out writeBack, out copiesReceiver))
         { return null; }
+        // For a readonly field on a class, a struct implementation runs
+        // on a defensive copy. A reference implementation can change the
+        // object, which is covered by the call's unknown heap effects.
         var dispatchedReferences = !exactTarget && (references != null || readOnly != null) &&
-            invocation is IInvocationOperation { IsVirtual: true, Instance.Type.IsReferenceType: true };
+            invocation is IInvocationOperation { IsVirtual: true } &&
+            (instance?.Type?.IsReferenceType == true ||
+                method.ContainingType.TypeKind == TypeKind.Interface &&
+                instance is IFieldReferenceOperation
+                {
+                    Field: { IsStatic: false, IsReadOnly: true, ContainingType.TypeKind: TypeKind.Class },
+                    Type: ITypeParameterSymbol { AllowsRefLikeType: false }
+                } && IsUnchangingPlace(instance));
         var unexpanded = writeBack == null && !awaited && _expressions.AllowOpaqueCalls && _calls != null &&
             (readOnly == null || OutsideProtectedRegions()) &&
             (_calls.RunsUnexpanded(method, callArguments, references != null, readOnly != null, dispatchedReferences) ||
@@ -1351,7 +1361,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             // A ref argument naming the same variable would alias `this`.
             if (references?.Any(reference => reference.Local == storage) == true ||
-                mutating && !OutsideTryRegions())
+                mutating && !OutsideProtectedRegions())
             { return false; }
             live = storage;
             writeBack = mutating ? storage : null;
@@ -1387,17 +1397,6 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!mutating && _expressions.IsImplicitThis(instance) && _context.Receiver is { } self)
         { live = self.Current; }
         return copied || !mutating;
-    }
-
-    // Whether this frame lowers the current block outside every try region.
-    private bool OutsideTryRegions()
-    {
-        for (var region = _regionGraph == null ? null : _regionSource.EnclosingRegion; region != null; region = region.EnclosingRegion)
-        {
-            if (region.Kind is not (ControlFlowRegionKind.Root or ControlFlowRegionKind.LocalLifetime))
-            { return false; }
-        }
-        return true;
     }
 
     private IrTerm Bridge(IrTerm value, IrTypeId type)

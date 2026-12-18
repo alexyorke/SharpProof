@@ -1166,8 +1166,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             values[values.Count - 1] = preconditions == null ? lowered.Value : Pin(assigned, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
+        // A dispatch through a generic readonly field can run on a
+        // default struct. Its null representation must not force a fault.
+        // The unknown call includes the possible fault for a null object.
         if (receiver != null && _context.SpecializeSourceType(instance!.Type) is { } receiverType &&
-            (receiverType.IsReferenceType || receiverType is ITypeParameterSymbol { IsValueType: false }))
+            (receiverType.IsReferenceType || validatedReferences.IsDefault && receiverType is ITypeParameterSymbol { IsValueType: false }))
         { block = CheckReceiver(operation, receiver, block); }
         // The callee checks its clauses on entry, after the receiver check.
         if (preconditions != null &&
