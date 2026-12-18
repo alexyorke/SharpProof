@@ -803,8 +803,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             if (local is { } storage && (method.Parameters[ordinal].RefKind == RefKind.Ref || shared.Contains(ordinal)))
             {
-                argumentBuffer[ordinal] = Bridge(_context.Factory.Variable(storage),
-                    _context.Factory.GetVariableInfo(callee.Parameters[ordinal].Entry).Type);
+                var input = _context.Factory.Variable(storage);
+                argumentBuffer[ordinal] = callee.UsesCallSiteArguments && method.Parameters[ordinal].Type.IsRefLikeType
+                    ? input : Bridge(input, _context.Factory.GetVariableInfo(callee.Parameters[ordinal].Entry).Type);
             }
         }
         foreach (var (ordinal, local) in readOnly ?? [])
@@ -871,7 +872,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             return references != null || writeBack != null || awaited && !_expressions.AllowOpaqueCalls
                 ? new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape))
-                : Opaque(inductiveRoot: !callee.BindsAsyncIterator && !callee.UsesCallSiteArguments &&
+                : Opaque(inductiveRoot: !callee.BindsOpaqueAsyncCall && !callee.UsesCallSiteArguments &&
                     callee.SourceCallPreconditions.IsEmpty && _calls.IsRecursiveRootCall(method));
         }
         // A detached callee that may suspend lets its caller go on while the

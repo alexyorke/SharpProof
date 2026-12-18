@@ -144,12 +144,20 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true });
     }
 
-    // An async iterator returns an interface. TryPrepare also checks for
-    // yield in the method's own body before admitting the contract frame.
-    private static bool CanBindAsyncIterator(IMethodSymbol method)
+    // TryPrepare checks for yield in an iterator's own body. A ValueTask
+    // returned directly to the caller may also come from the extensions
+    // assembly. No part of the builder's behavior is assumed on this retry.
+    private static bool CanBindOpaqueAsync(IMethodSymbol method)
     {
         return method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class &&
-            method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 1, Name: "IAsyncEnumerable" or "IAsyncEnumerator" } &&
+            (method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Interface, Arity: 1, Name: "IAsyncEnumerable" or "IAsyncEnumerator" } ||
+                method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
+                type.DeclaringSyntaxReferences.IsEmpty && !TotalLoweringContext.HasMethodBuilder(method) &&
+                type.ContainingNamespace is
+                {
+                    Name: "Tasks",
+                    ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                } && (TotalLoweringContext.IsTaskType(type) || type.ContainingAssembly?.Name == "System.Threading.Tasks.Extensions")) &&
             method.Parameters.All(static p => p.RefKind == RefKind.None && !p.Type.IsRefLikeType &&
                 p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true });
     }
@@ -169,7 +177,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // A ref-like result can carry a reference back into the caller.
         // Only accept it here when the call has no way to receive a local
         // address through the receiver or arguments.
-        if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync && !CanBindAsyncIterator(method) || method.ContainingType.IsRefLikeType ||
+        if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync && !CanBindOpaqueAsync(method) || method.ContainingType.IsRefLikeType ||
             method.ReturnType.IsRefLikeType && (method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
@@ -184,7 +192,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             method.ContainingType.TypeKind != TypeKind.Class && !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface) ||
             method.DeclaringSyntaxReferences.IsEmpty || method.Parameters.Any(static p => p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
-        var feature = readsReferences ? CalleeExtension.ExpandedReadOnlyCallee :
+        var feature = method.IsAsync && method.ReturnType.TypeKind == TypeKind.Struct ? CalleeExtension.ExpandedValueTaskCallee :
+            readsReferences ? CalleeExtension.ExpandedReadOnlyCallee :
             writesReferences ? CalleeExtension.ExpandedReferenceCallee : CalleeExtension.ExpandedCallee;
         if (method.Parameters.Any(static parameter => parameter.Type.IsRefLikeType))
         {
@@ -509,6 +518,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        var opaqueAsync = contractOnly && unexpanded && detached && !awaited && method.IsAsync && CanBindOpaqueAsync(method);
         // An async callee runs as its body only when its call is awaited
         // (RoslynTotalProgramLowerer.Async.cs); a contract alone describes no task.
         var asynchronous = (awaited || detached) && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);
@@ -553,7 +563,6 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // the declaration's body, so no value has to cross from e.g. T[]
         // to int[]. The call produces a fresh value of the constructed type.
         var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
-        var asyncIterator = opaqueMethod && method.IsAsync && CanBindAsyncIterator(method);
         if (!contractOnly && IsActive(method) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor or
                 MethodKind.LocalFunction) && !(method.MethodKind == MethodKind.UserDefinedOperator && !operands.IsDefault) ||
@@ -569,7 +578,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             // A dispatched member runs this body only when the caller resolved
             // it as the call's exact target.
             !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract ||
-            method.IsAsync && !asynchronous && !unknownInitializer && !asyncIterator ||
+            method.IsAsync && !asynchronous && !unknownInitializer && !opaqueAsync ||
             method.IsExtern && !nativeImport ||
             method.ReducedFrom != null || method.ReturnsByRef || method.ReturnsByRefReadonly ||
             method.PartialDefinitionPart != null || method.PartialImplementationPart is { } implementation &&
@@ -594,9 +603,20 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
             method.DeclaringSyntaxReferences.Length != 1 || argumentCount + (assigned ? 1 : 0) != method.Parameters.Length)
         { return false; }
-        // A by-value argument to an opaque method can retain its constructed
-        // type if no precondition needs a declaration variable. By-reference
-        // arguments still have to match the callee's storage.
+        // RunsUnexpanded has checked that a ref-like argument is an
+        // unscoped input of the root. Its cell stays in the caller when
+        // the declaration has no way to represent its constructed type.
+        bool ForwardsRefStruct(IParameterSymbol parameter)
+        {
+            return opaqueMethod && referenceArguments && parameter.RefKind == RefKind.Ref &&
+                parameter.Type is INamedTypeSymbol { IsRefLikeType: true } actual &&
+                method.OriginalDefinition.Parameters[parameter.Ordinal].Type is INamedTypeSymbol { IsRefLikeType: true } declared &&
+                SymbolEqualityComparer.Default.Equals(actual.OriginalDefinition, declared.OriginalDefinition) &&
+                !sharedReferences.IsDefaultOrEmpty && sharedReferences.Any(item => item.Ordinal == parameter.Ordinal);
+        }
+
+        // A by-value argument or forwarded ref struct can retain its
+        // constructed type if no precondition needs a declaration variable.
         var useCallSiteArguments = false;
         foreach (var parameter in method.Parameters)
         {
@@ -607,7 +627,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 (declared is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } ||
                  declared is ITypeParameterSymbol && KnownSourceValue(parameter.Type) != null))
             { continue; }
-            if (!opaqueMethod || parameter.RefKind != RefKind.None)
+            if (!opaqueMethod || parameter.RefKind != RefKind.None && !ForwardsRefStruct(parameter))
             { return false; }
             useCallSiteArguments = true;
         }
@@ -704,7 +724,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             }
             _iterators[method.OriginalDefinition] = iterator;
         }
-        if (asyncIterator && !iterator ||
+        if (opaqueAsync && method.ReturnType.TypeKind == TypeKind.Interface && !iterator ||
             contractOnly && !unknownInitializer && !unexpanded && !IsActive(method) && !iterator &&
                 !(method.MethodKind == MethodKind.Constructor && !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken)))
         { return false; }
@@ -732,7 +752,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         frame = caller.CreateFrame(method.OriginalDefinition);
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
-        frame.BindsAsyncIterator = asyncIterator;
+        frame.BindsOpaqueAsyncCall = opaqueAsync;
         frame.WritesBackReferences = referenceArguments;
         frame.ForgetsReferenceOutputs = (referenceArguments || readOnlyArguments) && contractOnly && unexpanded;
         if (readsOwner || capturesReceiver)
@@ -847,7 +867,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         {
             var binding = frame.Parameters.Single(item => item.Parameter.Ordinal == ordinal);
             var same = caller.Factory.GetVariableInfo(storage).Type == frame.Factory.GetVariableInfo(binding.Entry).Type;
-            represented &= same;
+            represented &= same || useCallSiteArguments && ForwardsRefStruct(method.Parameters[ordinal]);
             if (same)
             { frame.ShareReference(binding.Parameter, storage); }
         }
@@ -859,7 +879,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // call cannot be checked against them. A static constructor may run
         // between the check and the callee, so neither can a call that runs one.
         // A call-site value may have no representation in a Requires clause.
-        if ((iterator || initializes || useCallSiteArguments) && !frame.SourceCallPreconditions.IsEmpty)
+        if ((iterator || opaqueAsync || initializes || useCallSiteArguments) && !frame.SourceCallPreconditions.IsEmpty)
         { frame = null; return false; }
         frame.UsesCallSiteArguments = useCallSiteArguments;
         if (contractOnly)

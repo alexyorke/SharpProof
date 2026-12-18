@@ -325,6 +325,34 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), claim.Reason.ToString());
     }
 
+    [TestCase("int i = 0; var t = Make(i++); return i == 1;", "Proven")]
+    [TestCase("N = 0; var t = Make(1); return N == 0;", "Unknown")]
+    [TestCase("N = 0; var t = Make(1); return N == 1;", "Unknown")]
+    [TestCase("var t = Make(1); return t.IsCompleted;", "Unknown")]
+    public async Task UnknownValueTaskCallsKeepArgumentsAndForgetEffects(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("",
+            "public static int N; static async System.Threading.Tasks.ValueTask<T> Make<T>(T n) " +
+            "{ N = 1; await System.Threading.Tasks.Task.Yield(); return n; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("int i = 0; Write(ref s, i++); return i == 1;", "Proven")]
+    [TestCase("int prior = x; Write(ref s, 1); return prior == x;", "Unknown")]
+    [TestCase("return Write(ref s, 1) == 1;", "Unknown")]
+    [TestCase("int prior = N; Write(ref s, 1); return prior == N;", "Unknown")]
+    public async Task AForwardedGenericRefStructCanAliasRootInputs(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("ref State<int> s, ref int x",
+            "public static int N; public ref struct State<T> { public ref int X; } " +
+            "static int Write<T>(ref State<T> state, int n) { state.X = n; N++; return n; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("string[] a", "string old = a[0]; Read(a); return a[0] == old;", "Unknown")]
     [TestCase("string[] a", "return Read(a) == 1;", "Unknown")]
     [TestCase("System.ArraySegment<int> a", "int old = N; Copy(a, out var n); return N == old;", "Unknown")]

@@ -619,6 +619,39 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
+    public void TheValueTaskRetryDoesNotDropAPrecondition()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                static async System.Threading.Tasks.ValueTask<T> Make<T>(T value, int n) {
+                    Contract.Requires(n > 0);
+                    await System.Threading.Tasks.Task.Yield();
+                    return value;
+                }
+                public static System.Threading.Tasks.ValueTask<int> Caller() => Make(1, 0);
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
+    public void AnUnrepresentableRefStructWithAContractStaysUnchecked()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public class C {
+                public ref struct Reader<T> { public int N; }
+                static int Read<T>(ref Reader<T> r, int n) { Contract.Requires(n > 0); return r.N; }
+                public static int Caller(ref Reader<int> r) => Read(ref r, 0);
+            }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+        Assert.That(artifact.Manifest.Claims.Select(static claim => claim.Kind), Has.None.EqualTo(WorkerClaimKind.CallPrecondition));
+    }
+
+    [Test]
     public void AsyncIteratorPreconditionsAreNotCheckedAtCreation()
     {
         var (_, artifact) = Census("""

@@ -284,6 +284,14 @@ Compared with `6d5be87e6`, the full audit gained 295 methods, including 132 in M
 
 Of 4,398 ranked `source-calls` methods, 231 became exact, 20 fell below the ranking cutoff and three also reported a method group, leaving 4,144. Counting all labels, source calls alone still block 4,370 methods and 1,037 other entries. A further 10,969 methods and 138 other entries have a source-call blocker alongside another reason.
 
+#### Value tasks and forwarded generic ref structs
+
+Two [call retries](../SEMANTICS.md) require a bound contract with no preconditions. A caller can receive an unknown value task without awaiting it, even if a generic result prevents body expansion. A caller can also forward an unscoped reference to a generic ref struct when the constructed types agree. The verifier forgets the shared value on both normal and exceptional exits.
+
+Compared with `0c7f7e67b`, the full audit gained 512 methods, including 202 in Orleans and 141 in Quartz.NET across target frameworks. No other entry kind changed. No entry lost exactness, appeared or disappeared. The totals are 570,057 of 855,133 methods and 1,400,355 of 1,980,813 entries.
+
+Of 4,144 ranked `source-calls` methods, 407 became exact and 78 left the ranking while still blocked, leaving 3,659. Counting all labels, 421 methods blocked solely by source calls became exact. Of those, 250 used value tasks and 171 forwarded generic ref structs. Source calls alone still block 3,928 methods and 1,037 other entries. A further 10,928 methods and 138 other entries have a source-call blocker alongside another reason.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
