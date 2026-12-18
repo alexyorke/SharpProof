@@ -525,6 +525,21 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    [TestCase("System.Threading.Tasks.ValueTask<int> Target(int n) => Make(n);")]
+    [TestCase("System.Threading.Tasks.ValueTask<string> Target(string s) => Make(s);")]
+    public void ReturningAGenericValueTaskDoesNotRunItsBuilder(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member +
+            " static async System.Threading.Tasks.ValueTask<T> Make<T>(T n) { await System.Threading.Tasks.Task.Yield(); return n; }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
     [TestCase("IAsyncEnumerable")]
     [TestCase("IAsyncEnumerator")]
     public void AsyncIteratorCallsProduceUnknownValuesOnlyOnTheVerifierRetry(string type)

@@ -871,7 +871,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             return references != null || writeBack != null || awaited && !_expressions.AllowOpaqueCalls
                 ? new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape))
-                : Opaque(inductiveRoot: !callee.BindsAsyncIterator && !callee.UsesCallSiteArguments &&
+                : Opaque(inductiveRoot: !callee.BindsOpaqueAsyncCall && !callee.UsesCallSiteArguments &&
                     callee.SourceCallPreconditions.IsEmpty && _calls.IsRecursiveRootCall(method));
         }
         // A detached callee that may suspend lets its caller go on while the

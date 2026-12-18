@@ -171,6 +171,7 @@ public sealed class BlockerCensusTests
     [TestCase("static int H(out int n) => n = 1; public static int M() { try { return H(out _); } catch { return 0; } }", "(lowers exactly)")]
     [TestCase("public class Box { int n; public int M() { int Read() => n; return Read(); } }", "(lowers exactly)")]
     [TestCase("public class Box { int n; public int M(int x) { int Read() => n + x; return Read(); } }", "(lowers exactly)")]
+    [TestCase("static async System.Threading.Tasks.ValueTask<T> A<T>(T n) { await System.Threading.Tasks.Task.Yield(); return n; } public static System.Threading.Tasks.ValueTask<int> M(int n) => A(n);", "(lowers exactly)")]
     [TestCase("public interface I { int Read(ref int n); } public static int M(I s, ref int n) => s.Read(ref n);", "(lowers exactly)")]
     [TestCase("public ref struct State { } public interface I { int Read(ref State state); } public static int M(I s, ref State state) => s.Read(ref state);", "(lowers exactly)")]
     [TestCase("static int Read(ref System.Span<byte> state) => state[0]; public static int M(ref System.Span<byte> state) => Read(ref state);", "(lowers exactly)")]

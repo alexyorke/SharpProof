@@ -140,9 +140,9 @@ internal sealed partial class TotalLoweringContext
     // stored, returned or passed on, so its exceptions fault that task.
     internal bool DetachesAsync { get; set; }
 
-    // Only for checking that the call has no entry clauses. Neither the
-    // body nor its deferred preconditions run when the iterator is created.
-    internal bool BindsAsyncIterator { get; set; }
+    // Only for checking that a call creating an iterator or returning a
+    // ValueTask has no entry clauses. Its body supplies no facts here.
+    internal bool BindsOpaqueAsyncCall { get; set; }
 
     // The async methods whose body can be lowered as written: one returning
     // Task, Task<T>, ValueTask or ValueTask<T> through the default builder
@@ -155,12 +155,17 @@ internal sealed partial class TotalLoweringContext
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         return method.IsAsync && AsyncResultKind(method.ReturnType) != AsyncReturnKind.None &&
-            (method.IsStatic || method.ContainingType.IsReferenceType) &&
-            !method.GetAttributes().Any(static attribute => attribute.AttributeClass is
-            {
-                Name: "AsyncMethodBuilderAttribute",
-                ContainingNamespace: { Name: "CompilerServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
-            });
+            (method.IsStatic || method.ContainingType.IsReferenceType) && !HasMethodBuilder(method);
+    }
+
+    internal static bool HasMethodBuilder(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return method.GetAttributes().Any(static attribute => attribute.AttributeClass is
+        {
+            Name: "AsyncMethodBuilderAttribute",
+            ContainingNamespace: { Name: "CompilerServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
+        });
     }
 
     private enum AsyncReturnKind { None, Completion, Value }
@@ -288,7 +293,7 @@ internal sealed partial class TotalLoweringContext
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
-        (!Target.IsAsync || BindsAsyncIterator || (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target)) &&
+        (!Target.IsAsync || BindsOpaqueAsyncCall || (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target)) &&
         (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&

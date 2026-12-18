@@ -79,6 +79,9 @@ internal enum CalleeExtension
     // A local function invoked by the instance method whose receiver it captures.
     LocalFunctionReceiver = 262144,
 
+    // Keep ordinary async body expansion ahead of unknown ValueTask results.
+    ExpandedValueTaskCallee = 524288,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral
 }
