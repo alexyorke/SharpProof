@@ -163,6 +163,8 @@ public sealed class BlockerCensusTests
     [TestCase("static System.Span<T> Read<T>(System.Collections.Generic.List<T> x) => default; public static System.Span<int> M(System.Collections.Generic.List<int> x) => Read(x);", "(lowers exactly)")]
     [TestCase("static int First<T>((T, int) pair) => pair.Item2; public static int M((string, int) x) => First(x);", "(lowers exactly)")]
     [TestCase("static bool Ready<T>(System.Threading.Tasks.ValueTask<T> t) => t.IsCompleted; public static bool M(System.Threading.Tasks.ValueTask<int> t) => Ready(t);", "(lowers exactly)")]
+    [TestCase("public delegate int D(ref int n); public static int M(D d, int n) => d(ref n);", "(lowers exactly)")]
+    [TestCase("static int Read(params System.Collections.Generic.List<int> xs) => xs.Count; public static int M(System.Collections.Generic.List<int> xs) => Read(xs);", "(lowers exactly)")]
     [TestCase("static int Read(int n, dynamic state = null) => n; public static int M() => Read(1);", "(lowers exactly)")]
     [TestCase("static ref T Read<T>(ref System.ArraySegment<T> s) => ref s.Array[0]; public static int M(System.ArraySegment<int> s) { var x = Read(ref s); return x; }", "(lowers exactly)")]
     [TestCase("static int Read<T>(T[] a) => a.Length; public static int M() => Read<string>(null!);", "(lowers exactly)")]

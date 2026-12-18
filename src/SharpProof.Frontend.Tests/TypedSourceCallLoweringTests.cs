@@ -685,6 +685,9 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("class", "Change(ref this.n);", true)]
     [TestCase("class", "try { Change(ref n); } catch { }", true)]
     [TestCase("class", "Change(ref other.n);", false)]
+    [TestCase("class", "Fill(out n);", true)]
+    [TestCase("class", "Fill(out shared);", false)]
+    [TestCase("class", "Fill(out other.n);", false)]
     [TestCase("class", "Change(ref shared);", false)]
     [TestCase("class", "Both(ref n, ref n);", false)]
     [TestCase("class", "other.ChangeVirtual(ref n);", false)]
@@ -696,6 +699,7 @@ public sealed class TypedSourceCallLoweringTests
         using var subject = TypedProgramSubject.Create("int Target() => 0;", "public " + kind +
             " B { public int n; public static int shared; public int Run(B other) { " + statement + " return 1; } " +
             (kind == "class" ? "public virtual void ChangeVirtual(ref int x) { x++; } " : "") +
+            "static void Fill(out int x) { x = 1; } " +
             "static void Change(ref int x) { x++; } static void Both(ref int x, ref int y) { x++; y++; } }");
         var lowered = LowerMember(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
@@ -717,6 +721,40 @@ public sealed class TypedSourceCallLoweringTests
         using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public int Value { " +
             accessor + " } static void Change(ref int x) { x++; } }");
         var lowered = LowerMember(subject, name);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target(D d, ref int n) => d(ref n);", true)]
+    [TestCase("int Target(D d, int n) => d(ref n);", true)]
+    [TestCase("int Target(D d, int[] a) => d(ref a[0]);", false)]
+    [TestCase("int Target(D d, int n) { try { return d(ref n); } catch { return n; } }", false)]
+    [TestCase("int Target(Reader d, ref State state) => d(ref state);", true)]
+    [TestCase("int Target(Reader d, scoped ref State state) => d(ref state);", false)]
+    public void DelegateInvocationsRequireValidatedStorage(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public delegate int D(ref int n); " +
+            "public ref struct State { } public delegate int Reader(ref State state);");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
+    [TestCase("Read(xs)", true)]
+    [TestCase("Read(1, 2)", false)]
+    [TestCase("Read()", false)]
+    public void AnExplicitParamsCollectionNeedsNoBuilder(string call, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        using var subject = TypedProgramSubject.Create("int Target(System.Collections.Generic.List<int> xs) => " + call +
+            "; static int Read(params System.Collections.Generic.List<int> values) => values.Count;",
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13);
+        var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 

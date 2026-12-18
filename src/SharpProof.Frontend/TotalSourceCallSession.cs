@@ -189,10 +189,14 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // A ref-like result can carry a reference back into the caller.
         // Only accept it here when the call has no way to receive a local
         // address through the receiver or arguments.
+        // The target of a delegate invocation is unknown. Use only
+        // the unchecked dispatch path with validated caller storage.
+        var invokesDelegate = dispatchedReferences && writesReferences &&
+            method is { MethodKind: MethodKind.DelegateInvoke, ContainingType.TypeKind: TypeKind.Delegate };
         if (!OpaqueCalls || method.IsAsync && !CanBindOpaqueAsync(method) || method.ContainingType.IsRefLikeType ||
             method.ReturnType.IsRefLikeType && (method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })) ||
-            method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
+            !invokesDelegate && method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
                 MethodKind.UserDefinedOperator or MethodKind.Conversion))
         { return false; }
         // A failed storage check also gives a null argument list. Do not
@@ -200,8 +204,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         if (readsReferences ? method.Parameters.Any(static p => p.RefKind is not (RefKind.None or RefKind.In)) :
             writesReferences && method.Parameters.Any(static p => p.RefKind == RefKind.In))
         { return false; }
-        if ((writesReferences || readsReferences) && (method.MethodKind != MethodKind.Ordinary ||
-            method.ContainingType.TypeKind != TypeKind.Class && !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface) ||
+        if ((writesReferences || readsReferences) && (!invokesDelegate && (method.MethodKind != MethodKind.Ordinary ||
+            method.ContainingType.TypeKind != TypeKind.Class && !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface)) ||
             method.DeclaringSyntaxReferences.IsEmpty || method.Parameters.Any(static p => p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
         var feature = method.IsAsync && method.ReturnType.TypeKind == TypeKind.Struct ? CalleeExtension.ExpandedValueTaskCallee :
@@ -631,7 +635,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             method.Parameters.Any(parameter => parameter.RefKind != RefKind.None &&
                     !(referenceArguments && parameter.RefKind is RefKind.Ref or RefKind.Out) &&
                     !(readOnlyArguments && parameter.RefKind == RefKind.In) ||
-                parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } ||
+                parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } &&
+                    !(opaqueMethod && parameter.Type is INamedTypeSymbol { IsReferenceType: true }) ||
                 !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
                     !(opaqueMethod && parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic })) ||
             !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
@@ -677,10 +682,15 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 !ordinals.Add(parameter.Ordinal) ||
                 argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue or ArgumentKind.ParamArray) ||
                 argument.ArgumentKind == ArgumentKind.ParamArray && !parameter.IsParams ||
+                parameter.IsParams && parameter.Type is not IArrayTypeSymbol &&
+                    (argument.ArgumentKind != ArgumentKind.Explicit || argument.IsImplicit || !argument.InConversion.IsIdentity) ||
                 argument.ArgumentKind == ArgumentKind.DefaultValue &&
                     (!parameter.HasExplicitDefaultValue ||
                      !argument.Value.ConstantValue.HasValue && !CSharpOperationSemantics.IsOmittedOpaqueDefault(argument)))
             { return false; }
+            // A supplied collection needs no compiler-generated builder.
+            if (parameter.IsParams && parameter.Type is not IArrayTypeSymbol)
+            { useCallSiteArguments = true; }
             // An omitted null for a dynamic parameter does not invoke
             // the runtime binder. The selected method is statically known.
             if (parameter.Type.TypeKind == TypeKind.Dynamic)
