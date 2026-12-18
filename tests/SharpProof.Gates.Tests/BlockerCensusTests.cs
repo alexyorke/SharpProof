@@ -176,6 +176,8 @@ public sealed class BlockerCensusTests
     [TestCase("static int Read<T>(ref System.Span<T> s) => s.Length; public static int M(ref System.Span<int> s) => Read(ref s);", "(lowers exactly)")]
     [TestCase("public interface I { int Read(ref int n); } public class B<T> where T : I { public readonly T F; public int M(int n) => F.Read(ref n); }", "(lowers exactly)")]
     [TestCase("public interface I { int Read(out int n); } public class B<T> where T : struct, I { public readonly T F; public int M() => F.Read(out _); }", "(lowers exactly)")]
+    [TestCase("public class A<T> { public static A<T> Make() => new A<T>(); } public class B<T> { public static implicit operator B<T>(A<T> x) => new B<T>(); } public static B<int> M() => A<int>.Make();", "(lowers exactly)")]
+    [TestCase("public ref struct State { } public interface I<T> { T Read(ref State s, T x); } public static System.Guid? M(I<System.Guid> i, ref State s, System.Guid? x) => i.Read(ref s, x.GetValueOrDefault());", "(lowers exactly)")]
     [TestCase("public interface I { int Read(ref int n); } public static int M(I s, ref int n) => s.Read(ref n);", "(lowers exactly)")]
     [TestCase("public ref struct State { } public interface I { int Read(ref State state); } public static int M(I s, ref State state) => s.Read(ref state);", "(lowers exactly)")]
     [TestCase("static int Read(ref System.Span<byte> state) => state[0]; public static int M(ref System.Span<byte> state) => Read(ref state);", "(lowers exactly)")]

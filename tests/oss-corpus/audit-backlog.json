@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "Interface calls on readonly generic fields recovered 129 ranked methods. Counting all labels, 3,799 methods remain blocked solely by source calls. Keep the type initialization rule and investigate conversions around calls next. See docs/analyzer-audit.md."
+      "note": "Implicit class conversions and nullable struct results recovered 313 ranked methods. Counting all labels, 3,504 methods remain blocked solely by source calls. Keep the initializer rule and investigate reference writes in protected regions and calls from lambdas. See docs/analyzer-audit.md."
     },
     {
       "id": "spans",

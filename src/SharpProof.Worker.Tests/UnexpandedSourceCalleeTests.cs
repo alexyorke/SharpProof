@@ -371,6 +371,36 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("", "int i = 0; B b = a[i++]; return i == 1;", "Proven")]
+    [TestCase("", "B b = x; return b != null;", "Unknown")]
+    [TestCase("", "x.N = 0; B b = x; return x.N == 0;", "Unknown")]
+    [TestCase("", "try { B b = x; } catch { return false; } return true;", "Unknown")]
+    [TestCase("Contract.Requires(x != null);", "B b = x; return true;", "Unknown")]
+    public async Task AnImplicitClassConversionRunsOnceWithAllEffects(string requires, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class A { public int N; } public class B { " +
+            "public static implicit operator B(A x) { " + requires + " x.N++; return null; } " +
+            "public static bool Target(A x, A[] a) { Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
+    [TestCase("return i == 1;", "Proven")]
+    [TestCase("return i == 0;", "Unknown", true)]
+    [TestCase("return x.HasValue;", "Unknown")]
+    public async Task WrappingAnOpaqueStructKeepsTheOperandEffects(string body, string outcome, bool unreplayable = false)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public static class C { static System.Guid Read(int n) => default; public static bool Target() { " +
+            "Contract.Ensures(Contract.Result<bool>()); int i = 0; System.Guid? x = Read(i++); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+        if (unreplayable)
+        { Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable)); }
+    }
+
     [TestCase("string[] a", "string old = a[0]; Read(a); return a[0] == old;", "Unknown")]
     [TestCase("string[] a", "return Read(a) == 1;", "Unknown")]
     [TestCase("System.ArraySegment<int> a", "int old = N; Copy(a, out var n); return N == old;", "Unknown")]
