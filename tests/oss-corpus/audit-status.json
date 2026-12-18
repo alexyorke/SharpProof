@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-18",
-  "commit": "409cc7036",
+  "commit": "d97908322",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 568444,
+  "methodsExact": 568583,
   "entries": 1980813,
-  "entriesExact": 1398734,
+  "entriesExact": 1398878,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 568444
+      "exact": 568583
     },
     {
       "kind": "accessor",
@@ -25,7 +25,7 @@
     {
       "kind": "constructor",
       "entries": 133708,
-      "exact": 32707
+      "exact": 32712
     },
     {
       "kind": "conversion",
@@ -150,7 +150,7 @@
     },
     {
       "label": "UnsupportedOperationKind: ParameterReference of interface",
-      "methods": 1046
+      "methods": 1050
     },
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of class",
@@ -253,12 +253,12 @@
       "methods": 496
     },
     {
-      "label": "UnsupportedOperationKind: call source interface interface ref/out",
-      "methods": 489
-    },
-    {
       "label": "ContractBinding: UnsupportedTarget: Out parameter of struct",
       "methods": 483
+    },
+    {
+      "label": "UnsupportedOperationKind: call source interface interface ref/out",
+      "methods": 475
     },
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of struct",
@@ -330,7 +330,7 @@
     },
     {
       "label": "UnsupportedOperationKind: call source class instance ref/out generic",
-      "methods": 363
+      "methods": 362
     },
     {
       "label": "UnsupportedOperationKind: downcast to System_String",
@@ -453,10 +453,6 @@
       "methods": 264
     },
     {
-      "label": "UnsupportedOperationKind: call source class static ref/out [type-initializer]",
-      "methods": 262
-    },
-    {
       "label": "UnsupportedOperationKind: binary LessThanOrEqual on System_Double",
       "methods": 261
     },
@@ -467,6 +463,10 @@
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of interface",
       "methods": 261
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static ref/out [type-initializer]",
+      "methods": 259
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance [type-initializer] [same-type]",
@@ -537,16 +537,16 @@
       "methods": 212
     },
     {
-      "label": "UnsupportedOperationKind: call source class static ref/out [same-type]",
-      "methods": 212
-    },
-    {
       "label": "UnsupportedOperationKind: downcast to class",
       "methods": 212
     },
     {
       "label": "UnsupportedOperationKind: call source class instance [type-initializer] [same-type]",
       "methods": 211
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static ref/out [same-type]",
+      "methods": 206
     },
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer] [same-type]",
@@ -567,10 +567,6 @@
     {
       "label": "UnsupportedControlFlow: callee frame abstained",
       "methods": 197
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class static ref/out",
-      "methods": 189
     },
     {
       "label": "UnsupportedOperationKind: call System.Threading.Volatile static ref/out",
@@ -649,10 +645,6 @@
       "methods": 150
     },
     {
-      "label": "UnsupportedOperationKind: call source class static ref/out generic [same-type]",
-      "methods": 149
-    },
-    {
       "label": "UnsupportedOperationKind: SimpleAssignment of System_Object",
       "methods": 149
     },
@@ -661,8 +653,8 @@
       "methods": 148
     },
     {
-      "label": "UnsupportedOperationKind: call source class static ref/out [type-initializer] [same-type]",
-      "methods": 147
+      "label": "UnsupportedOperationKind: call source class static ref/out generic [same-type]",
+      "methods": 148
     },
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of System_Int64",
@@ -677,10 +669,6 @@
       "methods": 144
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance ref/out [same-type]",
-      "methods": 140
-    },
-    {
       "label": "UnsupportedOperationKind: new source struct RocBankValue",
       "methods": 140
     },
@@ -691,6 +679,10 @@
     {
       "label": "UnsupportedOperationKind: Increment of System_Int32",
       "methods": 139
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static ref/out [type-initializer] [same-type]",
+      "methods": 137
     },
     {
       "label": "UnsupportedOperationKind: downcast to array",
@@ -705,12 +697,12 @@
       "methods": 131
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance ref/out",
+      "label": "UnsupportedType: field source class static",
       "methods": 128
     },
     {
-      "label": "UnsupportedType: field source class static",
-      "methods": 128
+      "label": "UnsupportedOperationKind: call source class static ref/out",
+      "methods": 127
     },
     {
       "label": "UnsupportedOperationKind: DeclarationPattern",
@@ -743,6 +735,14 @@
     {
       "label": "UnsupportedOperationKind: CollectionExpression of struct",
       "methods": 117
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance ref/out",
+      "methods": 115
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance ref/out [same-type]",
+      "methods": 115
     },
     {
       "label": "UnsupportedOperationKind: new System.Diagnostics.ActivityEvent",
@@ -846,10 +846,6 @@
     },
     {
       "label": "ContractBinding: UnsupportedTarget: Out parameter of nullable",
-      "methods": 95
-    },
-    {
-      "label": "UnsupportedOperationKind: call source interface interface ref/out generic",
       "methods": 95
     },
     {
@@ -1049,10 +1045,6 @@
       "methods": 63
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance ref/out [type-initializer] [same-type]",
-      "methods": 62
-    },
-    {
       "label": "UnsupportedOperationKind: call source struct instance generic",
       "methods": 62
     },
@@ -1117,6 +1109,10 @@
       "methods": 53
     },
     {
+      "label": "UnsupportedOperationKind: call source interface interface ref/out generic",
+      "methods": 53
+    },
+    {
       "label": "UnsupportedOperationKind: call source class instance [throws] [same-type]",
       "methods": 52
     },
@@ -1127,6 +1123,10 @@
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of array",
       "methods": 52
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance ref/out [type-initializer] [same-type]",
+      "methods": 51
     },
     {
       "label": "UnsupportedOperationKind: call System.Collections.Generic.Dictionary instance",
@@ -1237,6 +1237,10 @@
       "methods": 40
     },
     {
+      "label": "UnsupportedOperationKind: new source struct HeaderValue [generic]",
+      "methods": 40
+    },
+    {
       "label": "UnsupportedInvocationShape: new source class",
       "methods": 39
     },
@@ -1323,10 +1327,6 @@
     {
       "label": "UnsupportedType: property MassTransit.ISaga",
       "methods": 35
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class virtual ref/out [same-type]",
-      "methods": 34
     },
     {
       "label": "UnsupportedOperationKind: new OpenRA.Order",
@@ -1482,6 +1482,10 @@
     },
     {
       "label": "UnsupportedOperationKind: call Server.Utility static generic",
+      "methods": 28
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class virtual ref/out [same-type]",
       "methods": 28
     },
     {
@@ -1659,19 +1663,15 @@
     {
       "label": "UnsupportedOperationKind: new source struct HashMap [generic]",
       "methods": 24
-    },
-    {
-      "label": "UnsupportedOperationKind: new source struct Writer [mutable] [generic]",
-      "methods": 24
     }
   ],
-  "soleBlockersOther": 9670,
+  "soleBlockersOther": 9704,
   "previous": {
     "generated": "2026-12-18",
-    "commit": "08f0fb3f1",
+    "commit": "409cc7036",
     "methods": 855133,
-    "methodsExact": 567708,
+    "methodsExact": 568444,
     "entries": 1980813,
-    "entriesExact": 1397930
+    "entriesExact": 1398734
   }
 }

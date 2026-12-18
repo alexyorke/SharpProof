@@ -252,6 +252,14 @@ Compared with `d32ec1035`, the full audit gained 736 methods, 27 accessors, 26 o
 
 Of 5,437 ranked `source-calls` methods, 397 became exact and 96 left the row with outstanding blockers, leaving 4,944. Including labels below the snapshot cutoff, 410 of the original 5,766 became exact. Source calls alone still block 5,252 methods and 1,043 other entries. Another 11,049 methods and 138 other entries have a source-call blocker alongside another reason.
 
+#### Read-only arguments to source methods
+
+The [verifier](../SEMANTICS.md) tries the existing precise reads first. When those attempts fail, a call with `in` arguments can run with unknown effects. It checks preconditions on resolved calls and leaves unresolved dispatch unchecked. Variables exposed through these arguments can no longer supply facts on return. Calls with mixed writable and read-only references or with handlers that could observe partial writes stay outside this retry.
+
+Compared with `77557e257`, the full audit gained 139 methods and five constructors. No entry lost exactness, appeared or disappeared. The totals are 568,583 of 855,133 methods and 1,398,878 of 1,980,813 entries.
+
+Of the 4,944 ranked `source-calls` methods, 113 became exact and 57 left the row with other blockers, including 40 constructions of a generic `HeaderValue`. That leaves 4,774 ranked methods. Including labels below the cutoff, 118 of the original 5,252 became exact. Source calls alone still block 5,058 methods and 1,038 other entries. A further 11,044 methods and 138 other entries have a source-call blocker alongside another reason.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
