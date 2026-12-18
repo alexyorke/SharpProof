@@ -318,6 +318,16 @@ Compared with `c8df326bf`, the full audit gained 341 methods, 108 lambdas and fo
 
 Of 3,276 ranked `source-calls` methods, 249 became exact and ten fell below the ranking cutoff, leaving 3,017. Across all labels, 98 other entries blocked solely by source calls became exact. Another 16 remained blocked, 12 by type parameter construction and four by both a local reference and a call. Source calls alone still block 3,255 methods and 923 other entries. A further 10,711 methods and 142 other entries have a source-call blocker alongside another reason.
 
+#### Passing a receiver field by reference
+
+An ordinary method can pass one of its own mutable fields by reference to a resolved source method on a class. The [verifier](../SEMANTICS.md) requires a bound contract without preconditions. It forgets the input value and invalidates heap facts and aliases on both exits. In a separate case the advisory analyzer accounts for compiler-expanded arrays in calls from self-contained lambdas.
+
+Compared with `5e1e62f3f`, the full audit gained 304 methods and 38 lambdas. Garnet accounted for 178 methods and FASTER for 48. No entry lost exactness, appeared or disappeared. The totals are 573,063 of 855,133 methods and 1,403,996 of 1,980,813 entries.
+
+The ranked `source-calls` row fell from 3,017 to 2,802 methods. All 215 became exact, as did eight ranked lambdas. Counting all labels, source calls alone still block 3,040 methods and 915 other entries. A further 10,693 methods and 142 other entries have a source-call blocker alongside another reason.
+
+The existing type initialization rule remains in force. A diagnostic replay matched failed initialization checks to 673 of the remaining methods and 499 other entries, including 301 Spectre.Console methods and 441 LiteDB lambdas. The replay matched calls by type and member name within an entry and excluded ambiguous matches with a successful expansion. A matched check can be one of several reasons the entry failed.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
