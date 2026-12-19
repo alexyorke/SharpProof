@@ -497,6 +497,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } setter && StoredProperty(setter) is { } setterProperty &&
             SourceSetter?.Invoke(setter, setterProperty, setter.Value, block, depth) is { } set)
         { return set; }
+        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } initStore &&
+            StoredProperty(initStore) is { Arguments.Length: 0 } initProperty &&
+            CSharpOperationSemantics.InitSetterField(initProperty.Property) is { } initField &&
+            CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(initField), _context.Target.ContainingAssembly, simpleAssignment: true, initializing: true))
+        { return FieldWrite(initStore, initField, initProperty.Instance, block, depth); }
         // A setter neither inlined nor storing a modeled backing field is opaque.
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } opaqueStore &&
             StoredProperty(opaqueStore) is { Property.SetMethod: { } setMethod } opaqueTarget &&
