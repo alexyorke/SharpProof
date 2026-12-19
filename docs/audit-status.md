@@ -8,18 +8,18 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-18, code at `cefb6aaa1` |
+| Snapshot | 2026-12-19, code at `18e3e5a91` |
 | Repositories | 100 |
-| Methods that lower exactly | 577,404 of 855,133 (67.5%) |
-| All entries that lower exactly | 1,409,519 of 1,980,813 (71.2%) |
-| Methods that do not | 277,729 |
-| Of those, blocked by one reason | 200,788 (72.3%) |
-| Since 2026-12-18 (`312e9fe3a`), methods exact | +41 |
-| Since 2026-12-18 (`312e9fe3a`), all entries exact | +43 |
+| Methods that lower exactly | 577,424 of 855,133 (67.5%) |
+| All entries that lower exactly | 1,409,539 of 1,980,813 (71.2%) |
+| Methods that do not | 277,709 |
+| Of those, blocked by one reason | 200,768 (72.3%) |
+| Since 2026-12-18 (`cefb6aaa1`), methods exact | +20 |
+| Since 2026-12-18 (`cefb6aaa1`), all entries exact | +20 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 855,133 | 577,404 | 67.5% |
+| method | 855,133 | 577,424 | 67.5% |
 | accessor | 682,677 | 647,602 | 94.9% |
 | lambda | 193,391 | 69,165 | 35.8% |
 | constructor | 133,708 | 32,815 | 24.5% |
@@ -57,7 +57,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Event references and assignments (`events`) | open | 1,984 | 0.7% |  |
 | Locals and parameters of types the IR does not hold (`unmodeled-locals`) | open | 1,723 | 0.6% | Pointers, arrays, dynamic, ref locals and structs. |
 | Conversions and defaults of a type parameter (`type-parameters`) | open | 1,671 | 0.6% |  |
-| Calls to source methods that did not expand (`source-calls`) | open | 1,626 | 0.6% | The verifier handles selected extension methods with by-value receivers and local functions with scalar captures. Investigate direct returns of async local calls with reference captures, ref-like arguments and dispatch. Preserve the initialization rule. |
+| Calls to source methods that did not expand (`source-calls`) | open | 1,606 | 0.6% | The verifier handles selected extension methods with by-value receivers, local functions with scalar captures and async local functions returned directly. Investigate ref-like arguments, dispatch and the local observers in Reactive. Preserve the initialization rule. |
 | Interpolated strings and string concatenation (`interpolated-strings`) | open | 1,598 | 0.6% | Capture the refusing stack first (RoslynTotalExpressionLowerer.Interpolation.cs), then fix the dominant case. |
 | Spans and from-end indexers (`spans`) | open | 1,294 | 0.5% |  |
 | Lowering work budget exhausted (`work-budget`) | open | 1,101 | 0.4% | The census also reports the first refusal known to precede exhaustion. The source-call retry recovered 689 methods that previously exhausted work. See docs/analyzer-audit.md. Separate fixed block and instruction limits from shared work in the remaining cases, starting with OoplesFinance (391). |

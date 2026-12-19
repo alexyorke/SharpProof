@@ -420,6 +420,18 @@ The ranked `source-calls` row fell from 1,696 to 1,626 methods. Of the 70 that l
 
 Earlier traces matched failed type initialization checks on 757 of the remaining methods and 549 other entries blocked only by source calls. Another 29 methods hit the check on a conversion operator. These checks can coexist with other reasons to refuse the call. The initialization policy is unchanged.
 
+#### Async local functions returned directly
+
+An ordinary synchronous method can return the task of its own parameterless `async` local function as its last statement, as in `return CoreAsync();`. After the usual expansion attempts fail, the [verifier](../SEMANTICS.md) can retry the call as an unknown call. The local function must return the same `Task`, `Task<T>`, `ValueTask` or `ValueTask<T>` as its owner, with no builder attribute. The owner may not have `ref`, `in` or `out` parameters. Before the return it may contain only local function declarations, bound contract clauses and `if (...) throw` guards whose conditions contain no call, closure, query or assignment. The call can change the heap, replace any captured variable, throw and keep running after the owner returns. The verifier forgets every captured variable on both exits, reference variables included, and assumes nothing about the task. Any other use of the task, a surrounding `try`, `using` or `lock`, and a local function with preconditions keep their earlier handling. The unchanged initialization policy still applies.
+
+A first draft allowed reference captures without forgetting them. Worker tests found it proved `Ensures(a != null)` after a local function assigned `a = null`, and proved `a.Length == 3` after the local function replaced the array. The retained form passes the captured cells to the opaque call, and those tests now stay `Unknown`.
+
+Compared with `1f361d828`, 20 methods became exact. All previously exact entries stayed exact, no entries were added or removed and no other entry changed exactness or reason. The 100 repositories now have 577,424 exact methods out of 855,133 and 1,409,539 exact entries out of 1,980,813. The audit reported no compile errors, missing references, failed builds, timeouts or analyzer exceptions. All 20 gains are `System.Reactive.Async` methods in Reactive, eight for `netstandard2.0` and 12 for `netstandard2.1`: `Buffer`, `Skip`, `SkipUntil`, `Take`, `TakeUntil` and three `Timeout` overloads on both targets, plus `GroupByUntil` and three `Prepend` overloads on `netstandard2.1`.
+
+The ranked `source-calls` row fell from 1,626 to 1,606 methods, and every method that left it became exact. Across all labels, 1,860 methods and 626 other entries still have only source-call blockers, down from 1,880 methods. Another 10,347 methods and 166 other entries have additional blockers. An earlier survey listed about 59 candidate direct returns. The others still report other reasons in the same files, including anonymous functions, static properties, struct returns and tuples of structs.
+
+The earlier counts of failed type initialization checks, 757 methods and 549 other entries plus 29 conversion operators, were not matched again against this report. The initialization policy is unchanged.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
