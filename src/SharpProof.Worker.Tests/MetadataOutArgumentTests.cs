@@ -15,6 +15,9 @@ public sealed class MetadataOutArgumentTests
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); return int.TryParse(s, out _) ? 1 : 0; }")]
     [TestCase("public static int M(System.Collections.Generic.Dictionary<string, int> d, string k) { Contract.Ensures(Contract.Result<int>() >= -1); return d != null && d.TryGetValue(k, out var v) && v >= 0 ? v : -1; }")]
     [TestCase("public static int M(string s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); var v = seed; var keep = seed; int.TryParse(s, out v); return keep; }")]
+    // A protected region runs the call as an unknown one, whatever the handler does.
+    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { } return 1; }")]
+    [TestCase("public static int M(string s, int seed) { Contract.Ensures(Contract.Result<int>() == seed); var keep = seed; int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { return keep; } return keep; }")]
     public async Task OutArgumentsAreModeled(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -26,7 +29,8 @@ public sealed class MetadataOutArgumentTests
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 0); int.TryParse(s, out var v); return v; }")]
     // A handler could see a value stored before a throw; a field may be read
     // by the callee itself.
-    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { } return 1; }")]
+    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 0); int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { return v; } return 0; }")]
+    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 0); int v = 0; try { int.TryParse(s, out v); } catch (System.Exception) { } return v; }")]
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); int.TryParse(s, out S.F); return 1; }")]
     public async Task UnknownOrUnadmittedOutArgumentsAreNotProven(string member)
     {
