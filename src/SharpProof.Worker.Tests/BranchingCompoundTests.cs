@@ -1,0 +1,62 @@
+using NUnit.Framework;
+using SharpProof.Worker.Protocol;
+
+namespace SharpProof.Worker.Test;
+
+// `t -= h ? 1 : 0` reads t first, then runs the right-hand side, and stores the result to t.
+[TestFixture]
+public sealed class BranchingCompoundTests
+{
+    private const string Types = "using SharpProof.Attributes;\n";
+
+    // The claims name s, a copy of the parameter that is not assigned: a postcondition reads a parameter as it is at exit.
+    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s - 1 : s)); t -= h ? 1 : 0; return t; }")]
+    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s + 4 : s + 9)); t += h ? 4 : 9; return t; }")]
+    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s * 3 : s * 4)); t *= h ? 3 : 4; return t; }")]
+    // The value of the expression is the result stored.
+    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s + 4 : s + 9)); return t += h ? 4 : 9; }")]
+    // A local, not a parameter.
+    [TestCase("public int M(int s, bool h) { Contract.Requires(s > -1000 && s < 1000); Contract.Ensures(Contract.Result<int>() == (h ? s : s + 1)); int u = s; u += h ? 0 : 1; return u; }")]
+    // The operator reads the target before the right-hand side assigned it.
+    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? 5 : 0)); t += h ? (t = 5) : 0; return t - s; }")]
+    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s + s : s + 1)); t += h ? t : 1; return t; }")]
+    // The right-hand side runs once, and only the arm taken.
+    [TestCase("public int M(int t, bool h) { Contract.Requires(t > -1000 && t < 1000); Contract.Ensures(Contract.Result<int>() == (h ? 1 : 10)); int n = 0; t += h ? (n += 1) : (n += 10); return n; }")]
+    // A checked result that cannot leave the range does not fault.
+    [TestCase("[DoesNotThrow] public int M(int t, bool h) { Contract.Requires(t > -1000 && t < 1000); checked { t += h ? 1 : 2; } return t; }")]
+    public async Task ABranchingCompoundAssignmentStoresWhatTheOperatorComputed(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == s); t -= h ? 1 : 0; return t; }")]
+    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s : s - 1)); t -= h ? 1 : 0; return t; }")]
+    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == s + 4); t += h ? 4 : 9; return t; }")]
+    // The operator did not read the target after the right-hand side assigned it.
+    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? 10 : 0)); t += h ? (t = 5) : 0; return t - s; }")]
+    // The value is the one stored, not the old one.
+    [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == s); return t += h ? 4 : 9; }")]
+    // A checked result can leave the range, and a division can fault.
+    [TestCase("[DoesNotThrow] public int M(int t, bool h) { checked { t += h ? 1 : 2; } return t; }")]
+    [TestCase("[DoesNotThrow] public int M(int t, bool h) { t /= h ? 0 : 1; return t; }")]
+    public async Task ABranchingCompoundAssignmentIsNotMoreThanItIs(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var project = new ShadowTestProject(Types + "public sealed class C { " + member + " }\n");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
+        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
+            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+}
