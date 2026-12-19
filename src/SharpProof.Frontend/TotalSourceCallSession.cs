@@ -164,9 +164,31 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 {
                     Name: "Tasks",
                     ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
-                } && (TotalLoweringContext.IsTaskType(type) || type.ContainingAssembly?.Name == "System.Threading.Tasks.Extensions")) &&
+                } && (TotalLoweringContext.IsTaskType(type) || IsExtensionsValueTask(type))) &&
             method.Parameters.All(static p => p.RefKind == RefKind.None && !p.Type.IsRefLikeType &&
                 p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true });
+    }
+
+    // The ValueTask of an older target comes from the extensions package,
+    // not the core library. The retry assumes nothing about its builder.
+    internal static bool IsExtensionsValueTask(ITypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return type.ContainingAssembly?.Name == "System.Threading.Tasks.Extensions";
+    }
+
+    // A local function whose task the owner may return without expanding it.
+    internal static bool IsAdmittedLocalAsync(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return TotalLoweringContext.IsAdmittedAsync(method) ||
+            method.IsAsync && method.ReturnType is INamedTypeSymbol { TypeKind: TypeKind.Struct, Name: "ValueTask", Arity: 0 or 1, ContainingType: null } type &&
+            type.DeclaringSyntaxReferences.IsEmpty && IsExtensionsValueTask(type) && !TotalLoweringContext.HasMethodBuilder(method) &&
+            (method.IsStatic || method.ContainingType.IsReferenceType) && type.ContainingNamespace is
+            {
+                Name: "Tasks",
+                ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+            };
     }
 
     // Whether a source callee runs as an unknown call. Resolved targets
@@ -266,7 +288,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
-        if (!TotalLoweringContext.IsAdmittedAsync(method) || method.Parameters.Length != 0 ||
+        if (!IsAdmittedLocalAsync(method) || method.Parameters.Length != 0 ||
             Root is not { } owner || !SymbolEqualityComparer.Default.Equals(owner.ReturnType, method.ReturnType) ||
             owner.Parameters.Any(static p => p.RefKind != RefKind.None) ||
             operation.Syntax is not InvocationExpressionSyntax
@@ -636,7 +658,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         var opaqueAsync = contractOnly && unexpanded && detached && !awaited && method.IsAsync &&
-            (CanBindOpaqueAsync(method) || method.MethodKind == MethodKind.LocalFunction && TotalLoweringContext.IsAdmittedAsync(method));
+            (CanBindOpaqueAsync(method) || method.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(method));
         // An async callee runs as its body only when its call is awaited
         // (RoslynTotalProgramLowerer.Async.cs); a contract alone describes no task.
         var asynchronous = (awaited || detached) && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);
