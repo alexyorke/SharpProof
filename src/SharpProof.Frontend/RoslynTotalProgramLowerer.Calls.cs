@@ -807,7 +807,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             if (parameter.RefKind is RefKind.Ref or RefKind.Out && references != null ||
                 parameter.RefKind == RefKind.In && readOnly?.Any(item => item.Ordinal == parameter.Ordinal && item.Local != null) == true)
             { continue; }
-            if (callee.UsesCallSiteArguments && parameter.Type.TypeKind == TypeKind.Dynamic)
+            if (callee.UsesCallSiteArguments && (parameter.Type.TypeKind == TypeKind.Dynamic || TotalSourceCallSession.IsOmittedNullArray(parameter, argument)))
             {
                 argumentBuffer[parameter.Ordinal] = _context.Factory.Null(_context.Factory.ObjectType);
                 continue;

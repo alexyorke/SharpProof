@@ -349,6 +349,18 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             !property.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute");
     }
 
+    // An optional array parameter that the value domain does not hold (an
+    // array of arrays, a multidimensional array), whose argument is the
+    // compiler's omitted `null` default. No value of that type exists in
+    // the caller, so the unknown call can be given a null reference.
+    internal static bool IsOmittedNullArray(IParameterSymbol parameter, IArgumentOperation? argument)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        return parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null } &&
+            !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
+            argument is { ArgumentKind: ArgumentKind.DefaultValue, IsImplicit: true, Value.ConstantValue: { HasValue: true, Value: null } };
+    }
+
     private bool HasCallerLifetime(IOperation value, RefKind kind)
     {
         if (kind == RefKind.None && value is IPropertyReferenceOperation { Property.GetMethod: { } getter } read &&
@@ -790,7 +802,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } &&
                     !(opaqueMethod && parameter.Type is INamedTypeSymbol { IsReferenceType: true }) ||
                 !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
-                    !(opaqueMethod && parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic })) ||
+                    !(opaqueMethod && (parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
+                        IsOmittedNullArray(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal))))) ||
             !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
             method.DeclaringSyntaxReferences.Length != 1 || argumentCount + (assigned ? 1 : 0) != method.Parameters.Length)
@@ -852,6 +865,14 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             {
                 if (argument.ArgumentKind != ArgumentKind.DefaultValue || !argument.IsImplicit || parameter.ExplicitDefaultValue != null ||
                     argument.Value.ConstantValue is not { HasValue: true, Value: null })
+                { return false; }
+                useCallSiteArguments = true;
+            }
+            // An omitted null array the value domain does not hold is handed
+            // to the unknown call as a null reference.
+            if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) && parameter.Type is IArrayTypeSymbol)
+            {
+                if (!opaqueMethod || !IsOmittedNullArray(parameter, argument))
                 { return false; }
                 useCallSiteArguments = true;
             }
