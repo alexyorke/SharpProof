@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-19",
-  "commit": "9e6d7a164",
+  "commit": "78ac9bbbb",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 577461,
+  "methodsExact": 577473,
   "entries": 1980813,
-  "entriesExact": 1409576,
+  "entriesExact": 1409588,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 577461
+      "exact": 577473
     },
     {
       "kind": "accessor",
@@ -477,10 +477,6 @@
       "methods": 234
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [same-type]",
-      "methods": 233
-    },
-    {
       "label": "UnsupportedType: downcast to type parameter",
       "methods": 232
     },
@@ -491,6 +487,10 @@
     {
       "label": "UnsupportedOperationKind: type pattern on type parameter",
       "methods": 228
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance [same-type]",
+      "methods": 221
     },
     {
       "label": "UnsupportedType: unboxing to struct",
@@ -1668,10 +1668,10 @@
   "soleBlockersOther": 8466,
   "previous": {
     "generated": "2026-12-19",
-    "commit": "18e3e5a91",
+    "commit": "9e6d7a164",
     "methods": 855133,
-    "methodsExact": 577424,
+    "methodsExact": 577461,
     "entries": 1980813,
-    "entriesExact": 1409539
+    "entriesExact": 1409576
   }
 }

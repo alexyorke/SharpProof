@@ -121,7 +121,7 @@
       "title": "Calls to source methods that did not expand",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: call source" ],
-      "note": "The verifier handles selected extension methods with by-value receivers, local functions with scalar captures, async local functions returned directly and generated native imports. Investigate ref-like arguments, dispatch and the local observers in Reactive. Preserve the initialization rule."
+      "note": "The verifier handles selected extension methods with by-value receivers, local functions with scalar captures, async local functions returned directly after plain statements and generated native imports. Investigate ref-like arguments, dispatch and the local observers in Reactive. Preserve the initialization rule."
     },
     {
       "id": "spans",
