@@ -364,7 +364,6 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { H(ref x, out s_field); return x; } static int s_field;")]
     [TestCase("int Target(int x) { var a = new int[1]; H(ref a[0], out x); return x; }")]
     [TestCase("int Target(int x) { ref int y = ref x; H(ref y, out _); return x; }")]
-    [TestCase("int Target(int x) { return System.Threading.Interlocked.Increment(ref x); }")]
     [TestCase("int Target(int x) { G(ref x, default); return x; } static void G(ref int n, System.Span<int> s) { n++; var v = new { N = n }; }")]
     [TestCase("int Target(int x) { G(ref x, out x); return x; } static void G<T>(ref T a, out T b) { b = a; }")]
     [TestCase("int Target(int x) { G(out f); return x; } static int f; static void G<T>(out T n) { n = default; }")]
@@ -380,6 +379,9 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int n) { H(ref n); return n; } static void H<T>(ref T x) { x = default; }")]
     [TestCase("int Target() { H<int>(out var n); return n; } static void H<T>(out T x) { x = default; }")]
     [TestCase("int Target(System.Guid g) { H(ref g); return 1; } static void H(ref System.Guid x) { x = default; }")]
+    [TestCase("int Target(int x) { return System.Threading.Interlocked.Increment(ref x); }")]
+    [TestCase("int Target(int x) { System.Threading.Volatile.Write(ref x, 1); return x; }")]
+    [TestCase("string Target(string s) { return System.Threading.Interlocked.Exchange(ref s, \"a\"); }")]
     public void OpaqueReferenceParametersAreAdmittedOnlyForAnUnknownCall(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1014,6 +1016,37 @@ public sealed class TypedSourceCallLoweringTests
             (kind == "class" ? "public virtual void ChangeVirtual(ref int x) { x++; } " : "") +
             "static void Fill(out int x) { x = 1; } " +
             "static void Change(ref int x) { x++; } static void Both(ref int x, ref int y) { x++; y++; } }");
+        var lowered = LowerMember(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
+    [TestCase("System.Threading.Interlocked.Increment(ref n);", true)]
+    [TestCase("var v = System.Threading.Interlocked.Increment(ref this.n); if (v < 0) return 2;", true)]
+    [TestCase("System.Threading.Interlocked.Exchange(ref o, null);", true)]
+    [TestCase("System.Threading.Interlocked.CompareExchange(ref n, 1, 0);", true)]
+    [TestCase("System.Threading.Interlocked.CompareExchange(ref o, other, null);", true)]
+    [TestCase("System.Threading.Interlocked.Add(ref n, other.n);", true)]
+    [TestCase("System.Threading.Volatile.Write(ref n, 1);", true)]
+    [TestCase("if (System.Threading.Volatile.Read(ref n) > 0) return 2;", true)]
+    [TestCase("int m = 0; System.Threading.Interlocked.Increment(ref m); if (m > 0) return 2;", true)]
+    [TestCase("try { System.Threading.Interlocked.Increment(ref n); } catch { }", true)]
+    [TestCase("System.Threading.Interlocked.Increment(ref other.n);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref shared);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref values[0]);", false)]
+    [TestCase("System.Threading.Interlocked.Exchange(ref n, n);", true)]
+    [TestCase("System.Threading.Volatile.Write(ref v, 1);", false)]
+    [TestCase("System.Threading.Interlocked.MemoryBarrier();", true)]
+    public void AtomicFrameworkCallsAcceptOnlyValidatedStorage(string statement, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(statement);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; " +
+            "public static int shared; public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } }");
         var lowered = LowerMember(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)

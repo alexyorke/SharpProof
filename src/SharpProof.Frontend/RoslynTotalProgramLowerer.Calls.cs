@@ -97,9 +97,40 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (invocation.TargetMethod.DeclaringSyntaxReferences.IsEmpty && _calls?.PrepareIl(invocation.TargetMethod) is { } body &&
             (!_expressions.AllowOpaqueCalls || TotalIlStack.TryValidate(body, _calls.Spend, out _)))
         { return InlineMetadataCall(invocation, body, block, depth); }
+        if (InlineAtomicFrameworkCall(invocation, block, depth) is { } atomic)
+        { return atomic; }
         if (ExactVirtualTarget(invocation.TargetMethod, invocation.Instance, baseCall: !invocation.IsVirtual) is { } exact)
         { return InlineSourceMember(invocation, exact, invocation.Instance, invocation.Arguments, block, depth, exactTarget: true); }
         return InlineSourceMember(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth);
+    }
+
+    // A static method of Interlocked or Volatile reads and writes the variables
+    // passed by `ref` and keeps none of their addresses. Without a model, it
+    // runs as an unknown call: it may throw and change memory and shared
+    // references, its result is unknown, and every variable it was given is
+    // forgotten before either exit. The argument rules are those of a source
+    // call that takes writable arguments. Preconditions are bound only to a
+    // metadata method without by-reference parameters, so these methods have
+    // none; should one ever be bound, the call stays refused rather than
+    // dropping it.
+    private TotalBodyValue? InlineAtomicFrameworkCall(IInvocationOperation invocation, IrBlockId block, int depth)
+    {
+        invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var method = invocation.TargetMethod;
+        if (!_expressions.AllowOpaqueCalls || _calls == null || invocation.Instance != null || invocation.IsVirtual ||
+            !method.DeclaringSyntaxReferences.IsEmpty || method is not
+            {
+                IsStatic: true, MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
+            } ||
+            method.ReturnType.IsRefLikeType || method.Parameters.Any(static parameter =>
+                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
+            !(CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation)) ||
+            _expressions.MetadataCallee?.Invoke(method) != null)
+        { return null; }
+        return ReferenceArguments(invocation.Arguments, null, allowOpaqueStorage: true, includeReadOnly: true) is { } references
+            ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
     }
 
     // A constructor body whose `this` is only an unobserved receiver: every
@@ -1217,14 +1248,17 @@ internal sealed partial class RoslynTotalProgramLowerer
     // the root's own body, on every path out of the call. It is not
     // written back.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
-        bool allowOpaqueStorage = false)
+        bool allowOpaqueStorage = false, bool includeReadOnly = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         var references = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>();
         var variables = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var argument in arguments)
         {
-            if (argument.Parameter is not { RefKind: RefKind.Ref or RefKind.Out } parameter)
+            // A read-only reference is taken as a writable one: the unknown
+            // call that receives it forgets the variable all the same.
+            if (argument.Parameter is not { } parameter ||
+                parameter.RefKind is not (RefKind.Ref or RefKind.Out) && !(includeReadOnly && parameter.RefKind is RefKind.In or RefKind.RefReadOnlyParameter))
             { continue; }
             if (!allowOpaqueStorage && !OutsideProtectedRegions())
             { return null; }
