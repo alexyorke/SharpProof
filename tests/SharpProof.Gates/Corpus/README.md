@@ -173,6 +173,10 @@ Once a delegate argument could be passed to a generic source callee whose parame
 
 All 24 were reviewed against the bodies and marked accordingly. The supported floors rose by 15, the total-Unknown ceiling fell by 15, the SP0047 ceiling fell by 22 and the SP0002 ceiling rose by 7.
 
+### Reviewed classification for framework struct construction
+
+Once a `new` of a framework struct ran as an unknown call that builds an unknown value (SEMANTICS.md, unknown calls), five selected methods that build a `DateTime`, a `DateOnly` or a `TimeSpan` began to lower: NodaTime `LocalDateTime.ToDateTimeUnspecified` (OSS0349) and Humanizer `DateTimeHumanizeAlgorithms.PrecisionHumanize` (OSS0411), `In.TheYear` (OSS0423), `InDate.TheYear` (OSS0424) and `PrepositionsExtensions.At` (OSS0425). Each was reviewed against its body: a `return new DateTime(...)` or `new DateOnly(...)` over its parameters, or in `PrecisionHumanize` a `new TimeSpan(...)` that feeds a call into another overload. Each is marked `[EnforcePure]` and now stops at SP0002, because the constructor is an unknown call that may throw and change memory, so the method's purity is not proven. None changed its verdict: all five stay Unknown. One bucket gains what the other loses, so the total-Unknown ceiling is unchanged, the SP0047 ceiling fell by 5 and the SP0002 ceiling rose by 5.
+
 ## Contracts on real code
 
 The corpus above checks one purity claim per method. [oss-contracts.json](oss-contracts.json) adds hand-written postconditions and preconditions for 15 of those methods, so contracts are also tested on real code. Each entry is a `[ContractFor]` companion class, compiled beside the unchanged pinned source with no effect attribute (`OpenSourceCorpusRunner.PrepareContracts`). A type has at most one companion, so a second method of the same type names the first entry in `sharedWith`. Each expected verdict was checked against the method's body, and its `review` says why it holds or why it is not decided. Two contracts are deliberately false.

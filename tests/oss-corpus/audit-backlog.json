@@ -232,7 +232,7 @@
       "title": "Creating framework types and types from other assemblies",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: new (?!source )" ],
-      "note": "ValueTask, DateTime, KeyValuePair and String constructors, and types of referenced projects."
+      "note": "A constructor of a struct from metadata (ValueTask, DateTime, KeyValuePair, DateTimeOffset, Guid, TimeSpan and structs of referenced projects) now runs as an unknown call that builds an unknown value. What is left is String constructors, ref structs (Span and ReadOnlySpan), and classes of the framework or of referenced projects whose constructor is refused for another reason."
     },
     {
       "id": "strings",

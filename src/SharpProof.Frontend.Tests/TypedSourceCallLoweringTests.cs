@@ -1086,6 +1086,32 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("System.DateTime Target(int y) => new System.DateTime(y, 1, 1);", true)]
+    [TestCase("System.TimeSpan Target(long t) => new(t);", true)]
+    [TestCase("System.Guid Target(string s) => new System.Guid(s);", true)]
+    [TestCase("System.Collections.Generic.KeyValuePair<string, int> Target(string k, int v) => new(k, v);", true)]
+    [TestCase("System.Threading.Tasks.ValueTask<int> Target(int x) { return new(x + 1); }", true)]
+    [TestCase("System.Threading.Tasks.ValueTask Target(System.Threading.Tasks.Task t) => new System.Threading.Tasks.ValueTask(t);", true)]
+    [TestCase("int Target(long t) { try { var span = new System.TimeSpan(t); return 1; } catch { return 2; } }", true)]
+    [TestCase("System.ReadOnlySpan<int> Target(int[] a) => new System.ReadOnlySpan<int>(a);", false)]
+    [TestCase("System.ReadOnlySpan<int> Target(int[] a) { return new(a); }", false)]
+    [TestCase("int? Target(int a) => new int?(a);", false)]
+    [TestCase("System.Collections.DictionaryEntry Target(string k) => new System.Collections.DictionaryEntry(k, k);", true)]
+    public void FrameworkStructCreationsRunAsUnknownCalls(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+            var call = instructions.OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+        }
+    }
+
     [TestCase("get { Change(ref n); return n; }", "get_Value", true)]
     [TestCase("set { Change(ref n); }", "set_Value", true)]
     [TestCase("init { Change(ref n); }", "set_Value", false)]

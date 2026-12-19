@@ -435,6 +435,19 @@ internal static partial class CSharpOperationSemantics
             creation.Constructor.DeclaringSyntaxReferences.Length == 0;
     }
 
+    // `new S(arguments)` of a struct that comes from metadata: the framework's
+    // `DateTime`, `KeyValuePair<,>` and `ValueTask<T>`, for example. Its
+    // contents are opaque, as for any other struct the IR does not model.
+    // A ref struct points at storage the caller can still write, and a
+    // nullable has its own model.
+    internal static bool IsOpaqueStructCreation(IObjectCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is { Type: { IsValueType: true, IsRefLikeType: false, TypeKind: TypeKind.Struct } type, Constructor: { } constructor } &&
+            constructor.DeclaringSyntaxReferences.IsEmpty && type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueDomain(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+    }
+
     internal static bool IsExplicitDelegateCreation(IDelegateCreationOperation creation)
     {
         // Explicit construction creates a fresh delegate. Method-group and

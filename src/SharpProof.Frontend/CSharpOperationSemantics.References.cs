@@ -302,8 +302,9 @@ internal static partial class CSharpOperationSemantics
 
     // A target-typed `new(arguments)` converts the object it creates to the
     // type it creates: the conversion keeps the reference.
-    private static bool IsTargetTypedCreation(IConversionOperation conversion)
+    internal static bool IsTargetTypedCreation(IConversionOperation conversion)
     {
+        conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
         return conversion.Operand is IObjectCreationOperation &&
             Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion).IsObjectCreation &&
             SymbolEqualityComparer.Default.Equals(conversion.Type, conversion.Operand.Type);
