@@ -771,7 +771,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             assigned != (method.MethodKind == MethodKind.PropertySet) ||
             (method.MethodKind == MethodKind.Constructor
                 ? instance != null || !CSharpOperationSemantics.IsDirectObjectConstructor(method, constructorInitializers, cancellationToken) &&
-                    !(contractOnly && method.ContainingType.TypeKind == TypeKind.Class)
+                    !(contractOnly && (method.ContainingType.TypeKind == TypeKind.Class ||
+                        CSharpOperationSemantics.IsUnmodeledSourceStruct(method.ContainingType)))
                 : method.MethodKind == MethodKind.LocalFunction ? instance != null : method.IsStatic != (instance == null)) ||
             instance != null && !extension && (instance.Type?.IsReferenceType != true || !method.ContainingType.IsReferenceType) &&
                 !(SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType) &&

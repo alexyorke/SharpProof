@@ -448,6 +448,27 @@ internal static partial class CSharpOperationSemantics
             type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
     }
 
+    // `new S(arguments)` of a source struct that the IR does not model: one
+    // of its fields has a type the IR has no value for, or it is generic. Its
+    // declared constructor cannot be inlined, because a store into such a
+    // struct is not modeled, so it is an unknown call that builds an unknown
+    // value, as for a struct from metadata.
+    internal static bool IsUnmodeledStructConstruction(IObjectCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is { Type: { } type, Constructor: { } constructor } &&
+            !constructor.DeclaringSyntaxReferences.IsEmpty && constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
+            IsUnmodeledSourceStruct(type);
+    }
+
+    internal static bool IsUnmodeledSourceStruct(ITypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return type is { IsValueType: true, IsRefLikeType: false, TypeKind: TypeKind.Struct } &&
+            !type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueDomain(type) && !IsModeledStruct(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+    }
+
     internal static bool IsExplicitDelegateCreation(IDelegateCreationOperation creation)
     {
         // Explicit construction creates a fresh delegate. Method-group and

@@ -239,16 +239,20 @@ internal sealed partial class RoslynTotalProgramLowerer
     // A body CFG does not contain the separate field/property initializers.
     // A class with source base classes runs its own initializers before the
     // base constructor, which the body graph calls first. Any other declared
-    // class constructor runs as an unknown call after its preconditions.
+    // class constructor runs as an unknown call after its preconditions. So
+    // does a declared constructor of a struct whose fields the IR does not
+    // model, and the struct it builds is an unknown value.
     private TotalBodyValue? InlineSourceConstruction(IObjectCreationOperation creation, IrBlockId block, int depth)
     {
         if (_preserveSourceCall != null || creation.Constructor is not { } constructor)
         { return null; }
         var directConstructor = CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken);
+        var opaqueStruct = _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
+            CSharpOperationSemantics.IsUnmodeledStructConstruction(creation);
         var canCallOpaque = _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
-            constructor.ContainingType.TypeKind == TypeKind.Class;
+            (constructor.ContainingType.TypeKind == TypeKind.Class || opaqueStruct);
         var opaqueConstructor = false;
-        if (!directConstructor && !canCallOpaque)
+        if (!directConstructor && !canCallOpaque || opaqueStruct && !(creation.Initializer?.Initializers ?? []).IsEmpty)
         { return null; }
         foreach (var initializer in creation.Initializer?.Initializers ?? [])
         {
@@ -260,7 +264,14 @@ internal sealed partial class RoslynTotalProgramLowerer
                 })
             { return null; }
         }
-        if (!TryConstructionInitializers(constructor, out var initializers))
+        // An unmodeled struct has no stored fields to initialize or to assign.
+        ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers = [];
+        if (opaqueStruct)
+        {
+            directConstructor = false;
+            opaqueConstructor = true;
+        }
+        else if (!TryConstructionInitializers(constructor, out initializers))
         {
             if (!canCallOpaque)
             { return null; }
@@ -377,7 +388,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 return StoreConstructionInitializers(baseInitializers, created!, current, depth, fresh: true);
             }
         }
-        if (InlineSourceMember(creation, constructor, null, creation.Arguments, block, depth, prelude: Allocate,
+        if (InlineSourceMember(creation, constructor, null, creation.Arguments, block, depth, prelude: opaqueStruct ? null : Allocate,
             constructedReceiver: () => created, opaqueConstructor: opaqueConstructor) is not { } body)
         { return null; }
         if (created == null)

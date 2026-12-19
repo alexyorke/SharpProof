@@ -304,7 +304,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return constructed; }
         // A target-typed `new(arguments)` converts the struct it creates to its own type.
         if (depth < 256 && operation is IConversionOperation { OperatorMethod: null, Operand: IObjectCreationOperation typedCreation } typedConversion &&
-            CSharpOperationSemantics.IsOpaqueStructCreation(typedCreation) && CSharpOperationSemantics.IsTargetTypedCreation(typedConversion))
+            (CSharpOperationSemantics.IsOpaqueStructCreation(typedCreation) || CSharpOperationSemantics.IsUnmodeledStructConstruction(typedCreation)) &&
+            CSharpOperationSemantics.IsTargetTypedCreation(typedConversion))
         { return LowerBodyValue(typedCreation, block, depth + 1); }
         if (depth < 256 && operation is IObjectCreationOperation opaqueCreation &&
             !CSharpOperationSemantics.IsCoreExceptionCreation(opaqueCreation) &&

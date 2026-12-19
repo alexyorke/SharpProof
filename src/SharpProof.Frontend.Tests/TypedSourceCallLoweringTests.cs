@@ -1112,6 +1112,48 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    // A source struct with a field the IR has no value for runs its declared
+    // constructor as an unknown call that builds an unknown value.
+    [TestCase("Dv Target(double p) { return new Dv(p); }", true)]
+    [TestCase("Dv Target(double p) => new(p);", true)]
+    [TestCase("Pt Target(double p) { return new Pt(p); }", true)]
+    [TestCase("Gen<string> Target(double p, string s) => new Gen<string>(p, s);", true)]
+    [TestCase("Chain Target() => new Chain();", true)]
+    [TestCase("Dv Target(double p) { var created = new Dv(p); return created; }", true)]
+    // A constructor with a by-reference parameter, a struct that runs a
+    // type initializer, an implicit constructor and an initializer stay refused.
+    [TestCase("Cfg Target(double p) => new Cfg(in p);", false)]
+    [TestCase("Cfg Target(double p) => new Cfg(p);", false)]
+    [TestCase("Late Target(double p) => new Late(p);", false)]
+    [TestCase("Dv Target() => new Dv();", false)]
+    [TestCase("Pt Target(double p) => new Pt(p) { X = 1 };", false)]
+    // A read of a field of the struct it builds is an unknown value, and a
+    // struct that stays refused leaves the read refused too.
+    [TestCase("double Target(double p) => new Dv(p).V;", true)]
+    [TestCase("double Target(double p) => new Pt(p).X;", true)]
+    [TestCase("double Target(double p) => new Pt(p) { X = 1 }.X;", false)]
+    [TestCase("double Target(double p) => new Cfg(in p).V;", false)]
+    public void SourceStructConstructionsRunAsUnknownCalls(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member,
+            "public struct Pt { public double X; public Pt(double x) { X = x; } } " +
+            "public readonly struct Dv { public double V { get; } public Dv(double v) { V = v; } } " +
+            "public readonly struct Gen<T> { public double V { get; } public T Item { get; } public Gen(double v, T item) { V = v; Item = item; } } " +
+            "public readonly struct Cfg { public double V { get; } public Cfg(in double v) { V = v; } } " +
+            "public readonly struct Late { public static readonly System.DateTime Now = System.DateTime.Now; public double V { get; } public Late(double v) { V = v; } } " +
+            "public readonly struct Chain { public double V { get; } public Chain(double v) { V = v; } public Chain() : this(1.0) { } }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+            var call = instructions.OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+        }
+    }
+
     [TestCase("get { Change(ref n); return n; }", "get_Value", true)]
     [TestCase("set { Change(ref n); }", "set_Value", true)]
     [TestCase("init { Change(ref n); }", "set_Value", false)]
