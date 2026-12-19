@@ -2,15 +2,15 @@
 
 **Keep this notes-only branch separate. Never merge `handoff` into `master`.** Its source tree is old. Read the [current agent instructions](https://github.com/alexyorke/SharpProof/blob/master/AGENTS.md) in the implementation checkout.
 
-The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof/pull/697). The direct return of an async local function landed in [#698](https://github.com/alexyorke/SharpProof/pull/698) as squash commit `86aeba2971c5346c940d557e8ef7ef00f39f5cec`. When asked to resume **source-calls**, continue through the remaining actionable cases and report policy blockers separately. No follow-up implementation is in progress.
+The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof/pull/697). The direct return of an async local function landed in [#698](https://github.com/alexyorke/SharpProof/pull/698) as squash commit `86aeba2971c5346c940d557e8ef7ef00f39f5cec`. Source-generated native imports (`LibraryImport`) landed in [#699](https://github.com/alexyorke/SharpProof/pull/699) as squash commit `2a908acbf`. When asked to resume **source-calls**, continue through the remaining actionable cases and report policy blockers separately. No follow-up implementation is in progress.
 
 ## Start here
 
 | Checkout or ref | State at the #698 merge |
 | --- | --- |
-| `C:/w/PurelySharp` | Clean `master` at `86aeba2971c5346c940d557e8ef7ef00f39f5cec` (#698), matching GitHub. |
+| `C:/w/PurelySharp` | Clean `master` at `2a908acbf` (#699), matching GitHub when last checked. |
 | `%USERPROFILE%/.codex/worktrees/struct-field-stores/PurelySharp` | Reuse this linked checkout for its local reports and probes. Its historical directory name is unrelated to the current work. It is on branch `codex/source-async-local-returns`, clean at `5c604486bcee3e7c3453ae1e0c2ebce193ad3d30`, whose tree matches the #698 squash merge. Do not submit it again. Start the next change with `git switch --no-track -c codex/<name> origin/master`. |
-| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is the verified #698 report, identical to `artifacts/oss-audit-report/`. The #697 report is archived in `artifacts/oss-audit-baseline-1f361d828/` and the #695 report in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the baseline before running any experiments. The #695 baseline is archived in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the new baseline before running any experiments. |
+| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is the verified #699 report. The #698 report is archived in `artifacts/oss-audit-baseline-86aeba297/`. The #697 report is archived in `artifacts/oss-audit-baseline-1f361d828/` and the #695 report in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the baseline before running any experiments. The #695 baseline is archived in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the new baseline before running any experiments. |
 | Other GitHub refs | Preserve `archive/codex/hm-inference-prototype` at the owner's request. Old local staging branches, remote-tracking names, stashes and ignored probes are not a merge queue. |
 
 Use `git worktree list` to locate the linked checkout. Run these there. Stop and inspect unexpected local edits or differences from the baseline before starting a new branch.
@@ -33,6 +33,33 @@ If master has moved, check whether the audited inputs or implementation changed 
 - Before pushing a lowering change, compare the full 100-repository audit with a verified master baseline. Require zero previously exact methods **and** non-methods lost. Investigate any added or removed keys, timeouts, analyzer exceptions, missing inputs or build failures. Compare individual records. A net increase can hide losses. Keep the timeout, work limits, canonical expectations and 100% merged line-coverage floor intact.
 - Use the canonical Linux amd64 tooling container for repository .NET, PowerShell, tests, formatting, packaging and acceptance. Keep the pinned SDK and `eng/common` intact. Use one isolated task at a time per checkout. Leave resource limits to Docker.
 - Use a `codex/` implementation branch, one finished change at a time. The owner authorized commit, push, ready PRs and squash auto-merge. Fix failures through merge, verify the merged tree and fast-forward clean local master. Keep notes on `handoff` only.
+
+## Generated native imports completed in #699
+
+Branch `codex/source-generated-native-imports`, code `9e6d7a164` and docs `f9a0aa609`, on top of #698 (`86aeba297`), merged as `2a908acbf` with an identical tree. CI passed 26 checks and GitHub auto-merge fired. Local validation passed 3,893 frontend tests, 931 focused worker tests and 145 census, snapshot and replay tests, plus `layout`, `format-check`, the audit status check, cspell and the lint image.
+
+**What changed.** A `[LibraryImport]` method has a declaring part and a generated extern part with `[DllImport]` data. Roslyn reports the declaring part as extern too. `TotalSourceCallSession.TryPrepare` now treats the declaring part as a native import when its `PartialImplementationPart` is extern and has import data, and pairs it with that implementation. The earlier static `[DllImport]` retry then applies: unknown call, all effects, writable arguments forgotten on both exits, storage and initializer checks unchanged. A part with a body, an extern part without import data and a struct stay refused. Attributes on either part still bind call preconditions.
+
+**Audit.** Full 100-repository run against the verified #698 baseline: methods 855,133 to 855,133 with 37 newly exact, 0 lost, 0 added, 0 removed. Other entries unchanged. An independent ordered key-by-key read agreed. Gains: Garnet 32 (28 in `NativeMethods.cs`, four in `DiskANNService.cs`), DSharpPlus 3 and SnapX 2. Two Garnet methods now report a `UIntPtr` conversion instead. No compile errors, missing references, failed builds, timeouts or analyzer exceptions.
+
+| Measure | #698 | #699 |
+| --- | ---: | ---: |
+| Exact methods / 855,133 | 577,424 | 577,461 |
+| Exact total / 1,980,813 | 1,409,539 | 1,409,576 |
+| Ranked source-call methods | 1,606 | 1,569 |
+| Sole source-call methods, all labels | 1,860 | 1,823 |
+| Sole source-call other entries | 626 | 626 |
+| Source calls plus other blockers, methods / other entries | 10,347 / 166 | 10,347 / 166 |
+
+**Policy.** The 757 / 549 / 29 type initialization matches were not re-derived. The policy is unchanged. Two of the 37 gains (SnapX `LinuxAPI.cs`) carried a `[type-initializer]` tag only because their callee type declares an initializer. They are same-type calls, which the existing rule already exempts.
+
+**Baseline.** The verified #699 report is `artifacts/oss-audit-baseline/` in the linked checkout.
+
+| File | SHA-256 |
+| --- | --- |
+| `methods.jsonl` | `6E1FB246FA7E5BD178301DA348D8C44960C4B1369EEF394752FF6FE74516A9F1` |
+| `non-methods.jsonl` | `69EB9CD045297E7D4908DADDAF2B8EADC06179F3EDDB977CE1C6737A27B6A33D` |
+| `summary.json` | `14049482EFA4E03F73FFFEE511418CCF997B02BED3C94705C865D021B9738446` |
 
 ## Async local direct return completed in #698
 
@@ -59,7 +86,7 @@ Branch `codex/source-async-local-returns` in the linked checkout, code `18e3e5a9
 
 **Not re-derived.** The 757 / 549 / 29 type initialization matches were not matched again against the #698 report. The policy is unchanged.
 
-**Baseline.** The verified #698 report is in `artifacts/oss-audit-baseline/` in the linked checkout. Compare the next candidate against it.
+**Baseline.** The verified #698 report is archived in `artifacts/oss-audit-baseline-86aeba297/` in the linked checkout. The current baseline is the #699 report above.
 
 | File | SHA-256 |
 | --- | --- |
