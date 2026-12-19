@@ -302,6 +302,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IObjectCreationOperation sourceCreation &&
             SourceConstruction?.Invoke(sourceCreation, block, depth) is { } constructed)
         { return constructed; }
+        // A target-typed `new(arguments)` converts the struct it creates to its own type.
+        if (depth < 256 && operation is IConversionOperation { OperatorMethod: null, Operand: IObjectCreationOperation typedCreation } typedConversion &&
+            CSharpOperationSemantics.IsOpaqueStructCreation(typedCreation) && CSharpOperationSemantics.IsTargetTypedCreation(typedConversion))
+        { return LowerBodyValue(typedCreation, block, depth + 1); }
         if (depth < 256 && operation is IObjectCreationOperation opaqueCreation &&
             !CSharpOperationSemantics.IsCoreExceptionCreation(opaqueCreation) &&
             OpaqueConstruction(opaqueCreation, block, depth) is { } opaquelyConstructed)
@@ -1489,13 +1493,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     // `new T(arguments)` with a metadata constructor evaluates its arguments,
     // allocates the object and runs the constructor as an opaque call, which
-    // may throw. Its value is the fresh object.
+    // may throw. Its value is the fresh object. A framework struct has no
+    // object to allocate: its value is a fresh unknown of its type, which
+    // the constructor may have built from, or kept, any argument.
     private TotalBodyValue? OpaqueConstruction(IObjectCreationOperation creation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var structValue = CSharpOperationSemantics.IsOpaqueStructCreation(creation);
         if (!AllowOpaqueCalls || creation.Constructor is not { } constructor || !constructor.DeclaringSyntaxReferences.IsEmpty ||
-            creation.Initializer != null || creation.Type is not { IsReferenceType: true } type ||
-            !CSharpOperationSemantics.IsValueDomain(type) || _factory.GetTypeInfo(_context.Type(type)).Kind != IrTypeKind.Reference ||
+            creation.Initializer != null || creation.Type is not { } type ||
+            !structValue && (!type.IsReferenceType || !CSharpOperationSemantics.IsValueDomain(type) ||
+                _factory.GetTypeInfo(_context.Type(type)).Kind != IrTypeKind.Reference) ||
             IsSharpProofApi(constructor.ContainingNamespace) ||
             constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None) ||
             creation.Arguments.Any(argument => argument.Parameter == null ||
@@ -1520,7 +1528,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // any instance exists. Its unknown completion precedes allocation.
         var valueSnapshot = values.ToImmutable();
         var deferAllocation = constructor.IsImplicitlyDeclared && !constructor.ContainingType.DeclaringSyntaxReferences.IsEmpty;
-        var created = deferAllocation
+        var created = deferAllocation || structValue
             ? new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact)
             : AllocateValue(creation, block);
         var member = OpaqueCallMember(constructor, valueSnapshot, _factory.BooleanType, out var display);
@@ -1533,7 +1541,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _builder.Havoc(created.Continuation, _context.Site(creation), IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
             faults = [new(IrExceptionKind.Unknown, _factory.Variable(throws))];
         }
-        var completion = ApplyRule(creation, new TotalScalarRule(created.Value, faults, FrontendSubsetClassification.Exact), created.Continuation);
+        var result = created.Value;
+        if (structValue)
+        {
+            var target = _context.Temporary(_context.Type(type));
+            _builder.Havoc(created.Continuation, _context.Site(creation), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
+            result = _factory.Variable(target);
+        }
+        var completion = ApplyRule(creation, new TotalScalarRule(result, faults, FrontendSubsetClassification.Exact), created.Continuation);
         if (!deferAllocation)
         { return completion; }
         var deferred = AllocateValue(creation, completion.Continuation);
