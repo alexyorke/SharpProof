@@ -26,7 +26,7 @@ public sealed class CompilerOwnedBodyAbstractionEffectAdmissionTests
         public static class Subject { public static void Target() {
             Contract.Ensures(true);
             Contract.Ensures(false);
-            var unsupported = 0; System.Threading.Interlocked.Increment(ref unsupported);
+            double scale = 1.5; var unsupported = scale * scale;
             throw null!;
         } }
         """;
