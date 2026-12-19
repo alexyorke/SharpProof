@@ -1,21 +1,21 @@
 {
   "generated": "2026-12-19",
-  "commit": "9497bca653552f452bc81277e53b3d4c6e629ec9",
+  "commit": "99b0fcbe89341684aca20ee4b064abb1ce5fa659",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 591482,
+  "methodsExact": 591544,
   "entries": 1980813,
-  "entriesExact": 1426479,
+  "entriesExact": 1426548,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 591482
+      "exact": 591544
     },
     {
       "kind": "accessor",
       "entries": 682677,
-      "exact": 648782
+      "exact": 648788
     },
     {
       "kind": "anonymous method",
@@ -55,7 +55,7 @@
     {
       "kind": "local function",
       "entries": 11316,
-      "exact": 2222
+      "exact": 2223
     },
     {
       "kind": "operator",
@@ -70,11 +70,11 @@
     },
     {
       "label": "UnsupportedOperationKind: AnonymousFunction",
-      "methods": 12965
+      "methods": 12963
     },
     {
       "label": "UnsupportedOperationKind: field source class static",
-      "methods": 9622
+      "methods": 9623
     },
     {
       "label": "UnsupportedOperationKind: MethodReference",
@@ -82,7 +82,7 @@
     },
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer]",
-      "methods": 5305
+      "methods": 5308
     },
     {
       "label": "UnsupportedOperationKind: call source class instance [type-initializer]",
@@ -138,7 +138,7 @@
     },
     {
       "label": "(lowering work budget exhausted)",
-      "methods": 1208
+      "methods": 1207
     },
     {
       "label": "UnsupportedOperationKind: downcast to System_String",
@@ -174,7 +174,7 @@
     },
     {
       "label": "UnsupportedOperationKind: CollectionExpression of class",
-      "methods": 995
+      "methods": 998
     },
     {
       "label": "UnsupportedOperationKind: property source struct",
@@ -197,11 +197,11 @@
       "methods": 819
     },
     {
-      "label": "UnsupportedOperationKind: binary Add on System_String",
-      "methods": 766
+      "label": "ContractBinding: UnsupportedTarget: async return of struct",
+      "methods": 765
     },
     {
-      "label": "ContractBinding: UnsupportedTarget: async return of struct",
+      "label": "UnsupportedOperationKind: binary Add on System_String",
       "methods": 765
     },
     {
@@ -226,7 +226,7 @@
     },
     {
       "label": "UnsupportedOperationKind: InterpolatedString of System_String",
-      "methods": 558
+      "methods": 559
     },
     {
       "label": "UnsupportedControlFlow: field initializer UnsupportedOperationKind",
@@ -321,12 +321,12 @@
       "methods": 315
     },
     {
-      "label": "UnsupportedOperationKind: field source struct",
-      "methods": 311
+      "label": "UnsupportedMutation: CompoundAssignment of System_String to local",
+      "methods": 314
     },
     {
-      "label": "UnsupportedMutation: CompoundAssignment of System_String to local",
-      "methods": 304
+      "label": "UnsupportedOperationKind: field source struct",
+      "methods": 311
     },
     {
       "label": "UnsupportedOperationKind: call System.Text.StringBuilder instance ref/out",
@@ -382,7 +382,7 @@
     },
     {
       "label": "UnsupportedOperationKind: call source class instance [same-type]",
-      "methods": 253
+      "methods": 258
     },
     {
       "label": "UnsupportedOperationKind: call source class static ref/out [type-initializer]",
@@ -405,12 +405,12 @@
       "methods": 244
     },
     {
-      "label": "UnsupportedType: ParameterReference of struct",
+      "label": "UnsupportedType: LocalReference of array",
       "methods": 243
     },
     {
-      "label": "UnsupportedType: LocalReference of array",
-      "methods": 242
+      "label": "UnsupportedType: ParameterReference of struct",
+      "methods": 243
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance [throws]",
@@ -418,7 +418,7 @@
     },
     {
       "label": "UnsupportedOperationKind: type pattern on type parameter",
-      "methods": 234
+      "methods": 235
     },
     {
       "label": "UnsupportedType: unboxing to struct",
@@ -481,16 +481,16 @@
       "methods": 165
     },
     {
+      "label": "UnsupportedType: property source class",
+      "methods": 165
+    },
+    {
       "label": "UnsupportedControlFlow: local of <no-assembly>::/ArrayType:",
       "methods": 164
     },
     {
-      "label": "UnsupportedType: property source class",
-      "methods": 164
-    },
-    {
       "label": "UnsupportedType: call System.MemoryExtensions static generic",
-      "methods": 159
+      "methods": 161
     },
     {
       "label": "UnsupportedOperationKind: binary Add on System_Object",
@@ -1245,10 +1245,6 @@
       "methods": 28
     },
     {
-      "label": "UnsupportedOperationKind: CompoundAssignment of System_Int32 to local",
-      "methods": 28
-    },
-    {
       "label": "UnsupportedOperationKind: SimpleAssignment of class to field of a struct value",
       "methods": 28
     },
@@ -1295,6 +1291,10 @@
     {
       "label": "UnsupportedType: property Microsoft.CodeAnalysis.ISymbol",
       "methods": 27
+    },
+    {
+      "label": "UnsupportedMutation: CompoundAssignment of struct to local",
+      "methods": 26
     },
     {
       "label": "UnsupportedOperationKind: ArrayElementReference of System_Int64",
@@ -1366,10 +1366,6 @@
     },
     {
       "label": "UnsupportedInvocationShape: call source class instance generic",
-      "methods": 24
-    },
-    {
-      "label": "UnsupportedMutation: CompoundAssignment of struct to local",
       "methods": 24
     },
     {
@@ -1663,15 +1659,19 @@
     {
       "label": "UnsupportedOperationKind: CompoundAssignment of struct to InstanceReference",
       "methods": 18
+    },
+    {
+      "label": "UnsupportedOperationKind: CompoundAssignment of System_Double to property source struct explicit",
+      "methods": 18
     }
   ],
-  "soleBlockersOther": 7353,
+  "soleBlockersOther": 7298,
   "previous": {
     "generated": "2026-12-19",
-    "commit": "514b93a45cac7a011115826157278b4c985cb607",
+    "commit": "9497bca653552f452bc81277e53b3d4c6e629ec9",
     "methods": 855133,
-    "methodsExact": 590964,
+    "methodsExact": 591482,
     "entries": 1980813,
-    "entriesExact": 1425827
+    "entriesExact": 1426479
   }
 }
