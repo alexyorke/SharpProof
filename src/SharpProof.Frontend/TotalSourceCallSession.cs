@@ -76,6 +76,13 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         get { return BoundExtensions != CalleeExtension.None; }
     }
 
+    // Whether `method` is the body being verified, not a callee expanded in it.
+    internal bool IsRoot(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return SymbolEqualityComparer.Default.Equals(method, Root);
+    }
+
     internal bool AdmitExtension(IMethodSymbol method, CalleeExtension extension)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));

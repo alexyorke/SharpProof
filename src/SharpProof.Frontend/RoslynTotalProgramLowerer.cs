@@ -41,6 +41,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return _calls?.AdmitExtension(_context.Target, extension) != false;
     }
 
+    private bool IsRootBody()
+    {
+        return _calls?.IsRoot(_context.Target) != false;
+    }
+
     // What the lowering had used when it first abstained. A retry that does
     // nothing differently up to there abstains there too.
     internal (CalleeExtension Bound, bool RanOut)? FirstAbstention { get; private set; }
@@ -198,6 +203,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             ExtensionAdmitted = AdmitExtension,
+            RootBody = IsRootBody,
             SourceGetter = InlineSourceGetter,
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,

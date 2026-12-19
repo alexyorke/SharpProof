@@ -130,6 +130,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             ExtensionAdmitted = AdmitExtension,
+            RootBody = IsRootBody,
             SourceGetter = InlineSourceGetter,
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,

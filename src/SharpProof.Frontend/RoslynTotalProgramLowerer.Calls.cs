@@ -668,11 +668,12 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     // `target[arguments] = value` evaluates the receiver, the arguments and the
     // value, then runs the setter; the expression's value is the assigned one.
-    private TotalBodyValue? InlineSourceSetter(ISimpleAssignmentOperation assignment, IPropertyReferenceOperation property, IrBlockId block, int depth)
+    // A compound assignment or an increment runs it with the value it computed.
+    private TotalBodyValue? InlineSourceSetter(IOperation store, IPropertyReferenceOperation property, IOperation assigned, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         return _preserveSourceCall != null || property.Property.SetMethod is not { } setter
-            ? null : InlineSourceMember(assignment, setter, property.Instance, property.Arguments, block, depth, assignment.Value);
+            ? null : InlineSourceMember(store, setter, property.Instance, property.Arguments, block, depth, assigned);
     }
 
     private TotalBodyValue? InlineSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
