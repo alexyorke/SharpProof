@@ -1,16 +1,16 @@
-# SharpProof audit handoff · 2026-12-18
+# SharpProof audit handoff · 2026-12-19
 
 **Keep this notes-only branch separate. Never merge `handoff` into `master`.** Its source tree is old. Read the [current agent instructions](https://github.com/alexyorke/SharpProof/blob/master/AGENTS.md) in the implementation checkout.
 
-The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof/pull/697). When asked to resume **source-calls**, start with direct returns of async local functions with reference captures. Continue through the remaining actionable cases and report policy blockers separately. No follow-up implementation is in progress.
+The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof/pull/697). The direct return of an async local function is implemented and open as [#698](https://github.com/alexyorke/SharpProof/pull/698) with squash auto-merge enabled. **First check whether #698 merged** (`gh pr view 698 --repo alexyorke/SharpProof`). If it did, finish the post-merge steps below before anything else. If CI failed, fix it on its branch. When asked to resume **source-calls**, continue through the remaining actionable cases after that and report policy blockers separately.
 
 ## Start here
 
 | Checkout or ref | State at the extension merge |
 | --- | --- |
 | `C:/w/PurelySharp` | Clean `master` at `1f361d8282e6bb473d3c4117d98b7ffda9eaabe6`, matching GitHub. |
-| `%USERPROFILE%/.codex/worktrees/struct-field-stores/PurelySharp` | Reuse this linked checkout for its local reports and probes. Its historical directory name is unrelated to the current work. Branch `codex/source-extension-receivers` is clean at `8c7901c0486cf739cc1b28c870e1ec3ce5f30033`. Its tree matches the squash merge. Do not submit it again. |
-| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is the verified #697 report. The original is still in `artifacts/oss-audit-report/`. Their files match by SHA-256. The #695 baseline is archived in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the new baseline before running any experiments. |
+| `%USERPROFILE%/.codex/worktrees/struct-field-stores/PurelySharp` | Reuse this linked checkout for its local reports and probes. Its historical directory name is unrelated to the current work. At the #697 merge, branch `codex/source-extension-receivers` was clean at `8c7901c0486cf739cc1b28c870e1ec3ce5f30033` and its tree matched the squash merge. Do not submit it again. It is now on `codex/source-async-local-returns` (see the #698 section), which must stay until #698 merges. |
+| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is the verified #697 report. `artifacts/oss-audit-report/` was overwritten by the #698 candidate audit, so the baseline folder holds the only copy of the #697 report. The #695 baseline is archived in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the new baseline before running any experiments. |
 | Other GitHub refs | Preserve `archive/codex/hm-inference-prototype` at the owner's request. Old local staging branches, remote-tracking names, stashes and ignored probes are not a merge queue. |
 
 Use `git worktree list` to locate the linked checkout. Run these there. Stop and inspect unexpected local edits or differences from the baseline before starting a new branch.
@@ -33,6 +33,37 @@ If master has moved, check whether the audited inputs or implementation changed 
 - Before pushing a lowering change, compare the full 100-repository audit with a verified master baseline. Require zero previously exact methods **and** non-methods lost. Investigate any added or removed keys, timeouts, analyzer exceptions, missing inputs or build failures. Compare individual records. A net increase can hide losses. Keep the timeout, work limits, canonical expectations and 100% merged line-coverage floor intact.
 - Use the canonical Linux amd64 tooling container for repository .NET, PowerShell, tests, formatting, packaging and acceptance. Keep the pinned SDK and `eng/common` intact. Use one isolated task at a time per checkout. Leave resource limits to Docker.
 - Use a `codex/` implementation branch, one finished change at a time. The owner authorized commit, push, ready PRs and squash auto-merge. Fix failures through merge, verify the merged tree and fast-forward clean local master. Keep notes on `handoff` only.
+
+## Async local direct return in #698 (open when this was written)
+
+Branch `codex/source-async-local-returns` in the linked checkout, code `18e3e5a91` and docs `5c604486b`, on top of master `1f361d828`. Local validation passed: 3,884 frontend tests, 920 focused worker tests, 144 census, canonical snapshot and replay tests, `layout`, `format-check`, the audit status check, cspell and the full lint (APICompat included). Merged line coverage was **not** measured locally, so CI is the first measurement against the 100% floor.
+
+**What changed.** After the earlier expansions fail, `TotalSourceCallSession.RunsUnexpanded` accepts a parameterless `async` local function when `ImmediatelyReturnsTask` holds. The owner returns the call directly in its own method block, with the same `Task`, `Task<T>`, `ValueTask` or `ValueTask<T>` and no builder attribute. It has no `ref`, `in` or `out` parameters. Before the return it contains only local function declarations, bound spec clauses (`TotalLoweringContext.IsExcludedSpecificationSyntax`) and `if (cond) throw` guards whose condition has no invocation, closure, query or assignment. `TryPrepare` then allows reference captures for this shape only (`opaqueAsync`). `Opaque()` in `RoslynTotalProgramLowerer.Calls.cs` passes `CapturedCells()` as `exposedOutputs`, which forgets every captured owner variable on both exits. SEMANTICS.md (Calls and loops, and the async list) states the contract.
+
+**False proof found while porting.** The untested draft in `artifacts/source-terminal-local/` allowed reference captures but forgot only scalar cells. Worker tests proved `Ensures(a != null)` after the local did `a = null`, `a.Length == 3` after it replaced the array, and `b != c` after `b = c`. The `CapturedCells()` change closes this. `AsyncLocalFunctionReturnTests` pins 15 hazard cases as not proven and four stable facts as proven. Never relax the forgetting without those tests.
+
+**Audit.** Full 100-repository run against the verified #697 baseline: methods 855,133 to 855,133 with 20 newly exact, 0 lost, 0 added, 0 removed. Other entries 1,125,680 with no change. An independent ordered key-by-key read agreed. All 20 are Reactive `System.Reactive.Async` methods: Buffer, Skip, SkipUntil, Take, TakeUntil and three Timeout overloads on both targets, plus GroupByUntil and three Prepend overloads on `netstandard2.1`. No record has a `Detail`.
+
+| Measure | #697 | #698 |
+| --- | ---: | ---: |
+| Exact methods / 855,133 | 577,404 | 577,424 |
+| Exact total / 1,980,813 | 1,409,519 | 1,409,539 |
+| Ranked source-call methods | 1,626 | 1,606 |
+| Sole source-call methods, all labels | 1,880 | 1,860 |
+| Sole source-call other entries | 626 | 626 |
+| Source calls plus other blockers, methods / other entries | 10,347 / 166 | 10,347 / 166 |
+
+**Counting definition that reproduces the handoff figures.** Map each label to the first backlog item whose pattern matches. A "sole source-call" entry is an inexact entry with **exactly one label** that maps to `source-calls`. A "source calls plus other blockers" entry has more than one label and at least one maps to `source-calls`. This gives 1,880 / 10,347 / 626 / 166 on the #697 baseline. Requiring every label to map to `source-calls` instead gives 2,015 methods, because 135 methods carry several source-call labels.
+
+**Why 20, not 59.** The 59 candidates were direct returns by syntax. The others still report different reasons in the same files: `AnonymousFunction`, `property source class static` (the type initialization policy), `async return of struct`, `Tuple of struct`, `new System.Threading.Tasks.ValueTask`, `MethodReference`, `DelegateCreation` and work budget exhaustion. Do not treat them as a gap in this rule. The remaining ones that report `call source class instance [same-type]` in Buffer, Window, Timeout and Prepend deserve a trace of the deepest refusal.
+
+**Not re-derived.** The 757 / 549 / 29 type initialization matches were not matched again against the #698 report. The policy is unchanged.
+
+**Local report state.** `artifacts/oss-audit-report/` holds the #698 candidate report. `artifacts/oss-audit-baseline/` is still the verified #697 baseline. Do not promote the candidate until #698 is merged and its tree matches the PR head. Then archive the baseline as `artifacts/oss-audit-baseline-1f361d828/`, copy the full report over it and record the new SHA-256 values here.
+
+**Post-merge steps still to run.** Fetch master and run `git diff --exit-code <PR head> origin/master --stat`. Fast-forward the clean main checkout `C:/w/PurelySharp` with `git merge --ff-only origin/master`. Promote the baseline as above. Update the measurements table below. Delete nothing under `artifacts/source-terminal-local/` or `artifacts/terminal-stage/`, and never commit them.
+
+**Lint note.** On the original machine the plain `tooling lint` task fails because the tooling image lacks `actionlint`, `zizmor`, `node`, `cspell`, `lychee` and `apicompat`. Use the lint image: `docker compose -f compose.yaml -f eng/ci/compose.prebuilt-lint.yaml run --rm @mounts lint` (exit 0 for #698) and the cspell command in the runbook.
 
 ## Extension-block fix completed in #697
 
@@ -70,7 +101,7 @@ The merged Git tree is `91177d37976c74f4fb7241cef01736e8afa7f9f1`. To verify the
 
 **Policy accounting.** Matching the remaining sole-blocker keys against earlier local traces found failed type-initialization checks on 757 methods and 549 other entries. Examples include 304 Spectre.Console methods, 91 OoplesFinance methods, 66 MessagePack methods and 441 LiteDB lambdas. A further 29 methods hit initialization on a conversion operator, 28 in MassTransit and one in language-ext. A failed check can coexist with other refusal reasons. These counts are diagnostic matches, not a prediction of recoverable entries. Keep these separate from the ranked `static-state` row.
 
-**Next experiment.** In the active checkout, `artifacts/source-terminal-local/` has three untracked draft files based on the corrected extension code. They have **not been built, tested or audited**. Compare each with its counterpart in `src/SharpProof.Frontend/` or `src/SharpProof.Frontend.Tests/`. Review and port only the relevant differences onto the new branch. Avoid overwriting newer source. The draft changes `RunsUnexpanded`, adds `ImmediatelyReturnsTask`, and proposes `AnAsyncLocalWithCapturedReferencesRequiresADirectReturn`. The separate instrumented `artifacts/terminal-stage/` is diagnostic only. Its `input.txt` lists 314 probes. Do not use the sample output in `artifacts/oss-audit-local-stage/` for comparison with the full corpus. Never commit files from either directory directly.
+**Superseded by #698.** The notes below on `artifacts/source-terminal-local/` describe the draft that #698 ported and strengthened. Skip the async-local experiment and the first bullet below unless #698 was closed. **Original description.** In the active checkout, `artifacts/source-terminal-local/` has three untracked draft files based on the corrected extension code. They have **not been built, tested or audited**. Compare each with its counterpart in `src/SharpProof.Frontend/` or `src/SharpProof.Frontend.Tests/`. Review and port only the relevant differences onto the new branch. Avoid overwriting newer source. The draft changes `RunsUnexpanded`, adds `ImmediatelyReturnsTask`, and proposes `AnAsyncLocalWithCapturedReferencesRequiresADirectReturn`. The separate instrumented `artifacts/terminal-stage/` is diagnostic only. Its `input.txt` lists 314 probes. Do not use the sample output in `artifacts/oss-audit-local-stage/` for comparison with the full corpus. Never commit files from either directory directly.
 
 - Investigate 59 direct returns of parameterless async local calls, including Reactive `AsyncObserver.CoreAsync()`. Start with `Buffer.cs` and `Window.cs`. The caller should be a synchronous ordinary class method returning the exact same framework task type. Check the direct return, complete capture inventory, absence of earlier closure exposure, by-ref owner inputs, custom builders, implicit cleanup, conversions, handlers and any postcondition that reads captured cells. Preserve all possible effects, including a throw. Assume neither completion nor any particular result.
 - Try positive and negative frontend, worker and census tests. Cover guard throws, nested captures, unknown tasks, callee preconditions, `using`, `finally`, storing the task and reading captured storage afterward. Respect the existing precise expansion path. Decline cases where safety is unclear. Read [captured storage](https://github.com/alexyorke/SharpProof/blob/master/docs/design/captured-storage.md) before broadening the rule. A captured reference can leave stale collection, identity and alias facts. Review `AnonymousFunctionCreation.cs`, `TotalLoweringContext.cs` and `RoslynTotalProgramLowerer.ReferenceInputs.cs`.
