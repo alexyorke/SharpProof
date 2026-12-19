@@ -37,6 +37,28 @@ internal sealed partial class TotalLoweringContext
     internal void RecordPropertyCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, IPropertyReferenceOperation property)
     { property = RepositoryParameterGuard.NotNull(property, nameof(property)); _propertyCaptures[capture] = property; }
 
+    // The value a store receiver held where its statement evaluated it, by
+    // the operation that names the receiver.
+    private readonly Dictionary<IOperation, IrTerm> _pinnedOperands = new();
+
+    internal void PinOperand(IOperation operand, IrTerm value)
+    {
+        operand = RepositoryParameterGuard.NotNull(operand, nameof(operand));
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
+        _pinnedOperands[operand] = value;
+    }
+
+    // A body lowers more than once over the same operations, and a value
+    // pinned in an earlier lowering names a temporary the later one never set.
+    internal void ReleaseOperand(IOperation operand)
+    {
+        operand = RepositoryParameterGuard.NotNull(operand, nameof(operand));
+        _pinnedOperands.Remove(operand);
+    }
+
+    internal IrTerm? PinnedOperand(IOperation operand)
+    { return _pinnedOperands.Count != 0 && _pinnedOperands.TryGetValue(operand, out var value) ? value : null; }
+
     internal IPropertyReferenceOperation? CapturedProperty(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));

@@ -37,6 +37,7 @@ public sealed class UnmodeledFieldStoreTests
     [TestCase("Holder h", "var had = h.P.HasValue; h.P = 1; return h.P.HasValue == had;")]
     [TestCase("int x", "Holder.Shared = x; return Holder.Shared.HasValue;")]
     [TestCase("Holder h", "h.G = default(System.Guid); return h.G == default(System.Guid);")]
+    [TestCase("Holder h, bool b", "h.N = b ? 1 : 2; return h.N.HasValue;")]
     public async Task ALaterReadIsUnknown(string parameters, string body)
     {
         System.ArgumentNullException.ThrowIfNull(parameters);
@@ -46,8 +47,8 @@ public sealed class UnmodeledFieldStoreTests
         Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
-    // A branching RHS captures its target before the branch. Only a field
-    // of this has a stable receiver that the lowerer can recover here.
+    // A branching RHS captures its target before the branch. The receiver is
+    // evaluated first, and the store goes to that object.
     [Test]
     public async Task AConditionalCanAssignAFieldOfThis()
     {
@@ -57,11 +58,10 @@ public sealed class UnmodeledFieldStoreTests
     }
 
     [Test]
-    public async Task ACapturedParameterFieldStillAbstains()
+    public async Task AConditionalCanAssignAFieldOfAParameter()
     {
         var claim = await VerifyAsync("Holder h, bool b", "h.N = b ? 1 : 2; return true;");
-        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-        Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
     // When T is int, the two fields can be one storage, so a store into a field

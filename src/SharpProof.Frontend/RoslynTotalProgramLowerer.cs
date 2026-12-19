@@ -544,6 +544,35 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when _context.IsStoreTargetCapture(propertyCapture.Id) && _expressions.IsImplicitThis(property.Instance):
                 _context.RecordPropertyCapture(propertyCapture.Id, property);
                 return block;
+            // The same for a property or field of another object: its receiver
+            // is evaluated here, before the right-hand side runs, and the
+            // store reads that value.
+            case IFlowCaptureOperation
+            {
+                Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: false, Instance: { } propertyReceiver } otherProperty
+            } otherPropertyCapture
+                when _context.IsStoreTargetCapture(otherPropertyCapture.Id) && IsPinnableStoreReceiver(propertyReceiver) &&
+                    AdmitExtension(CalleeExtension.StoreReceiver):
+                {
+                    var pinned = _expressions.PinStoreReceiver(propertyReceiver, block);
+                    if (!pinned.Classification.IsExact)
+                    { Abstain(new(_context.Site(propertyReceiver), pinned.Classification.Abstention)); }
+                    _context.RecordPropertyCapture(otherPropertyCapture.Id, otherProperty);
+                    return pinned.Continuation;
+                }
+            case IFlowCaptureOperation
+            {
+                Value: IFieldReferenceOperation { Field.IsStatic: false, Instance: { } fieldReceiver } otherField
+            } otherFieldCapture
+                when _context.IsStoreTargetCapture(otherFieldCapture.Id) && IsPinnableStoreReceiver(fieldReceiver) &&
+                    AdmitExtension(CalleeExtension.StoreReceiver):
+                {
+                    var pinned = _expressions.PinStoreReceiver(fieldReceiver, block);
+                    if (!pinned.Classification.IsExact)
+                    { Abstain(new(_context.Site(fieldReceiver), pinned.Classification.Abstention)); }
+                    _context.RecordFieldCapture(otherFieldCapture.Id, otherField);
+                    return pinned.Continuation;
+                }
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
                 when CSharpOperationSemantics.IsSupportedFieldRead(field.Field) && _expressions.IsImplicitThis(field.Instance) &&
                     !_context.IsManagedValueReceiverCapture(fieldCapture.Id):
@@ -562,6 +591,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 Abstain(new(_context.Site(operation), FrontendAbstention.UnsupportedStatement));
                 return block;
         }
+    }
+
+    // A value of a reference type, other than `this` or `base`, that the store
+    // can hold. A struct receiver is a place, and holding its value would
+    // store into a copy.
+    private bool IsPinnableStoreReceiver(IOperation receiver)
+    {
+        return receiver is not IInstanceReferenceOperation && !_expressions.IsImplicitThis(receiver) &&
+            receiver.Type is { IsReferenceType: true };
     }
 
     private TotalBodyValue Condition(IOperation operation, IrBlockId block)
