@@ -121,11 +121,24 @@ internal static class RoslynProgramLowering
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
         var bound = CalleeExtension.None;
         CalleeExtension? recover = null;
+        var storesRefused = false;
         // Every lowering tried for this body: what it refused, its budget and
         // what it bound.
         var tried = new List<(CalleeExtension Refused, int Budget, CalleeExtension Bound,
             (CalleeExtension Bound, bool RanOut)? Abstention)>();
-        var expanded = LowerAsBefore(CalleeExtension.None, 0);
+        // A callee's store through the receiver of an object is admitted only in
+        // the first lowering, which admits everything. A body that is not exact
+        // then goes down the ladder as it did before that admission, so it cannot
+        // lose what the ladder gave it, and the admission adds one lowering to
+        // its cost, not a second copy of the ladder.
+        var stores = LowerStaged(CalleeExtension.None);
+        var expanded = stores;
+        if (!stores.IsExact)
+        {
+            storesRefused = true;
+            var before = LowerAsBefore(CalleeExtension.None, 0);
+            expanded = before.IsExact ? before : stores;
+        }
         if (expanded.IsExact)
         { return expanded; }
         if ((bound & CalleeExtension.ExpandedCallee) != CalleeExtension.None)
@@ -255,6 +268,7 @@ internal static class RoslynProgramLowering
         // the attempt runs out of work.
         FrontendProgramLoweringResult? Retry(CalleeExtension refused, int budgetScale)
         {
+            refused = Refusing(refused);
             if (tried.Exists(attempt => attempt.Budget == budgetScale && (attempt.Refused & ~refused) == CalleeExtension.None &&
                     (refused & ~attempt.Refused & attempt.Bound) == CalleeExtension.None) ||
                 tried.Exists(attempt => attempt.Abstention is { RanOut: false } first && attempt.Budget <= budgetScale &&
@@ -265,6 +279,11 @@ internal static class RoslynProgramLowering
             return retried.IsExact ? retried : null;
         }
 
+        CalleeExtension Refusing(CalleeExtension refused)
+        {
+            return storesRefused ? refused | CalleeExtension.StoreReceiver : refused;
+        }
+
         (FrontendProgramLoweringResult Result, TotalSourceCallSession Calls) Attempt(CalleeExtension refused, int budgetScale,
             bool stop, bool recoverFallbacks = false)
         {
@@ -272,7 +291,7 @@ internal static class RoslynProgramLowering
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
                 captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
-                refuseCalleeExtensions: refused, budgetScale: budgetScale,
+                refuseCalleeExtensions: Refusing(refused), budgetScale: budgetScale,
                 unknownInitializerCalls: context.AdmitsUnknownInitializerCalls, recoverFallbacks: recoverFallbacks);
             var lowerer = new RoslynTotalProgramLowerer(context, cancellationToken, calls) { StopAtFirstAbstention = stop };
             var result = lowerer.Lower(graph);
@@ -282,7 +301,7 @@ internal static class RoslynProgramLowering
                 result.ConstructionLimitExceeded && calls.ConstructionLimitExceeded && calls.KeptFallbackWork)
             { recover = refused; }
             bound |= calls.BoundExtensions;
-            tried.Add((refused, budgetScale, calls.BoundExtensions, lowerer.FirstAbstention));
+            tried.Add((Refusing(refused), budgetScale, calls.BoundExtensions, lowerer.FirstAbstention));
             return (result, calls);
         }
     }

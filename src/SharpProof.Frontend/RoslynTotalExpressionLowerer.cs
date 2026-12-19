@@ -238,9 +238,27 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
     }
 
+    // The receiver of a store whose target Roslyn captured before the
+    // right-hand side branches. C# evaluates it first and keeps its value, so
+    // it is lowered and pinned here, and the store reads the pinned value.
+    internal TotalBodyValue PinStoreReceiver(IOperation receiver, IrBlockId block)
+    {
+        receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        _context.ReleaseOperand(receiver);
+        var lowered = LowerReceiverValue(receiver, block, 0);
+        if (!lowered.Classification.IsExact)
+        { return lowered; }
+        var pinned = Pin(receiver, lowered.Value, lowered.Continuation);
+        _context.PinOperand(receiver, pinned);
+        return new(pinned, lowered.Continuation, FrontendSubsetClassification.Exact);
+    }
+
     internal TotalBodyValue LowerBodyValue(IOperation operation, IrBlockId block, int depth = 0)
     {
         Spend?.Invoke();
+        if (_context.PinnedOperand(operation) is { } pinnedOperand)
+        { return new(pinnedOperand, block, FrontendSubsetClassification.Exact); }
         if (CSharpOperationSemantics.IsIntercepted(operation, _context.Compilation))
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         if (depth < 256 && NullableBody(operation, block, depth) is { } nullableValue)

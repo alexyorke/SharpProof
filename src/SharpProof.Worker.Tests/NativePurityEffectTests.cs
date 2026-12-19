@@ -227,8 +227,10 @@ internal sealed class NativePurityEffectTests
             .OfType<IrWriteInstruction>().Single().Region, Is.EqualTo(IrWriteRegion.Static));
     }
 
+    // The store goes to the object `cell` named before the right-hand side
+    // reassigned it, a write the caller can see.
     [Test]
-    public async Task FieldLocationCapturedAcrossConditionalRemainsUnknown()
+    public async Task FieldLocationCapturedAcrossConditionalIsStillAWrite()
     {
         var preparation = Prepare(CompilerTotalCallableArtifactTests.CreateArtifact("""
             using SharpProof.Attributes;
@@ -241,8 +243,8 @@ internal sealed class NativePurityEffectTests
             }
             """));
         var result = await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(result.Outcome, Is.Null);
-        Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+        Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>(), result.Reason.ToString());
+        Assert.That(result.WriteWitness, Is.Not.Null);
     }
 
     [TestCase("cell != null", false)]

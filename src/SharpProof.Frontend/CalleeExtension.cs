@@ -88,6 +88,13 @@ internal enum CalleeExtension
     // Try an unknown local call only after all expansions have failed.
     ExpandedLocalFunction = 2097152,
 
+    // A branching value stored through an object other than `this`, whose
+    // receiver is evaluated before the branches run. A callee holding one was
+    // an unknown call. Only the first lowering of a body admits it, so it is
+    // not part of the ladder in RoslynProgramLowering.s_newest.
+    StoreReceiver = 4194304,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
-        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | ArrayWidening
+        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | ArrayWidening |
+        StoreReceiver
 }
