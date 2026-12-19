@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-19",
-  "commit": "8cbee2e87",
+  "commit": "e96d9d9ec",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 577486,
+  "methodsExact": 577565,
   "entries": 1980813,
-  "entriesExact": 1409601,
+  "entriesExact": 1409680,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 577486
+      "exact": 577565
     },
     {
       "kind": "accessor",
@@ -98,7 +98,7 @@
     },
     {
       "label": "UnsupportedOperationKind: ArrayCreation of array",
-      "methods": 1684
+      "methods": 1687
     },
     {
       "label": "UnsupportedOperationKind: property source class static",
@@ -702,10 +702,6 @@
     },
     {
       "label": "UnsupportedOperationKind: binary Add on System_Double",
-      "methods": 105
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class static [non-value-domain] [same-type]",
       "methods": 105
     },
     {
@@ -1481,6 +1477,10 @@
       "methods": 24
     },
     {
+      "label": "UnsupportedOperationKind: call source class static [non-value-domain] [same-type]",
+      "methods": 24
+    },
+    {
       "label": "UnsupportedOperationKind: call source class virtual ref/out [type-initializer]",
       "methods": 24
     },
@@ -1665,10 +1665,10 @@
       "methods": 20
     }
   ],
-  "soleBlockersOther": 8320,
+  "soleBlockersOther": 8319,
   "previous": {
     "generated": "2026-12-19",
-    "commit": "f8afdc5ef",
+    "commit": "8cbee2e87",
     "methods": 855133,
     "methodsExact": 577486,
     "entries": 1980813,

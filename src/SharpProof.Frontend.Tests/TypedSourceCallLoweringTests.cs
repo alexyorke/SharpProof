@@ -1089,6 +1089,41 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    // The value domain holds no array of arrays and no multidimensional array, and the unknown call
+    // is told nothing about one. It can still be given the compiler's omitted null default for it.
+    [TestCase("Read(1)", "int[][]? grid = null", true)]
+    [TestCase("Read(1)", "int[,]? grid = null", true)]
+    [TestCase("Read(1)", "double[][,]? grid = null", true)]
+    [TestCase("Read(1)", "int[][]? grid = null, int[,]? other = null", true)]
+    [TestCase("Read(1, null)", "int[][]? grid = null", false)]
+    [TestCase("Read(1, grid: null)", "int[][]? grid = null", false)]
+    [TestCase("Read(1, new int[0][])", "int[][]? grid = null", false)]
+    [TestCase("Read(1, new int[0, 0])", "int[,]? grid = null", false)]
+    [TestCase("Read(1, default)", "int[][]? grid = null", false)]
+    [TestCase("Read(1, count: 2)", "int[][]? grid = null, int count = 0", true)]
+    [TestCase("Read(1, null)", "int[][]? grid", false)]
+    [TestCase("Read(1)", "int[]? grid = null", true)]
+    public void OnlyAnOmittedNullArrayOutsideTheValueDomainCanUseTheStaticCallRetry(string call, string optional, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(optional);
+        using var subject = TypedProgramSubject.Create("int Target() => " + call + "; static int Read(int n, " + optional + ") => n;");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void AnOmittedNullArrayOutsideTheValueDomainRunsAsAnUnknownCall()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int[] a) { a[0] = 1; var r = Read(a[0]); return r + a[0]; } " +
+            "static int Read(int n, int[][]? grid = null) { return n; }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var opaque = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, opaque.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, opaque.Operation), Is.False);
+    }
+
     [Test]
     public void AReadOnlyReferenceResultCanBeCopied()
     {

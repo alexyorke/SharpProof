@@ -8,18 +8,18 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-19, code at `8cbee2e87` |
+| Snapshot | 2026-12-19, code at `e96d9d9ec` |
 | Repositories | 100 |
-| Methods that lower exactly | 577,486 of 855,133 (67.5%) |
-| All entries that lower exactly | 1,409,601 of 1,980,813 (71.2%) |
-| Methods that do not | 277,647 |
-| Of those, blocked by one reason | 200,708 (72.3%) |
-| Since 2026-12-19 (`f8afdc5ef`), methods exact | 0 |
-| Since 2026-12-19 (`f8afdc5ef`), all entries exact | 0 |
+| Methods that lower exactly | 577,565 of 855,133 (67.5%) |
+| All entries that lower exactly | 1,409,680 of 1,980,813 (71.2%) |
+| Methods that do not | 277,568 |
+| Of those, blocked by one reason | 200,629 (72.3%) |
+| Since 2026-12-19 (`8cbee2e87`), methods exact | +79 |
+| Since 2026-12-19 (`8cbee2e87`), all entries exact | +79 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 855,133 | 577,486 | 67.5% |
+| method | 855,133 | 577,565 | 67.5% |
 | accessor | 682,677 | 647,602 | 94.9% |
 | lambda | 193,391 | 69,165 | 35.8% |
 | constructor | 133,708 | 32,815 | 24.5% |
@@ -45,7 +45,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Creating an instance of a source type (`new-source-types`) | open | 6,433 | 2.3% | Constructors of a derived class are the largest group of refused constructors (docs/analyzer-audit.md). |
 | Calls to framework and package methods without a model (`framework-calls`) | open | 5,708 | 2.1% | Each API needs an effect or specification model; rank by count. Calls with an expanded `params` array, `ILogger.Log...` among them, lower now. |
 | Parameters and returns the contract binding refuses (`contract-targets`) | open | 5,245 | 1.9% | The census separates declarations without bodies from unsupported signatures. The largest remaining groups are async iterators (1,271), pointer parameters (819) and async methods returning structs (765). See docs/analyzer-audit.md. |
-| Collection expressions and array creation (`collections-and-arrays`) | open | 5,174 | 1.9% |  |
+| Collection expressions and array creation (`collections-and-arrays`) | open | 5,177 | 1.9% |  |
 | Type, declaration, property and switch patterns (`patterns`) | open | 4,367 | 1.6% |  |
 | Reads of a primary constructor's parameter in a member (`captured-parameters`) | open | 3,522 | 1.3% | PR #620. Class, interface, string and scalar reads lower as unconstrained values. Arrays, delegates, type parameters and nullables are not admitted. Why some class and interface reads are still refused has not been investigated. |
 | Creating framework types and types from other assemblies (`framework-value-types`) | open | 3,248 | 1.2% | ValueTask, DateTime, KeyValuePair and String constructors, and types of referenced projects. |
@@ -59,7 +59,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Conversions and defaults of a type parameter (`type-parameters`) | open | 1,671 | 0.6% |  |
 | Interpolated strings and string concatenation (`interpolated-strings`) | open | 1,598 | 0.6% | Capture the refusing stack first (RoslynTotalExpressionLowerer.Interpolation.cs), then fix the dominant case. |
 | Spans and from-end indexers (`spans`) | open | 1,294 | 0.5% |  |
-| Calls to source methods that did not expand (`source-calls`) | open | 1,212 | 0.4% | The verifier handles selected extension methods with by-value receivers, local functions with scalar captures, async local functions returned directly after plain statements, including value tasks from the extensions package, and generated native imports. Investigate ref-like arguments, dispatch and the local observers in Reactive. Preserve the initialization rule. |
+| Calls to source methods that did not expand (`source-calls`) | open | 1,131 | 0.4% | The verifier handles selected extension methods with by-value receivers, local functions with scalar captures, async local functions returned directly after plain statements, including value tasks from the extensions package, generated native imports and omitted null arrays outside the value domain. Investigate ref-like arguments, dispatch and the local observers in Reactive. Preserve the initialization rule. |
 | Lowering work budget exhausted (`work-budget`) | open | 1,101 | 0.4% | The census also reports the first refusal known to precede exhaustion. The source-call retry recovered 689 methods that previously exhausted work. See docs/analyzer-audit.md. Separate fixed block and instruction limits from shared work in the remaining cases, starting with OoplesFinance (391). |
 | Field initializers run while constructing a source object (`field-initializers`) | open | 1,028 | 0.4% | A constructor call runs the field initializers; one that does not lower, or a store the IR does not model, refuses the body. |
 | Operators on nullable, object and decimal values (`operators`) | open | 1,007 | 0.4% |  |
@@ -76,7 +76,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 ## Not yet triaged
 
-1,971 methods are blocked only by a reason no backlog item claims, and 8,320 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
+1,971 methods are blocked only by a reason no backlog item claims, and 8,319 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
 
 | Reason | Methods |
 | --- | ---: |

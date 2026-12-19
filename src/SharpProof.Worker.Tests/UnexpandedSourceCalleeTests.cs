@@ -791,6 +791,23 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int[][]? grid = null", "", "int n = 0; Run(n++); return n == 1;", "Proven")]
+    [TestCase("int[][]? grid = null", "", "return Run(1) == 1;", "Unknown")]
+    [TestCase("int[][]? grid = null", "", "N = 0; Run(1); return N == 0;", "Unknown")]
+    [TestCase("int[][]? grid = null", "Contract.Requires(n > 0);", "Run(0); return true;", "Unknown")]
+    [TestCase("int[,]? grid = null", "", "N = 0; Run(1); return N == 0;", "Unknown")]
+    [TestCase("int[][]? grid = null", "Contract.Requires(grid == null);", "Run(1); return true;", "Unknown")]
+    public async Task OmittingAnOptionalArrayOutsideTheValueDomainPreservesAllEffects(string optional, string contract, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(optional);
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject("", "static int N; static int Run(int n, " + optional + ") { " +
+            contract + " N++; return n; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("", "int x = 0; int v = Read(ref x); return v == 0;", "Unknown")]
     [TestCase("", "int x = 0; int v = Read(ref x); return x == 0;", "Unknown")]
     [TestCase("", "int x = 0; int i = 0; int v = Read(ref x, i++); return i == 1;", "Proven")]
