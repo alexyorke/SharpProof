@@ -176,10 +176,12 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // frame. A callee may never return. Ordinary advisory checks report
     // violations without replay, so they skip this retry. A lambda is
     // checked only for effects and the unknown call has all effects.
-    internal bool RunsUnexpanded(IMethodSymbol method, IOperation? instance, ImmutableArray<IArgumentOperation> arguments,
-        bool writesReferences, bool readsReferences, bool dispatchedReferences)
+    internal bool RunsUnexpanded(IMethodSymbol method, IOperation operation, TotalLoweringContext caller, IOperation? instance,
+        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         // Only the advisory analyzer lowers an anonymous function as a
         // root. It can still account for all effects of a source method
@@ -192,7 +194,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         { return false; }
         if (method.MethodKind == MethodKind.LocalFunction)
         {
-            if (!OpaqueCalls || !UnknownInitializerCalls || method.IsAsync || method.ReturnType.IsRefLikeType ||
+            if (!OpaqueCalls || !UnknownInitializerCalls || method.ReturnType.IsRefLikeType ||
+                method.IsAsync && !ImmediatelyReturnsTask(method, operation, caller) ||
                 Root is not { MethodKind: MethodKind.Ordinary, ContainingType.TypeKind: TypeKind.Class, IsAsync: false } ||
                 !SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, Root) ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
@@ -252,6 +255,39 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         { return true; }
         BoundExtensions |= feature;
         return false;
+    }
+
+    // A directly returned task may keep the frame alive. The owner
+    // must have no work after the call, including implicit cleanup or
+    // a conversion of the task, and no earlier closure exposure. Only a
+    // bound contract clause or a guard that throws may come before it.
+    private bool ImmediatelyReturnsTask(IMethodSymbol method, IOperation operation, TotalLoweringContext caller)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
+        if (!TotalLoweringContext.IsAdmittedAsync(method) || method.Parameters.Length != 0 ||
+            Root is not { } owner || !SymbolEqualityComparer.Default.Equals(owner.ReturnType, method.ReturnType) ||
+            owner.Parameters.Any(static p => p.RefKind != RefKind.None) ||
+            operation.Syntax is not InvocationExpressionSyntax
+            {
+                Parent: ReturnStatementSyntax { Parent: BlockSyntax { Parent: MethodDeclarationSyntax } body }
+            })
+        { return false; }
+        foreach (var statement in body.Statements)
+        {
+            if (statement is LocalFunctionStatementSyntax || statement == operation.Syntax.Parent ||
+                statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax clause } &&
+                    caller.IsExcludedSpecificationSyntax(clause))
+            { continue; }
+            if (!Spend() || statement is not IfStatementSyntax { Else: null } guard ||
+                !(guard.Statement is ThrowStatementSyntax ||
+                    guard.Statement is BlockSyntax { Statements.Count: 1 } block && block.Statements[0] is ThrowStatementSyntax) ||
+                guard.Condition.DescendantNodesAndSelf().Any(static n => n is InvocationExpressionSyntax or
+                    AnonymousFunctionExpressionSyntax or QueryExpressionSyntax or AssignmentExpressionSyntax))
+            { return false; }
+        }
+        return true;
     }
 
     // A readonly getter with a scoped receiver cannot return a
@@ -599,7 +635,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        var opaqueAsync = contractOnly && unexpanded && detached && !awaited && method.IsAsync && CanBindOpaqueAsync(method);
+        var opaqueAsync = contractOnly && unexpanded && detached && !awaited && method.IsAsync &&
+            (CanBindOpaqueAsync(method) || method.MethodKind == MethodKind.LocalFunction && TotalLoweringContext.IsAdmittedAsync(method));
         // An async callee runs as its body only when its call is awaited
         // (RoslynTotalProgramLowerer.Async.cs); a contract alone describes no task.
         var asynchronous = (awaited || detached) && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);
@@ -815,11 +852,12 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         {
             // Include every sibling and every nested function, even one
             // in unreachable code. The owner invalidates all such scalar
-            // cells on writes. A captured reference might retain stale
-            // collection or alias facts, so refuse it.
+            // cells on writes. A captured reference can retain stale
+            // collection or alias facts. Only the immediate task return
+            // has no later read of those cells by the owner.
             if (!SymbolEqualityComparer.Default.Equals(caller.Target, Root) ||
                 caller.OwnerCapturedStorage(() => Spend(), this) is not { IsDefault: false } captures ||
-                !captures.All(caller.HasCapturedScalarStorage))
+                !opaqueAsync && !captures.All(caller.HasCapturedScalarStorage))
             { return false; }
         }
         else if (declaration is LocalFunctionStatementSyntax localFunction)

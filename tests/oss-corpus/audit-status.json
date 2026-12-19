@@ -1,16 +1,16 @@
 {
-  "generated": "2026-12-18",
-  "commit": "cefb6aaa1",
+  "generated": "2026-12-19",
+  "commit": "18e3e5a91",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 577404,
+  "methodsExact": 577424,
   "entries": 1980813,
-  "entriesExact": 1409519,
+  "entriesExact": 1409539,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 577404
+      "exact": 577424
     },
     {
       "kind": "accessor",
@@ -437,10 +437,6 @@
       "methods": 254
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [same-type]",
-      "methods": 253
-    },
-    {
       "label": "UnsupportedOperationKind: call source struct instance [throws]",
       "methods": 253
     },
@@ -479,6 +475,10 @@
     {
       "label": "UnsupportedOperationKind: CompoundAssignment of System_Int32",
       "methods": 234
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance [same-type]",
+      "methods": 233
     },
     {
       "label": "UnsupportedType: downcast to type parameter",
@@ -1668,10 +1668,10 @@
   "soleBlockersOther": 8464,
   "previous": {
     "generated": "2026-12-18",
-    "commit": "312e9fe3a",
+    "commit": "cefb6aaa1",
     "methods": 855133,
-    "methodsExact": 577363,
+    "methodsExact": 577404,
     "entries": 1980813,
-    "entriesExact": 1409476
+    "entriesExact": 1409519
   }
 }

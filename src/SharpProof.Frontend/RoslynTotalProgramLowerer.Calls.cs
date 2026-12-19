@@ -660,7 +660,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                     _context.Target.MethodKind == MethodKind.Ordinary && SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root)));
         var unexpanded = writeBack == null && !awaited && _expressions.AllowOpaqueCalls && _calls != null &&
             (!protectedInputs || references == null && !method.IsExtern) &&
-            (_calls.RunsUnexpanded(method, instance, callArguments, references != null, readOnly != null, dispatchedReferences) ||
+            (_calls.RunsUnexpanded(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences) ||
                 readOnly == null && method.MethodKind == MethodKind.PropertyGet && _calls.RunsFieldGetterUnexpanded(method));
         // Both resolved and dispatched opaque calls forget outputs
         // before a handler can observe a write followed by a throw.
@@ -1158,10 +1158,24 @@ internal sealed partial class RoslynTotalProgramLowerer
         TotalBodyValue Opaque(bool inductiveRoot = false)
         {
             var called = _expressions.EmitOpaqueCall(invocation, method, arguments, block, assigned != null ? marker : null,
-                IrOpaqueCallEffects.All, inductiveRoot);
+                IrOpaqueCallEffects.All, inductiveRoot,
+                exposedOutputs: callee.BindsOpaqueAsyncCall && method.MethodKind == MethodKind.LocalFunction ? CapturedCells() : default);
             if (awaited)
             { return _expressions.EmitUnknownAwait(invocation, called.Value, awaitedType, called.Continuation); }
             return method.ReturnsVoid && assigned == null ? new(marker, called.Continuation, called.Classification) : called;
+        }
+
+        // A local function that runs unexpanded may replace any variable
+        // it captured, and keeps running beside the owner once it suspends.
+        // Forget every captured cell on both exits of the call, whatever its
+        // type: a postcondition reads a variable's final value. Heap objects
+        // reached through them are forgotten by the call's own effects.
+        ImmutableArray<(int Ordinal, IrVarId? Local)> CapturedCells()
+        {
+            var captured = _context.OwnerCapturedStorage(null, _calls);
+            return captured.IsDefault ? default : [.. _context.Variables
+                .Where(binding => captured.Contains(binding.Symbol, SymbolEqualityComparer.Default))
+                .Select(static binding => (-1, (IrVarId?)binding.Variable))];
         }
 
         IrBlockId Target(IrBlockId target)
