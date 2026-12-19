@@ -144,9 +144,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!atomic && (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
             OutsideProtectedRegions() && ReferenceArguments(invocation.Arguments) != null))
         { return null; }
-        if (_expressions.MetadataCallee?.Invoke(method) != null)
-        { return null; }
-        return ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true) is { } references
+        return _expressions.MetadataCallee?.Invoke(method) == null &&
+            ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
     }
 
