@@ -2,15 +2,15 @@
 
 **Keep this notes-only branch separate. Never merge `handoff` into `master`.** Its source tree is old. Read the [current agent instructions](https://github.com/alexyorke/SharpProof/blob/master/AGENTS.md) in the implementation checkout.
 
-The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof/pull/697). The direct return of an async local function landed in [#698](https://github.com/alexyorke/SharpProof/pull/698) as squash commit `86aeba2971c5346c940d557e8ef7ef00f39f5cec`. Source-generated native imports (`LibraryImport`) landed in [#699](https://github.com/alexyorke/SharpProof/pull/699) as squash commit `2a908acbf`. Plain statements before a directly returned async local function landed in [#700](https://github.com/alexyorke/SharpProof/pull/700) as squash commit `78606ae91`. When asked to resume **source-calls**, continue through the remaining actionable cases and report policy blockers separately. No follow-up implementation is in progress.
+The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof/pull/697). The direct return of an async local function landed in [#698](https://github.com/alexyorke/SharpProof/pull/698) as squash commit `86aeba2971c5346c940d557e8ef7ef00f39f5cec`. Source-generated native imports (`LibraryImport`) landed in [#699](https://github.com/alexyorke/SharpProof/pull/699) as squash commit `2a908acbf`. Plain statements before a directly returned async local function landed in [#700](https://github.com/alexyorke/SharpProof/pull/700) as squash commit `78606ae91`. The extensions-package `ValueTask` in a direct task return landed in [#701](https://github.com/alexyorke/SharpProof/pull/701) as squash commit `844e9bb4d`. When asked to resume **source-calls**, continue through the remaining actionable cases and report policy blockers separately. No follow-up implementation is in progress.
 
 ## Start here
 
 | Checkout or ref | State at the #698 merge |
 | --- | --- |
-| `C:/w/PurelySharp` | Clean `master` at `78606ae91` (#700), matching GitHub when last checked. |
+| `C:/w/PurelySharp` | Clean `master` at `844e9bb4d` (#701), matching GitHub when last checked. |
 | `%USERPROFILE%/.codex/worktrees/struct-field-stores/PurelySharp` | Reuse this linked checkout for its local reports and probes. Its historical directory name is unrelated to the current work. It is on branch `codex/source-async-local-returns`, clean at `5c604486bcee3e7c3453ae1e0c2ebce193ad3d30`, whose tree matches the #698 squash merge. Do not submit it again. Start the next change with `git switch --no-track -c codex/<name> origin/master`. |
-| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is the verified #700 report. The #699 report is archived in `artifacts/oss-audit-baseline-2a908acbf/` and the #698 report in `artifacts/oss-audit-baseline-86aeba297/`. The #697 report is archived in `artifacts/oss-audit-baseline-1f361d828/` and the #695 report in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the baseline before running any experiments. The #695 baseline is archived in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the new baseline before running any experiments. |
+| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is the verified #701 report. The #700 report is archived in `artifacts/oss-audit-baseline-78606ae91/`, the #699 report in `artifacts/oss-audit-baseline-2a908acbf/` and the #698 report in `artifacts/oss-audit-baseline-86aeba297/`. The #697 report is archived in `artifacts/oss-audit-baseline-1f361d828/` and the #695 report in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the baseline before running any experiments. The #695 baseline is archived in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the new baseline before running any experiments. |
 | Other GitHub refs | Preserve `archive/codex/hm-inference-prototype` at the owner's request. Old local staging branches, remote-tracking names, stashes and ignored probes are not a merge queue. |
 
 Use `git worktree list` to locate the linked checkout. Run these there. Stop and inspect unexpected local edits or differences from the baseline before starting a new branch.
@@ -33,6 +33,48 @@ If master has moved, check whether the audited inputs or implementation changed 
 - Before pushing a lowering change, compare the full 100-repository audit with a verified master baseline. Require zero previously exact methods **and** non-methods lost. Investigate any added or removed keys, timeouts, analyzer exceptions, missing inputs or build failures. Compare individual records. A net increase can hide losses. Keep the timeout, work limits, canonical expectations and 100% merged line-coverage floor intact.
 - Use the canonical Linux amd64 tooling container for repository .NET, PowerShell, tests, formatting, packaging and acceptance. Keep the pinned SDK and `eng/common` intact. Use one isolated task at a time per checkout. Leave resource limits to Docker.
 - Use a `codex/` implementation branch, one finished change at a time. The owner authorized commit, push, ready PRs and squash auto-merge. Fix failures through merge, verify the merged tree and fast-forward clean local master. Keep notes on `handoff` only.
+
+## Extensions-package value tasks completed in #701
+
+Branch `codex/source-extension-valuetask-local`, code `ce2cb0e9a`, test `f8afdc5ef` and docs `9dc18bc3d`, on top of #700 (`78606ae91`), merged as `844e9bb4d` with an identical tree. CI passed 26 checks and GitHub auto-merge fired. Local validation passed 3,913 frontend tests, 942 focused worker tests and 145 census, snapshot and replay tests, plus `layout`, `format-check`, the audit status check, cspell and the full lint (APICompat included).
+
+**What changed.** A `netstandard2.0` project gets `ValueTask` and `ValueTask<T>` from the `System.Threading.Tasks.Extensions` package, not the core library. `ImmediatelyReturnsTask` and the local-function branch of `TryPrepare` accepted only the core library's types, so the same code was exact on newer targets and refused there. `TotalSourceCallSession.IsAdmittedLocalAsync` now also accepts that package's struct, with the same name, namespace, arity, no source declaration and no builder attribute. `IsExtensionsValueTask` is shared with `CanBindOpaqueAsync`, which already accepted it for resolved class methods. The frontend test builds a stub assembly with the package's name behind an extern alias, so the test target does not matter.
+
+**Audit.** Full 100-repository run against the verified #700 report: 13 methods newly exact (eleven `netstandard2.0` in Reactive: six `Window`, three `Prepend`, `GroupByUntil`, `SubscribeSafeAsync`; two `DisposeAsync` in MassTransit), 0 lost, 0 added, 0 removed, non-methods unchanged, and no label list changed. The first full run reported two `actions-runner` methods (`ConvertToReferencedWorkflow`, `ConvertToOnTrigger`) at the 10 second limit. They took 7.4 and 7.9 seconds at baseline, passed alone and in a second full run, and were load noise. Treat a timeout near the limit as a reason to rerun the repository alone before suspecting a change.
+
+| Measure | #700 | #701 |
+| --- | ---: | ---: |
+| Exact methods / 855,133 | 577,473 | 577,486 |
+| Exact total / 1,980,813 | 1,409,588 | 1,409,601 |
+| Sole source-call methods, all labels | 1,811 | 1,798 |
+| Sole source-call other entries | 626 | 626 |
+| Source calls plus other blockers, methods / other entries | 10,347 / 166 | 10,347 / 166 |
+
+The status page's ranked `source-calls` row fell from 1,557 to 1,526, which overstates the change: `call source class instance [throws] [same-type]` (18 methods) fell below the snapshot's label cutoff. The real row is 1,544.
+
+**Baseline.** The verified #701 report is `artifacts/oss-audit-baseline/` in the linked checkout.
+
+| File | SHA-256 |
+| --- | --- |
+| `methods.jsonl` | `99A06E3267AE17C727688B6EF1DFEE8B83A96EFF1EB0619A915C9A277D5D1E88` |
+| `non-methods.jsonl` | `E8FCD6AC7A6B29F26A459030AD862CD1F0871C81C246385BC7103148086CB3A5` |
+| `summary.json` | `894DBC72BC50417E0F0F4E968B7C2EEFF7DBFB5A7B54393778861CF6DE4B92C1` |
+
+### What the netstandard2.0 split showed
+
+Over a thousand source-call entries fail only on one target framework while the same method is exact on another. The causes found are all the type-initialization policy, none is a source-call gap to fix:
+
+- Spectre.Console `netstandard2.0`, 288 methods labelled `call source class static [throws]`: `ArgumentNullException.ThrowIfNull` resolves to a Polyfill extension block static member. The enclosing `static partial class Polyfill` has other parts with non-constant static initializers (`static ThreadSafeRandom threadSafeRandom = new();`, `RandomNumberGenerator.Create()`), so `TryCheckTypeInitialization`, which walks enclosing types, refuses the call. A probe with a plain extension block static member and no initializer lowers exactly. The census tag missed it (see below).
+- semantic-kernel `netstandard2.0`, about 580 entries: `KernelVerify` and `Verify` use `#if NET` `GeneratedRegex` and an `#else` `static readonly Regex` field with an initializer, so the older target has a type initializer.
+- Dapper `DapperRow` (4 methods in 8 projects): the enclosing `SqlMapper` has static fields and a static constructor, and the policy walks enclosing types.
+
+### Remaining blockers that are not source-call gaps
+
+- DSharpPlus `BaseDiscordMessageBuilder.cs`, 22 sole methods: callees use `(T)this` (`downcast to type parameter`), and `IB IB.With(c) => With(c)` converts a type parameter to an interface. Backlog item `type-parameters`.
+- MessagePack integer readers: `Decoders.Int64JumpTable[...]`, a static readonly field read, plus interface dispatch with a ref-like argument (policy and ref-like).
+- Garnet `SessionFunctionsWrapper` and `GarnetApiUnifiedCommands`: generic ref-struct, `in` and `ref` dispatch on type-parameter fields, and `ref` to a field of `this` in a generic struct. Orleans `BitStreamFormatter.Format`: generic ref-struct `Reader<TInput>`. FASTER `VarLenBlittableAllocator`: a `ref GetKey(...)` argument over unsafe pointers. All design work.
+- ModernUO `BufferReader`: `private ref byte Take(int)` read by value from an instance ref return. The static ref-return copy retry does not cover instance methods; extending it would gain about 6 methods.
+- Reactive `Amb`, `Buffer`, `CombineLatest`, `Zip.Generated`, `Zip.cs`, `TaskAsyncObservableExtensions` and the `netstandard2.0` `Window` variants still fail for other reasons (`async return of struct`, static field and property reads, ref-like and dispatch).
 
 ## Plain statements before a direct task return completed in #700
 
