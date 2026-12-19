@@ -1127,6 +1127,12 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Late Target(double p) => new Late(p);", false)]
     [TestCase("Dv Target() => new Dv();", false)]
     [TestCase("Pt Target(double p) => new Pt(p) { X = 1 };", false)]
+    // A read of a field of the struct it builds is an unknown value, and a
+    // struct that stays refused leaves the read refused too.
+    [TestCase("double Target(double p) => new Dv(p).V;", true)]
+    [TestCase("double Target(double p) => new Pt(p).X;", true)]
+    [TestCase("double Target(double p) => new Pt(p) { X = 1 }.X;", false)]
+    [TestCase("double Target(double p) => new Cfg(in p).V;", false)]
     public void SourceStructConstructionsRunAsUnknownCalls(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
