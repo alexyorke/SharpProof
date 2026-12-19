@@ -9,6 +9,10 @@ internal sealed partial class TotalLoweringContext
     // Roslyn captures the target of an assignment whose right-hand side
     // branches, so the target is settled before the branches run. A capture
     // that only ever stands for such a target never reads its location.
+    // `a ??= b` also reads the target, once, in the capture it makes of the
+    // value it tests for null. That read directly follows the capture of the
+    // target, with nothing between that could change the location, so it
+    // reads where C# does.
     internal void TrackStoreTargetCaptures(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
@@ -22,13 +26,27 @@ internal sealed partial class TotalLoweringContext
                 {
                     if (reference.Parent is ISimpleAssignmentOperation { IsRef: false } assignment && assignment.Target == reference)
                     { stored.Add(reference.Id); }
-                    else
+                    else if (!(reference.Parent is IFlowCaptureOperation copy && copy.Value == reference && FollowsCapture(block, copy, reference.Id)))
                     { otherwise.Add(reference.Id); }
                 }
             }
         }
         foreach (var id in stored.Where(id => !otherwise.Contains(id)))
         { _storeTargetCaptures.Add(id); }
+    }
+
+    // Whether `copy` is the statement right after the one that captured `id`:
+    // the next in its block, or the first of a block that only that statement's
+    // block, ending at it and falling through, leads to.
+    private static bool FollowsCapture(BasicBlock block, IFlowCaptureOperation copy, CaptureId id /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)
+    {
+        var index = block.Operations.IndexOf(copy);
+        if (index > 0)
+        { return block.Operations[index - 1] is IFlowCaptureOperation previous && previous.Id.Equals(id); }
+        return index == 0 && block.Predecessors is { Length: 1 } predecessors &&
+            predecessors[0] is { Source: { ConditionalSuccessor: null, BranchValue: null } source, Semantics: ControlFlowBranchSemantics.Regular } &&
+            source.FallThroughSuccessor?.Destination == block && !source.Operations.IsEmpty &&
+            source.Operations[source.Operations.Length - 1] is IFlowCaptureOperation last && last.Id.Equals(id);
     }
 
     internal bool IsStoreTargetCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)

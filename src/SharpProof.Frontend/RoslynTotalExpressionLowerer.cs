@@ -601,6 +601,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && _context.CapturedField(operation) is { } capturedRead)
         { return FieldRead(operation, capturedRead.Field, capturedRead.Instance, block, depth, captured: true); }
+        // The read `a.P ??= b` makes of its target, after the receiver was evaluated where the target was captured.
+        if (depth < 256 && _context.CapturedProperty(operation) is { } capturedPropertyRead)
+        { return LowerBodyValue(capturedPropertyRead, block, depth + 1); }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } capturedStore &&
             _context.CapturedField(capturedStore.Target) is { } capturedTarget &&
             CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(capturedTarget.Field), _context.Target.ContainingAssembly, simpleAssignment: true))
