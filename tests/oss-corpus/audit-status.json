@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-19",
-  "commit": "78ac9bbbb",
+  "commit": "f8afdc5ef",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 577473,
+  "methodsExact": 577486,
   "entries": 1980813,
-  "entriesExact": 1409588,
+  "entriesExact": 1409601,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 577473
+      "exact": 577486
     },
     {
       "kind": "accessor",
@@ -489,12 +489,12 @@
       "methods": 228
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [same-type]",
-      "methods": 221
-    },
-    {
       "label": "UnsupportedType: unboxing to struct",
       "methods": 220
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance [same-type]",
+      "methods": 210
     },
     {
       "label": "UnsupportedOperationKind: call System.Threading.Interlocked static ref/out generic",
@@ -1641,10 +1641,6 @@
       "methods": 20
     },
     {
-      "label": "UnsupportedOperationKind: call source class instance [throws] [same-type]",
-      "methods": 20
-    },
-    {
       "label": "UnsupportedOperationKind: call source class instance [type-initializer] [throws] [same-type]",
       "methods": 20
     },
@@ -1663,15 +1659,19 @@
     {
       "label": "UnsupportedOperationKind: TranslatedQuery of struct",
       "methods": 20
+    },
+    {
+      "label": "UnsupportedType: call source class instance [same-type]",
+      "methods": 20
     }
   ],
-  "soleBlockersOther": 8466,
+  "soleBlockersOther": 8464,
   "previous": {
     "generated": "2026-12-19",
-    "commit": "9e6d7a164",
+    "commit": "78ac9bbbb",
     "methods": 855133,
-    "methodsExact": 577461,
+    "methodsExact": 577473,
     "entries": 1980813,
-    "entriesExact": 1409576
+    "entriesExact": 1409588
   }
 }
