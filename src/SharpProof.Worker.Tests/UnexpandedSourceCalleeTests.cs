@@ -739,6 +739,25 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int i = 0; System.Threading.Interlocked.Add(ref N, i++); return i == 1;", "Proven")]
+    [TestCase("int keep = 4; System.Threading.Interlocked.Increment(ref N); return keep == 4;", "Proven")]
+    [TestCase("N = 0; System.Threading.Interlocked.Increment(ref N); return N == 1;", "Unknown")]
+    [TestCase("N = 0; System.Threading.Interlocked.Increment(ref N); return N == 0;", "Unknown")]
+    [TestCase("N = 0; var r = System.Threading.Interlocked.Increment(ref N); return r == 1;", "Unknown")]
+    [TestCase("N = 0; var r = System.Threading.Volatile.Read(ref N); return r == 0;", "Unknown")]
+    [TestCase("N = 0; System.Threading.Volatile.Write(ref N, 1); return N == 1;", "Unknown")]
+    [TestCase("N = 0; try { System.Threading.Interlocked.Exchange(ref N, 1); } catch { return N == 0; } return true;", "Unknown")]
+    [TestCase("int local = 0; System.Threading.Interlocked.Increment(ref local); return local == 1;", "Unknown")]
+    [TestCase("int local = 0; int other = 7; System.Threading.Interlocked.Increment(ref local); return other == 7;", "Proven")]
+    public async Task AnAtomicFrameworkCallForgetsTheVariablesItWasGiven(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class Box { public int N; public bool Target() { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("N = 0; Change(ref N); return N == 0;", "Unknown")]
     [TestCase("int i = 0; Change(ref N, i++); return i == 1;", "Proven")]
     [TestCase("N = 0; try { Change(ref N); } catch { return N == 0; } return true;", "Unknown")]

@@ -1126,7 +1126,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
             !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             method.Parameters.Any(parameter => parameter.RefKind != RefKind.None &&
-                (parameter.RefKind != RefKind.Out && !(parameter.RefKind is RefKind.Ref or RefKind.In && !validatedReferences.IsDefault) ||
+                (parameter.RefKind != RefKind.Out && !(parameter.RefKind is RefKind.Ref or RefKind.In && !validatedReferences.IsDefault ||
+                    parameter.RefKind == RefKind.RefReadOnlyParameter && !validatedReferences.IsDefault &&
+                        validatedReferences.Any(item => item.Ordinal == parameter.Ordinal)) ||
                     !CSharpOperationSemantics.IsValueDomain(parameter.Type))) ||
             arguments.Any(argument => argument.Parameter == null ||
                 argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !IsExpandedArray(argument)) ||
@@ -1173,7 +1175,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             // Read a ref or in variable after later arguments have run.
             // A temporary or readonly field is evaluated here as usual.
-            if (argument.Parameter.RefKind is RefKind.Ref or RefKind.In &&
+            if (argument.Parameter.RefKind is RefKind.Ref or RefKind.In or RefKind.RefReadOnlyParameter &&
                 outputs.Single(item => item.Ordinal == argument.Parameter.Ordinal).Local is { } variable)
             {
                 values[arguments.IndexOf(argument)] = _factory.Variable(variable);

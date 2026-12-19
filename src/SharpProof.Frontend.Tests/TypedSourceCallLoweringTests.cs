@@ -1024,6 +1024,37 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("System.Threading.Interlocked.Increment(ref n);", true)]
+    [TestCase("var v = System.Threading.Interlocked.Increment(ref this.n); if (v < 0) return 2;", true)]
+    [TestCase("System.Threading.Interlocked.Exchange(ref o, null);", true)]
+    [TestCase("System.Threading.Interlocked.CompareExchange(ref n, 1, 0);", true)]
+    [TestCase("System.Threading.Interlocked.CompareExchange(ref o, other, null);", true)]
+    [TestCase("System.Threading.Interlocked.Add(ref n, other.n);", true)]
+    [TestCase("System.Threading.Volatile.Write(ref n, 1);", true)]
+    [TestCase("if (System.Threading.Volatile.Read(ref n) > 0) return 2;", true)]
+    [TestCase("int m = 0; System.Threading.Interlocked.Increment(ref m); if (m > 0) return 2;", true)]
+    [TestCase("try { System.Threading.Interlocked.Increment(ref n); } catch { }", true)]
+    [TestCase("System.Threading.Interlocked.Increment(ref other.n);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref shared);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref values[0]);", false)]
+    [TestCase("System.Threading.Interlocked.Exchange(ref n, n);", true)]
+    [TestCase("System.Threading.Volatile.Write(ref v, 1);", false)]
+    [TestCase("System.Threading.Interlocked.MemoryBarrier();", true)]
+    public void AtomicFrameworkCallsAcceptOnlyValidatedStorage(string statement, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(statement);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; " +
+            "public static int shared; public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } }");
+        var lowered = LowerMember(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+            Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+            Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+        }
+    }
+
     [TestCase("get { Change(ref n); return n; }", "get_Value", true)]
     [TestCase("set { Change(ref n); }", "set_Value", true)]
     [TestCase("init { Change(ref n); }", "set_Value", false)]
