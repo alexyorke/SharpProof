@@ -49,7 +49,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     internal Func<IPropertyReferenceOperation, IrBlockId, int, TotalBodyValue?>? SourceGetter { get; init; }
     internal Func<IObjectCreationOperation, IrBlockId, int, TotalBodyValue?>? SourceConstruction { get; init; }
-    internal Func<ISimpleAssignmentOperation, IrBlockId, int, TotalBodyValue?>? SourceSetter { get; init; }
+    internal Func<ISimpleAssignmentOperation, IPropertyReferenceOperation, IrBlockId, int, TotalBodyValue?>? SourceSetter { get; init; }
 
     // A constructor whose body only reads and writes its own fields initializes
     // an object no caller can observe yet.
@@ -85,6 +85,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Action<IOperation, TotalLoweringContext, ImmutableArray<IrTerm>, IrBlockId>? MetadataPreconditions { get; init; }
 
     // `this` (or `base`) of a reference-type instance member is never null.
+    // The property an assignment stores to: its target, or the property a
+    // captured target names.
+    private IPropertyReferenceOperation? StoredProperty(ISimpleAssignmentOperation assignment)
+    { return assignment.Target as IPropertyReferenceOperation ?? _context.CapturedProperty(assignment.Target); }
+
     internal bool IsImplicitThis(IOperation? instance)
     {
         return (instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
@@ -466,11 +471,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation &&
             StructMutation(operation, block, depth) is { } structMutated)
         { return structMutated; }
-        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation } setter &&
-            SourceSetter?.Invoke(setter, block, depth) is { } set)
+        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } setter && StoredProperty(setter) is { } setterProperty &&
+            SourceSetter?.Invoke(setter, setterProperty, block, depth) is { } set)
         { return set; }
         // A setter neither inlined nor storing a modeled backing field is opaque.
-        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation { Property.SetMethod: { } setMethod } opaqueTarget } opaqueStore &&
+        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } opaqueStore &&
+            StoredProperty(opaqueStore) is { Property.SetMethod: { } setMethod } opaqueTarget &&
             CSharpOperationSemantics.SetterField(opaqueTarget.Property) == null &&
             OpaqueCall(operation, setMethod, opaqueTarget.Instance, opaqueTarget.Arguments, block, depth, opaqueStore.Value) is { } setterCalled)
         { return setterCalled; }
@@ -586,7 +592,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IsMutableField(incrementTarget))
         { return FieldMutation(operation, incrementTarget, block, depth, captured: incrementedField.Target is not IFieldReferenceOperation); }
         // A nonvirtual auto-property's setter only stores its backing field.
-        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation { Arguments.Length: 0 } setProperty } propertyStore &&
+        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } propertyStore &&
+            StoredProperty(propertyStore) is { Arguments.Length: 0 } setProperty &&
             CSharpOperationSemantics.SetterField(setProperty.Property) is { } setField &&
             (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(setField), _context.Target.ContainingAssembly, simpleAssignment: true) ||
                 IsInitializedStaticWrite(setField)))

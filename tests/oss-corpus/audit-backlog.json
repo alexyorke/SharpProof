@@ -189,7 +189,7 @@
         "^UnsupportedOperationKind: SimpleAssignment of",
         "^UnsupportedOperationKind: (CoalesceAssignment|CompoundAssignment|Increment|Decrement) of (?!System_String)"
       ],
-      "note": "Plain assignments to nullable and unmodeled struct fields of classes record a write and leave reads unknown. Compound assignments and increments on those fields still abstain."
+      "note": "Plain assignments to nullable and unmodeled struct fields of classes record a write and leave reads unknown. Compound assignments and increments on those fields still abstain. A branching value stored to a property of this lowers after the branches. Labels name the store target."
     },
     {
       "id": "class-members",
