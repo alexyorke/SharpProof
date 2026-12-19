@@ -640,7 +640,7 @@ internal static class BlockerCensus
         ArgumentNullException.ThrowIfNull(compilation);
         return operation switch
         {
-            IInvocationOperation invocation => "call " + Member(invocation.TargetMethod, compilation) +
+            IInvocationOperation invocation => "call " + Member(invocation.TargetMethod, compilation, CallerType(invocation)) +
                 (SameType(invocation, invocation.TargetMethod.ContainingType) ? " [same-type]" : ""),
             // A source struct, by name: which value types keep their callers from lowering.
             IObjectCreationOperation { Constructor.ContainingType: { TypeKind: TypeKind.Struct, DeclaringSyntaxReferences.IsEmpty: false } structType } =>
@@ -664,13 +664,13 @@ internal static class BlockerCensus
             IConversionOperation conversion => "conversion to " + Kind(conversion.Type),
             // A source operator names its declaring type and what its declaration shows.
             IBinaryOperation { OperatorMethod: { } userOperator } binary when SymbolEqualityComparer.Default.Equals(userOperator.ContainingAssembly, compilation.Assembly) =>
-                "binary " + binary.OperatorKind + " on " + Kind(binary.LeftOperand.Type) + " (" + userOperator.ContainingType.Name + ": " + Member(userOperator, compilation) + ")",
+                "binary " + binary.OperatorKind + " on " + Kind(binary.LeftOperand.Type) + " (" + userOperator.ContainingType.Name + ": " + Member(userOperator, compilation, CallerType(binary)) + ")",
             IBinaryOperation binary => "binary " + binary.OperatorKind + " on " + Kind(binary.LeftOperand.Type),
             _ => operation.Kind + (operation.Type == null ? "" : " of " + Kind(operation.Type))
         };
     }
 
-    private static string Member(IMethodSymbol method, CSharpCompilation compilation)
+    private static string Member(IMethodSymbol method, CSharpCompilation compilation, INamedTypeSymbol? callerType)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(compilation);
@@ -691,9 +691,17 @@ internal static class BlockerCensus
             (method.ReducedFrom != null ? " [extension-form]" : "") +
             (method.Parameters.Any(static parameter => !CSharpOperationSemantics.IsValueDomain(parameter.Type)) ||
                 !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ? " [non-value-domain]" : "") +
-            (HasTypeInitializer(method.ContainingType) ? " [type-initializer]" : "") +
+            (!SymbolEqualityComparer.Default.Equals(callerType, method.ContainingType) && HasTypeInitializer(method.ContainingType)
+                ? " [type-initializer]" : "") +
             (declaration != null && declaration.DescendantNodes().Any(static node => node is YieldStatementSyntax) ? " [iterator]" : "") +
             (declaration != null && declaration.DescendantNodes().Any(static node => node is ThrowStatementSyntax or ThrowExpressionSyntax) ? " [throws]" : "");
+    }
+
+    // The type that declares the member the operation is written in.
+    private static INamedTypeSymbol? CallerType(IOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return operation.SemanticModel?.GetEnclosingSymbol(operation.Syntax.SpanStart)?.ContainingType;
     }
 
     // The callee is declared in the caller's type or one that encloses it.
@@ -701,8 +709,7 @@ internal static class BlockerCensus
     {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(callee);
-        for (var current = operation.SemanticModel?.GetEnclosingSymbol(operation.Syntax.SpanStart)?.ContainingType;
-             current != null; current = current.ContainingType)
+        for (var current = CallerType(operation); current != null; current = current.ContainingType)
         {
             if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, callee.OriginalDefinition))
             {
@@ -712,7 +719,25 @@ internal static class BlockerCensus
         return false;
     }
 
+    // The type or one that encloses it, as the verifier's initialization check
+    // reads them: a member of an extension block, or of a nested type, runs
+    // the initializer of the class around it. A callee in the caller's own
+    // type is not checked at all (a callee in an enclosing type is), so the
+    // label leaves it out.
     private static bool HasTypeInitializer(INamedTypeSymbol type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        for (var current = type; current != null; current = current.ContainingType)
+        {
+            if (DeclaresInitializer(current))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool DeclaresInitializer(INamedTypeSymbol type)
     {
         ArgumentNullException.ThrowIfNull(type);
         return type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared) ||
