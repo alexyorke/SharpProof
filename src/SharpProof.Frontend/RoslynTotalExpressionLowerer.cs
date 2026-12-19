@@ -35,6 +35,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return ExtensionAdmitted?.Invoke(extension) != false;
     }
 
+    // Whether the body being lowered is the one being verified, rather than a
+    // callee expanded into it. A shape admitted only there leaves every callee
+    // as it was, an unknown call, and costs no lowering of its own.
+    internal Func<bool>? RootBody { get; init; }
+
     // A user-defined operator declared in source, called with its operands.
     internal Func<IOperation, IMethodSymbol, ImmutableArray<IOperation>, IrBlockId, int, TotalBodyValue?>? SourceOperator { get; init; }
 
@@ -49,7 +54,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     internal Func<IPropertyReferenceOperation, IrBlockId, int, TotalBodyValue?>? SourceGetter { get; init; }
     internal Func<IObjectCreationOperation, IrBlockId, int, TotalBodyValue?>? SourceConstruction { get; init; }
-    internal Func<ISimpleAssignmentOperation, IPropertyReferenceOperation, IrBlockId, int, TotalBodyValue?>? SourceSetter { get; init; }
+    internal Func<IOperation, IPropertyReferenceOperation, IOperation, IrBlockId, int, TotalBodyValue?>? SourceSetter { get; init; }
 
     // A constructor whose body only reads and writes its own fields initializes
     // an object no caller can observe yet.
@@ -490,7 +495,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             StructMutation(operation, block, depth) is { } structMutated)
         { return structMutated; }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } setter && StoredProperty(setter) is { } setterProperty &&
-            SourceSetter?.Invoke(setter, setterProperty, block, depth) is { } set)
+            SourceSetter?.Invoke(setter, setterProperty, setter.Value, block, depth) is { } set)
         { return set; }
         // A setter neither inlined nor storing a modeled backing field is opaque.
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } opaqueStore &&
@@ -631,6 +636,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (compoundedField.Target as IFieldReferenceOperation ?? _context.CapturedField(compoundedField.Target)) is { } compoundTarget &&
             IsMutableField(compoundTarget))
         { return FieldMutation(operation, compoundTarget, block, depth, captured: compoundedField.Target is not IFieldReferenceOperation); }
+        if (depth < 256 && operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation &&
+            PropertyMutation(operation, block, depth) is { } mutatedProperty)
+        { return mutatedProperty; }
         if (depth < 256 && CSharpOperationSemantics.OpaqueTypeTestOperand(operation) is { } typeTestOperand)
         { return LowerOpaqueTypeTest(operation, typeTestOperand, block, depth); }
         if (depth < 256 && operation is IFieldReferenceOperation fieldRead &&
