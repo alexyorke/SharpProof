@@ -2,15 +2,15 @@
 
 **Keep this notes-only branch separate. Never merge `handoff` into `master`.** Its source tree is old. Read the [current agent instructions](https://github.com/alexyorke/SharpProof/blob/master/AGENTS.md) in the implementation checkout.
 
-The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof/pull/697). The direct return of an async local function landed in [#698](https://github.com/alexyorke/SharpProof/pull/698) as squash commit `86aeba2971c5346c940d557e8ef7ef00f39f5cec`. Source-generated native imports (`LibraryImport`) landed in [#699](https://github.com/alexyorke/SharpProof/pull/699) as squash commit `2a908acbf`. When asked to resume **source-calls**, continue through the remaining actionable cases and report policy blockers separately. No follow-up implementation is in progress.
+The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof/pull/697). The direct return of an async local function landed in [#698](https://github.com/alexyorke/SharpProof/pull/698) as squash commit `86aeba2971c5346c940d557e8ef7ef00f39f5cec`. Source-generated native imports (`LibraryImport`) landed in [#699](https://github.com/alexyorke/SharpProof/pull/699) as squash commit `2a908acbf`. Plain statements before a directly returned async local function landed in [#700](https://github.com/alexyorke/SharpProof/pull/700) as squash commit `78606ae91`. When asked to resume **source-calls**, continue through the remaining actionable cases and report policy blockers separately. No follow-up implementation is in progress.
 
 ## Start here
 
 | Checkout or ref | State at the #698 merge |
 | --- | --- |
-| `C:/w/PurelySharp` | Clean `master` at `2a908acbf` (#699), matching GitHub when last checked. |
+| `C:/w/PurelySharp` | Clean `master` at `78606ae91` (#700), matching GitHub when last checked. |
 | `%USERPROFILE%/.codex/worktrees/struct-field-stores/PurelySharp` | Reuse this linked checkout for its local reports and probes. Its historical directory name is unrelated to the current work. It is on branch `codex/source-async-local-returns`, clean at `5c604486bcee3e7c3453ae1e0c2ebce193ad3d30`, whose tree matches the #698 squash merge. Do not submit it again. Start the next change with `git switch --no-track -c codex/<name> origin/master`. |
-| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is the verified #699 report. The #698 report is archived in `artifacts/oss-audit-baseline-86aeba297/`. The #697 report is archived in `artifacts/oss-audit-baseline-1f361d828/` and the #695 report in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the baseline before running any experiments. The #695 baseline is archived in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the new baseline before running any experiments. |
+| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is the verified #700 report. The #699 report is archived in `artifacts/oss-audit-baseline-2a908acbf/` and the #698 report in `artifacts/oss-audit-baseline-86aeba297/`. The #697 report is archived in `artifacts/oss-audit-baseline-1f361d828/` and the #695 report in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the baseline before running any experiments. The #695 baseline is archived in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the new baseline before running any experiments. |
 | Other GitHub refs | Preserve `archive/codex/hm-inference-prototype` at the owner's request. Old local staging branches, remote-tracking names, stashes and ignored probes are not a merge queue. |
 
 Use `git worktree list` to locate the linked checkout. Run these there. Stop and inspect unexpected local edits or differences from the baseline before starting a new branch.
@@ -33,6 +33,31 @@ If master has moved, check whether the audited inputs or implementation changed 
 - Before pushing a lowering change, compare the full 100-repository audit with a verified master baseline. Require zero previously exact methods **and** non-methods lost. Investigate any added or removed keys, timeouts, analyzer exceptions, missing inputs or build failures. Compare individual records. A net increase can hide losses. Keep the timeout, work limits, canonical expectations and 100% merged line-coverage floor intact.
 - Use the canonical Linux amd64 tooling container for repository .NET, PowerShell, tests, formatting, packaging and acceptance. Keep the pinned SDK and `eng/common` intact. Use one isolated task at a time per checkout. Leave resource limits to Docker.
 - Use a `codex/` implementation branch, one finished change at a time. The owner authorized commit, push, ready PRs and squash auto-merge. Fix failures through merge, verify the merged tree and fast-forward clean local master. Keep notes on `handoff` only.
+
+## Plain statements before a direct task return completed in #700
+
+Branch `codex/source-async-return-preludes`, code `78ac9bbbb` and docs `beff10d6c`, on top of #699, merged as `78606ae91` with an identical tree. CI passed 26 checks and GitHub auto-merge fired. Local validation passed 3,907 frontend tests, 942 focused worker tests and 145 census, snapshot and replay tests, plus `layout`, `format-check`, the audit status check, cspell and the lint image.
+
+**What changed.** `TotalSourceCallSession.ImmediatelyReturnsTask` used to allow only local function declarations, bound contract clauses and `if (...) throw` guards before `return Core();`. It now also allows plain top-level statements: local declarations, expression statements and `if` statements. Anything inside them may call, write and branch, but may not build a lambda, query or local function, name one of the owner's local functions, open a `using`, `lock`, `try`, `fixed` or `unsafe` region, jump with `goto` or a label, `await` or `yield`, or form a reference, pointer, `stackalloc`, or `ref`, `out` or `in` argument. The unknown call is unchanged: all effects, every captured variable forgotten on both exits.
+
+**Audit.** Full 100-repository run against the verified #699 baseline: 12 methods newly exact (six Reactive `Window` overloads on `netstandard2.1` and six BenchmarkDotNet `WaitAsync` overloads on `netstandard2.0`), 0 lost, 0 added, 0 removed. Other entries unchanged. An independent ordered key-by-key read agreed. No compile errors, missing references, failed builds, timeouts or analyzer exceptions.
+
+| Measure | #699 | #700 |
+| --- | ---: | ---: |
+| Exact methods / 855,133 | 577,461 | 577,473 |
+| Exact total / 1,980,813 | 1,409,576 | 1,409,588 |
+| Ranked source-call methods | 1,569 | 1,557 |
+| Sole source-call methods, all labels | 1,823 | 1,811 |
+| Sole source-call other entries | 626 | 626 |
+| Source calls plus other blockers, methods / other entries | 10,347 / 166 | 10,347 / 166 |
+
+**Baseline.** The verified #700 report is `artifacts/oss-audit-baseline/` in the linked checkout.
+
+| File | SHA-256 |
+| --- | --- |
+| `methods.jsonl` | `7D0D4035CD7218D42924C5B6C1FA7E63B2B5234E48E2E62E3294B4AB9FD95152` |
+| `non-methods.jsonl` | `17E649353E3335CC82190345D1F22F7528F1E7B35B3D610142010FA0783FB583` |
+| `summary.json` | `102757F2FE4721557E1F80510F8C9D2219F4ECA782B27C72018D6FC3D1CE27FF` |
 
 ## Generated native imports completed in #699
 
