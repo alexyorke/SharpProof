@@ -51,7 +51,8 @@ internal sealed partial class TotalLoweringContext
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         if (!IsVariableComparableReceiver(invocation) || invocation.Instance is not { } receiver)
         { return null; }
-        if (CapturedStorage(receiver) is { } storage)
+        if (CapturedStorage(receiver) is { } storage && receiver is IFlowCaptureReferenceOperation named &&
+            StorageCaptureSymbol(named.Id) is not IParameterSymbol { RefKind: not RefKind.None })
         { return Factory.Variable(storage); }
         if (receiver is IParameterReferenceOperation parameter && parameter.Parameter.RefKind == RefKind.None)
         { return Factory.Variable(Variable(parameter.Parameter)); }

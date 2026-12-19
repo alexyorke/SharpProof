@@ -109,12 +109,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         var freshReceiver = _context.Target.MethodKind == MethodKind.Constructor &&
             KeepsConstructedReceiver(graph.OriginalOperation, _context.Compilation, 0, _cancellationToken);
         // Roslyn captures a local or parameter that a branching right-hand
-        // side assigns; every capture of that id names the same variable.
+        // side assigns; every capture of that id names the same variable. A
+        // ref or out parameter of a frame that models it as a variable is
+        // such a variable too: a store through the capture is the store to the
+        // parameter, which the final pass reports as a write the caller sees.
         foreach (var captures in graph.Blocks.SelectMany(block => block.Operations).OfType<IFlowCaptureOperation>().GroupBy(capture => capture.Id))
         {
             var symbols = captures.Select(capture => capture.Value switch
             {
-                IParameterReferenceOperation parameter when parameter.Parameter.RefKind == RefKind.None && _context.OwnsParameter(parameter.Parameter) =>
+                IParameterReferenceOperation parameter when _context.OwnsParameter(parameter.Parameter) &&
+                    (parameter.Parameter.RefKind == RefKind.None || _context.IsWritableRootReference(parameter.Parameter)) =>
                     (ISymbol)parameter.Parameter,
                 ILocalReferenceOperation { Local.RefKind: RefKind.None } local => local.Local,
                 _ => null
