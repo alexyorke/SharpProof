@@ -281,8 +281,10 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
 
     // A directly returned task may keep the frame alive. The owner
     // must have no work after the call, including implicit cleanup or
-    // a conversion of the task, and no earlier closure exposure. Only a
-    // bound contract clause or a guard that throws may come before it.
+    // a conversion of the task, and no earlier closure exposure. Only
+    // declarations of local functions, bound contract clauses and plain
+    // statements may come before it. A plain statement builds no closure
+    // and names no local function, so none can run before the call.
     private bool ImmediatelyReturnsTask(IMethodSymbol method, IOperation operation, TotalLoweringContext caller)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -296,18 +298,33 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 Parent: ReturnStatementSyntax { Parent: BlockSyntax { Parent: MethodDeclarationSyntax } body }
             })
         { return false; }
+        var functions = new HashSet<string>(body.Statements.OfType<LocalFunctionStatementSyntax>().Select(static local => local.Identifier.ValueText),
+            StringComparer.Ordinal);
         foreach (var statement in body.Statements)
         {
             if (statement is LocalFunctionStatementSyntax || statement == operation.Syntax.Parent ||
                 statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax clause } &&
                     caller.IsExcludedSpecificationSyntax(clause))
             { continue; }
-            if (!Spend() || statement is not IfStatementSyntax { Else: null } guard ||
-                !(guard.Statement is ThrowStatementSyntax ||
-                    guard.Statement is BlockSyntax { Statements.Count: 1 } block && block.Statements[0] is ThrowStatementSyntax) ||
-                guard.Condition.DescendantNodesAndSelf().Any(static n => n is InvocationExpressionSyntax or
-                    AnonymousFunctionExpressionSyntax or QueryExpressionSyntax or AssignmentExpressionSyntax))
+            if (statement is not (LocalDeclarationStatementSyntax { UsingKeyword.RawKind: 0, AwaitKeyword.RawKind: 0 } or
+                ExpressionStatementSyntax or IfStatementSyntax))
             { return false; }
+            foreach (var node in statement.DescendantNodesAndSelf())
+            {
+                // A function body, a query, a resource or protected region, a
+                // jump, or a reference or pointer could expose captured storage
+                // before the call, or leave work for after it. A name of one of
+                // the owner's local functions is a call or a conversion of it.
+                if (!Spend() || node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax or
+                    UsingStatementSyntax or TryStatementSyntax or LockStatementSyntax or FixedStatementSyntax or UnsafeStatementSyntax or
+                    AwaitExpressionSyntax or YieldStatementSyntax or GotoStatementSyntax or LabeledStatementSyntax or
+                    RefExpressionSyntax or RefTypeSyntax or PointerTypeSyntax or FunctionPointerTypeSyntax or MakeRefExpressionSyntax or
+                    RefValueExpressionSyntax or RefTypeExpressionSyntax or StackAllocArrayCreationExpressionSyntax or
+                    ImplicitStackAllocArrayCreationExpressionSyntax or ArgumentSyntax { RefKindKeyword.RawKind: not 0 } ||
+                    node.IsKind(SyntaxKind.AddressOfExpression) ||
+                    node is IdentifierNameSyntax name && functions.Contains(name.Identifier.ValueText))
+                { return false; }
+            }
         }
         return true;
     }

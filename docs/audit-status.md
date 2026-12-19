@@ -8,18 +8,18 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-19, code at `9e6d7a164` |
+| Snapshot | 2026-12-19, code at `78ac9bbbb` |
 | Repositories | 100 |
-| Methods that lower exactly | 577,461 of 855,133 (67.5%) |
-| All entries that lower exactly | 1,409,576 of 1,980,813 (71.2%) |
-| Methods that do not | 277,672 |
-| Of those, blocked by one reason | 200,731 (72.3%) |
-| Since 2026-12-19 (`18e3e5a91`), methods exact | +37 |
-| Since 2026-12-19 (`18e3e5a91`), all entries exact | +37 |
+| Methods that lower exactly | 577,473 of 855,133 (67.5%) |
+| All entries that lower exactly | 1,409,588 of 1,980,813 (71.2%) |
+| Methods that do not | 277,660 |
+| Of those, blocked by one reason | 200,719 (72.3%) |
+| Since 2026-12-19 (`9e6d7a164`), methods exact | +12 |
+| Since 2026-12-19 (`9e6d7a164`), all entries exact | +12 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 855,133 | 577,461 | 67.5% |
+| method | 855,133 | 577,473 | 67.5% |
 | accessor | 682,677 | 647,602 | 94.9% |
 | lambda | 193,391 | 69,165 | 35.8% |
 | constructor | 133,708 | 32,815 | 24.5% |
@@ -58,7 +58,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Locals and parameters of types the IR does not hold (`unmodeled-locals`) | open | 1,723 | 0.6% | Pointers, arrays, dynamic, ref locals and structs. |
 | Conversions and defaults of a type parameter (`type-parameters`) | open | 1,671 | 0.6% |  |
 | Interpolated strings and string concatenation (`interpolated-strings`) | open | 1,598 | 0.6% | Capture the refusing stack first (RoslynTotalExpressionLowerer.Interpolation.cs), then fix the dominant case. |
-| Calls to source methods that did not expand (`source-calls`) | open | 1,569 | 0.6% | The verifier handles selected extension methods with by-value receivers, local functions with scalar captures, async local functions returned directly and generated native imports. Investigate ref-like arguments, dispatch and the local observers in Reactive. Preserve the initialization rule. |
+| Calls to source methods that did not expand (`source-calls`) | open | 1,557 | 0.6% | The verifier handles selected extension methods with by-value receivers, local functions with scalar captures, async local functions returned directly after plain statements and generated native imports. Investigate ref-like arguments, dispatch and the local observers in Reactive. Preserve the initialization rule. |
 | Spans and from-end indexers (`spans`) | open | 1,294 | 0.5% |  |
 | Lowering work budget exhausted (`work-budget`) | open | 1,101 | 0.4% | The census also reports the first refusal known to precede exhaustion. The source-call retry recovered 689 methods that previously exhausted work. See docs/analyzer-audit.md. Separate fixed block and instruction limits from shared work in the remaining cases, starting with OoplesFinance (391). |
 | Field initializers run while constructing a source object (`field-initializers`) | open | 1,028 | 0.4% | A constructor call runs the field initializers; one that does not lower, or a store the IR does not model, refuses the body. |
