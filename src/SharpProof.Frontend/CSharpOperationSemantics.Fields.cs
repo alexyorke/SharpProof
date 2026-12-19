@@ -77,12 +77,14 @@ internal static partial class CSharpOperationSemantics
     // nullable or other unmodeled struct field records only the write effect.
     // Each read is independent. Increments and compound assignments still
     // require a supported operation on the old value.
-    internal static bool IsSupportedFieldWrite(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false)
+    // initializing: the field is the backing field of an `init` accessor, which
+    // the compiler declares readonly because only that accessor stores it.
+    internal static bool IsSupportedFieldWrite(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false, bool initializing = false)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return HasIndependentFieldStorage(field) && SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
-            field.ContainingType.IsReferenceType && !field.IsVolatile && !field.IsReadOnly && !field.IsConst &&
+            field.ContainingType.IsReferenceType && !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
                 simpleAssignment && IsStructFieldType(field.Type) && !IsModeledStruct(field.Type)) &&
             // An instance store never runs type initialization; a compiler-
@@ -300,6 +302,22 @@ internal static partial class CSharpOperationSemantics
             readsValue && !IsAutoGetter(property.GetMethod) ||
             !property.IsStatic && !property.ContainingType.IsReferenceType ||
             setter.DeclaringSyntaxReferences.Length != 1 ||
+            setter.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null })
+        { return null; }
+        return property.ContainingType.GetMembers().OfType<IFieldSymbol>()
+            .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+    }
+
+    // The backing field an `init` accessor of a nonvirtual auto-property of a
+    // class stores. C# lets only an object initializer, a `with` expression and
+    // the type's own constructors and init accessors call it, so a store here
+    // is the one a `set` accessor of the same property would make.
+    internal static IFieldSymbol? InitSetterField(IPropertySymbol property)
+    {
+        property = RepositoryParameterGuard.NotNull(property, nameof(property));
+        if (property.IsIndexer || property.IsStatic || property.IsVirtual || property.IsOverride || property.IsAbstract ||
+            property.SetMethod is not { IsInitOnly: true } setter || HasSynchronizedEntry(setter) ||
+            !property.ContainingType.IsReferenceType || setter.DeclaringSyntaxReferences.Length != 1 ||
             setter.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null })
         { return null; }
         return property.ContainingType.GetMembers().OfType<IFieldSymbol>()
