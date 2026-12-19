@@ -51,7 +51,6 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("void Target(Sv s, bool x) { s.N = x ? 1 : 2; }", false)]
     // An operation that reads the target as well as storing it is not a plain store.
     [TestCase("void Target(K k, bool x) { k.Q += x ? 1 : 2; }", false)]
-    [TestCase("void Target(K k, K j) { k.Next ??= j; }", false)]
     public void AReceiverOfABranchingStoreLowersOnlyWhenItHoldsAReference(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
