@@ -100,6 +100,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _context.TrackDefaultHashSets(graph);
         _context.TrackFreshLists(graph);
         _context.TrackManagedValueReceivers(graph);
+        _context.TrackStoreTargetCaptures(graph);
         var freshReceiver = _context.Target.MethodKind == MethodKind.Constructor &&
             KeepsConstructedReceiver(graph.OriginalOperation, _context.Compilation, 0, _cancellationToken);
         // Roslyn captures a local or parameter that a branching right-hand
@@ -536,6 +537,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
                 when _expressions.IsImplicitThis(thisCapture.Value):
                 _context.RecordThisCapture(thisCapture.Id);
+                return block;
+            // A property of `this` captured only as the target of an assignment
+            // is named, not read: the getter does not run.
+            case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: false } property } propertyCapture
+                when _context.IsStoreTargetCapture(propertyCapture.Id) && _expressions.IsImplicitThis(property.Instance):
+                _context.RecordPropertyCapture(propertyCapture.Id, property);
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
                 when CSharpOperationSemantics.IsSupportedFieldRead(field.Field) && _expressions.IsImplicitThis(field.Instance) &&

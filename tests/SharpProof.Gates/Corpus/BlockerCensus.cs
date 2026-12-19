@@ -666,7 +666,48 @@ internal static class BlockerCensus
             IBinaryOperation { OperatorMethod: { } userOperator } binary when SymbolEqualityComparer.Default.Equals(userOperator.ContainingAssembly, compilation.Assembly) =>
                 "binary " + binary.OperatorKind + " on " + Kind(binary.LeftOperand.Type) + " (" + userOperator.ContainingType.Name + ": " + Member(userOperator, compilation, CallerType(binary)) + ")",
             IBinaryOperation binary => "binary " + binary.OperatorKind + " on " + Kind(binary.LeftOperand.Type),
+            // A store names where it lands, which decides what lowering it needs.
+            IAssignmentOperation { Type: { } stored } assignment when assignment.Kind != OperationKind.DeconstructionAssignment =>
+                assignment.Kind + " of " + Kind(stored) + " to " + StoreTarget(assignment.Target),
+            IIncrementOrDecrementOperation { Type: { } stepped } step => step.Kind + " of " + Kind(stepped) + " to " + StoreTarget(step.Target),
             _ => operation.Kind + (operation.Type == null ? "" : " of " + Kind(operation.Type))
+        };
+    }
+
+    // What a property store depends on: where the property is declared, how
+    // its accessors are written and whether a call can reach another body.
+    private static string PropertyShape(IPropertySymbol property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        var setter = property.SetMethod;
+        var source = !property.DeclaringSyntaxReferences.IsEmpty;
+        return (source ? " source" : " metadata") +
+            (property.ContainingType.TypeKind == TypeKind.Struct ? " struct" : property.ContainingType.TypeKind == TypeKind.Interface ? " interface" : "") +
+            (property.IsVirtual || property.IsOverride || property.IsAbstract ? " virtual" : "") +
+            (source && setter is { DeclaringSyntaxReferences.Length: 1 } &&
+                setter.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null }
+                ? " auto" : source ? " explicit" : "") +
+            (setter is { IsInitOnly: true } ? " init" : "") +
+            (property.ExplicitInterfaceImplementations.IsEmpty ? "" : " explicit-interface");
+    }
+
+    private static string StoreTarget(IOperation target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return target switch
+        {
+            IFieldReferenceOperation { Field.IsStatic: true } => "static field",
+            IFieldReferenceOperation { Instance: IInstanceReferenceOperation } own =>
+                own.Field.ContainingType.TypeKind == TypeKind.Struct ? "field of this struct" : "field of this",
+            IFieldReferenceOperation field =>
+                field.Field.ContainingType.TypeKind == TypeKind.Struct ? "field of a struct value" : "field of another object",
+            IPropertyReferenceOperation { Property.IsStatic: true } => "static property",
+            IPropertyReferenceOperation { Property.IsIndexer: true } => "indexer",
+            IPropertyReferenceOperation property => "property" + PropertyShape(property.Property),
+            IArrayElementReferenceOperation => "array element",
+            ILocalReferenceOperation => "local",
+            IParameterReferenceOperation => "parameter",
+            _ => target.Kind.ToString()
         };
     }
 
