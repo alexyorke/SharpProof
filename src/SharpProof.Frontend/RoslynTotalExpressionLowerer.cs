@@ -808,6 +808,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(backing), property.Instance, _context.Target,
                         _context.Target.ContainingAssembly):
                 return FieldWrite(assignment, BoundField(backing), property.Instance, block, depth);
+            // A compound assignment whose right-hand side branches. C# reads the
+            // variable first, so Roslyn captures its value before the branches
+            // and stores through that capture after them: the captured value is
+            // the old one, and the variable the capture names takes the result.
+            case ICompoundAssignmentOperation { Target: IFlowCaptureReferenceOperation variableCapture } capturedCompound
+                when _context.CapturedStorage(variableCapture) is { } capturedVariable:
+                return Compound(capturedCompound, capturedVariable, block, depth, variableCapture);
             case IIncrementOrDecrementOperation increment when TryStorage(increment.Target, out var target):
                 return Increment(increment, target, block);
             case ICompoundAssignmentOperation compound when TryStorage(compound.Target, out var target):
@@ -2464,11 +2471,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return operation.IsPostfix ? new(old.Value, next.Continuation, next.Classification) : next;
     }
 
-    private TotalBodyValue Compound(ICompoundAssignmentOperation operation, IrVarId target, IrBlockId block, int depth)
+    // capturedTarget: the capture that holds the variable's value read before
+    // a branching right-hand side ran, which is the value the operator reads.
+    private TotalBodyValue Compound(ICompoundAssignmentOperation operation, IrVarId target, IrBlockId block, int depth,
+        IFlowCaptureReferenceOperation? capturedTarget = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
-        var old = Capture(operation, new(_factory.Variable(target), block, FrontendSubsetClassification.Exact));
+        var oldSource = capturedTarget == null ? target : _context.Capture(capturedTarget.Id, capturedTarget.Type);
+        var old = Capture(operation, new(_factory.Variable(oldSource), block, FrontendSubsetClassification.Exact));
         var right = LowerBodyValue(operation.Value, old.Continuation, depth + 1);
         if (!right.Classification.IsExact)
         {
