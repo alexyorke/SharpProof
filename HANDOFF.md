@@ -65,7 +65,7 @@ The status page's ranked `source-calls` row fell from 1,557 to 1,526, which over
 Over a thousand source-call entries fail only on one target framework while the same method is exact on another. The causes found are all the type-initialization policy, none is a source-call gap to fix:
 
 - Spectre.Console `netstandard2.0`, 288 methods labelled `call source class static [throws]`: `ArgumentNullException.ThrowIfNull` resolves to a Polyfill extension block static member. The enclosing `static partial class Polyfill` has other parts with non-constant static initializers (`static ThreadSafeRandom threadSafeRandom = new();`, `RandomNumberGenerator.Create()`), so `TryCheckTypeInitialization`, which walks enclosing types, refuses the call. A probe with a plain extension block static member and no initializer lowers exactly. The census tag missed it (see below).
-- semantic-kernel `netstandard2.0`, about 580 entries: `KernelVerify` and `Verify` use `#if NET` `GeneratedRegex` and an `#else` `static readonly Regex` field with an initializer, so the older target has a type initializer.
+- semantic-kernel `netstandard2.0`, about 580 entries labelled `call source class static [type-initializer]`: the callee type declares initializer syntax on that target. Only `KernelVerify.cs` was read: it uses `#if NET` `GeneratedRegex` and an `#else` `static readonly Regex` field with an initializer, so the older target has a type initializer that the newer one lacks. The other top files (`NonNullCollection.cs`, `FunctionName.cs`, `SecureFileSystem.cs`, `DataUriParser.cs`) were not read; confirm before relying on this.
 - Dapper `DapperRow` (4 methods in 8 projects): the enclosing `SqlMapper` has static fields and a static constructor, and the policy walks enclosing types.
 
 ### Remaining blockers that are not source-call gaps
@@ -74,7 +74,7 @@ Over a thousand source-call entries fail only on one target framework while the 
 - MessagePack integer readers: `Decoders.Int64JumpTable[...]`, a static readonly field read, plus interface dispatch with a ref-like argument (policy and ref-like).
 - Garnet `SessionFunctionsWrapper` and `GarnetApiUnifiedCommands`: generic ref-struct, `in` and `ref` dispatch on type-parameter fields, and `ref` to a field of `this` in a generic struct. Orleans `BitStreamFormatter.Format`: generic ref-struct `Reader<TInput>`. FASTER `VarLenBlittableAllocator`: a `ref GetKey(...)` argument over unsafe pointers. All design work.
 - ModernUO `BufferReader`: `private ref byte Take(int)` read by value from an instance ref return. The static ref-return copy retry does not cover instance methods; extending it would gain about 6 methods.
-- Reactive `Amb`, `Buffer`, `CombineLatest`, `Zip.Generated`, `Zip.cs`, `TaskAsyncObservableExtensions` and the `netstandard2.0` `Window` variants still fail for other reasons (`async return of struct`, static field and property reads, ref-like and dispatch).
+- Reactive after #701, by the labels in the #701 report: `Zip.Generated.cs` 90 `AnonymousFunction`, 36 `Tuple of struct` and 24 `call source class instance generic [same-type]`; `Zip.cs` 6, `Buffer.cs` 4 and `Amb.cs` 4 `AnonymousFunction`; `Buffer.cs` 6 `property source class static` and 6 `call source class instance [same-type]`; `TaskAsyncObservableExtensions.cs` 4 `call source class instance [same-type]`. The anonymous-function and tuple labels belong to other backlog items, not source-calls.
 
 ## Plain statements before a direct task return completed in #700
 
