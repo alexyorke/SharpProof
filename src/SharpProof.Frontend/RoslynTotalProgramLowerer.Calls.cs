@@ -97,39 +97,56 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (invocation.TargetMethod.DeclaringSyntaxReferences.IsEmpty && _calls?.PrepareIl(invocation.TargetMethod) is { } body &&
             (!_expressions.AllowOpaqueCalls || TotalIlStack.TryValidate(body, _calls.Spend, out _)))
         { return InlineMetadataCall(invocation, body, block, depth); }
-        if (InlineAtomicFrameworkCall(invocation, block, depth) is { } atomic)
-        { return atomic; }
+        if (InlineFrameworkReferenceCall(invocation, block, depth) is { } framework)
+        { return framework; }
         if (ExactVirtualTarget(invocation.TargetMethod, invocation.Instance, baseCall: !invocation.IsVirtual) is { } exact)
         { return InlineSourceMember(invocation, exact, invocation.Instance, invocation.Arguments, block, depth, exactTarget: true); }
         return InlineSourceMember(invocation, invocation.TargetMethod, invocation.Instance, invocation.Arguments, block, depth);
     }
 
-    // A static method of Interlocked or Volatile reads and writes the variables
-    // passed by `ref` and keeps none of their addresses. Without a model, it
-    // runs as an unknown call: it may throw and change memory and shared
-    // references, its result is unknown, and every variable it was given is
-    // forgotten before either exit. The argument rules are those of a source
-    // call that takes writable arguments. Preconditions are bound only to a
-    // metadata method without by-reference parameters, so these methods have
-    // none; should one ever be bound, the call stays refused rather than
-    // dropping it.
-    private TotalBodyValue? InlineAtomicFrameworkCall(IInvocationOperation invocation, IrBlockId block, int depth)
+    // A method of the framework that takes writable arguments and keeps none
+    // of their addresses runs as an unknown call: it may throw and change
+    // memory and shared references, its result is unknown, and every variable
+    // it was given is forgotten before either exit. Two kinds qualify: a
+    // static method of Interlocked or Volatile, which reads and writes the
+    // variables passed by `ref`, and any method whose writable parameters are
+    // all `out`, when the plain out retry cannot take the call because it is
+    // inside a protected region or passes the root's own `ref` or `out`
+    // parameter. The argument rules are those of a source call that takes
+    // writable arguments. Preconditions are bound only to a metadata method
+    // without by-reference parameters, so these methods have none; should one
+    // ever be bound, the call stays refused rather than dropping it.
+    private TotalBodyValue? InlineFrameworkReferenceCall(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var method = invocation.TargetMethod;
-        if (!_expressions.AllowOpaqueCalls || _calls == null || invocation.Instance != null || invocation.IsVirtual ||
-            !method.DeclaringSyntaxReferences.IsEmpty || method is not
+        if (!_expressions.AllowOpaqueCalls || _calls == null || !method.DeclaringSyntaxReferences.IsEmpty || method is not
             {
-                IsStatic: true, MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
+                MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
             method.ReturnType.IsRefLikeType || method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
-            !(CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation)) ||
-            _expressions.MetadataCallee?.Invoke(method) != null)
+            invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } ||
+            invocation.Instance == null != method.IsStatic)
         { return null; }
-        return ReferenceArguments(invocation.Arguments, null, allowOpaqueStorage: true, includeReadOnly: true) is { } references
+        var atomic = method.IsStatic && !invocation.IsVirtual &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Interlocked", _context.Compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Threading.Volatile", _context.Compilation));
+        if (!atomic && !(method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out) &&
+            method.Parameters.All(static parameter => parameter.RefKind is RefKind.None or RefKind.Out)))
+        { return null; }
+        // The plain out retry already lowers a call outside every protected
+        // region whose out arguments are isolated variables or discards. A
+        // callee that is inlined keeps the plain retry: a call it cannot lower
+        // there runs as an unknown call, where lowering it further can stop at
+        // a later call that no retry recovers.
+        if (!atomic && (!SymbolEqualityComparer.Default.Equals(_context.Target, _calls.Root) ||
+            OutsideProtectedRegions() && ReferenceArguments(invocation.Arguments) != null))
+        { return null; }
+        if (_expressions.MetadataCallee?.Invoke(method) != null)
+        { return null; }
+        return ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
     }
 

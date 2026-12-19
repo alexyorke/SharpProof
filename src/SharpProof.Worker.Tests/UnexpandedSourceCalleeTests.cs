@@ -739,6 +739,20 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int v = 5; try { d.TryGetValue(k, out v); } catch { return v == 5; } return true;", "Unknown")]
+    [TestCase("int v = 5; try { d.TryGetValue(k, out v); } catch { } return v == 5;", "Unknown")]
+    [TestCase("int v = 5; try { d.TryGetValue(k, out var w); v = w; } catch { } return v == 5;", "Unknown")]
+    [TestCase("int keep = 5; int v = 0; try { d.TryGetValue(k, out v); } catch { } return keep == 5;", "Proven")]
+    [TestCase("int i = 0; try { d.TryGetValue(i++ == 0 ? \"a\" : \"b\", out var v); } catch { } return i == 1;", "Proven")]
+    public async Task AFrameworkOutCallInAProtectedRegionForgetsItsVariables(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class Box { public bool Target(System.Collections.Generic.Dictionary<string, int> d, string k) { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("int i = 0; System.Threading.Interlocked.Add(ref N, i++); return i == 1;", "Proven")]
     [TestCase("int keep = 4; System.Threading.Interlocked.Increment(ref N); return keep == 4;", "Proven")]
     [TestCase("N = 0; System.Threading.Interlocked.Increment(ref N); return N == 1;", "Unknown")]
