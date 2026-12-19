@@ -75,10 +75,19 @@ public sealed class PropertyMutationTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    // A property of a struct's this is a place, so a held value would store to a copy.
+    [TestCase("int w; public int Lv { get { return w; } set { w = value; } } public bool M() { Contract.Ensures(Contract.Result<bool>()); Lv = 1; Lv += 2; return Lv == 3; }")]
+    public async Task AMutatedPropertyOfAStructThisIsNotMoreThanItIs(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + "public sealed class C { " + member + " }\n");
+        var result = await ResultAsync(member, "public struct C { ");
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member, string container = "public sealed class C { ")
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var project = new ShadowTestProject(Types + container + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));

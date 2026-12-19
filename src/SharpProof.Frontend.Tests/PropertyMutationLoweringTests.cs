@@ -89,7 +89,11 @@ public sealed class PropertyMutationLoweringTests
         "public struct Sv { public int P { get { return 1; } set { } } } " +
         "public sealed class Other { public static int S { get { return 1; } set { } } public double D { get { return 1; } set { } } " +
         "public int this[int i] { get { return i; } set { } } public int? N { get { return 1; } set { } } public int Auto { get; set; } " +
-        "public int Explicit { get { return Auto; } set { Auto = value; } } } " +
+        "public int Explicit { get { return Auto; } set { Auto = value; } } " +
+        "public int Lam { get { return Util.First(new Other[] { this }).Auto; } set { } } " +
+        "public Mode State { get { return Mode.A; } set { } } } " +
+        "public enum Mode { A, B } " +
+        "public static class Util { public static Other First(Other[] os) { return os[0]; } } " +
         "public sealed class Hold { public Other Inner { get; set; } = null!; }";
 
     [TestCase("void Target(Other o) { o.Explicit += 1; }", true)]
@@ -102,11 +106,17 @@ public sealed class PropertyMutationLoweringTests
     [TestCase("void Target(Virt v) { v.V += 1; }", true)]
     [TestCase("void Target(Virt v) { v.V++; }", true)]
     [TestCase("void Target(System.Text.StringBuilder sb) { sb.Length += 1; }", true)]
+    // A getter that cannot be expanded runs as an unknown call.
+    [TestCase("void Target(Other o) { o.Lam += 1; }", true)]
     // A property with a compiler-implemented setter is modeled through its field when the receiver is a variable.
     [TestCase("void Target(Other o) { o.Auto += 1; }", true)]
     // Not an integer or a boolean.
     [TestCase("void Target(Other o) { o.D += 1.0; }", false)]
     [TestCase("void Target(Other o) { o.N += 1; }", false)]
+    // Something in the statement that does not lower: the receiver, the getter, the right-hand side or the operator.
+    [TestCase("void Target(Other o) { Util.First(new Other[] { o }).Explicit += 1; }", false)]
+    [TestCase("void Target(Other o) { o.Explicit += Util.First(new Other[] { o }).Auto; }", false)]
+    [TestCase("void Target(Other o) { o.State += 1; }", false)]
     // A static property, an indexer and a struct receiver keep the earlier refusal.
     [TestCase("void Target() { Other.S += 1; }", false)]
     [TestCase("void Target(Other o) { o[0] += 1; }", false)]
@@ -120,5 +130,19 @@ public sealed class PropertyMutationLoweringTests
         var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    // Without unknown calls, an accessor that is virtual or from a framework cannot be run.
+    [TestCase("void Target(Virt v) { v.V += 1; }")]
+    [TestCase("void Target(System.Text.StringBuilder sb) { sb.Length++; }")]
+    public void APropertyOfAnUnknownCallIsNotMutatedWithoutUnknownCalls(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, Shapes);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.False);
     }
 }
