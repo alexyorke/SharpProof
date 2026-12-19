@@ -868,14 +868,10 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 { return false; }
                 useCallSiteArguments = true;
             }
-            // An omitted null array the value domain does not hold is handed
-            // to the unknown call as a null reference.
+            // The parameter check admitted an array the value domain does not
+            // hold only as an omitted null. The unknown call is handed a null.
             if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) && parameter.Type is IArrayTypeSymbol)
-            {
-                if (!opaqueMethod || !IsOmittedNullArray(parameter, argument))
-                { return false; }
-                useCallSiteArguments = true;
-            }
+            { useCallSiteArguments = true; }
             if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
                 (parameter.Type is not IArrayTypeSymbol { IsSZArray: true } constructed ||
                  caller.ConcreteArray(argument.Value) is not { } array || caller.Type(constructed.ElementType) != caller.Type(array.ElementType)))
