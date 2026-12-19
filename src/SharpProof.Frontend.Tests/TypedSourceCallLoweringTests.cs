@@ -536,6 +536,56 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
+    // A source-generated import (`LibraryImport`) declares the method in one
+    // part of the class and implements it as an extern method with the same
+    // signature in another. The implementation carries the import data.
+    private const string GeneratedImports =
+        "public static partial class Native { public static partial int Read(int x); public static partial void Write(ref int x, out int y); }" +
+        " public static partial class Native {" +
+        " [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Read(int x);" +
+        " [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial void Write(ref int x, out int y); }";
+
+    [TestCase("int Target(int x) => Native.Read(x);")]
+    [TestCase("int Target(int x) { Native.Write(ref x, out var y); return y; }")]
+    public void GeneratedNativeImportsRunAsUnknownCallsOnlyOnTheVerifierRetry(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, GeneratedImports);
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
+    [TestCase("int Target(int x) { Native.Write(ref x, out x); return x; }", "")]
+    [TestCase("int Target(int x) { Native.Write(ref x, out f); return x; } static int f;", "")]
+    [TestCase("int Target(int x) { try { Native.Write(ref x, out _); } catch { return x; } return 1; }", "")]
+    [TestCase("int Target(int x) => Native.Read(x);", " public static partial class Native { static int n = System.Environment.TickCount; }")]
+    [TestCase("int Target(int x) => Native.Read(x);", " public static partial class Native { static Native() { System.Console.WriteLine(); } }")]
+    public void GeneratedNativeImportRetryKeepsStorageAndInitializerChecks(string member, string initializer)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(initializer);
+        using var subject = TypedProgramSubject.Create(member, GeneratedImports + initializer);
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
+    // Only an extern implementation that carries import data is a native
+    // call. A struct or a missing attribute stays refused.
+    [TestCase("public static partial class Native { public static partial int Read(int x); } public static partial class Native { public static extern partial int Read(int x); }")]
+    [TestCase("public partial struct Native { public static partial int Read(int x); } public partial struct Native { [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Read(int x); }")]
+    public void OnlyAnImplementationWithImportDataIsANativeCall(string imports)
+    {
+        ArgumentNullException.ThrowIfNull(imports);
+        using var subject = TypedProgramSubject.Create("int Target(int x) => Native.Read(x);", imports);
+        var lowered = LowerClaim(subject);
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(lowered.IsExact && call.Length == 1 && IrOpaqueCallSite.Effects(subject.Factory, call[0].Operation) == IrOpaqueCallEffects.All,
+            Is.False);
+    }
+
     [TestCase("System.Threading.Tasks.ValueTask<int> Target(int n) => Make(n);")]
     [TestCase("System.Threading.Tasks.ValueTask<string> Target(string s) => Make(s);")]
     public void ReturningAGenericValueTaskDoesNotRunItsBuilder(string member)

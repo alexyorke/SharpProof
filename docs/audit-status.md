@@ -8,18 +8,18 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-19, code at `18e3e5a91` |
+| Snapshot | 2026-12-19, code at `9e6d7a164` |
 | Repositories | 100 |
-| Methods that lower exactly | 577,424 of 855,133 (67.5%) |
-| All entries that lower exactly | 1,409,539 of 1,980,813 (71.2%) |
-| Methods that do not | 277,709 |
-| Of those, blocked by one reason | 200,768 (72.3%) |
-| Since 2026-12-18 (`cefb6aaa1`), methods exact | +20 |
-| Since 2026-12-18 (`cefb6aaa1`), all entries exact | +20 |
+| Methods that lower exactly | 577,461 of 855,133 (67.5%) |
+| All entries that lower exactly | 1,409,576 of 1,980,813 (71.2%) |
+| Methods that do not | 277,672 |
+| Of those, blocked by one reason | 200,731 (72.3%) |
+| Since 2026-12-19 (`18e3e5a91`), methods exact | +37 |
+| Since 2026-12-19 (`18e3e5a91`), all entries exact | +37 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 855,133 | 577,424 | 67.5% |
+| method | 855,133 | 577,461 | 67.5% |
 | accessor | 682,677 | 647,602 | 94.9% |
 | lambda | 193,391 | 69,165 | 35.8% |
 | constructor | 133,708 | 32,815 | 24.5% |
@@ -37,7 +37,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 | Item | Status | Methods | Share of methods that do not lower | Where it stands |
 | --- | --- | ---: | ---: | --- |
-| Static fields and type initializers (`static-state`) | design | 24,383 | 8.8% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644). |
+| Static fields and type initializers (`static-state`) | design | 24,381 | 8.8% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644). |
 | Lambdas and anonymous methods (`anonymous-functions`) | design | 12,553 | 4.5% | Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs. |
 | Method groups converted to delegates (`method-references`) | design | 7,293 | 2.6% | Same captured-storage design as lambdas. An earlier attempt (#553) had six false proofs. |
 | Assignments, compound assignments and increments of storage the IR does not model (`assignments`) | open | 7,139 | 2.6% | Plain assignments to nullable and unmodeled struct fields of classes record a write and leave reads unknown. Compound assignments and increments on those fields still abstain. |
@@ -57,8 +57,8 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Event references and assignments (`events`) | open | 1,984 | 0.7% |  |
 | Locals and parameters of types the IR does not hold (`unmodeled-locals`) | open | 1,723 | 0.6% | Pointers, arrays, dynamic, ref locals and structs. |
 | Conversions and defaults of a type parameter (`type-parameters`) | open | 1,671 | 0.6% |  |
-| Calls to source methods that did not expand (`source-calls`) | open | 1,606 | 0.6% | The verifier handles selected extension methods with by-value receivers, local functions with scalar captures and async local functions returned directly. Investigate ref-like arguments, dispatch and the local observers in Reactive. Preserve the initialization rule. |
 | Interpolated strings and string concatenation (`interpolated-strings`) | open | 1,598 | 0.6% | Capture the refusing stack first (RoslynTotalExpressionLowerer.Interpolation.cs), then fix the dominant case. |
+| Calls to source methods that did not expand (`source-calls`) | open | 1,569 | 0.6% | The verifier handles selected extension methods with by-value receivers, local functions with scalar captures, async local functions returned directly and generated native imports. Investigate ref-like arguments, dispatch and the local observers in Reactive. Preserve the initialization rule. |
 | Spans and from-end indexers (`spans`) | open | 1,294 | 0.5% |  |
 | Lowering work budget exhausted (`work-budget`) | open | 1,101 | 0.4% | The census also reports the first refusal known to precede exhaustion. The source-call retry recovered 689 methods that previously exhausted work. See docs/analyzer-audit.md. Separate fixed block and instruction limits from shared work in the remaining cases, starting with OoplesFinance (391). |
 | Field initializers run while constructing a source object (`field-initializers`) | open | 1,028 | 0.4% | A constructor call runs the field initializers; one that does not lower, or a store the IR does not model, refuses the body. |
@@ -76,7 +76,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 ## Not yet triaged
 
-1,937 methods are blocked only by a reason no backlog item claims, and 8,464 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
+1,937 methods are blocked only by a reason no backlog item claims, and 8,466 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
 
 | Reason | Methods |
 | --- | ---: |

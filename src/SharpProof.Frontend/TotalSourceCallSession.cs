@@ -700,9 +700,14 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // A source P/Invoke has a signature and possibly preconditions, but
         // no body. Only the verifier's unknown-call retry can run it. Keep
         // the ordinary argument, storage and type initialization checks.
+        // A source-generated import (`LibraryImport`) declares the method
+        // in one part of the class and implements it as an extern method
+        // with the same signature in another. That part carries the import
+        // data and has no body either. The declaring part reports it as extern.
+        var nativeImplementation = method.PartialImplementationPart is { IsExtern: true } nativePart && nativePart.GetDllImportData() != null;
         var nativeImport = contractOnly && unexpanded && method.IsExtern && method.IsStatic &&
             method.MethodKind == MethodKind.Ordinary && method.ContainingType.TypeKind == TypeKind.Class &&
-            !method.IsVararg && method.GetDllImportData() != null;
+            !method.IsVararg && (method.GetDllImportData() != null || nativeImplementation);
         var valueReturnSpecialization = method.OriginalDefinition.ReturnType is ITypeParameterSymbol &&
             KnownSourceValue(method.ReturnType) != null;
         // The retry binds only entry clauses. It never uses the result of
@@ -746,7 +751,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             method.ReducedFrom != null || !referenceCopy && (method.ReturnsByRef || method.ReturnsByRefReadonly) ||
             method.PartialDefinitionPart != null || method.PartialImplementationPart is { } implementation &&
                 !(contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary && !implementation.IsAsync &&
-                    !implementation.IsExtern && !implementation.IsVararg && implementation.DeclaringSyntaxReferences.Length == 1 &&
+                    (!implementation.IsExtern || nativeImplementation) && !implementation.IsVararg && implementation.DeclaringSyntaxReferences.Length == 1 &&
                     SymbolEqualityComparer.Default.Equals(implementation.ContainingType, method.ContainingType) &&
                     SymbolEqualityComparer.Default.Equals(implementation.ReturnType, method.ReturnType) &&
                     implementation.Parameters.Length == method.Parameters.Length &&
