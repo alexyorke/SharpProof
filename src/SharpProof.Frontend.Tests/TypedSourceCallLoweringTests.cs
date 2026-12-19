@@ -781,6 +781,59 @@ public sealed class TypedSourceCallLoweringTests
         AssertDetachedLocalCall(subject, LowerMember(subject, admission: static _ => true), admitted);
     }
 
+    // On an older target the ValueTask types come from the extensions package.
+    // Its assembly supplies them, so the stub below carries the same name.
+    private const string TaskStub =
+        "namespace System.Threading.Tasks { [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder))] public readonly struct ValueTask { }" +
+        " [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))] public readonly struct ValueTask<T> { } }" +
+        " namespace System.Runtime.CompilerServices { public struct AsyncValueTaskMethodBuilder { public static AsyncValueTaskMethodBuilder Create() => default; public System.Threading.Tasks.ValueTask Task => default;" +
+        " public void Start<TStateMachine>(ref TStateMachine s) where TStateMachine : IAsyncStateMachine => s.MoveNext(); public void SetStateMachine(IAsyncStateMachine s) { } public void SetResult() { } public void SetException(System.Exception e) { }" +
+        " public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine { }" +
+        " public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine { } }" +
+        " public struct AsyncValueTaskMethodBuilder<T> { public static AsyncValueTaskMethodBuilder<T> Create() => default; public System.Threading.Tasks.ValueTask<T> Task => default;" +
+        " public void Start<TStateMachine>(ref TStateMachine s) where TStateMachine : IAsyncStateMachine => s.MoveNext(); public void SetStateMachine(IAsyncStateMachine s) { } public void SetResult(T r) { } public void SetException(System.Exception e) { }" +
+        " public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine { }" +
+        " public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine { } } }";
+
+    [TestCase("System.Threading.Tasks.Extensions", "public ext::System.Threading.Tasks.ValueTask Run(int[] a) { return Core(); async ext::System.Threading.Tasks.ValueTask Core() { a = null; } }", true)]
+    [TestCase("System.Threading.Tasks.Extensions", "public ext::System.Threading.Tasks.ValueTask<int> Run(int[] a) { return Core(); async ext::System.Threading.Tasks.ValueTask<int> Core() { a = null; return 1; } }", true)]
+    [TestCase("System.Threading.Tasks.Extensions", "public ext::System.Threading.Tasks.ValueTask<int> Run(int[] a) { if (a == null) throw new System.ArgumentNullException(); return Core(); async ext::System.Threading.Tasks.ValueTask<int> Core() { a = null; return 1; } }", true)]
+    [TestCase("System.Threading.Tasks.Extensions", "public ext::System.Threading.Tasks.ValueTask<int> Run(int[] a) { var t = Core(); return t; async ext::System.Threading.Tasks.ValueTask<int> Core() { a = null; return 1; } }", false)]
+    [TestCase("System.Threading.Tasks.Extensions", "public ext::System.Threading.Tasks.ValueTask<int> Run(int[] a) { return Core(); [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.AsyncValueTaskMethodBuilder<>))] async ext::System.Threading.Tasks.ValueTask<int> Core() { a = null; return 1; } }", false)]
+    [TestCase("Another.Package", "public ext::System.Threading.Tasks.ValueTask<int> Run(int[] a) { return Core(); async ext::System.Threading.Tasks.ValueTask<int> Core() { a = null; return 1; } }", false)]
+    public void AnExtensionsPackageValueTaskReturnedDirectlyRunsAsAnUnknownCall(string assemblyName, string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(assemblyName);
+        ArgumentNullException.ThrowIfNull(member);
+        var parse = new Microsoft.CodeAnalysis.CSharp.CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp12);
+        var options = new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary);
+        var stub = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(assemblyName,
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(TaskStub, parse, cancellationToken: TestContext.CurrentContext.CancellationToken)],
+            TestMetadataReferences.Platform, options);
+        using var image = new MemoryStream();
+        Assert.That(stub.Emit(image, cancellationToken: TestContext.CurrentContext.CancellationToken).Success, Is.True);
+        var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("extern alias ext; public sealed class B { " + member + " }", parse,
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("Owner", [tree],
+            [.. TestMetadataReferences.Platform, Microsoft.CodeAnalysis.MetadataReference.CreateFromImage(image.ToArray()).WithAliases(["ext"])], options);
+        Assert.That(compilation.GetDiagnostics(TestContext.CurrentContext.CancellationToken)
+            .Where(static diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error), Is.Empty);
+        var method = compilation.GetTypeByMetadataName("B")!.GetMembers("Run").OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
+        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
+        var graph = TotalSourceCallSession.CreateGraph(declaration, method, compilation.GetSemanticModel(tree), default)!;
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, method) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken,
+            opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (!admitted)
+        { return; }
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Last();
+        Assert.That(IrOpaqueCallSite.Effects(factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(factory, call.Operation), Is.False);
+    }
+
     [Test]
     public void AnAsyncLocalReturnedByAStructMethodStaysRefused()
     {
