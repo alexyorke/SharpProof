@@ -113,6 +113,11 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(ref int x, int[] a) { S.Through(ref x); return a != null && a.Length == 1 ? a[x] : 0; }")]
     [TestCase("[EnforcePure] public static void M(ref int x) { S.Twice(ref x); }")]
     [TestCase("[EnforcePure] public static bool M(int x, out int half) { half = x / 2; return x % 2 == 0; }")]
+    // A framework call that writes the root's own by-reference parameter is an
+    // unknown call: it forgets the parameter and every other one.
+    [TestCase("[EnforcePure] public static bool M(System.Collections.Generic.Dictionary<string, int> d, string k, out int v) { return d.TryGetValue(k, out v); }")]
+    [TestCase("[EnforcePure] public static void M(ref int x) { System.Threading.Interlocked.Increment(ref x); }")]
+    [TestCase("public static int M(ref int x, ref int y) { Contract.Ensures(Contract.Result<int>() == 0); x = 0; System.Threading.Interlocked.Exchange(ref y, 5); return x; }")]
     public async Task CallerVisibleStoresAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
