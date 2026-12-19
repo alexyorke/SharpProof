@@ -2,15 +2,15 @@
 
 **Keep this notes-only branch separate. Never merge `handoff` into `master`.** Its source tree is old. Read the [current agent instructions](https://github.com/alexyorke/SharpProof/blob/master/AGENTS.md) in the implementation checkout.
 
-The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof/pull/697). The direct return of an async local function landed in [#698](https://github.com/alexyorke/SharpProof/pull/698) as squash commit `86aeba2971c5346c940d557e8ef7ef00f39f5cec`. Source-generated native imports (`LibraryImport`) landed in [#699](https://github.com/alexyorke/SharpProof/pull/699) as squash commit `2a908acbf`. Plain statements before a directly returned async local function landed in [#700](https://github.com/alexyorke/SharpProof/pull/700) as squash commit `78606ae91`. The extensions-package `ValueTask` in a direct task return landed in [#701](https://github.com/alexyorke/SharpProof/pull/701) as squash commit `844e9bb4d`. When asked to resume **source-calls**, continue through the remaining actionable cases and report policy blockers separately. No follow-up implementation is in progress.
+The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof/pull/697). The direct return of an async local function landed in [#698](https://github.com/alexyorke/SharpProof/pull/698) as squash commit `86aeba2971c5346c940d557e8ef7ef00f39f5cec`. Source-generated native imports (`LibraryImport`) landed in [#699](https://github.com/alexyorke/SharpProof/pull/699) as squash commit `2a908acbf`. Plain statements before a directly returned async local function landed in [#700](https://github.com/alexyorke/SharpProof/pull/700) as squash commit `78606ae91`. The extensions-package `ValueTask` in a direct task return landed in [#701](https://github.com/alexyorke/SharpProof/pull/701) as squash commit `844e9bb4d`. The census `[type-initializer]` label now follows the verifier's rule in [#702](https://github.com/alexyorke/SharpProof/pull/702), squash commit `f52841379`. When asked to resume **source-calls**, continue through the remaining actionable cases and report policy blockers separately. No follow-up implementation is in progress.
 
 ## Start here
 
 | Checkout or ref | State at the #698 merge |
 | --- | --- |
-| `C:/w/PurelySharp` | Clean `master` at `844e9bb4d` (#701), matching GitHub when last checked. |
+| `C:/w/PurelySharp` | Clean `master` at `f52841379` (#702), matching GitHub when last checked. |
 | `%USERPROFILE%/.codex/worktrees/struct-field-stores/PurelySharp` | Reuse this linked checkout for its local reports and probes. Its historical directory name is unrelated to the current work. It is on branch `codex/source-async-local-returns`, clean at `5c604486bcee3e7c3453ae1e0c2ebce193ad3d30`, whose tree matches the #698 squash merge. Do not submit it again. Start the next change with `git switch --no-track -c codex/<name> origin/master`. |
-| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is the verified #701 report. The #700 report is archived in `artifacts/oss-audit-baseline-78606ae91/`, the #699 report in `artifacts/oss-audit-baseline-2a908acbf/` and the #698 report in `artifacts/oss-audit-baseline-86aeba297/`. The #697 report is archived in `artifacts/oss-audit-baseline-1f361d828/` and the #695 report in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the baseline before running any experiments. The #695 baseline is archived in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the new baseline before running any experiments. |
+| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is the verified #702 report. The #701 report is archived in `artifacts/oss-audit-baseline-844e9bb4d/`, the #700 report in `artifacts/oss-audit-baseline-78606ae91/`, the #699 report in `artifacts/oss-audit-baseline-2a908acbf/` and the #698 report in `artifacts/oss-audit-baseline-86aeba297/`. The #697 report is archived in `artifacts/oss-audit-baseline-1f361d828/` and the #695 report in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the baseline before running any experiments. The #695 baseline is archived in `artifacts/oss-audit-baseline-ed600e2ee/`. Preserve the new baseline before running any experiments. |
 | Other GitHub refs | Preserve `archive/codex/hm-inference-prototype` at the owner's request. Old local staging branches, remote-tracking names, stashes and ignored probes are not a merge queue. |
 
 Use `git worktree list` to locate the linked checkout. Run these there. Stop and inspect unexpected local edits or differences from the baseline before starting a new branch.
@@ -33,6 +33,39 @@ If master has moved, check whether the audited inputs or implementation changed 
 - Before pushing a lowering change, compare the full 100-repository audit with a verified master baseline. Require zero previously exact methods **and** non-methods lost. Investigate any added or removed keys, timeouts, analyzer exceptions, missing inputs or build failures. Compare individual records. A net increase can hide losses. Keep the timeout, work limits, canonical expectations and 100% merged line-coverage floor intact.
 - Use the canonical Linux amd64 tooling container for repository .NET, PowerShell, tests, formatting, packaging and acceptance. Keep the pinned SDK and `eng/common` intact. Use one isolated task at a time per checkout. Leave resource limits to Docker.
 - Use a `codex/` implementation branch, one finished change at a time. The owner authorized commit, push, ready PRs and squash auto-merge. Fix failures through merge, verify the merged tree and fast-forward clean local master. Keep notes on `handoff` only.
+
+## The census type initializer label, completed in #702
+
+Branch `codex/census-type-initializer-label`, code `d10710616` and docs `c40f2f748`, on top of #701 (`844e9bb4d`), merged as `f52841379` with an identical tree. GitHub auto-merge fired once the required checks passed. This is a measurement change: only `tests/SharpProof.Gates/Corpus/BlockerCensus.cs` changed, and no lowering and no policy changed. Local validation passed 3,913 frontend tests, 942 focused worker tests and 156 census, snapshot and replay tests, plus `layout`, `format-check`, the audit status check, cspell and the full lint (APICompat included).
+
+**What changed.** The audit's `[type-initializer]` suffix used to look only at the callee's own type. The verifier's rule in `TotalSourceCallSession` is different: it reads the callee's type and every enclosing type (a member of an extension block runs the initializers of the class around the block, and a nested type those of its outer class), and it skips a callee declared in the caller's own type (an enclosing type does not qualify for that exception). The suffix now follows the same rule. The suffix remains a syntax heuristic that does not say why a call was refused (`docs/design/type-initializer-effects.md`).
+
+**Audit.** Full 100-repository run against the verified #701 report: 0 methods newly exact, 0 lost, 0 added, 0 removed, non-methods unchanged. 8,262 methods and 813 other entries changed label; a set comparison showed each differs only by this suffix. 2,817 methods gained it and 4,329 lost it.
+
+| Measure | #701 | #702 |
+| --- | ---: | ---: |
+| Exact methods / 855,133 | 577,486 | 577,486 |
+| Sole source-call methods, all labels | 1,798 | 1,445 |
+| Sole source-call other entries | 626 | 103 |
+| Source calls plus other blockers, methods / other entries | 10,347 / 166 | 13,169 / 177 |
+| Status page `static-state` row | 24,381 | 25,247 |
+| Status page `source-calls` row | 1,526 | 1,212 |
+
+778 methods and 549 other entries moved from sole source-call to type initialization: 304 methods in Spectre.Console `netstandard2.0` (the `Polyfill` extension block, as described above, so the earlier 304-method figure was right), 72 in Dapper (`DapperRow` inside `SqlMapper`), and others. 425 methods and 26 other entries moved the other way, to source calls, because the only blocker is a call in the caller's own type that the initializer check never saw. These are the largest pool of real source-call candidates now.
+
+**Baseline.** The verified #702 report is `artifacts/oss-audit-baseline/` in the linked checkout.
+
+| File | SHA-256 |
+| --- | --- |
+| `methods.jsonl` | `1DFD5072FE44B0487EFCB1C3386E335D449253E980F0379835E811DC5D4483F5` |
+| `non-methods.jsonl` | `308FFDED40BA373C9460D9C4D425AAB8AEBF9E2D4DBD4E073C80D7766CE51194` |
+| `summary.json` | `B77F5BE2EB02552C56BACCAB292BAB3558D3405C0A81743DE7E4945B2E4209A7` |
+
+### What the relabeled pool looks like
+
+Ranked by unique sole source-call methods after #702 (the first rows are the largest): DSharpPlus `BaseDiscordMessageBuilder.cs` 22 (type parameters, see above); ModernUO `Loot.cs` 26 (a `params ReadOnlySpan<Type>` argument converted from a `Type[]`: the retry accepts a span argument only when it is an unscoped input of the root, so an array-to-span conversion would need its own rule); Garnet `SessionFunctionsWrapper.cs` 14 and `GarnetApiUnifiedCommands.cs` 9 (generic ref-struct and `ref` dispatch); protobuf-net `BclHelpers.cs` 13 unique methods over six targets (a local `ProtoReader.State` ref struct passed by `ref` to a same-type overload: the retry refuses a ref-like local, which can hold the frame's storage, so this is by design); Reactive `Zip.Generated.cs` 12; ModernUO `GridEntryExtensions.cs` 9 and `BaseCreature.cs` 7.
+
+**A label can misattribute.** A statement-level refusal is named after the approximated operation of that statement. Jellyfin's `ConfigurationController` (6 methods, `call source class static`) is really `return ConfigurationMapper.MapToDto(...)` converted to `ActionResult<T>`, a struct: a probe with a source struct result reports `UnsupportedType`, not a call refusal. Struct values belong to the `struct-values` item.
 
 ## Extensions-package value tasks completed in #701
 
