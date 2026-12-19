@@ -201,6 +201,13 @@ public sealed class BlockerCensusTests
     [TestCase("static int Read(ref System.Span<byte> state) => state[0]; public static int M(ref System.Span<byte> state) => Read(ref state);", "(lowers exactly)")]
     [TestCase("static bool Write(System.Span<byte> s, out int count) { count = 1; s[0] = 1; return true; } public static bool M(System.Span<byte> s, out int n) => Write(s, out n);", "(lowers exactly)")]
     [TestCase("public interface I<T> { bool Get(out T x); } public static bool M(I<int> s, out int n) => s.Get(out n);", "(lowers exactly)")]
+    // The initializer of an enclosing type is named like the callee type's own.
+    [TestCase("public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }",
+        "UnsupportedOperationKind: call source class static [type-initializer]")]
+    [TestCase("public class Outer { static Outer() { } public class Inner { public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }", "(lowers exactly)")]
+    [TestCase("public class Outer { public const int Seed = 3; public class Inner { public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }", "(lowers exactly)")]
+    [TestCase("public class Outer { public class Inner { public static readonly int Seed = System.Environment.ProcessorCount; public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }",
+        "UnsupportedOperationKind: call source class static [type-initializer]")]
     [TestCase("public class B { public virtual void Set(ref int x) { x = 1; } } public static int M(B b, int x) { b.Set(ref x); return x; }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
@@ -307,10 +314,48 @@ public sealed class BlockerCensusTests
         Assert.That(BlockerCensus.RootCause(compilation, declaration, cancellationToken), Is.EqualTo(cause));
     }
 
-    private static (CSharpCompilation Compilation, MethodDeclarationSyntax Declaration) Compile(string source)
+    // A C# extension block belongs to a static class, and its members run that class's initializer.
+    [TestCase("public static readonly int Seed = System.Environment.ProcessorCount;", "UnsupportedOperationKind: call source class static [type-initializer]")]
+    [TestCase("public static readonly int Seed = 7;", "(lowers exactly)")]
+    [TestCase("public const int Seed = 7;", "(lowers exactly)")]
+    public void AnExtensionBlockMemberIsTaggedWithTheInitializerOfItsClass(string field, string label)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        var (compilation, declaration) = Compile(
+            "public static class Guard { " + field + " extension(string) { public static int Id(int x) { return x; } } }" +
+            " public static class C { public static int M(int x) { return string.Id(x); } }", LanguageVersion.Preview);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
+    // The verifier checks a callee type's initializer unless the callee is in the caller's own type.
+    // A callee in an enclosing type, and in a nested type, is checked.
+    [TestCase("public class K { public static readonly int Seed = System.Environment.ProcessorCount; static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref a); } }",
+        "UnsupportedOperationKind: call source class static ref/out [same-type]")]
+    [TestCase("public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public static int Leaf(ref int x, ref int y) { x = 1; return y; } public class Inner { public static int M(int a) { return Leaf(ref a, ref a); } } }",
+        "UnsupportedOperationKind: call source class static ref/out [type-initializer] [same-type]")]
+    [TestCase("public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref a); } } }",
+        "UnsupportedOperationKind: call source class static ref/out [same-type]")]
+    [TestCase("public class Outer { public static readonly int Seed = System.Environment.ProcessorCount; public class Inner { public static int Leaf(ref int x, ref int y) { x = 1; return y; } } public static int M(int a) { return Inner.Leaf(ref a, ref a); } }",
+        "UnsupportedOperationKind: call source class static ref/out [type-initializer]")]
+    public void ATypeInitializerIsNamedOnlyWhereTheVerifierChecksIt(string source, string label)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var compilation = CSharpCompilation.Create("census", [CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.CurrentContext.CancellationToken)],
+        var (compilation, declaration) = Compile(source);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
+    private static (CSharpCompilation Compilation, MethodDeclarationSyntax Declaration) Compile(string source)
+    {
+        return Compile(source, LanguageVersion.Default);
+    }
+
+    private static (CSharpCompilation Compilation, MethodDeclarationSyntax Declaration) Compile(string source, LanguageVersion languageVersion)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var compilation = CSharpCompilation.Create("census", [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(languageVersion),
+            cancellationToken: TestContext.CurrentContext.CancellationToken)],
             TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         var declaration = compilation.SyntaxTrees[0].GetRoot(TestContext.CurrentContext.CancellationToken).DescendantNodes()
