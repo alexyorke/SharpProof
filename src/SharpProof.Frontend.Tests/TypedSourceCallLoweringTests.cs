@@ -649,6 +649,91 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("return Core();", true)]
+    [TestCase("if (a == null) throw new System.ArgumentNullException(); return Core();", true)]
+    [TestCase("if (a == null) { throw new System.ArgumentNullException(); } return Core();", true)]
+    [TestCase("int Other() => a.Length; return Core();", true)]
+    [TestCase("var task = Core(); a[0]++; return task;", false)]
+    [TestCase("var task = Core(); return task;", false)]
+    [TestCase("a[0]++; return Core();", false)]
+    [TestCase("try { return Core(); } finally { a[0]++; }", false)]
+    [TestCase("using var d = new System.IO.MemoryStream(); return Core();", false)]
+    [TestCase("lock (a) { return Core(); }", false)]
+    [TestCase("if (Check()) throw new System.Exception(); return Core();", false)]
+    [TestCase("System.Func<int> read = () => a.Length; return Core();", false)]
+    [TestCase("if (a == null) { return Core(); } return Core();", false)]
+    [TestCase("return Core().ContinueWith(static t => 1);", false)]
+    public void AnAsyncLocalWithCapturedReferencesRequiresADirectReturn(string body, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("System.Threading.Tasks.Task<int> Target(int[] a) { " + body +
+            " async System.Threading.Tasks.Task<int> Core() { await System.Threading.Tasks.Task.Yield(); a = null; return 1; } }" +
+            " static bool Check() => false;");
+        AssertDetachedLocalCall(subject, LowerClaim(subject), admitted);
+    }
+
+    // The owner's frame shape, the local function's signature and its
+    // task type decide whether the direct return can run as an unknown call.
+    [TestCase("System.Threading.Tasks.Task<int> Target(int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } }", true)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(int[] a, int n) { return Core(); async System.Threading.Tasks.Task<int> Core() { n++; a = null; await System.Threading.Tasks.Task.Yield(); return n; } }", true)]
+    [TestCase("System.Threading.Tasks.Task Target(int[] a) { return Core(); async System.Threading.Tasks.Task Core() { a = null; await System.Threading.Tasks.Task.Yield(); } }", true)]
+    [TestCase("System.Threading.Tasks.ValueTask<int> Target(int[] a) { return Core(); async System.Threading.Tasks.ValueTask<int> Core() { a = null; await System.Threading.Tasks.Task.Yield(); return 1; } }", true)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { System.Func<int> read = () => a.Length; a = null; await System.Threading.Tasks.Task.Yield(); return read(); } }", true)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { await Nested(); return 1; async System.Threading.Tasks.Task Nested() { a = null; await System.Threading.Tasks.Task.Yield(); } } }", true)]
+    [TestCase("System.Threading.Tasks.Task Target(int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } }", false)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(int[] a) { return Core(0); async System.Threading.Tasks.Task<int> Core(int i) { a = null; return i; } }", false)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(ref int[] r, int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } }", false)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(out int[] r, int[] a) { r = null; return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } }", false)]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(int[] a) { return await Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } }", false)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(int[] a) { return Core(); static async System.Threading.Tasks.Task<int> Core() { return 1; } }", true)]
+    [TestCase("MyTask Target(int[] a) { return Core(); async MyTask Core() { a = null; await System.Threading.Tasks.Task.Yield(); } }", false)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(System.Threading.Tasks.Task<int> t, int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return await t; } }", true)]
+    [TestCase("System.Threading.Tasks.ValueTask<int> Target(int[] a) { return Core(); [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder<>))] async System.Threading.Tasks.ValueTask<int> Core() { a = null; await System.Threading.Tasks.Task.Yield(); return 1; } }", false)]
+    public void AnAsyncLocalReturnNeedsTheSameFrameworkTaskAndAnOrdinaryOwner(string members, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members,
+            "[System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(MyBuilder))] public sealed class MyTask { }" +
+            " public struct MyBuilder { public static MyBuilder Create() => default; public MyTask Task => null!;" +
+            " public void Start<TStateMachine>(ref TStateMachine s) where TStateMachine : System.Runtime.CompilerServices.IAsyncStateMachine => s.MoveNext();" +
+            " public void SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine s) { } public void SetResult() { } public void SetException(System.Exception e) { }" +
+            " public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : System.Runtime.CompilerServices.INotifyCompletion where TStateMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }" +
+            " public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter a, ref TStateMachine s) where TAwaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion where TStateMachine : System.Runtime.CompilerServices.IAsyncStateMachine { } }");
+        AssertDetachedLocalCall(subject, LowerClaim(subject), admitted);
+    }
+
+    [TestCase("return Core();", true)]
+    [TestCase("if (a == null) throw new System.ArgumentNullException(); return Core();", true)]
+    [TestCase("var task = Core(); return task;", false)]
+    [TestCase("a[0]++; return Core();", false)]
+    [TestCase("try { return Core(); } finally { N++; }", false)]
+    public void AnAsyncLocalReturnedByAnInstanceMethodRunsAsAnUnknownCall(string body, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;",
+            "public class B { public int N; public System.Threading.Tasks.Task<int> Run(int x, int[] a) { " + body +
+            " async System.Threading.Tasks.Task<int> Core() { await System.Threading.Tasks.Task.Yield(); N += x; a = null; return N; } } }");
+        AssertDetachedLocalCall(subject, LowerMember(subject, admission: static _ => true), admitted);
+    }
+
+    [Test]
+    public void AnAsyncLocalReturnedByAStructMethodStaysRefused()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => 0;",
+            "public struct B { public System.Threading.Tasks.Task<int> Run(int[] a) { return Core(); async System.Threading.Tasks.Task<int> Core() { a = null; return 1; } } }");
+        Assert.That(LowerMember(subject, admission: static _ => true).IsExact, Is.False);
+    }
+
+    private static void AssertDetachedLocalCall(TypedProgramSubject subject, FrontendProgramLoweringResult lowered, bool admitted)
+    {
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (!admitted)
+        { return; }
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Last();
+        Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
+    }
+
     [TestCase("int Read() => N; return Read();", true)]
     [TestCase("int Read() => this.N + x; return Read();", true)]
     [TestCase("int Read() => ++N; return Read();", true)]
@@ -1302,7 +1387,8 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
-    private static FrontendProgramLoweringResult LowerMember(TypedProgramSubject subject, string name = "Run")
+    private static FrontendProgramLoweringResult LowerMember(TypedProgramSubject subject, string name = "Run",
+        Func<TotalLoweringContext, bool>? admission = null)
     {
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(name);
@@ -1312,7 +1398,7 @@ public sealed class TypedSourceCallLoweringTests
         var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, default)!;
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();
-        return RoslynProgramLowering.LowerCandidate(graph, context, static frame => frame.HasScalarSignature,
+        return RoslynProgramLowering.LowerCandidate(graph, context, admission ?? (static frame => frame.HasScalarSignature),
             null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
     }
 

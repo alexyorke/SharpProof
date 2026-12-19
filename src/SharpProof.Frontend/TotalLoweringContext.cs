@@ -831,7 +831,12 @@ internal sealed partial class TotalLoweringContext
     internal bool IsExcludedSpecificationCall(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        var syntax = operation.Syntax;
+        return IsExcludedSpecificationSyntax(operation.Syntax);
+    }
+
+    internal bool IsExcludedSpecificationSyntax(SyntaxNode syntax)
+    {
+        syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));
         return _specificationCalls.Contains((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length));
     }
     internal bool IsSpecificationOperation(IOperation operation)
