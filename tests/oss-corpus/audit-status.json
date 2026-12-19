@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-19",
-  "commit": "18e3e5a91",
+  "commit": "9e6d7a164",
   "repositories": 100,
   "methods": 855133,
-  "methodsExact": 577424,
+  "methodsExact": 577461,
   "entries": 1980813,
-  "entriesExact": 1409539,
+  "entriesExact": 1409576,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 855133,
-      "exact": 577424
+      "exact": 577461
     },
     {
       "kind": "accessor",
@@ -637,10 +637,6 @@
       "methods": 132
     },
     {
-      "label": "UnsupportedOperationKind: call source class static [type-initializer] [same-type]",
-      "methods": 123
-    },
-    {
       "label": "UnsupportedOperationKind: call System.Threading.Volatile static ref/out generic",
       "methods": 123
     },
@@ -650,6 +646,10 @@
     },
     {
       "label": "ContractBinding: UnsupportedTarget: return of dynamic",
+      "methods": 121
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static [type-initializer] [same-type]",
       "methods": 121
     },
     {
@@ -769,10 +769,6 @@
       "methods": 96
     },
     {
-      "label": "UnsupportedOperationKind: call source class static",
-      "methods": 96
-    },
-    {
       "label": "UnsupportedOperationKind: new System.IntPtr",
       "methods": 96
     },
@@ -793,10 +789,6 @@
       "methods": 93
     },
     {
-      "label": "UnsupportedOperationKind: call source class static [same-type]",
-      "methods": 92
-    },
-    {
       "label": "UnsupportedOperationKind: field source struct static",
       "methods": 92
     },
@@ -807,6 +799,10 @@
     {
       "label": "UnsupportedOperationKind: property Elsa.Studio.Localization.ILocalizer",
       "methods": 90
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static",
+      "methods": 89
     },
     {
       "label": "UnsupportedOperationKind: binary Subtract on System_Decimal",
@@ -947,6 +943,10 @@
     {
       "label": "UnsupportedOperationKind: CompoundAssignment of struct",
       "methods": 63
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static [same-type]",
+      "methods": 62
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance generic",
@@ -1665,13 +1665,13 @@
       "methods": 20
     }
   ],
-  "soleBlockersOther": 8464,
+  "soleBlockersOther": 8466,
   "previous": {
-    "generated": "2026-12-18",
-    "commit": "cefb6aaa1",
+    "generated": "2026-12-19",
+    "commit": "18e3e5a91",
     "methods": 855133,
-    "methodsExact": 577404,
+    "methodsExact": 577424,
     "entries": 1980813,
-    "entriesExact": 1409519
+    "entriesExact": 1409539
   }
 }
