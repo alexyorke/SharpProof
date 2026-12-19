@@ -36,6 +36,12 @@ public sealed class AsyncLocalFunctionReturnTests
     [TestCase("[EnforcePure] public static Task<int> M(int[] a) { return Core(); async Task<int> Core() { a = null; return 1; } }")]
     [TestCase("[ZeroAllocations] public static Task<int> M(int[] a) { return Core(); async Task<int> Core() { a = null; return 1; } }")]
     [TestCase("[DoesNotThrow] public static Task<int> M(int[] a) { return Core(); async Task<int> Core() { a = null; return a.Length; } }")]
+    // Work before the call establishes facts that the call may then undo.
+    [TestCase("public static Task<int> M(int[] a) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(a[0] == 5); a[0] = 5; return Core(); async Task<int> Core() { a[0] = 1; return 1; } }")]
+    [TestCase("public static Task<int> M(int n) { Contract.Ensures(n == 5); n = 5; return Core(); async Task<int> Core() { n++; return n; } }")]
+    [TestCase("public static Task<int> M(int[] a) { Contract.Ensures(a != null); a = new int[1]; return Core(); async Task<int> Core() { a = null; return 1; } }")]
+    [TestCase("public static Task<int> M(Box b) { Contract.Requires(b != null); Contract.Ensures(b.F == 3); if (b.F == 0) { b.F = 3; } return Core(); async Task<int> Core() { b.F = 4; return 1; } }")]
+    [TestCase("public Task<int> M(int n) { Contract.Ensures(F == n); F = n; return Core(); async Task<int> Core() { F = 0; return n; } } public int F;")]
     public async Task ARemainingFactAboutWhatTheLocalFunctionMayChangeIsNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -49,6 +55,10 @@ public sealed class AsyncLocalFunctionReturnTests
     [TestCase("public static Task<int> M(int[] a, int[] b) { Contract.Requires(b != null); Contract.Ensures(b != null); return Core(); async Task<int> Core() { a = null; return 1; } }")]
     [TestCase("public static Task<int> M(int[] a, int n) { Contract.Requires(n > 0); Contract.Ensures(n > 0); if (a == null) throw new System.ArgumentNullException(); return Core(); async Task<int> Core() { a = null; return 1; } }")]
     [TestCase("public static Task<int> M(int[] a) { Contract.Ensures(true); return Core(); async Task<int> Core() { a = null; return 1; } }")]
+    // Plain work before the call, even a write, leaves other facts alone.
+    [TestCase("public static Task<int> M(int[] a, int n) { Contract.Requires(n > 0); Contract.Ensures(n > 0); a[0]++; return Core(); async Task<int> Core() { a = null; return 1; } }")]
+    [TestCase("public static Task<int> M(int[] a, int[] b) { Contract.Requires(b != null); Contract.Ensures(b != null); var k = a.Length; if (k > 1) { a[1] = k; } return Core(); async Task<int> Core() { a = null; return k; } }")]
+    [TestCase("public static Task<int> M(int[] a, int n) { Contract.Requires(n > 0); Contract.Ensures(n > 0); if (a.Length == 0) return Task.FromResult(0); return Core(); async Task<int> Core() { a = null; return 1; } }")]
     public async Task AFactItCannotChangeIsStillProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -61,6 +71,9 @@ public sealed class AsyncLocalFunctionReturnTests
     [TestCase("public static Task<int> M(int[] a) { Contract.Requires(a != null); Contract.Ensures(a != null); var task = Core(); return task; async Task<int> Core() { a = null; return 1; } }")]
     [TestCase("public static Task<int> M(int[] a) { Contract.Requires(a != null); Contract.Ensures(a != null); try { return Core(); } finally { a = null; } async Task<int> Core() { return 1; } }")]
     [TestCase("public static Task<int> M(int[] a) { Contract.Requires(a != null); Contract.Ensures(a != null); var task = Core(); return Task.FromResult(a.Length + task.Id); async Task<int> Core() { a = null; return 1; } }")]
+    [TestCase("public static Task<int> M(int[] a) { Contract.Requires(a != null); Contract.Ensures(a != null); a[0]++; var task = Core(); return task; async Task<int> Core() { a = null; return 1; } }")]
+    [TestCase("public static Task<int> M(int[] a) { Contract.Requires(a != null); Contract.Ensures(a != null); System.Func<Task<int>> run = Core; a[0]++; return Core(); async Task<int> Core() { a = null; return 1; } }")]
+    [TestCase("public static Task<int> M(int[] a) { Contract.Requires(a != null); Contract.Ensures(a != null); try { a[0]++; } finally { a[0]--; } return Core(); async Task<int> Core() { a = null; return 1; } }")]
     public async Task OtherUsesOfTheTaskAreNotAdmitted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
