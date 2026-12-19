@@ -364,7 +364,6 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { H(ref x, out s_field); return x; } static int s_field;")]
     [TestCase("int Target(int x) { var a = new int[1]; H(ref a[0], out x); return x; }")]
     [TestCase("int Target(int x) { ref int y = ref x; H(ref y, out _); return x; }")]
-    [TestCase("int Target(int x) { return System.Threading.Interlocked.Increment(ref x); }")]
     [TestCase("int Target(int x) { G(ref x, default); return x; } static void G(ref int n, System.Span<int> s) { n++; var v = new { N = n }; }")]
     [TestCase("int Target(int x) { G(ref x, out x); return x; } static void G<T>(ref T a, out T b) { b = a; }")]
     [TestCase("int Target(int x) { G(out f); return x; } static int f; static void G<T>(out T n) { n = default; }")]
@@ -380,6 +379,9 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int n) { H(ref n); return n; } static void H<T>(ref T x) { x = default; }")]
     [TestCase("int Target() { H<int>(out var n); return n; } static void H<T>(out T x) { x = default; }")]
     [TestCase("int Target(System.Guid g) { H(ref g); return 1; } static void H(ref System.Guid x) { x = default; }")]
+    [TestCase("int Target(int x) { return System.Threading.Interlocked.Increment(ref x); }")]
+    [TestCase("int Target(int x) { System.Threading.Volatile.Write(ref x, 1); return x; }")]
+    [TestCase("string Target(string s) { return System.Threading.Interlocked.Exchange(ref s, \"a\"); }")]
     public void OpaqueReferenceParametersAreAdmittedOnlyForAnUnknownCall(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

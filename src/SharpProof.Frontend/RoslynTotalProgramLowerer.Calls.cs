@@ -109,8 +109,10 @@ internal sealed partial class RoslynTotalProgramLowerer
     // runs as an unknown call: it may throw and change memory and shared
     // references, its result is unknown, and every variable it was given is
     // forgotten before either exit. The argument rules are those of a source
-    // call that takes writable arguments, and a specification that declares
-    // preconditions keeps the call refused, because they are not checked here.
+    // call that takes writable arguments. Preconditions are bound only to a
+    // metadata method without by-reference parameters, so these methods have
+    // none; should one ever be bound, the call stays refused rather than
+    // dropping it.
     private TotalBodyValue? InlineAtomicFrameworkCall(IInvocationOperation invocation, IrBlockId block, int depth)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
