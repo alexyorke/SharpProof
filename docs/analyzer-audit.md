@@ -432,6 +432,16 @@ The ranked `source-calls` row fell from 1,626 to 1,606 methods, and every method
 
 The earlier counts of failed type initialization checks, 757 methods and 549 other entries plus 29 conversion operators, were not matched again against this report. The initialization policy is unchanged.
 
+#### Source-generated native imports
+
+A `[LibraryImport]` method is declared in one part of its class, and the generator implements it as an extern method with import data in another part. The [verifier](../SEMANTICS.md) already retried a static `[DllImport]` method as an unknown call. It now accepts the declaring part of a generated import whose extern implementation has no body. The call evaluates its arguments in order, has an unknown result, may throw or change shared state, and leaves writable arguments unknown. Parameter attributes on either part still bind call preconditions, and the same storage and type initialization checks apply. A part with a body, an extern part without import data and an import on a struct keep their earlier handling.
+
+Compared with `86aeba297`, 37 methods became exact. All previously exact entries stayed exact, no entries were added or removed and no other entry changed exactness. The 100 repositories now have 577,461 exact methods out of 855,133 and 1,409,576 exact entries out of 1,980,813. The audit reported no compile errors, missing references, failed builds, timeouts or analyzer exceptions, and an ordered key-by-key comparison agreed. The gains are 32 methods in Garnet (28 Lua imports in `NativeMethods.cs` and four in `DiskANNService.cs`), three DSharpPlus voice interop methods and two SnapX methods.
+
+The ranked `source-calls` row fell from 1,606 to 1,569 methods. Two of the 37 gains were ranked under `static-state` because the census tags any callee type that declares an initializer. That row fell from 24,383 to 24,381. Their imports sit in the caller's own class, which the unchanged same-type rule already covers, so this does not change the initialization policy. Across all labels, 1,823 methods and 626 other entries still have only source-call blockers, down from 1,860 methods. Another 10,347 methods and 166 other entries have additional blockers. Two Garnet methods, `VerifyImport` and `BackfillQuantizedVectors`, now report a conversion to `UIntPtr` instead.
+
+The earlier counts of failed type initialization checks were not matched again against this report. The initialization policy is unchanged.
+
 ### Seventh pass (50 repositories)
 
 | Measure | Value |
