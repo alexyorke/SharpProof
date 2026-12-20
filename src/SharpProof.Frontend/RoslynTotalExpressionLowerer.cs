@@ -2561,6 +2561,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             IFlowCaptureReferenceOperation capture => _factory.Variable(_context.Capture(capture.Id, capture.Type)),
             IFieldReferenceOperation field when field.Field.HasConstantValue => CSharpOperationSemantics.Literal(_factory, field.Type!, field.Field.ConstantValue),
             IInstanceReferenceOperation self when IsImplicitThis(self) => _context.ThisValue(state),
+            IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.PatternInput } when _patternInput != null => _patternInput,
             _ => null
         };
         return value != null;
@@ -2610,12 +2611,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return known ? FrontendAbstention.InvalidOperation : FrontendAbstention.UnknownOperationKind; }
         if (admission == TotalOperationAdmission.Incomplete)
         {
-            // `this` is a value only once the receiver is modeled.
+            // `this` is a value only once the receiver is modeled, and a property pattern's input only inside that pattern.
             if ((operation is not IPropertyReferenceOperation property || !CSharpOperationSemantics.IsLength(property) &&
                     !(property is { Instance: { } owner, Arguments.Length: 0 } &&
                         CSharpOperationSemantics.GetterField(property.Property, CSharpOperationSemantics.IsBaseAccess(owner)) is { } backing &&
                         FieldMember(backing) != null)) &&
-                (operation is not IInstanceReferenceOperation self || !IsImplicitThis(self) || _context.ThisValue() == null))
+                (operation is not IInstanceReferenceOperation self ||
+                    !(IsImplicitThis(self) && _context.ThisValue() != null || self.ReferenceKind == InstanceReferenceKind.PatternInput && _patternInput != null)))
             { return FrontendAbstention.UnsupportedOperationKind; }
         }
         if (operation.ConstantValue is { HasValue: true, Value: string text } && !Utf16WellFormedness.IsWellFormed(text))

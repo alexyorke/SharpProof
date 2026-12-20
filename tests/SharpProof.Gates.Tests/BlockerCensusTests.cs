@@ -227,7 +227,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(object o) => o is string s;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-string]")]
     [TestCase("public static bool M(object o) => o is int[] a;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-array]")]
     [TestCase("public static bool M<T>(object o) => o is T t;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-type-parameter]")]
-    [TestCase("public static bool M(System.Exception e) => e is System.ArgumentException { ParamName: \"a\" };", "UnsupportedOperationKind: type pattern on class [constant,property,recursive]")]
+    [TestCase("public static bool M(System.Exception e) => e is System.ArgumentException { InnerException: { Message: \"a\" } };", "UnsupportedOperationKind: type pattern on class [constant,property,recursive]")]
     [TestCase("public static bool M(int[] a) => a is [1, .., 3];", "UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,slice]")]
     [TestCase("public static bool M((int, int) p) => p is (1, > 2);", "UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,recursive,relational]")]
     [TestCase("public static object Use(object[] x) => x; public static object M(object a) => Use(new object[] { a });", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]")]

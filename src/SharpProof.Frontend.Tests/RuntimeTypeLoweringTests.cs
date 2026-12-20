@@ -78,6 +78,56 @@ public sealed class RuntimeTypeLoweringTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
+    private const string Nodes =
+        " class Node { public int Count; public string Name; public Node Next; public int Size => Count * 2; }" +
+        " class Leaf : Node { public int Extra; }";
+
+    private const string Maybe = "Node n = x > 0 ? new Node { Count = x, Name = x > 2 ? \"big\" : null } : x < 0 ? null : new Node(); ";
+
+    // A property pattern tests the type and null first, then reads each member in order on the value that passed.
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: 0 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: > 1 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Name: null } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Name: \"big\" } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: > 0, Name: null } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Name: null, Count: > 0 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: 0 or 1 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: not 0 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Next: null } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is not { Count: 0 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is not { Count: > 0, Name: null } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: 0 } m ? m.Count + 5 : -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is Node { Count: 1 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "if (n is { Count: > 0 } m) { return m.Count; } return -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: 1 } && n is { Name: null } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = " + "x > 0 ? (object)new Node { Count = x } : x < 0 ? null : new object(); return o is Node { Count: 1 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)new Leaf { Extra = x } : x < 0 ? null : (object)new Node(); return o is Leaf { Extra: > 1 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)new Leaf { Extra = x } : x < 0 ? null : (object)new Node(); return o is Node { Count: 0 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)new Leaf { Extra = x } : x < 0 ? null : (object)new Node(); return o is not Leaf { Extra: 1 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Size: 4 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Size: > 0, Count: 1 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { string s = x > 0 ? \"ab\" : null; return s is { Length: 2 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { string s = x > 0 ? \"ab\" : null; return s is { Length: > 0 } t ? t.Length : -1; }")]
+    [TestCase("int Target(int x) { int[] a = x > 0 ? new int[x] : null; return a is { Length: > 1 } ? 1 : 0; }")]
+    public void PropertyPatternsReplayLikeTheRuntime(string members)
+    {
+        foreach (var input in new[] { -2, 0, 1, 3 })
+        { AssertAgrees(members + Nodes, [input]); }
+    }
+
+    // A member that is not a plain scalar, string or reference test, a nested pattern and a value that is not bridged stay closed.
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Next: { Count: 1 } } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Next: Node } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: var c } ? c : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? \"ab\" : null; return o is string { Length: 2 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? \"ab\" : null; return o is string { Length: 2 } t ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { Count: 1 } m && System.Math.Abs(((System.Func<int>)(() => m.Count))()) > 0 ? 1 : 0; }")]
+    public void APropertyPatternOfOtherShapesKeepsItsRefusal(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members + Nodes);
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
+    }
+
     // The tested object is one whose own lowering is not exact: the test, the pattern and the
     // try-cast keep the operand's abstention instead of lowering around it, and so does an
     // Equals whose argument is such an object.
