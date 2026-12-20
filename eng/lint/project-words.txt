@@ -160,6 +160,8 @@ sshfs
 steeltoe
 stockindicators
 ststeiger
+subpattern
+subpatterns
 suter
 syft
 tmpfs

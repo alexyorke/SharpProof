@@ -116,6 +116,8 @@ public sealed class RuntimeTypeLoweringTests
     }
 
     // A member that is not a plain scalar, string or reference test, a nested pattern and a value that is not bridged stay closed.
+    [TestCase("int Target(int x) { return System.Environment.CommandLine is { Length: > 0 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { System.Exception e = x > 0 ? new System.Exception() : null; return e is { Message: \"a\" } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { Next: { Count: 1 } } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { Next: Node } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is { Count: var c } ? c : 0; }")]
