@@ -514,6 +514,25 @@ Counting distinct methods, with a single label of the assignment family as their
 
 One method of the canonical corpus, C-Sharp-Algorithms' `BinomialMinHeap._mergeForestOnly`, builds a case number with `whichCase += (treeRoot2 == null ? 0 : 2)`. It now lowers and stops at SP0002, because it resizes and stores into its own `_forest` and calls another method whose effects are not known, so its purity verdict stays Unknown. The SP0047 ceiling fell by one and the SP0002 ceiling rose by one, as [the corpus guide](../tests/SharpProof.Gates/Corpus/README.md) records.
 
+#### Corpus rebuilt from the checked-in scripts
+
+The Docker data disk of the machine that produced the earlier snapshots was lost when Docker Desktop updated itself, and with it the tooling image, the `sp-oss-corpus` volume and the NuGet caches. The corpus was rebuilt from what the repository holds: the pinned commits of the 100 submodules, each `tests/oss-corpus/builds/<id>/compose.yaml` (SDK images pinned by digest), the lock files and `build-project.sh` in audit mode. The audit of `45f62b012` on the rebuilt corpus was compared, row by row, with the report taken for #713 on the earlier corpus.
+
+Everything that exists in both reports is the same. All 854,932 methods and all 1,125,083 other entries have the same exactness and the same labels. The rebuilt corpus has 201 fewer methods (104 of them exact) and 597 fewer other entries (335 of them exact), and nothing was added. The rows that are gone belong to four repositories:
+
+| Repository | Methods | Other entries | Where |
+| --- | ---: | ---: | --- |
+| garnet | 109 | 77 | the `HdrHistogram` project |
+| kavita | 78 | 358 | `Kavita.Server/ManualMigrations` of released versions |
+| ilspy | 8 | 0 | `Sha1ForNonSecretPurposes.cs` |
+| restsharp | 6 | 162 | the output of its source generator |
+
+The audit does not classify a file that an analyzer config marks `generated_code = true`. garnet's `metrics/HdrHistogram/.editorconfig` marks the whole project, kavita's `.editorconfig` marks the migration folders up to `v0.9.1`, and ilspy's marks the one file. The rebuilt dumps list these config files, the files are on disk, and no input is missing, so the settings apply. The earlier report classified these files, and why it did is not known: that corpus is gone, and the dump of analyzer configs has been in the repository since `319751cb5`. In restsharp every missing row is in the output of its source generator, which the dump keeps under `/audit-out/generated/` (since #558) where the earlier report had it under `obj/Release/<target framework>/generated/`.
+
+No row changed whether it lowers exactly. The snapshot's "Since" lines therefore show 104 fewer exact methods and 439 fewer exact entries: that is the corpus, not a regression. The 100 repositories now have 591,440 exact methods out of 854,932 and 1,426,109 exact entries out of 1,980,015. Later snapshots compare with this one.
+
+Rebuilding has one trap. The dump of steeltoe copies the same shared source files from several project builds at once, and a named Docker volume enforces the file locks that a host folder does not. With the output on a volume, MSBuild reports `MSB3026` ("cannot access the file"), the build target exits 1, and 125 of the dumped file paths differ from a clean run. The canonical setup writes `artifacts/oss-audit/<id>` on the host, which builds cleanly, so write the audit output to a host folder before copying it into the corpus volume.
+
 #### Framework out calls in protected regions and on root references
 
 The `call System.Collections.Generic.Dictionary instance ref/out` labels, and their `ConcurrentDictionary` and `IDictionary` relatives, were mostly not a gap in the plain `TryGetValue(key, out var value)` lowering, which was already exact. A probe showed two refusals. The call sat inside a protected region (`try`, `lock`, `finally`), because the ordinary out call writes its variable back after a normal return and cannot forget it on the exception exit. Or the argument was the root's own `ref` or `out` parameter, as in `return _inner.TryGetValue(key, out value)`. A framework method whose writable parameters are all `out` now takes the unknown-call retry with validated storage in those two cases, as `Interlocked` and `Volatile` already do: the [verifier](../SEMANTICS.md) treats the call as unknown, with all effects, an unknown result and every variable it was given forgotten before either exit. A call outside a protected region with isolated variables or discards keeps the earlier lowering. Struct receivers, ref-like parameters and results, and an `out` argument that names static storage, another object's field or an array element stay refused.
