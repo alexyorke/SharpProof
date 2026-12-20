@@ -109,7 +109,8 @@
       "title": "Struct values: assignment, tuples, defaults and member reads",
       "status": "open",
       "patterns": [
-        "^UnsupportedOperationKind: (SimpleAssignment|Tuple|DeconstructionAssignment) of struct",
+        "^UnsupportedOperationKind: (SimpleAssignment|Tuple) of struct",
+        "^UnsupportedOperationKind: DeconstructionAssignment",
         "source struct",
         "^UnsupportedType: DefaultValue of struct",
         "^UnsupportedOperationKind: field System.ValueTuple"
