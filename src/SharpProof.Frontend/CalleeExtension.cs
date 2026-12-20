@@ -104,13 +104,8 @@ internal enum CalleeExtension
     // was an unknown call.
     Deconstruction = 16777216,
 
-    // An array initializer or collection expression of class, interface, string
-    // or object elements. A callee holding one was an unknown call. Admitted
-    // like StoreReceiver, in the first lowering only.
-    ReferenceArrays = 33554432,
-
     // The extensions only the first lowering of a body admits.
-    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | ReferenceArrays,
+    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | Deconstruction | ArrayWidening |

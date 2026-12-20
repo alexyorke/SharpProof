@@ -40,6 +40,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // as it was, an unknown call, and costs no lowering of its own.
     internal Func<bool>? RootBody { get; init; }
 
+    // Whether an array of reference elements is lowered. Only the body being
+    // verified holds one, so every callee with one stays an unknown call, and
+    // an array handed to a call keeps the handling the call gave it before.
+    private bool AdmitReferenceArray(IOperation array)
+    {
+        if (RootBody?.Invoke() == false)
+        { return false; }
+        var parent = array.Parent;
+        while (parent is IConversionOperation)
+        { parent = parent.Parent; }
+        return parent is not IArgumentOperation;
+    }
+
     // A user-defined operator declared in source, called with its operands.
     internal Func<IOperation, IMethodSymbol, ImmutableArray<IOperation>, IrBlockId, int, TotalBodyValue?>? SourceOperator { get; init; }
 
@@ -278,7 +291,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !collectionConversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(collectionConversion.Type, converted.Type) &&
             (CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted) ||
                 CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(converted) ||
-                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(converted) && AdmitExtension(CalleeExtension.ReferenceArrays)))
+                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(converted) && AdmitReferenceArray(collectionConversion)))
         { return LowerBodyValue(converted, block, depth + 1); }
         if (depth < 256 && operation is ICollectionExpressionOperation collection &&
             CSharpOperationSemantics.IsSupportedConstantArrayCollection(collection))
@@ -304,10 +317,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && operation is ICollectionExpressionOperation elementwiseCollection &&
             (CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(elementwiseCollection) ||
-                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(elementwiseCollection) && AdmitExtension(CalleeExtension.ReferenceArrays)))
+                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(elementwiseCollection) && AdmitReferenceArray(elementwiseCollection)))
         { return LowerElementwiseArray(operation, elementwiseCollection.Elements, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation referenceCreation &&
-            CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(referenceCreation) && AdmitExtension(CalleeExtension.ReferenceArrays))
+            CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(referenceCreation) && AdmitReferenceArray(referenceCreation))
         {
             var dimension = LowerBodyValue(referenceCreation.DimensionSizes[0], block, depth + 1);
             return dimension.Classification.IsExact

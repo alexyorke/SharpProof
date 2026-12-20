@@ -7,8 +7,8 @@ namespace SharpProof.Frontend.Test;
 
 // An array initializer or collection expression of class, interface, string or object elements allocates the array,
 // then evaluates each element and stores it, in order. The stored values are not kept: each store names the array
-// the body allocated and forgets memory. A spread, an array of arrays, a struct element and a collection that is
-// not an array keep their refusal.
+// the body allocated and forgets memory. A spread, an array of arrays, a struct element, a collection that is not an
+// array, an array in a callee and an array handed to a call keep their refusal.
 [TestFixture]
 public sealed class ReferenceArrayInitializerLoweringTests
 {
@@ -74,58 +74,49 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
-    // A callee's array binds only as the lowering admits it: a retry that refuses the extensions leaves the callee an
-    // unknown call.
-    [TestCase(false, true)]
-    [TestCase(true, false)]
-    public void ACalleesArrayBindsUnlessTheRetryRefusesIt(bool refuse, bool bound)
+    // A callee holding an array is not expanded. It stays an unknown call, as it was, so expanding it spends no work.
+    [Test]
+    public void ACalleeHoldingAnArrayStaysAnUnknownCall()
     {
         const string member = "int Target(Box box, int x) { return box.Run(x); }";
         const string types = "public sealed class Box { public int Run(int x) { var a = new object[] { x, \"s\" }; return a.Length + x; } }";
         using var subject = TypedProgramSubject.Create(member, types);
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
-            refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
-        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That((session.BoundExtensions & CalleeExtension.ReferenceArrays) != CalleeExtension.None, Is.EqualTo(bound));
+        Assert.That(subject.LowerSourceCalls(arrayModels: false).IsExact, Is.False);
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
     }
 
-    // The body being verified always admits it, whatever the retry refuses.
+    // The body being verified lowers its array when callees are expanded too.
     [Test]
-    public void TheVerifiedBodyAdmitsAnArrayWhateverTheRetryRefuses()
+    public void TheVerifiedBodyLowersItsArrayWithSourceCalls()
     {
         using var subject = TypedProgramSubject.Create("int Target(int x) { var a = new object[] { x, \"s\" }; return a.Length + x; }");
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refuseCalleeExtensions: CalleeExtension.All);
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
-        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
-    // Callees whose arrays bind can together need more work than the body has, which they did not when each was an
-    // unknown call. Lowering again without them gives back the exact lowering.
-    [Test]
-    public void ARetryRecoversABodyWhoseCalleesArraysExhaustedTheWork()
+    // An array handed to a call, directly or through a conversion, keeps what the call did with it before.
+    [TestCase("int Target(int x) { return Use(new object[] { x, \"s\" }); } static int Use(object[] a) { return 1; }")]
+    [TestCase("int Target(int x) { return Use([Name(x), \"s\"]); } static int Use(string[] a) { return 1; }")]
+    [TestCase("int Target(int x) { return Use(new string[] { Name(x) }); } static int Use(System.Collections.Generic.IEnumerable<string> a) { return 1; }")]
+    [TestCase("int Target(int x) { return Use(new object[] { x }); } static int Use(params object[] a) { return 1; }")]
+    [TestCase("int Target(int x) { return Use(x, \"s\"); } static int Use(params object[] a) { return 1; }")]
+    [TestCase("int Target(int x) { var b = new Box(new string[] { Name(x) }); return 1; }")]
+    public void AnArrayHandedToACallKeepsItsRefusal(string member)
     {
-        var statements = string.Concat(Enumerable.Repeat("x++; ", 400));
-        var calls = string.Join(" + ", Enumerable.Repeat("box.Run(x)", 40));
-        var member = "int Target(Box box, int x) { return " + calls + "; }";
-        const string head = "public sealed class Box { public int Run(int x) { var a = new object[] { x, \"s\" }; ";
-        var types = head + statements + "return a.Length + x; } }";
-        using var subject = TypedProgramSubject.Create(member, types);
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var first = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
-        Assert.That(first.IsExact, Is.False, "the callees' expansions exceed the work");
-        Assert.That(first.ConstructionLimitExceeded, Is.True);
-        Assert.That(session.BoundExtensions & CalleeExtension.ReferenceArrays, Is.EqualTo(CalleeExtension.ReferenceArrays));
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member + " " + Members, "public sealed class Box { public Box(string[] a) { } }");
+        Assert.That(subject.LowerSourceCalls(arrayModels: false).IsExact, Is.False);
+    }
 
-        using var retried = TypedProgramSubject.Create(member, types);
-        var lowering = RoslynProgramLowering.LowerCandidate(retried.Graph, retried.Context, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+    // A conversion that is not a call's argument leaves the array lowered.
+    [Test]
+    public void AnArrayConvertedForAVariableIsLowered()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int x) { object o = new string[] { Name(x) }; return x; } " + Members);
+        var lowering = Lower(subject);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
