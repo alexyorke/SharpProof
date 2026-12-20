@@ -148,6 +148,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 }
             case IIsPatternOperation { Value: var input } pattern when IsReferenceInput(input.Type) && TypePatternCore(pattern.Pattern).Core != null:
                 return TypePattern(operation, pattern, input, block, depth);
+            case IIsPatternOperation { Value: var tested } combined when IsReferenceInput(tested.Type) && IsCombinedTypePattern(combined.Pattern):
+                return CombinedTypePattern(operation, combined, tested, block, depth);
             // `x.Equals(o)` on a bool, char or integer: o is a box of exactly
             // that type holding the same value.
             case IInvocationOperation { Instance: { Type: { } receiverType } receiver, TargetMethod: { Name: "Equals", Parameters.Length: 1 } method, Arguments.Length: 1 } equals when
@@ -254,13 +256,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var value = LowerBodyValue(input, block, depth + 1);
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-        // A value that already converts to the matched type by identity or an
-        // implicit reference conversion matches exactly when it is not null.
-        var test = input.Type is { } inputType && _context.Compilation is Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp &&
-            csharp.ClassifyConversion(inputType, matched) is { IsImplicit: true } conversion && (conversion.IsIdentity || conversion.IsReference)
-            ? _factory.Binary(IrBinaryOperator.NotEqual, value.Value, _factory.Null(value.Value.Type))
-            // The matched type is a reference or boxable value type, which has a test.
-            : RuntimeTypeIs(value.Value, matched)!;
+        var test = TypeTest(value.Value, input.Type, matched);
         var current = value.Continuation;
         if (declared != null)
         {
@@ -275,5 +271,76 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder.Write(current, mutation.Operation, IrWriteRegion.Local);
         }
         return Capture(operation, new(negated ? Not(test) : test, current, FrontendSubsetClassification.Exact));
+    }
+
+    // Whether a value of the static type inputType is an instance of matched. A
+    // value that already converts to the matched type by identity or an
+    // implicit reference conversion matches exactly when it is not null.
+    private IrTerm TypeTest(IrTerm value, ITypeSymbol? inputType, ITypeSymbol matched)
+    {
+        return inputType != null && _context.Compilation is Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp &&
+            csharp.ClassifyConversion(inputType, matched) is { IsImplicit: true } conversion && (conversion.IsIdentity || conversion.IsReference)
+            ? _factory.Binary(IrBinaryOperator.NotEqual, value, _factory.Null(value.Type))
+            // The matched type is a reference or boxable value type, which has a test.
+            : RuntimeTypeIs(value, matched)!;
+    }
+
+    // Whether pattern joins two or more tests with `and`, `or` or `not`, each a
+    // type or a null test with no variable: `x is A or B`, `x is not (A or B)`,
+    // `x is null or A`. One test with a variable is `TypePattern`'s.
+    private static bool IsCombinedTypePattern(IPatternOperation pattern)
+    {
+        var typed = false;
+        return pattern is IBinaryPatternOperation or INegatedPatternOperation { Pattern: IBinaryPatternOperation } &&
+            IsTypeTestPattern(pattern, 0, ref typed) && typed;
+    }
+
+    private static bool IsTypeTestPattern(IPatternOperation pattern, int depth, ref bool typed)
+    {
+        if (depth >= 256)
+        { return false; }
+        switch (pattern)
+        {
+            case INegatedPatternOperation negated:
+                return IsTypeTestPattern(negated.Pattern, depth + 1, ref typed);
+            case IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } binary:
+                return IsTypeTestPattern(binary.LeftPattern, depth + 1, ref typed) && IsTypeTestPattern(binary.RightPattern, depth + 1, ref typed);
+            case IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } }:
+                return true;
+            case ITypePatternOperation { MatchedType: { } matched } when matched is not ITypeParameterSymbol && matched.TypeKind != TypeKind.Dynamic &&
+                (matched.IsReferenceType || IsBoxableValue(matched)):
+                typed = true;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // The input is evaluated once and each test reads it, with no call or
+    // fault, so the tests combine as terms.
+    private TotalBodyValue CombinedTypePattern(IOperation operation, IIsPatternOperation pattern, IOperation input, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var value = LowerBodyValue(input, block, depth + 1);
+        if (!value.Classification.IsExact)
+        { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
+        return Capture(operation, new(TypeTestPattern(pattern.Pattern, input.Type, value.Value), value.Continuation, FrontendSubsetClassification.Exact));
+    }
+
+    private IrTerm TypeTestPattern(IPatternOperation pattern, ITypeSymbol? inputType, IrTerm value)
+    {
+        switch (pattern)
+        {
+            case INegatedPatternOperation negated:
+                return Not(TypeTestPattern(negated.Pattern, inputType, value));
+            case IBinaryPatternOperation binary:
+                var left = TypeTestPattern(binary.LeftPattern, inputType, value);
+                var right = TypeTestPattern(binary.RightPattern, inputType, value);
+                return binary.OperatorKind == BinaryOperatorKind.And ? And(left, right) : Or(left, right);
+            case ITypePatternOperation type:
+                return TypeTest(value, inputType, type.MatchedType);
+            default:
+                return _factory.Binary(IrBinaryOperator.Equal, value, _factory.Null(value.Type));
+        }
     }
 }

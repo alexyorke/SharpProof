@@ -46,6 +46,16 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { object o = x > 0 ? new object() : (object)new long[2]; return o is int[] ? 1 : o is long[] ? 2 : 0; }")]
     [TestCase("int Target(int x) { object o = new Span(x); return o is Span s ? (int)s.Ticks : -1; }")]
     [TestCase("int Target(int x) { object o = new Span(x); return (int)((Span)o).Ticks; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is int or long ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : new object(); return o is int or System.DayOfWeek or long ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is not (int or long) ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is null or int ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is not null and not int ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)x : x < 0 ? (object)(long)x : null; return o is not int and not long ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? new B() : x < 0 ? new D() : null; return o is B or D ? 1 : 0; } class A { } class B : A { } class D : A { }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? new B() : x < 0 ? new D() : null; return o is not (B or D) ? 1 : 0; } class A { } class B : A { } class D : A { }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is A and not B ? 1 : 0; } class A { } class B : A { } class D : A { }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is I and not D ? 1 : 0; } interface I { } class A { } class B : A, I { } class D : A, I { }")]
     public void RuntimeTypesReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -2, 0, 1, 3 })
@@ -58,6 +68,7 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is string ? 1 : 0; }")]
     [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is not string ? 1 : 0; }")]
     [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is string s ? s.Length : 0; }")]
+    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is string or int ? 1 : 0; }")]
     [TestCase("int Target(int x) { return ((object)(int)(decimal)x) as string == null ? 1 : 0; }")]
     [TestCase("int Target(int x) { return x.Equals((object)(int)(decimal)x) ? 1 : 0; }")]
     public void ANonExactOperandKeepsItsAbstention(string members)
@@ -66,6 +77,26 @@ public sealed class RuntimeTypeLoweringTests
         var lowered = subject.LowerSourceCalls();
         Assert.That(lowered.IsExact, Is.False);
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.ConversionMayChangeValue));
+    }
+
+    // A combination that holds a test other than a type or a null test, a variable, a type parameter or a value type
+    // the model does not box, or that is nested too deeply, keeps its refusal.
+    [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is string and { } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is string and { Length: > 0 } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is System.DateTime or string ? 1 : 0; }")]
+    [TestCase("int Target(int x) { return Check<int>(x); } static int Check<T>(object o) => o is T or string ? 1 : 0;")]
+    public void ACombinedPatternOfOtherTestsKeepsItsRefusal(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members + Types);
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
+    }
+
+    [Test]
+    public void ACombinedPatternNestedTooDeeplyKeepsItsRefusal()
+    {
+        var chain = string.Join(" or ", System.Linq.Enumerable.Repeat("string", 300));
+        using var subject = TypedProgramSubject.Create("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is " + chain + " ? 1 : 0; }");
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
     // An object the program did not allocate has no known runtime type: the
