@@ -82,6 +82,21 @@ Branch `codex/rebaseline-oss-audit`, docs `a91ffd6c5` and snapshot `e83ddf3e6`, 
 
 **Tooling lesson.** Compare reports by key (repository, project, file, line, method, kind), never by position: when rows are missing a positional comparison misaligns for most of the file and reports a handful of changes where there are hundreds.
 
+## CodeQL actions bumped together, completed in #716
+
+Dependabot PRs 693 (`analyze`) and 694 (`init`) each bumped only one of `github/codeql-action/init` and `github/codeql-action/analyze` to 4.39.6. CodeQL warns when the steps of one workflow use different versions ("Not all workflow steps that use `github/codeql-action` actions use the same version"), and that failed the three `Analyze` jobs of each PR; both branches were also behind master. [#716](https://github.com/alexyorke/SharpProof/pull/716) (branch `codex/codeql-action-4.39.6`, squash commit `7e74928a8cc1624bf528d199537e340a71b3823d`, 26 checks passed) bumps both steps in `.github/workflows/codeql.yml` to `819595899d1cfe1cc8699600736abce75d59edb3` (v4.39.6) and adds a `codeql-action` group (`github/codeql-action/*`) to the github-actions entry of `.github/dependabot.yml`, so the two steps arrive as one PR from now on. Dependabot closed 693 and 694 itself as up to date once #716 merged. The owner authorized fixing and merging the failing PRs.
+
+## Work budget probe, 2026-12-20: nothing shipped
+
+The owner said the lowering work budget may be raised (the 10 s per-method timeout stays). About 15,800 method rows carry `(lowering work budget exhausted)` in the audit, and they are fast (median 23 ms, 99th percentile 0.55 s, slowest 3.8 s, none over 5 s), so there was room to try. Two probes ran the 14-repository subset (`modernuo`, `language-ext`, `elsa-core`, `aelf`, `orleans`, `dsharpplus`, `ooplesfinance-stockindicators`, `openra`, `sonarr`, `radarr`, `lean`, `litedb`, `masstransit`, `quartznet`; 279,210 method rows) with a changed constant, each compared by key with the full audit of the target-typed change (#717):
+
+| Constant | Newly exact | Lost | Work-budget rows | Total time | Over 5 s | Timeouts |
+| --- | --- | --- | --- | --- | --- | --- |
+| `EnlargedBudget` in `RoslynProgramLowering` 8 to 32 | 0 | 0 | 8,652 to 8,652 | 1,495 s to 1,792 s | 0 to 4 (slowest 7.6 s, `TryCreateFromTypedOptions`) | 0 |
+| `MaximumRegionSteps` in `RoslynTotalProgramLowerer.Regions.cs` 4,096 to 16,384 | 7 rows (3 distinct methods: elsa-core 3 rows, masstransit 3, lean 1) | 0 | 8,652 to 2,139 | 1,495 s to 2,559 s (+71%) | 0 to 3 | 1 (`CreateProxyMethods` in orleans, 10 s) |
+
+Conclusion: the label mostly names the point where the lowering gave up, not the reason the body cannot lower. With 4 times the work the label drops by three quarters, but the bodies move to the next blocker (an unsupported operation, a policy refusal) and only 3 methods become exact, at a 71% cost in time and one new timeout. Raising the larger retry factor alone changes nothing, because a body that ran out of work is retried once and the base allowance is what runs out. Both edits were reverted and nothing was committed. Spend the effort on the blockers behind the label (sole-blocker census) rather than on a larger budget. A budget change would need a full audit and the timing checks of the runbook, and the three slowest methods (`ConvertToReferencedWorkflow` 7.2 s, `ConvertToOnTrigger` 6.4 s, `CreateCatalogMaps` 5.4 s) already sit well above the rest.
+
 ## Branching value stored to a `ref` or `out` parameter, completed in #715
 
 Branch `codex/ref-branching-stores`, code and tests `602b1414c`, docs `5983e7272` and the audit snapshot `6fb2ebd66`, on top of #714; squash commit `af48321f8`, tree identical to the PR head, 26 checks passed (one skipped). `C:/w/PurelySharp` is fast-forwarded to it.
