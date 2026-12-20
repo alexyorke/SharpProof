@@ -6,7 +6,8 @@ namespace SharpProof.Frontend.Test;
 // unknown call when opaque calls are allowed: one of a class whose instance
 // initializers cannot be separated from its body, and a primary
 // constructor. A class whose type initializer has an effect is not
-// constructed at all, and an unknown call does not take a struct by `in`.
+// constructed at all. An unknown constructor takes a struct by `in` as any
+// unknown call does (MetadataBaseInArgumentConstructorLoweringTests).
 [TestFixture]
 public sealed class SourceConstructionFallbackTests
 {
@@ -26,8 +27,8 @@ public sealed class SourceConstructionFallbackTests
     [TestCase("int Target(int x) { var n = new Notifier(x); return x; }", true)]
     [TestCase("int Target(int x) { var p = new Primary(x); return x; }", true)]
     [TestCase("int Target(int x) { var p = new OnPrimary(x); return x; }", true)]
-    [TestCase("int Target(int x) { var m = new Mark(x); var e = new Event(m); return x; }", false)]
-    [TestCase("int Target(int x) { var e = new Event(new Mark(x)); return x; }", false)]
+    [TestCase("int Target(int x) { var m = new Mark(x); var e = new Event(m); return x; }", true)]
+    [TestCase("int Target(int x) { var e = new Event(new Mark(x)); return x; }", true)]
     [TestCase("int Target(int x) { var l = new Loud(x); return x; }", false)]
     [TestCase("int Target(int x) { var l = new LoudPrimary(x); return x; }", false)]
     public void UnexpandedConstructorsRunAsUnknownCalls(string target, bool exact)
