@@ -1,21 +1,21 @@
 {
-  "generated": "2026-12-19",
-  "commit": "99b0fcbe89341684aca20ee4b064abb1ce5fa659",
+  "generated": "2026-12-20",
+  "commit": "45f62b0127a51202b6b8f52d07929b9c923c31f2",
   "repositories": 100,
-  "methods": 855133,
-  "methodsExact": 591544,
-  "entries": 1980813,
-  "entriesExact": 1426548,
+  "methods": 854932,
+  "methodsExact": 591440,
+  "entries": 1980015,
+  "entriesExact": 1426109,
   "entryKinds": [
     {
       "kind": "method",
-      "entries": 855133,
-      "exact": 591544
+      "entries": 854932,
+      "exact": 591440
     },
     {
       "kind": "accessor",
-      "entries": 682677,
-      "exact": 648788
+      "entries": 682421,
+      "exact": 648537
     },
     {
       "kind": "anonymous method",
@@ -24,8 +24,8 @@
     },
     {
       "kind": "constructor",
-      "entries": 133708,
-      "exact": 33148
+      "entries": 133684,
+      "exact": 33136
     },
     {
       "kind": "conversion",
@@ -44,13 +44,13 @@
     },
     {
       "kind": "expression property",
-      "entries": 97248,
-      "exact": 76441
+      "entries": 97213,
+      "exact": 76407
     },
     {
       "kind": "lambda",
-      "entries": 193391,
-      "exact": 69678
+      "entries": 193109,
+      "exact": 69640
     },
     {
       "kind": "local function",
@@ -66,11 +66,11 @@
   "soleBlockers": [
     {
       "label": "ContractBinding: UnsupportedTarget: declaration has no body",
-      "methods": 70949
+      "methods": 70931
     },
     {
       "label": "UnsupportedOperationKind: AnonymousFunction",
-      "methods": 12963
+      "methods": 12919
     },
     {
       "label": "UnsupportedOperationKind: field source class static",
@@ -78,7 +78,7 @@
     },
     {
       "label": "UnsupportedOperationKind: MethodReference",
-      "methods": 7359
+      "methods": 7358
     },
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer]",
@@ -98,7 +98,7 @@
     },
     {
       "label": "UnsupportedOperationKind: ArrayCreation of array",
-      "methods": 1719
+      "methods": 1718
     },
     {
       "label": "UnsupportedOperationKind: CollectionExpression of interface",
@@ -142,7 +142,7 @@
     },
     {
       "label": "UnsupportedOperationKind: downcast to System_String",
-      "methods": 1130
+      "methods": 1129
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance",
@@ -186,7 +186,7 @@
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance [same-type]",
-      "methods": 917
+      "methods": 916
     },
     {
       "label": "UnsupportedOperationKind: type pattern on class",
@@ -202,7 +202,7 @@
     },
     {
       "label": "UnsupportedOperationKind: binary Add on System_String",
-      "methods": 765
+      "methods": 764
     },
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer] [throws]",
@@ -218,7 +218,7 @@
     },
     {
       "label": "UnsupportedOperationKind: binary Multiply on System_Double",
-      "methods": 609
+      "methods": 606
     },
     {
       "label": "UnsupportedControlFlow: field initializer store",
@@ -274,7 +274,7 @@
     },
     {
       "label": "UnsupportedOperationKind: binary Divide on System_Double",
-      "methods": 381
+      "methods": 380
     },
     {
       "label": "UnsupportedOperationKind: Literal of System_String",
@@ -282,7 +282,7 @@
     },
     {
       "label": "UnsupportedOperationKind: binary Subtract on System_Double",
-      "methods": 374
+      "methods": 373
     },
     {
       "label": "UnsupportedOperationKind: call System.Collections.Generic.List instance",
@@ -393,12 +393,12 @@
       "methods": 248
     },
     {
-      "label": "UnsupportedOperationKind: call System.Threading.Interlocked static ref/out",
-      "methods": 247
-    },
-    {
       "label": "UnsupportedControlFlow: local of <no-assembly>::/PointerType:",
       "methods": 246
+    },
+    {
+      "label": "UnsupportedOperationKind: call System.Threading.Interlocked static ref/out",
+      "methods": 245
     },
     {
       "label": "UnsupportedType: downcast to type parameter",
@@ -617,11 +617,11 @@
       "methods": 108
     },
     {
-      "label": "UnsupportedOperationKind: binary Multiply on System_Single",
-      "methods": 107
+      "label": "ConversionMayChangeValue: conversion to System_Int64",
+      "methods": 106
     },
     {
-      "label": "ConversionMayChangeValue: conversion to System_Int64",
+      "label": "UnsupportedOperationKind: binary Multiply on System_Single",
       "methods": 106
     },
     {
@@ -1665,13 +1665,13 @@
       "methods": 18
     }
   ],
-  "soleBlockersOther": 7298,
+  "soleBlockersOther": 7297,
   "previous": {
     "generated": "2026-12-19",
-    "commit": "9497bca653552f452bc81277e53b3d4c6e629ec9",
+    "commit": "99b0fcbe89341684aca20ee4b064abb1ce5fa659",
     "methods": 855133,
-    "methodsExact": 591482,
+    "methodsExact": 591544,
     "entries": 1980813,
-    "entriesExact": 1426479
+    "entriesExact": 1426548
   }
 }
