@@ -404,6 +404,38 @@ internal static partial class CSharpOperationSemantics
             IsFrameworkSymbol(type.OriginalDefinition) && IsUnmodeledStruct(type) ? tuple : null;
     }
 
+    // The targets of `(a, b) = value` or `var (a, b) = value`, when `value` is
+    // a framework tuple of two to seven elements and every target is a local of
+    // its element's type or a discard. A target of another kind, a conversion
+    // between an element and its target, a nested tuple and a deconstruction
+    // through a `Deconstruct` method are not admitted. Default when not.
+    internal static ImmutableArray<IOperation> FrameworkDeconstruction(IDeconstructionAssignmentOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        var target = operation.Target is IDeclarationExpressionOperation declaration ? declaration.Expression : operation.Target;
+        if (operation.Value.Type is not INamedTypeSymbol { IsTupleType: true, TupleElements: { Length: >= 2 and <= 7 } elements } type ||
+            !IsFrameworkSymbol(type.OriginalDefinition) || !IsUnmodeledStruct(type) ||
+            target is not ITupleOperation { Elements.Length: var count } tuple || count != elements.Length)
+        { return default; }
+        var targets = ImmutableArray.CreateBuilder<IOperation>(count);
+        for (var index = 0; index < count; index++)
+        {
+            var element = tuple.Elements[index] is IDeclarationExpressionOperation declared ? declared.Expression : tuple.Elements[index];
+            switch (element)
+            {
+                case IDiscardOperation:
+                    break;
+                case ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsFixed: false, HasConstantValue: false } } local
+                    when SymbolEqualityComparer.Default.Equals(local.Type, elements[index].Type) && IsValueDomain(local.Type):
+                    break;
+                default:
+                    return default;
+            }
+            targets.Add(element);
+        }
+        return targets.MoveToImmutable();
+    }
+
     private static bool IsUnmodeledStruct(ITypeSymbol type)
     {
         return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, SpecialType: SpecialType.None } &&

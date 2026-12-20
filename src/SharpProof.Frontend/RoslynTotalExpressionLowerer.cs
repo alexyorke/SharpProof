@@ -573,6 +573,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _builder!.Havoc(block, _context.Site(tuple), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
             return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
         }
+        if (depth < 256 && AllowOpaqueCalls && operation is IDeconstructionAssignmentOperation deconstruction &&
+            AdmitExtension(CalleeExtension.Deconstruction) && Deconstruction(deconstruction, block, depth) is { } deconstructed)
+        { return deconstructed; }
         // `default` is the value `default(T)` is, inside a conversion.
         var isDefault = operation is IDefaultValueOperation ||
             !operation.ConstantValue.HasValue && IsDefaultLiteral(operation);
@@ -779,21 +782,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                         ? LowerReceiverValue(assignment.Value, block, depth + 1)
                         : LowerBodyValue(assignment.Value, block, depth + 1);
                     if (right.Classification.IsExact)
-                    {
-                        var mutation = _builder!.Assign(right.Continuation, _context.Site(operation), target, _context.BridgeValue(right.Value, _factory.GetVariableInfo(target).Type));
-                        _builder.Write(right.Continuation, mutation.Operation, IrWriteRegion.Local);
-                        if (assignment.Target is ILocalReferenceOperation local && RootClosure is { } closure && RootClosureFrame is { } frame)
-                        {
-                            var slot = closure.Captures.IndexOf(local.Local, 0, closure.Captures.Length, SymbolEqualityComparer.Default);
-                            if (slot >= 0)
-                            {
-                                var field = RootClosureFields[slot];
-                                var value = _context.BridgeValue(right.Value, _factory.GetMemberInfo(field).ReturnType);
-                                _builder.FieldStore(right.Continuation, _context.FreshWriteSite(operation), IrWriteRegion.Field,
-                                    _factory.Cast(_factory.ObjectType, frame), field, value);
-                            }
-                        }
-                    }
+                    { StoreLocal(operation, assignment.Target, target, right); }
                     return right;
                 }
             case ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation field } assignment
