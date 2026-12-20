@@ -102,7 +102,7 @@
       "title": "Creating an instance of a source type",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: new source" ],
-      "note": "A declared constructor of a source struct that the lowerer does not model runs as an unknown call. A source class is now the largest group of refused constructors (docs/analyzer-audit.md). A target-typed `new(arguments) { ... }` of a class lowers as the explicit form does. A declared constructor of a class with a base class from another project lowers as an unknown call, with its `in` arguments, and an optional array parameter outside the value domain still refuses it."
+      "note": "A declared constructor of a source struct that the lowerer does not model runs as an unknown call. A source class is now the largest group of refused constructors (docs/analyzer-audit.md). A target-typed `new(arguments) { ... }` of a class lowers as the explicit form does. A declared constructor of a class with a base class from another project lowers as an unknown call, with its `in` arguments. 68 OpenRA methods still have a class creation as their only blocker for a cause that is not yet identified."
     },
     {
       "id": "struct-values",
