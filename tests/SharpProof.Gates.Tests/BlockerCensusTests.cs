@@ -214,6 +214,23 @@ public sealed class BlockerCensusTests
     [TestCase("public class Outer { public class Inner { public static readonly int Seed = System.Environment.ProcessorCount; public static int Id(int x) { return x; } } } public static int M(int x) { return Outer.Inner.Id(x); }",
         "UnsupportedOperationKind: call source class static [type-initializer]")]
     [TestCase("public class B { public virtual void Set(ref int x) { x = 1; } } public static int M(B b, int x) { b.Set(ref x); return x; }", "(lowers exactly)")]
+    // A deconstruction names its source and the kinds of place it stores into; a pattern, its input and the kinds it is built from; an array creation and a collection expression, their element and shape.
+    [TestCase("public sealed class H { public int A; public int B; } public static void M(H h) { (h.A, h.B) = (1, 2); }", "UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of another object")]
+    [TestCase("public static int M() { var (a, b) = System.Tuple.Create(1, 2); return 1; }", "UnsupportedOperationKind: DeconstructionAssignment of class from metadata class to local")]
+    [TestCase("public sealed class P { public int X; public void Deconstruct(out int x, out int y) { x = X; y = 0; } } public static int M(P p) { var (a, b) = p; return a; }", "UnsupportedOperationKind: DeconstructionAssignment of struct from source Deconstruct to local")]
+    [TestCase("public static int M(int x) { int a; (x, a) = (1, 2); return a; }", "UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to local,parameter")]
+    [TestCase("public static bool M(double d) => d is > 0.5 and < 2;", "UnsupportedOperationKind: IsPattern of System_Boolean on System_Double [and,relational]")]
+    [TestCase("public static bool M(string s) => s is \"a\" or \"b\";", "(lowers exactly)")]
+    [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x && x.Year > 1;", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [declaration]")]
+    [TestCase("public static bool M(int[] a) => a is [1, .., 3];", "UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,slice]")]
+    [TestCase("public static bool M((int, int) p) => p is (1, > 2);", "UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,recursive,relational]")]
+    [TestCase("public static object M(object a) => new object[] { a };", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]")]
+    [TestCase("public static object M(int n) => new string[n, 2];", "UnsupportedOperationKind: ArrayCreation of array [sized,System_String elements,multi-dimensional]")]
+    [TestCase("public static object M(int n) => new int[n][];", "UnsupportedOperationKind: ArrayCreation of array [sized,array elements]")]
+    [TestCase("public static object M(string a) => new[] { a, a };", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_String elements]")]
+    [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int a) => [a, 1];", "UnsupportedOperationKind: CollectionExpression of interface [elements]")]
+    [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int[] a) => [..a, 1];", "UnsupportedOperationKind: CollectionExpression of interface [spread]")]
+    [TestCase("public static System.Collections.Generic.IEnumerable<int> M() => [];", "UnsupportedOperationKind: CollectionExpression of interface [empty]")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);

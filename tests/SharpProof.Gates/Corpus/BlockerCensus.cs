@@ -670,6 +670,17 @@ internal static class BlockerCensus
             IAssignmentOperation { Type: { } stored } assignment when assignment.Kind != OperationKind.DeconstructionAssignment =>
                 assignment.Kind + " of " + Kind(stored) + " to " + StoreTarget(assignment.Target),
             IIncrementOrDecrementOperation { Type: { } stepped } step => step.Kind + " of " + Kind(stepped) + " to " + StoreTarget(step.Target),
+            // A deconstruction names where its value comes from and where it stores.
+            IDeconstructionAssignmentOperation deconstruction => deconstruction.Kind + " of " + Kind(deconstruction.Type) + " from " +
+                DeconstructionSource(deconstruction.Value) + " to " + DeconstructionTargets(deconstruction.Target),
+            // A pattern names the input and the kinds of pattern it is built from.
+            IIsPatternOperation isPattern => isPattern.Kind + " of " + Kind(isPattern.Type) + " on " + Kind(isPattern.Value.Type) + " [" +
+                PatternShape(isPattern.Pattern) + "]",
+            IArrayCreationOperation { Type: IArrayTypeSymbol array } creation => creation.Kind + " of " + Kind(array) + " [" +
+                (creation.Initializer == null ? "sized" : "initializer") + "," + Kind(array.ElementType) + " elements" +
+                (array.Rank > 1 ? ",multi-dimensional" : "") + "]",
+            ICollectionExpressionOperation collection => collection.Kind + " of " + Kind(collection.Type) + " [" +
+                (collection.Elements.IsEmpty ? "empty" : collection.Elements.Any(static element => element is ISpreadOperation) ? "spread" : "elements") + "]",
             _ => operation.Kind + (operation.Type == null ? "" : " of " + Kind(operation.Type))
         };
     }
@@ -689,6 +700,117 @@ internal static class BlockerCensus
                 ? " auto" : source ? " explicit" : "") +
             (setter is { IsInitOnly: true } ? " init" : "") +
             (property.ExplicitInterfaceImplementations.IsEmpty ? "" : " explicit-interface");
+    }
+
+    // Where the value of a deconstruction comes from: a framework tuple, or a
+    // type with a `Deconstruct` method that is declared in source or not.
+    private static string DeconstructionSource(IOperation value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return value.Type switch
+        {
+            INamedTypeSymbol { IsTupleType: true, TupleElements.Length: > 7 } => "long tuple",
+            INamedTypeSymbol { IsTupleType: true } => "tuple",
+            { DeclaringSyntaxReferences.IsEmpty: false } => "source Deconstruct",
+            var type => "metadata " + Kind(type)
+        };
+    }
+
+    // The kinds of place a deconstruction stores into, each named once.
+    private static string DeconstructionTargets(IOperation target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        var kinds = new SortedSet<string>(StringComparer.Ordinal);
+        Collect(target);
+        return string.Join(",", kinds);
+
+        void Collect(IOperation operation)
+        {
+            switch (operation)
+            {
+                case IDeclarationExpressionOperation declaration:
+                    Collect(declaration.Expression);
+                    break;
+                case ITupleOperation tuple:
+                    foreach (var element in tuple.Elements)
+                    { Collect(element); }
+                    break;
+                case IDiscardOperation:
+                    _ = kinds.Add("discard");
+                    break;
+                default:
+                    _ = kinds.Add(StoreTarget(operation));
+                    break;
+            }
+        }
+    }
+
+    // The kinds of pattern a pattern is built from, including its subpatterns,
+    // each named once.
+    private static string PatternShape(IPatternOperation pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        var kinds = new SortedSet<string>(StringComparer.Ordinal);
+        Collect(pattern);
+        return string.Join(",", kinds);
+
+        void Collect(IPatternOperation current)
+        {
+            switch (current)
+            {
+                case IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } }:
+                    _ = kinds.Add("null");
+                    break;
+                case IConstantPatternOperation:
+                    _ = kinds.Add("constant");
+                    break;
+                case IRelationalPatternOperation:
+                    _ = kinds.Add("relational");
+                    break;
+                case IDeclarationPatternOperation { DeclaredSymbol: null }:
+                case ITypePatternOperation:
+                    _ = kinds.Add("type");
+                    break;
+                case IDeclarationPatternOperation:
+                    _ = kinds.Add("declaration");
+                    break;
+                case IRecursivePatternOperation recursive:
+                    _ = kinds.Add("recursive");
+                    foreach (var subpattern in recursive.PropertySubpatterns)
+                    {
+                        _ = kinds.Add("property");
+                        Collect(subpattern.Pattern);
+                    }
+                    foreach (var subpattern in recursive.DeconstructionSubpatterns)
+                    { Collect(subpattern); }
+                    break;
+                case INegatedPatternOperation negated:
+                    _ = kinds.Add("not");
+                    Collect(negated.Pattern);
+                    break;
+                case IBinaryPatternOperation binary:
+                    _ = kinds.Add(binary.OperatorKind == BinaryOperatorKind.And ? "and" : "or");
+                    Collect(binary.LeftPattern);
+                    Collect(binary.RightPattern);
+                    break;
+                case IListPatternOperation list:
+                    _ = kinds.Add("list");
+                    foreach (var subpattern in list.Patterns)
+                    { Collect(subpattern); }
+                    break;
+                case ISlicePatternOperation slice:
+                    _ = kinds.Add("slice");
+                    if (slice.Pattern != null)
+                    { Collect(slice.Pattern); }
+                    break;
+                case IDiscardPatternOperation:
+                    _ = kinds.Add("discard");
+                    break;
+                default:
+                    _ = kinds.Add(current.Kind.ToString());
+                    break;
+            }
+        }
     }
 
     private static string StoreTarget(IOperation target)
