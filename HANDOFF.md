@@ -82,6 +82,26 @@ Branch `codex/rebaseline-oss-audit`, docs `a91ffd6c5` and snapshot `e83ddf3e6`, 
 
 **Tooling lesson.** Compare reports by key (repository, project, file, line, method, kind), never by position: when rows are missing a positional comparison misaligns for most of the file and reports a handful of changes where there are hundreds.
 
+## Type and null tests joined by `and`, `or` and `not`, PR #724 (open when written)
+
+Branch `codex/type-pattern-combinators` (pushed): `763af2994` code and tests, then the docs and snapshot commit, on top of #723 (`b5430b72f`). [#724](https://github.com/alexyorke/SharpProof/pull/724) is open with squash auto-merge armed. When it merges: check that `src`, `tests`, `docs`, `eng` and `SEMANTICS.md` of master equal the PR head, fast-forward `C:/w/PurelySharp`, archive `artifacts/oss-audit-report` as `artifacts/oss-audit-baseline-<sha>` and `artifacts/oss-audit-baseline`, and fill in the squash commit and the Start-here rows here.
+
+**Change.** `o is A or B`, `o is not (A or B)`, `o is null or A` and `o is not null and not A` over a reference input (class, interface, `object`) lower. `RuntimeTypeBody` in `RoslynTotalExpressionLowerer.RuntimeTypes.cs` has a second `IIsPatternOperation` case after the single-test one: `IsCombinedTypePattern` accepts a binary pattern (or `not` of one) whose leaves are type tests with no variable and `null`, with at least one type test, and `CombinedTypePattern` lowers the input once and builds the term with `TypeTestPattern`. `TypeTest` is the shared leaf (the non-null test when the input's static type converts to the matched type by identity or an implicit reference conversion, else `RuntimeTypeIs`). Refused: a variable, a property, recursive or list pattern, a type parameter, a value type that is not boxable (`System.DateTime`), nesting deeper than 256. The input's own abstention is kept. An object the body allocated has a known type, so the claim is proven or refuted; a parameter's test stays unknown.
+
+**Tests.** Frontend `RuntimeTypeLoweringTests`: ten replay cases against the CLR, four refusals, the deep chain and an inexact operand. Worker `CombinedTypePatternTests`: 18 claims (11 proven, 4 refuted, 3 not proven). The replay cases use `object`-typed variables on purpose: `A a = x > 0 ? new B() : new A();` abstains on the reference upcast of a conditional, with or without this change, so a base-class-typed local is not a usable test input.
+
+**Audit** against the verified #723 report, run on `763af2994`: methods 854,932 rows both, **559 newly exact (250 distinct, 33 repositories; `modernuo` 47, `ilspy` and `elsa-core` 24, `meziantou-analyzer` 22, `ooplesfinance-stockindicators` 21, `jellyfin` 20, `quartznet` 17), 0 lost, 0 added, 0 removed**, 446 label-only; other entries 92 newly exact (45 distinct), 0 lost, 0 added, 0 removed, 6 label-only. Exact methods 595,481 to 596,040. No timeout. Total 4,062 s (4,339 s on #723); the median ratio over the 174 methods above one second with unchanged labels was 0.90, p90 1.15. `ConvertToReferencedWorkflow` 7.8 s (7.0 s), `ConvertToOnTrigger` 6.3 s (7.2 s), `SolutionModuleAdder.AddAsync` 2.7 to 2.9 s, Orleans `CreatePlan` 8.5 s and `TryCreate` 7.2 s (7.6 s and 6.3 s; not exact either time). None of the slower ones holds a combined type pattern. Do not raise the 10 s limit. The canonical corpus snapshot is unchanged.
+
+| File | SHA-256 of the #724 report |
+| --- | --- |
+| `methods.jsonl` | `81F3E5EB19C225F0B5A1E08447CA88067C5B42AC06B19D9690FEC0A79478B10E` |
+| `non-methods.jsonl` | `924A3251F62E059C625F7EA3A8368BD3715C3C6B4B1D14095187F5D62EB5B92A` |
+| `summary.json` | `B18D878CF81840762F452C6D13C118C997CD65806B50343CC584803852E71A40` |
+
+**Checks on the final commit.** Worker whole 11,215 passed (1 skipped), frontend whole 4,317, gates whole 760; the six coverage shards leave exactly the 212 launcher lines uncovered; docs, layout and format-check pass. **Lint failed twice on the link check** (`https://www.contributor-covenant.org/version/2/1/code_of_conduct/` answered 500 from the container, in `CODE_OF_CONDUCT.md`, which this change does not touch) and passed on the third run; a header-only request from the host returned 200. If CI reports that link, rerun the failed job.
+
+**Left in the group** (sole-blocker methods on the #724 report): `IsPattern on nullable [recursive]` 78, `class [constant,not,property,recursive]` 58, `System_Object [declaration,not]` 46 (a declaration of a string or array under `not`), `nullable [null]` 44, `nullable [not,null]` 30, `System_String [not,recursive]` 22, `System_Object [constant]` 20. The nullable groups were not read yet.
+
 ## Arrays and collection expressions of reference elements in the verified body, completed in #723
 
 Branch `codex/reference-element-arrays` (pushed): `6cfaca7c6` code and tests, `d25f9eea4` initializer limit, `acee02aed` docs and snapshot, on top of #722 (`b4b573e08`). [#723](https://github.com/alexyorke/SharpProof/pull/723) is squash commit `b5430b72fa23975def1b28fa320bed2a60e5f2fa`; `src`, `tests`, `docs`, `eng` and `SEMANTICS.md` of master are byte-identical to the PR head `acee02aed`, all 27 checks passed (one skipped), and `C:/w/PurelySharp` is fast-forwarded to it.
