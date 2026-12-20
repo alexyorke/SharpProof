@@ -40,7 +40,38 @@ internal static partial class CSharpOperationSemantics
             length == initializer.ElementValues.Length && IsElementwiseArray(array, initializer.ElementValues);
     }
 
-    // The same for a collection expression without spreads, such as `[a, b]`.
+    // An initializer of an array of class, interface, delegate, string or object
+    // elements whose elements are not all constants: C# allocates the array,
+    // then evaluates each element and stores it, in order. The array is exactly
+    // the declared array type, so a store cannot be refused by array
+    // covariance. Reads of its elements stay approximations.
+    internal static bool IsSupportedReferenceArrayInitializer(IArrayCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is { Type: IArrayTypeSymbol array, DimensionSizes.Length: 1, Initializer: { } initializer } &&
+            creation.DimensionSizes[0].Type?.SpecialType == SpecialType.System_Int32 &&
+            creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: int length } &&
+            length == initializer.ElementValues.Length && IsReferenceElementArray(array, initializer.ElementValues);
+    }
+
+    // The same for a collection expression without spreads, such as `[a, b]`,
+    // of such an array.
+    internal static bool IsSupportedReferenceArrayCollection(ICollectionExpressionOperation collection)
+    {
+        collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
+        return collection.Type is IArrayTypeSymbol array && collection.ConstructMethod == null &&
+            !collection.Elements.IsEmpty && IsReferenceElementArray(array, collection.Elements);
+    }
+
+    private static bool IsReferenceElementArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
+    {
+        return array.IsSZArray && IsReferenceDomain(array.ElementType) && IsReferenceDomain(array) &&
+            elements.All(element => element is not ISpreadOperation &&
+                SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
+    }
+
+    // The same for a collection expression without spreads, such as `[a, b]`,
+    // of a bool, integer or enum array.
     internal static bool IsSupportedElementwiseArrayCollection(ICollectionExpressionOperation collection)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));

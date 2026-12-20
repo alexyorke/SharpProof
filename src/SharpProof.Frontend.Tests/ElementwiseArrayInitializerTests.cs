@@ -39,12 +39,10 @@ public sealed class ElementwiseArrayInitializerTests
         }
     }
 
-    // A reference element would let the array hold an object, and a spread
-    // enumerates another collection, so neither is lowered this way.
-    [TestCase("int Target(int a) { var x = new object[] { a }; return x.Length; }")]
-    [TestCase("int Target(string s) { var x = new[] { s }; return x.Length; }")]
+    // A spread enumerates another collection, so it is not lowered this way.
+    // Reference elements have their own lowering (ReferenceArrayInitializerLoweringTests).
     [TestCase("int Target(int a) { var s = new int[2]; int[] x = [a, .. s]; return x.Length; }")]
-    public void ReferenceElementsAndSpreadsStayIncomplete(string member)
+    public void SpreadsStayIncomplete(string member)
     {
         using var subject = TypedProgramSubject.Create(member);
         Assert.That(subject.Lower().IsExact, Is.False);
