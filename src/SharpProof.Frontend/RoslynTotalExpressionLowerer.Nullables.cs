@@ -246,6 +246,46 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(result), operand.Continuation, FrontendSubsetClassification.Exact);
     }
 
+    // `x is T v` and `x is { } v` bind v to the value; unmatched, v keeps T's default, which is the value read then.
+    // A closure's copy of the variable would not see the store.
+    private TotalBodyValue NullablePatternValue(IOperation operation, IIsPatternOperation isPattern, ITypeSymbol nullable, ITypeSymbol underlying,
+        NullableParts parts, IrBlockId current, int depth)
+    {
+        var declared = isPattern.Pattern switch
+        {
+            IDeclarationPatternOperation declaration => declaration.DeclaredSymbol as ILocalSymbol,
+            IRecursivePatternOperation recursive => recursive.DeclaredSymbol as ILocalSymbol,
+            _ => null
+        };
+        if (NullablePattern(isPattern.Pattern, nullable, underlying, parts, depth + 1, top: true) is not { } matched ||
+            declared != null && (declared.RefKind != RefKind.None ||
+                RootClosure?.Captures.Contains(declared, SymbolEqualityComparer.Default) == true))
+        { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
+        if (declared != null)
+        {
+            var mutation = _builder!.Assign(current, _context.Site(operation), _context.Variable(declared), parts.Value);
+            _builder.Write(current, mutation.Operation, IrWriteRegion.Local);
+        }
+        return Capture(operation, new(matched, current, FrontendSubsetClassification.Exact));
+    }
+
+    private TotalBodyValue UnknownNullablePattern(IOperation operation, IIsPatternOperation pattern, IOperation input, INamedTypeSymbol nullable,
+        IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var operand = LowerBodyValue(input, block, depth + 1);
+        if (!operand.Classification.IsExact)
+        { return Approximate(operation, operand.Continuation, operand.Classification.Abstention); }
+        var underlying = nullable.TypeArguments[0];
+        var hasValue = _context.Temporary(_factory.BooleanType);
+        var value = _context.Temporary(_context.Type(underlying));
+        // One approximated temporary for each fact, as the compiler artifact admits.
+        _builder!.Havoc(operand.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, hasValue);
+        _builder.Havoc(operand.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        return NullablePatternValue(operation, pattern, nullable, underlying, new(_factory.Variable(hasValue), _factory.Variable(value)),
+            operand.Continuation, depth);
+    }
+
     private TotalBodyValue? NullableBody(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -330,21 +370,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return UnknownNullableResult(operation, opaque, block, depth);
             case IIsPatternOperation { Value: var input } isPattern when CSharpOperationSemantics.ModeledNullableUnderlying(input.Type) is { } underlying:
                 return WithParts(operation, input, block, depth, (parts, current) =>
-                {
-                    // `x is T v` binds v to the value; unmatched, v keeps T's default, which is the value read then.
-                    // A closure's copy of the variable would not see the store.
-                    var declared = (isPattern.Pattern as IDeclarationPatternOperation)?.DeclaredSymbol as ILocalSymbol;
-                    if (NullablePattern(isPattern.Pattern, input.Type!, underlying, parts, depth + 1, top: true) is not { } matched ||
-                        declared != null && (declared.RefKind != RefKind.None ||
-                            RootClosure?.Captures.Contains(declared, SymbolEqualityComparer.Default) == true))
-                    { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
-                    if (declared != null)
-                    {
-                        var mutation = _builder!.Assign(current, _context.Site(operation), _context.Variable(declared), parts.Value);
-                        _builder.Write(current, mutation.Operation, IrWriteRegion.Local);
-                    }
-                    return Capture(operation, new(matched, current, FrontendSubsetClassification.Exact));
-                });
+                    NullablePatternValue(operation, isPattern, input.Type!, underlying, parts, current, depth));
+            // Any other nullable struct has no modeled parts: whether it has a value, and the value a pattern binds, are
+            // unknown, and the input still runs once.
+            case IIsPatternOperation { Value: { Type: INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } unknownNullable } unknownInput } unknownPattern
+                when AllowOpaqueCalls && CSharpOperationSemantics.ModeledNullableUnderlying(unknownNullable) == null:
+                return UnknownNullablePattern(operation, unknownPattern, unknownInput, unknownNullable, block, depth);
             case IBinaryOperation { IsLifted: true, OperatorMethod: null } binary:
                 return LiftedBinary(binary, block, depth);
             case IUnaryOperation { IsLifted: true, OperatorMethod: null } unary:
@@ -748,6 +779,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return parts.HasValue;
             case IDeclarationPatternOperation declaration when top || declaration.DeclaredSymbol == null:
                 return SymbolEqualityComparer.Default.Equals(declaration.MatchedType, underlying) ? parts.HasValue : null;
+            // `{ }`: the value is present.
+            case IRecursivePatternOperation { DeconstructSymbol: null, DeconstructionSubpatterns.IsEmpty: true, PropertySubpatterns.IsEmpty: true } present
+                when top || present.DeclaredSymbol == null:
+                return SymbolEqualityComparer.Default.Equals(present.NarrowedType, underlying) ? parts.HasValue : null;
             case INegatedPatternOperation negated:
                 return NullablePattern(negated.Pattern, nullable, underlying, parts, depth + 1) is { } inner ? Not(inner) : null;
             case IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } combined:

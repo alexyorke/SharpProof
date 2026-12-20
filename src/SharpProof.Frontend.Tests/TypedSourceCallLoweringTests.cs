@@ -996,6 +996,30 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(LowerClaim(subject).IsExact, Is.EqualTo(admitted));
     }
 
+    // A pattern over a nullable struct the model does not know has no modeled parts: the operand runs once and whether it
+    // holds a value, and the value, are unknown. A pattern that reads a member of the value stays closed.
+    [TestCase("int Target(System.DateTime? x) => x is null ? 1 : 0;", true)]
+    [TestCase("int Target(System.DateTime? x) => x is not null ? 1 : 0;", true)]
+    [TestCase("int Target(System.Guid? x) => x is { } ? 1 : 0;", true)]
+    [TestCase("int Target(System.Guid? x) => x is not { } ? 1 : 0;", true)]
+    [TestCase("int Target(System.DateTime? x) => x is null or { } ? 1 : 0;", true)]
+    [TestCase("int Target(System.DateTime? x) => x is System.DateTime v ? v.Year : 0;", true)]
+    [TestCase("int Target(System.DateTime? x) => x is { } v ? v.Year : 0;", true)]
+    [TestCase("int Target(System.DateTime? x) { if (x is { } v) { return v.Year; } return 0; }", true)]
+    [TestCase("int Target(System.DateTime? x) => Read(x) is { } v ? v.Year : 0; static System.DateTime? Read(System.DateTime? x) => x;", true)]
+    [TestCase("int Target(System.DateTime? x) => x is { Year: 2020 } ? 1 : 0;", false)]
+    [TestCase("int Target(System.DateTime? x) => x is { } v and { Year: 2020 } ? 1 : 0;", false)]
+    [TestCase("int Target(System.DateTime? x) => x is System.ValueType { } ? 1 : 0;", false)]
+    [TestCase("int Target(dynamic x) => x is null ? 1 : 0;", false)]
+    public void APatternOverAnOpaqueStructNullableRunsItsOperandOnce(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
+    }
+
     [TestCase("class", "Change(ref n);", true)]
     [TestCase("class", "Change(ref this.n);", true)]
     [TestCase("class", "try { Change(ref n); } catch { }", true)]
