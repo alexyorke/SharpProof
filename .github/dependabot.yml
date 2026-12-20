@@ -50,6 +50,11 @@ updates:
       default-days: 7
     schedule:
       interval: "weekly"
+    # The CodeQL init and analyze steps must use one version, so they update together.
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action/*"
   # Lint stages use literal digest-pinned images. eng/container selects its SDK
   # images through ARG defaults, which Dependabot does not update; bump those
   # with toolchain.json by hand.
