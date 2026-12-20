@@ -823,6 +823,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 return Conditional(operation, conditional.Condition, conditional.WhenTrue, whenFalse, block, depth);
             case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } binary:
                 return Lazy(binary, block, depth);
+            // A target-typed creation with an initializer is a conversion of the captured creation. A callee
+            // that holds one expands where it was an unknown call, so a retry that refuses the extension
+            // gives back the lowering from before.
+            case IConversionOperation { Operand: IFlowCaptureReferenceOperation } capturedCreation
+                when CSharpOperationSemantics.IsTargetTypedCreation(capturedCreation) && !AdmitExtension(CalleeExtension.TargetTypedInitializer):
+                return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             case IConversionOperation conversion:
                 return ApplyBody(operation, [LowerBodyValue(conversion.Operand, block, depth + 1)]);
             case IPropertyReferenceOperation { Instance: { } receiver }:

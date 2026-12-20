@@ -121,23 +121,24 @@ internal static class RoslynProgramLowering
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
         var bound = CalleeExtension.None;
         CalleeExtension? recover = null;
-        var storesRefused = false;
+        var firstOnlyRefused = false;
         // Every lowering tried for this body: what it refused, its budget and
         // what it bound.
         var tried = new List<(CalleeExtension Refused, int Budget, CalleeExtension Bound,
             (CalleeExtension Bound, bool RanOut)? Abstention)>();
-        // A callee's store through the receiver of an object is admitted only in
-        // the first lowering, which admits everything. A body that is not exact
+        // A callee's store through the receiver of an object, and a callee's
+        // target-typed creation with an initializer, are admitted only in the
+        // first lowering, which admits everything. A body that is not exact
         // then goes down the ladder as it did before that admission, so it cannot
         // lose what the ladder gave it, and the admission adds one lowering to
         // its cost, not a second copy of the ladder.
-        var stores = LowerStaged(CalleeExtension.None);
-        var expanded = stores;
-        if (!stores.IsExact)
+        var first = LowerStaged(CalleeExtension.None);
+        var expanded = first;
+        if (!first.IsExact)
         {
-            storesRefused = true;
+            firstOnlyRefused = true;
             var before = LowerAsBefore(CalleeExtension.None, 0);
-            expanded = before.IsExact ? before : stores;
+            expanded = before.IsExact ? before : first;
         }
         if (expanded.IsExact)
         { return expanded; }
@@ -281,7 +282,7 @@ internal static class RoslynProgramLowering
 
         CalleeExtension Refusing(CalleeExtension refused)
         {
-            return storesRefused ? refused | CalleeExtension.StoreReceiver : refused;
+            return firstOnlyRefused ? refused | CalleeExtension.FirstLoweringOnly : refused;
         }
 
         (FrontendProgramLoweringResult Result, TotalSourceCallSession Calls) Attempt(CalleeExtension refused, int budgetScale,

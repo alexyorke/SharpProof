@@ -94,7 +94,15 @@ internal enum CalleeExtension
     // not part of the ladder in RoslynProgramLowering.s_newest.
     StoreReceiver = 4194304,
 
+    // A target-typed `new(arguments) { ... }` of a class, whose captured
+    // creation the conversion to its own type keeps. A callee holding one was
+    // an unknown call. Admitted like StoreReceiver, in the first lowering only.
+    TargetTypedInitializer = 8388608,
+
+    // The extensions only the first lowering of a body admits.
+    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer,
+
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | ArrayWidening |
-        StoreReceiver
+        FirstLoweringOnly
 }
