@@ -17,7 +17,7 @@ $snapshotPath = Join-Path $RepositoryRoot 'tests/oss-corpus/audit-status.json'
 $backlogPath = Join-Path $RepositoryRoot 'tests/oss-corpus/audit-backlog.json'
 $outputPath = Join-Path $RepositoryRoot 'docs/audit-status.md'
 $invariant = [Globalization.CultureInfo]::InvariantCulture
-$maximumLabels = 400
+$maximumLabels = 600
 
 function Format-Count([long]$Value) {
     return $Value.ToString('N0', $invariant)
