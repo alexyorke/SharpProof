@@ -412,11 +412,10 @@ internal static partial class CSharpOperationSemantics
     internal static ImmutableArray<IOperation> FrameworkDeconstruction(IDeconstructionAssignmentOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        if (operation.Value.Type is not INamedTypeSymbol { IsTupleType: true, TupleElements: { Length: >= 2 and <= 7 } elements } type ||
-            !IsFrameworkSymbol(type.OriginalDefinition) || !IsUnmodeledStruct(type))
-        { return default; }
         var target = operation.Target is IDeclarationExpressionOperation declaration ? declaration.Expression : operation.Target;
-        if (target is not ITupleOperation { Elements.Length: var count } tuple || count != elements.Length)
+        if (operation.Value.Type is not INamedTypeSymbol { IsTupleType: true, TupleElements: { Length: >= 2 and <= 7 } elements } type ||
+            !IsFrameworkSymbol(type.OriginalDefinition) || !IsUnmodeledStruct(type) ||
+            target is not ITupleOperation { Elements.Length: var count } tuple || count != elements.Length)
         { return default; }
         var targets = ImmutableArray.CreateBuilder<IOperation>(count);
         for (var index = 0; index < count; index++)
