@@ -8,18 +8,18 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-20, code at `dfddf7163c0a9972ba8ebe862a428eda13efa38c` |
+| Snapshot | 2026-12-20, code at `0683f685bb77630ce21f9fdaf06b0cf8a9806e75` |
 | Repositories | 100 |
-| Methods that lower exactly | 594,073 of 854,932 (69.5%) |
-| All entries that lower exactly | 1,428,873 of 1,980,015 (72.2%) |
-| Methods that do not | 260,859 |
-| Of those, blocked by one reason | 190,907 (73.2%) |
-| Since 2026-12-20 (`5983e72724075cb131c563dacee6d3b283c69460`), methods exact | +2,131 |
-| Since 2026-12-20 (`5983e72724075cb131c563dacee6d3b283c69460`), all entries exact | +2,260 |
+| Methods that lower exactly | 594,092 of 854,932 (69.5%) |
+| All entries that lower exactly | 1,428,892 of 1,980,015 (72.2%) |
+| Methods that do not | 260,840 |
+| Of those, blocked by one reason | 190,890 (73.2%) |
+| Since 2026-12-20 (`dfddf7163c0a9972ba8ebe862a428eda13efa38c`), methods exact | +19 |
+| Since 2026-12-20 (`dfddf7163c0a9972ba8ebe862a428eda13efa38c`), all entries exact | +19 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 854,932 | 594,073 | 69.5% |
+| method | 854,932 | 594,092 | 69.5% |
 | accessor | 682,421 | 648,549 | 95.0% |
 | lambda | 193,109 | 69,648 | 36.1% |
 | constructor | 133,684 | 33,136 | 24.8% |
@@ -47,13 +47,13 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Reads of a primary constructor's parameter in a member (`captured-parameters`) | open | 3,544 | 1.4% | PR #620. Class, interface, string and scalar reads lower as unconstrained values. Arrays, delegates, type parameters and nullables are not admitted. Why some class and interface reads are still refused has not been investigated. |
 | Assignments, compound assignments and increments of storage the IR does not model (`assignments`) | open | 3,468 | 1.3% | Plain assignments to nullable and unmodeled struct fields of classes record a write and leave reads unknown. Compound assignments and increments on those fields still abstain. A branching value stored to a property or field of this, or of an object of a reference type, lowers after the branches, and so does `??=` on such a property or field. A compound assignment or increment of an integer or boolean property with accessors, of `this` or of an object of a reference type, lowers in the body being verified. A store to an `init` accessor of a compiler-implemented auto-property of a class lowers like a store to a plain one. A compound assignment of an integer, enum or boolean to a local or a parameter lowers when its value branches. A plain or compound assignment of a branching value to a `ref` or `out` parameter of the claimed method lowers when the root treats that parameter as writable. Labels name the store target. |
 | Calls to framework and package methods without a model (`framework-calls`) | open | 3,253 | 1.2% | Each API needs an effect or specification model; rank by count. Calls with an expanded `params` array, `ILogger.Log...` among them, lower now. |
-| Creating an instance of a source type (`new-source-types`) | open | 3,224 | 1.2% | A declared constructor of a source struct that the lowerer does not model runs as an unknown call. A source class is now the largest group of refused constructors (docs/analyzer-audit.md). A target-typed `new(arguments) { ... }` of a class lowers as the explicit form does. |
+| Creating an instance of a source type (`new-source-types`) | open | 3,204 | 1.2% | A declared constructor of a source struct that the lowerer does not model runs as an unknown call. A source class is now the largest group of refused constructors (docs/analyzer-audit.md). A target-typed `new(arguments) { ... }` of a class lowers as the explicit form does. A declared constructor of a class with a base class from another project lowers as an unknown call, with its `in` arguments, and an optional array parameter outside the value domain still refuses it. |
 | Downcasts, unboxing and conversions (`conversions`) | open | 3,086 | 1.2% |  |
 | Floating-point arithmetic and comparison (`floating-point`) | open | 2,905 | 1.1% | Needs a decision on how NaN, infinities and rounding are modeled. |
 | Property and field reads of source classes (`class-members`) | open | 2,729 | 1.0% | Reads that did not lower and are not static state. Capture the refusing case before choosing a fix. |
 | String operations the IR does not model (`strings`) | open | 2,626 | 1.0% | Compound assignment, indexers from the end, as and downcast tests, and literals the lowering refuses. |
 | Anonymous object creation (`anonymous-objects`) | open | 2,094 | 0.8% |  |
-| Event references and assignments (`events`) | open | 2,039 | 0.8% |  |
+| Event references and assignments (`events`) | open | 2,040 | 0.8% |  |
 | Locals and parameters of types the IR does not hold (`unmodeled-locals`) | open | 1,898 | 0.7% | Pointers, arrays, dynamic, ref locals and structs. |
 | Conversions and defaults of a type parameter (`type-parameters`) | open | 1,716 | 0.7% |  |
 | Spans and from-end indexers (`spans`) | open | 1,348 | 0.5% |  |
@@ -76,7 +76,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 ## Not yet triaged
 
-2,409 methods are blocked only by a reason no backlog item claims, and 6,284 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
+2,409 methods are blocked only by a reason no backlog item claims, and 6,286 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
 
 | Reason | Methods |
 | --- | ---: |

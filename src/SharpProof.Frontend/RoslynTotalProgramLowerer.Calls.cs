@@ -742,6 +742,13 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         // An unknown call could change the variable a mutating call is on,
         // so only an expanded body may write it back.
+        ImmutableArray<(int Ordinal, IrVarId Storage)> sharedArguments = [.. (references ?? []).Concat(readOnly ?? [])
+            .Where(item => shared.Contains(item.Ordinal)).Select(static item => (item.Ordinal, item.Local!.Value))];
+        // A class constructor that is not expanded, such as one of a class with
+        // a base class from another assembly, runs as an unknown call with its
+        // `in` arguments admitted as an unknown constructor of a generic class
+        // admits them: places that nothing writes while the call runs.
+        var unknownConstructorReads = constructedReceiver != null && readOnly != null && !protectedInputs;
         if (_calls == null || opaqueConstructor && references != null ||
             !_calls.TryPrepare(_context, method, instance, callArguments, out var frame, out var graph, assigned != null,
                 constructorInitializers: constructedReceiver != null, operands: operands, referenceArguments: references != null,
@@ -758,12 +765,12 @@ internal sealed partial class RoslynTotalProgramLowerer
                         ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, InConversion.IsIdentity: true
                     }
                 },
-                sharedReferences: [.. (references ?? []).Concat(readOnly ?? [])
-                    .Where(item => shared.Contains(item.Ordinal)).Select(static item => (item.Ordinal, item.Local!.Value))], awaited: awaited,
+                sharedReferences: sharedArguments, awaited: awaited,
                 detached: detached) &&
             (opaqueConstructor || awaited || !(_expressions.AllowOpaqueCalls && references == null && writeBack == null &&
                 (_calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
-                    constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget) ||
+                    constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget,
+                    readOnlyArguments: unknownConstructorReads, sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
                     // The call runs a static constructor that is not admitted:
                     // it is an unknown call, at the point that constructor runs.
                     constructedReceiver == null && _calls.MayRunUnknownInitializer(method.ContainingType) &&
