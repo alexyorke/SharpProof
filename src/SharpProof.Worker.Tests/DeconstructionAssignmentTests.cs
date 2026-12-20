@@ -1,0 +1,56 @@
+using NUnit.Framework;
+using SharpProof.Worker.Protocol;
+
+namespace SharpProof.Worker.Test;
+
+// `var (a, b) = value` of a framework tuple evaluates the value and gives each local an unknown value of its
+// type. A claim that does not depend on those values is proven; a value the deconstruction overwrote is not kept,
+// a swap proves nothing about the swapped values, and the value's own effects and faults stay.
+[TestFixture]
+public sealed class DeconstructionAssignmentTests
+{
+    private const string Types = "using SharpProof.Attributes;\n" +
+        "public static class Globals { public static int Count; public static (int, int) Counted() { Count++; return (1, 2); } " +
+        "public static (int, int) Fails() { throw new System.InvalidOperationException(); } " +
+        "public static (int, string) Pair(int x) => (x, \"s\"); }\n";
+
+    [TestCase("public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); var (a, b) = Globals.Pair(x); return x + 1; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); var (_, b) = Globals.Pair(x); return x + 1; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); int a; string b; (a, b) = Globals.Pair(x); return x + 1; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); var (q, r) = System.Math.DivRem(x, 7); return x + 1; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); int a = 1, b = 2; (a, b) = (b, a); return x + 1; }")]
+    public async Task AClaimThatDoesNotDependOnTheElementsIsProven(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // A local that the deconstruction overwrote is not kept, the elements are unknown, a swap proves nothing about
+    // the swapped values, and the tuple's own effects and faults stay.
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 5); int a = 5; string b; (a, b) = Globals.Pair(x); return a; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); var (a, b) = Globals.Pair(x); return a; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); int a = 1, b = 2; (a, b) = (b, a); return a; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 2); int a = 1, b = 2; (a, b) = (b, a); return b; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; var (a, b) = Globals.Counted(); return Globals.Count - before; }")]
+    [TestCase("[DoesNotThrow] public static int M(int x) { var (a, b) = Globals.Fails(); return x; }")]
+    [TestCase("[EnforcePure] public static int M(int x) { var (a, b) = Globals.Counted(); return x; }")]
+    public async Task TheDeconstructionProvesNothingAboutWhatItWritesOrRuns(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var project = new ShadowTestProject(Types + "public sealed class C { " + member + " }\n");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
+        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
+            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+}

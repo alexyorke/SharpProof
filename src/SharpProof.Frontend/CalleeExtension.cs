@@ -99,10 +99,15 @@ internal enum CalleeExtension
     // an unknown call. Admitted like StoreReceiver, in the first lowering only.
     TargetTypedInitializer = 8388608,
 
+    // A deconstruction of a framework tuple into locals and discards: the tuple
+    // is evaluated and each local takes an unknown value. A callee holding one
+    // was an unknown call.
+    Deconstruction = 16777216,
+
     // The extensions only the first lowering of a body admits.
     FirstLoweringOnly = StoreReceiver | TargetTypedInitializer,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
-        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | ArrayWidening |
+        ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | Deconstruction | ArrayWidening |
         FirstLoweringOnly
 }
