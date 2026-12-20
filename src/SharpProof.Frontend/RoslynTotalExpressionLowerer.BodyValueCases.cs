@@ -32,7 +32,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     // An array initializer or collection expression whose elements are
-    // evaluated and stored one by one.
+    // evaluated and stored one by one. A scalar element is stored with its
+    // value; a reference element is stored as an effect only.
     private TotalBodyValue LowerElementwiseArray(IOperation operation, ImmutableArray<IOperation> elements, IrBlockId block, int depth)
     {
         var type = _context.Type(operation.Type);
@@ -46,6 +47,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             var element = elements[index];
             IrTerm value;
+            if (!CSharpOperationSemantics.IsScalar(element.Type))
+            {
+                // A reference element is evaluated, then stored. Its value is not
+                // kept: the store names the array this body allocated and forgets
+                // memory, as a store of a reference into any other array does.
+                var reference = LowerBodyValue(element, block, depth + 1);
+                if (!reference.Classification.IsExact)
+                { return Approximate(operation, reference.Continuation, reference.Classification.Abstention); }
+                block = reference.Continuation;
+                ElementWrite(block, _context.FreshWriteSite(element), array);
+                continue;
+            }
             if (element.ConstantValue.HasValue)
             { value = CSharpOperationSemantics.Literal(_factory, element.Type, element.ConstantValue.Value); }
             else

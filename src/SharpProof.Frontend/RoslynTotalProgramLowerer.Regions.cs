@@ -131,6 +131,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             ExtensionAdmitted = AdmitExtension,
             RootBody = IsRootBody,
+            InConstructionInitializer = InConstructionInitializer,
             SourceGetter = InlineSourceGetter,
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,

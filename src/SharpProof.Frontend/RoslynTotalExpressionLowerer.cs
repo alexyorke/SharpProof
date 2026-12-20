@@ -40,6 +40,24 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // as it was, an unknown call, and costs no lowering of its own.
     internal Func<bool>? RootBody { get; init; }
 
+    // Whether the value being lowered is an initializer of a class the body
+    // constructs, which is that class's code and not the body's.
+    internal Func<bool>? InConstructionInitializer { get; init; }
+
+    // Whether an array of reference elements is lowered. Only the body being
+    // verified holds one, so every callee with one stays an unknown call, and
+    // so does a class the body constructs when its initializer holds one. An
+    // array handed to a call keeps the handling the call gave it before.
+    private bool AdmitReferenceArray(IOperation array)
+    {
+        if (RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true)
+        { return false; }
+        var parent = array.Parent;
+        while (parent is IConversionOperation)
+        { parent = parent.Parent; }
+        return parent is not IArgumentOperation;
+    }
+
     // A user-defined operator declared in source, called with its operands.
     internal Func<IOperation, IMethodSymbol, ImmutableArray<IOperation>, IrBlockId, int, TotalBodyValue?>? SourceOperator { get; init; }
 
@@ -277,7 +295,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } collectionConversion &&
             !collectionConversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(collectionConversion.Type, converted.Type) &&
             (CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted) ||
-                CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(converted)))
+                CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(converted) ||
+                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(converted) && AdmitReferenceArray(collectionConversion)))
         { return LowerBodyValue(converted, block, depth + 1); }
         if (depth < 256 && operation is ICollectionExpressionOperation collection &&
             CSharpOperationSemantics.IsSupportedConstantArrayCollection(collection))
@@ -302,8 +321,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 : Approximate(operation, dimension.Continuation, dimension.Classification.Abstention);
         }
         if (depth < 256 && operation is ICollectionExpressionOperation elementwiseCollection &&
-            CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(elementwiseCollection))
+            (CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(elementwiseCollection) ||
+                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(elementwiseCollection) && AdmitReferenceArray(elementwiseCollection)))
         { return LowerElementwiseArray(operation, elementwiseCollection.Elements, block, depth); }
+        if (depth < 256 && operation is IArrayCreationOperation referenceCreation &&
+            CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(referenceCreation) && AdmitReferenceArray(referenceCreation))
+        {
+            var dimension = LowerBodyValue(referenceCreation.DimensionSizes[0], block, depth + 1);
+            return dimension.Classification.IsExact
+                ? LowerElementwiseArray(operation, referenceCreation.Initializer!.ElementValues, dimension.Continuation, depth)
+                : Approximate(operation, dimension.Continuation, dimension.Classification.Abstention);
+        }
         if (depth < 256 && CSharpOperationSemantics.IsStringConcatenation(operation))
         { return LowerStringConcatenation(operation, block, depth); }
         if (depth < 256 && operation is IInterpolatedStringOperation interpolated)

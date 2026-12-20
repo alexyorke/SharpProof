@@ -1,0 +1,61 @@
+using NUnit.Framework;
+using SharpProof.Worker.Protocol;
+
+namespace SharpProof.Worker.Test;
+
+// An array initializer or collection expression of reference elements allocates the array, then evaluates and stores
+// each element. A claim that does not depend on the elements is proven, the array's length is its element count and
+// a store into the new array changes no field. What an element reads back as is unknown, a call that is given the
+// array can change an object it holds, an element's own effects and faults stay, and the array is an allocation.
+[TestFixture]
+public sealed class ReferenceArrayInitializerTests
+{
+    private const string Types = "using SharpProof.Attributes;\n" +
+        "public sealed class Box { public int F; }\n" +
+        "public static class Globals { public static int Count; public static object Counted() { Count++; return null; } " +
+        "public static object Fails() { throw new System.InvalidOperationException(); } " +
+        "public static void Poke(object[] a) { ((Box)a[0]).F = 2; } }\n";
+
+    [TestCase("public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); var a = new object[] { x.ToString(), null }; return x + 1; }")]
+    [TestCase("public static int M(string s, int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); var a = new[] { s, \"b\" }; return x + 1; }")]
+    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 3); var a = new[] { s, \"b\", s }; return a.Length; }")]
+    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 2); string[] a = [s, \"b\"]; return a.Length; }")]
+    [TestCase("public static int M(Box o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<int>() == 2); var a = new object[] { o, new Box() }; return a.Length; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 2); var y = x; var a = new object[] { y++, y++ }; return y; }")]
+    [TestCase("public static int M(Box o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<int>() == 1); o.F = 1; var a = new object[] { o }; return o.F; }")]
+    public async Task AClaimThatDoesNotDependOnTheElementsIsProven(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // An element reads back unknown, a call can reach an object through the array, and an element's effects, faults
+    // and the allocation stay.
+    [TestCase("public static int M(Box o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<int>() == 1); var a = new object[] { o }; return a[0] == o ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var o = new Box(); var a = new object[] { o }; o.F = 1; Globals.Poke(a); return o.F; }")]
+    [TestCase("public static int M(Box o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<int>() == 1); var a = new object[] { o }; o.F = 1; Globals.Poke(a); return o.F; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; var a = new object[] { Globals.Counted() }; return Globals.Count - before; }")]
+    [TestCase("[DoesNotThrow] public static int M(int x) { var a = new object[] { Globals.Fails() }; return x; }")]
+    [TestCase("[EnforcePure] public static int M(int x) { var a = new object[] { Globals.Counted() }; return x; }")]
+    [TestCase("[ZeroAllocations] public static int M(int x) { var a = new object[] { null }; return x; }")]
+    [TestCase("[ZeroAllocations] public static int M(string s) { string[] a = [s]; return 1; }")]
+    public async Task TheStoresProveNothingAboutWhatTheyReadWriteOrRun(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var project = new ShadowTestProject(Types + "public sealed class C { " + member + " }\n");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
+        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
+            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+}
