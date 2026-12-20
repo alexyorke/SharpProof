@@ -40,6 +40,12 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { object o = x > 0 ? (object)x : null; int? n = 2; return n.Equals(o) ? 1 : 0; }")]
     [TestCase("int Target(int x) { int? n = x > 0 ? x : null; object o = n; return o is int k ? k : -1; }")]
     [TestCase("int Target(int x) { object o = new int[x > 0 ? 1 : 0]; return o is int[] ? 1 : 0; }")]
+    // A string or an array tested through its own type binds the same reference.
+    [TestCase("int Target(int x) { string s = x > 0 ? \"ab\" : null; return s is { } t ? t.Length : -1; }")]
+    [TestCase("int Target(int x) { string s = x > 0 ? \"ab\" : null; return s is string t ? t.Length : -1; }")]
+    [TestCase("int Target(int x) { string s = x > 0 ? \"ab\" : null; if (s is { } t) { return t.Length; } return -1; }")]
+    [TestCase("int Target(int x) { int[] a = x > 0 ? new int[x] : null; return a is { } b ? b.Length : -1; }")]
+    [TestCase("int Target(int x) { int[] a = x > 0 ? new int[x] : null; return a is int[] b ? b.Length : -2; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? new object() : (object)x; return o is int ? 1 : o is string ? 2 : 0; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? new object() : (object)x; var n = o as int?; return n ?? -1; }")]
     [TestCase("int Target(int x) { object o = x > 0 ? new object() : (object)new int[1]; return o is int[] ? 1 : 0; }")]
@@ -60,6 +66,16 @@ public sealed class RuntimeTypeLoweringTests
     {
         foreach (var input in new[] { -2, 0, 1, 3 })
         { AssertAgrees(members + Types, [input]); }
+    }
+
+    // An object is not bridged to a string or an array, so a variable for one keeps its refusal.
+    [TestCase("int Target(int x) { object o = x > 0 ? \"s\" : null; return o is string t ? t.Length : -1; }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? new int[1] : null; return o is int[] t ? t.Length : -1; }")]
+    [TestCase("int Target(int x) { System.Collections.Generic.IEnumerable<int> e = x > 0 ? new int[1] : null; return e is int[] t ? t.Length : -1; }")]
+    public void ADeclarationOfAStringOrArrayFromAnotherTypeKeepsItsRefusal(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members + Types);
+        Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
     // The tested object is one whose own lowering is not exact: the test, the pattern and the

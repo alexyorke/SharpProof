@@ -223,6 +223,11 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(string s) => s is \"a\" or \"b\";", "(lowers exactly)")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive,relational]")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]")]
+    // A type pattern over a reference names the kinds it is built from and a string, array, type parameter or value type it tests.
+    [TestCase("public static bool M(object o) => o is string s;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-string]")]
+    [TestCase("public static bool M(object o) => o is int[] a;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-array]")]
+    [TestCase("public static bool M<T>(object o) => o is T t;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-type-parameter]")]
+    [TestCase("public static bool M(System.Exception e) => e is System.ArgumentException { ParamName: \"a\" };", "UnsupportedOperationKind: type pattern on class [constant,property,recursive]")]
     [TestCase("public static bool M(int[] a) => a is [1, .., 3];", "UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,slice]")]
     [TestCase("public static bool M((int, int) p) => p is (1, > 2);", "UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,recursive,relational]")]
     [TestCase("public static object Use(object[] x) => x; public static object M(object a) => Use(new object[] { a });", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]")]

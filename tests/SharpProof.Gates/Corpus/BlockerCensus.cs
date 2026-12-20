@@ -660,7 +660,8 @@ internal static class BlockerCensus
             IConversionOperation { Type.SpecialType: SpecialType.System_Object, Operand.Type.TypeKind: TypeKind.Enum } => "enum boxing",
             IIsTypeOperation typeTest => "type test " + Kind(typeTest.TypeOperand),
             IIsPatternOperation { Pattern: IDeclarationPatternOperation or ITypePatternOperation or IRecursivePatternOperation } pattern
-                when pattern.Value.Type is { IsReferenceType: true } or ITypeParameterSymbol => "type pattern on " + Kind(pattern.Value.Type),
+                when pattern.Value.Type is { IsReferenceType: true } or ITypeParameterSymbol =>
+                "type pattern on " + Kind(pattern.Value.Type) + " [" + PatternShape(pattern.Pattern, matched: true) + "]",
             IConversionOperation conversion => "conversion to " + Kind(conversion.Type),
             // A source operator names its declaring type and what its declaration shows.
             IBinaryOperation { OperatorMethod: { } userOperator } binary when SymbolEqualityComparer.Default.Equals(userOperator.ContainingAssembly, compilation.Assembly) =>
@@ -746,13 +747,31 @@ internal static class BlockerCensus
     }
 
     // The kinds of pattern a pattern is built from, including its subpatterns,
-    // each named once.
-    private static string PatternShape(IPatternOperation pattern)
+    // each named once. With matched, a test of a string, an array, a type
+    // parameter or a value type also names that type, as `to-string`.
+    private static string PatternShape(IPatternOperation pattern, bool matched = false)
     {
         ArgumentNullException.ThrowIfNull(pattern);
         var kinds = new SortedSet<string>(StringComparer.Ordinal);
         Collect(pattern);
         return string.Join(",", kinds);
+
+        void AddMatched(ITypeSymbol? type)
+        {
+            if (!matched)
+            { return; }
+            var token = type switch
+            {
+                ITypeParameterSymbol => "to-type-parameter",
+                IArrayTypeSymbol => "to-array",
+                { SpecialType: SpecialType.System_String } => "to-string",
+                { TypeKind: TypeKind.Dynamic } => "to-dynamic",
+                { IsValueType: true } => "to-value-type",
+                _ => null
+            };
+            if (token != null)
+            { _ = kinds.Add(token); }
+        }
 
         void Collect(IPatternOperation current)
         {
@@ -767,15 +786,21 @@ internal static class BlockerCensus
                 case IRelationalPatternOperation:
                     _ = kinds.Add("relational");
                     break;
-                case IDeclarationPatternOperation { DeclaredSymbol: null }:
-                case ITypePatternOperation:
+                case IDeclarationPatternOperation { DeclaredSymbol: null } declared:
                     _ = kinds.Add("type");
+                    AddMatched(declared.MatchedType);
                     break;
-                case IDeclarationPatternOperation:
+                case ITypePatternOperation typed:
+                    _ = kinds.Add("type");
+                    AddMatched(typed.MatchedType);
+                    break;
+                case IDeclarationPatternOperation declaration:
                     _ = kinds.Add("declaration");
+                    AddMatched(declaration.MatchedType);
                     break;
                 case IRecursivePatternOperation recursive:
                     _ = kinds.Add("recursive");
+                    AddMatched(recursive.MatchedType);
                     foreach (var subpattern in recursive.PropertySubpatterns)
                     {
                         _ = kinds.Add("property");
