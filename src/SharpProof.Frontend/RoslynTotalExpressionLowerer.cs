@@ -278,7 +278,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !collectionConversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(collectionConversion.Type, converted.Type) &&
             (CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted) ||
                 CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(converted) ||
-                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(converted)))
+                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(converted) && AdmitExtension(CalleeExtension.ReferenceArrays)))
         { return LowerBodyValue(converted, block, depth + 1); }
         if (depth < 256 && operation is ICollectionExpressionOperation collection &&
             CSharpOperationSemantics.IsSupportedConstantArrayCollection(collection))
@@ -304,10 +304,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && operation is ICollectionExpressionOperation elementwiseCollection &&
             (CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(elementwiseCollection) ||
-                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(elementwiseCollection)))
+                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(elementwiseCollection) && AdmitExtension(CalleeExtension.ReferenceArrays)))
         { return LowerElementwiseArray(operation, elementwiseCollection.Elements, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation referenceCreation &&
-            CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(referenceCreation))
+            CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(referenceCreation) && AdmitExtension(CalleeExtension.ReferenceArrays))
         {
             var dimension = LowerBodyValue(referenceCreation.DimensionSizes[0], block, depth + 1);
             return dimension.Classification.IsExact

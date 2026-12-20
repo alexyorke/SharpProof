@@ -74,6 +74,61 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(Lower(subject).IsExact, Is.False);
     }
 
+    // A callee's array binds only as the lowering admits it: a retry that refuses the extensions leaves the callee an
+    // unknown call.
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void ACalleesArrayBindsUnlessTheRetryRefusesIt(bool refuse, bool bound)
+    {
+        const string member = "int Target(Box box, int x) { return box.Run(x); }";
+        const string types = "public sealed class Box { public int Run(int x) { var a = new object[] { x, \"s\" }; return a.Length + x; } }";
+        using var subject = TypedProgramSubject.Create(member, types);
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
+            refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
+            .Lower(subject.Graph);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That((session.BoundExtensions & CalleeExtension.ReferenceArrays) != CalleeExtension.None, Is.EqualTo(bound));
+    }
+
+    // The body being verified always admits it, whatever the retry refuses.
+    [Test]
+    public void TheVerifiedBodyAdmitsAnArrayWhateverTheRetryRefuses()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int x) { var a = new object[] { x, \"s\" }; return a.Length + x; }");
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refuseCalleeExtensions: CalleeExtension.All);
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
+            .Lower(subject.Graph);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    // Callees whose arrays bind can together need more work than the body has, which they did not when each was an
+    // unknown call. Lowering again without them gives back the exact lowering.
+    [Test]
+    public void ARetryRecoversABodyWhoseCalleesArraysExhaustedTheWork()
+    {
+        var statements = string.Concat(Enumerable.Repeat("x++; ", 400));
+        var calls = string.Join(" + ", Enumerable.Repeat("box.Run(x)", 40));
+        var member = "int Target(Box box, int x) { return " + calls + "; }";
+        const string head = "public sealed class Box { public int Run(int x) { var a = new object[] { x, \"s\" }; ";
+        var types = head + statements + "return a.Length + x; } }";
+        using var subject = TypedProgramSubject.Create(member, types);
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var first = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
+            .Lower(subject.Graph);
+        Assert.That(first.IsExact, Is.False, "the callees' expansions exceed the work");
+        Assert.That(first.ConstructionLimitExceeded, Is.True);
+        Assert.That(session.BoundExtensions & CalleeExtension.ReferenceArrays, Is.EqualTo(CalleeExtension.ReferenceArrays));
+
+        using var retried = TypedProgramSubject.Create(member, types);
+        var lowering = RoslynProgramLowering.LowerCandidate(retried.Graph, retried.Context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
     private static FrontendProgramLoweringResult Lower(TypedProgramSubject subject)
     {
         return RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, static _ => true, null,
