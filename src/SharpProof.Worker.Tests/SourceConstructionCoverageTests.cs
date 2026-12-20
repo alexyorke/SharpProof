@@ -9,8 +9,9 @@ namespace SharpProof.Worker.Test;
 // and a primary constructor. The body around the construction still lowers,
 // so a claim that does not depend on the object is proven. The unknown call
 // may do anything, so nothing about the object or the call's effects is. A
-// class whose type initializer has an effect is still not constructed, nor
-// is one through a constructor with an `in` parameter of a struct type.
+// class whose type initializer has an effect is still not constructed. A
+// constructor with an `in` parameter of a struct type is an unknown call too,
+// and the argument is forgotten after it (UnknownConstructorInStructTests).
 [TestFixture]
 public sealed class SourceConstructionCoverageTests
 {
@@ -51,6 +52,7 @@ public sealed class SourceConstructionCoverageTests
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var b = new Box<int>(x); return x + 1; }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var p = new Primary(x); return x + 1; }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var n = new Notifier(x); return x + 1; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var m = new Mark(x); var e = new Event(m); return x + 1; }")]
     public async Task ConstructionRunsAsAnUnknownCall(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -66,7 +68,6 @@ public sealed class SourceConstructionCoverageTests
     [TestCase("[EnforcePure] public static object M(int x) { return new Primary(x); }")]
     [TestCase("[ZeroAllocations] public static object M(int x) { return new Primary(x); }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var l = new Loud(x); return x + 1; }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var m = new Mark(x); var e = new Event(m); return x + 1; }")]
     public async Task TheConstructionStaysConservative(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
