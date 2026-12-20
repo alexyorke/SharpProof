@@ -8,7 +8,8 @@ namespace SharpProof.Frontend.Test;
 // An array initializer or collection expression of class, interface, string or object elements allocates the array,
 // then evaluates each element and stores it, in order. The stored values are not kept: each store names the array
 // the body allocated and forgets memory. A spread, an array of arrays, a struct element, a collection that is not an
-// array, an array in a callee and an array handed to a call keep their refusal.
+// array, an array in a callee or in an initializer of a class the body constructs, and an array handed to a call keep
+// their refusal.
 [TestFixture]
 public sealed class ReferenceArrayInitializerLoweringTests
 {
@@ -111,6 +112,23 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false).IsExact, Is.False);
     }
 
+    // The initializers of a class the body constructs are that class's code: an array in one keeps its refusal, and the body's own array after the construction is lowered again.
+    [Test]
+    public void AnArrayInAConstructedClassInitializerKeepsItsRefusal()
+    {
+        const string construct = "int Target(int x) { var h = new Holder(); return x; }";
+        using var refused = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly string[] _a = { string.Empty, \"x\" }; }");
+        Assert.That(LowerAsVerified(refused).IsExact, Is.False);
+        using var scalar = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly int _a = 1; }");
+        Assert.That(LowerAsVerified(scalar).IsExact, Is.True);
+        using var after = TypedProgramSubject.Create("int Target(int x) { var h = new Holder(); var a = new object[] { x }; return a.Length; }",
+            "public sealed class Holder { private readonly int _a = 1; }");
+        var lowering = LowerAsVerified(after);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>()
+            .Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(1));
+    }
+
     // A conversion that is not a call's argument leaves the array lowered.
     [Test]
     public void AnArrayConvertedForAVariableIsLowered()
@@ -118,6 +136,14 @@ public sealed class ReferenceArrayInitializerLoweringTests
         using var subject = TypedProgramSubject.Create("int Target(int x) { object o = new string[] { Name(x) }; return x; } " + Members);
         var lowering = Lower(subject);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    private static FrontendProgramLoweringResult LowerAsVerified(TypedProgramSubject subject)
+    {
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
+        return RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
     }
 
     private static FrontendProgramLoweringResult Lower(TypedProgramSubject subject)

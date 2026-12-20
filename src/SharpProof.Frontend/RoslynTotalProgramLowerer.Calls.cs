@@ -509,7 +509,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         foreach (var (field, initializer) in initializers)
         {
             SpendRegion();
-            var lowered = _expressions.LowerBodyValue(initializer, current, depth + 1);
+            _constructionInitializers++;
+            TotalBodyValue lowered;
+            try
+            { lowered = _expressions.LowerBodyValue(initializer, current, depth + 1); }
+            finally
+            { _constructionInitializers--; }
             if (!lowered.Classification.IsExact ||
                 !_expressions.StoreInitializer(field, receiver, initializer, lowered.Value, lowered.Continuation, fresh: fresh))
             {

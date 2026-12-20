@@ -46,6 +46,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return _calls?.IsRoot(_context.Target) != false;
     }
 
+    // Zero outside the initializers of a class a body constructs: they are that
+    // class's code, run under the body being lowered, not the body itself.
+    private int _constructionInitializers;
+
+    private bool InConstructionInitializer()
+    {
+        return _constructionInitializers != 0;
+    }
+
     // What the lowering had used when it first abstained. A retry that does
     // nothing differently up to there abstains there too.
     internal (CalleeExtension Bound, bool RanOut)? FirstAbstention { get; private set; }
@@ -208,6 +217,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
             ExtensionAdmitted = AdmitExtension,
             RootBody = IsRootBody,
+            InConstructionInitializer = InConstructionInitializer,
             SourceGetter = InlineSourceGetter,
             InitializedStatic = InitializedStaticValue,
             ImmutableStatic = HoldsImmutableStatic,

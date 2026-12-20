@@ -40,12 +40,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // as it was, an unknown call, and costs no lowering of its own.
     internal Func<bool>? RootBody { get; init; }
 
+    // Whether the value being lowered is an initializer of a class the body
+    // constructs, which is that class's code and not the body's.
+    internal Func<bool>? InConstructionInitializer { get; init; }
+
     // Whether an array of reference elements is lowered. Only the body being
     // verified holds one, so every callee with one stays an unknown call, and
-    // an array handed to a call keeps the handling the call gave it before.
+    // so does a class the body constructs when its initializer holds one. An
+    // array handed to a call keeps the handling the call gave it before.
     private bool AdmitReferenceArray(IOperation array)
     {
-        if (RootBody?.Invoke() == false)
+        if (RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true)
         { return false; }
         var parent = array.Parent;
         while (parent is IConversionOperation)
