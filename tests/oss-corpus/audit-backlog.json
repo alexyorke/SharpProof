@@ -180,7 +180,7 @@
       "title": "Type, declaration, property and switch patterns",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: (IsPattern|type pattern|SwitchExpressionArm|PropertyPatternClause|DeclarationPattern)" ],
-      "note": "Type and null tests joined by `and`, `or` and `not` over a reference input lower when none binds a variable (docs/analyzer-audit.md). What remains: nullable patterns (`[recursive]`, `[null]`, `[not,null]`), property and recursive patterns, a declaration under `not` of a string or array, and list and relational patterns outside scalars."
+      "note": "Type and null tests joined by `and`, `or` and `not` over a reference input lower when none binds a variable (docs/analyzer-audit.md). A pattern over a nullable (`[null]`, `[not,null]`, `{ }` with or without a variable, a type or declaration test) lowers over the modeled nullables and over an opaque nullable struct, whose has-value fact is unknown. What remains: patterns that read a member of a value (property and recursive patterns on a class or a nullable), a declaration under `not` of a string or array, a type pattern on a string, an array or a type parameter, and list and relational patterns outside scalars."
     },
     {
       "id": "assignments",
