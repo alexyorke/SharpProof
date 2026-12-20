@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-20",
-  "commit": "dfddf7163c0a9972ba8ebe862a428eda13efa38c",
+  "commit": "0683f685bb77630ce21f9fdaf06b0cf8a9806e75",
   "repositories": 100,
   "methods": 854932,
-  "methodsExact": 594073,
+  "methodsExact": 594092,
   "entries": 1980015,
-  "entriesExact": 1428873,
+  "entriesExact": 1428892,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 854932,
-      "exact": 594073
+      "exact": 594092
     },
     {
       "kind": "accessor",
@@ -90,7 +90,7 @@
     },
     {
       "label": "UnsupportedOperationKind: new source class",
-      "methods": 2689
+      "methods": 2669
     },
     {
       "label": "UnsupportedOperationKind: AnonymousObjectCreation of class",
@@ -150,7 +150,7 @@
     },
     {
       "label": "UnsupportedOperationKind: EventReference of delegate",
-      "methods": 1114
+      "methods": 1115
     },
     {
       "label": "UnsupportedOperationKind: ParameterReference of interface",
@@ -1665,13 +1665,13 @@
       "methods": 18
     }
   ],
-  "soleBlockersOther": 6284,
+  "soleBlockersOther": 6286,
   "previous": {
     "generated": "2026-12-20",
-    "commit": "5983e72724075cb131c563dacee6d3b283c69460",
+    "commit": "dfddf7163c0a9972ba8ebe862a428eda13efa38c",
     "methods": 854932,
-    "methodsExact": 591942,
+    "methodsExact": 594073,
     "entries": 1980015,
-    "entriesExact": 1426613
+    "entriesExact": 1428873
   }
 }
