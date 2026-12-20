@@ -251,7 +251,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             declared != null && (declared.RefKind != RefKind.None || RootClosure?.Captures.Contains(declared, SymbolEqualityComparer.Default) == true ||
                 // As for `as`, an object is not bridged to a string or array
                 // value: those are other value kinds, which no cast reaches.
-                matched is IArrayTypeSymbol || matched.SpecialType == SpecialType.System_String))
+                // An input that already has the string or array type needs no
+                // bridge: the variable holds the same reference.
+                (matched is IArrayTypeSymbol || matched.SpecialType == SpecialType.System_String) &&
+                !SymbolEqualityComparer.Default.Equals(input.Type, matched)))
         { return null; }
         var value = LowerBodyValue(input, block, depth + 1);
         if (!value.Classification.IsExact)
