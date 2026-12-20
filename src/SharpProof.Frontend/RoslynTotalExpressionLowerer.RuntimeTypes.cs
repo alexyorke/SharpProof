@@ -150,6 +150,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 return TypePattern(operation, pattern, input, block, depth);
             case IIsPatternOperation { Value: var tested } combined when IsReferenceInput(tested.Type) && IsCombinedTypePattern(combined.Pattern):
                 return CombinedTypePattern(operation, combined, tested, block, depth);
+            case IIsPatternOperation { Value: var propertyInput } property when IsReferenceInput(propertyInput.Type) && PropertyPatternCore(property.Pattern) != null:
+                return PropertyPattern(operation, property, propertyInput, block, depth);
             // `x.Equals(o)` on a bool, char or integer: o is a box of exactly
             // that type holding the same value.
             case IInvocationOperation { Instance: { Type: { } receiverType } receiver, TargetMethod: { Name: "Equals", Parameters.Length: 1 } method, Arguments.Length: 1 } equals when

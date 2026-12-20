@@ -1,0 +1,82 @@
+using NUnit.Framework;
+using SharpProof.Worker.Protocol;
+
+namespace SharpProof.Worker.Test;
+
+// `x is { P: 1 }` tests the type and null, then reads the members in order on the value that passed. An object the body
+// built has known members, so its claim is decided; a parameter's members, and a framework getter, are unknown.
+[TestFixture]
+public sealed class PropertyPatternTests
+{
+    private const string Types = "using SharpProof.Attributes;\n" +
+        "public class Node { public int Count; public string Name; public Node Next; }\n" +
+        "public sealed class Log { public int Reads; }\n" +
+        "public sealed class Watched { public Log Sink; public int Count; public int Seen { get { Sink.Reads++; return Count; } } }\n" +
+        "public sealed class Leaf : Node { public int Extra; }\n";
+
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = new Node { Count = 3 }; return n is { Count: 3 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Node n = new Node { Count = 3 }; return n is { Count: 4 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = new Node { Count = 3, Name = \"a\" }; return n is { Count: > 1, Name: \"a\" } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Node n = new Node { Count = 3, Name = \"a\" }; return n is { Count: > 1, Name: \"b\" } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = new Node { Count = 3 }; return n is not { Count: 4 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Node n = null; return n is { Count: 0 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = null; return n is not { Count: 0 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 8); Node n = new Node { Count = 3 }; return n is { Count: 3 } m ? m.Count + 5 : -1; }")]
+    // Each subpattern reads its member only when the ones before it passed, so a getter's effect is seen only then.
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w is { Count: 2, Seen: 2 }; return w.Sink.Reads; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w is { Count: 1, Seen: 2 }; return w.Sink.Reads; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var w = new Watched { Sink = new Log(), Count = 1 }; Watched none = null; var hit = none is { Seen: 1 }; return w.Sink.Reads; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); object o = new Leaf { Extra = 2 }; return o is Leaf { Extra: 2 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); object o = new Node(); return o is Leaf { Extra: 0 } ? 1 : 0; }")]
+    public async Task AnAllocatedObjectDecidesTheClaim(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = new Node { Count = 3 }; return n is { Count: 4 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Node n = new Node { Count = 3 }; return n is { Count: 3 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = null; return n is { Count: 0 } ? 1 : 0; }")]
+    public async Task AnAllocatedObjectRefutesTheOtherClaim(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
+    [TestCase("public static int M(Node n) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); return n is { Count: 3 } ? 1 : 0; }")]
+    [TestCase("public static int M(Node n) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); return n is { Count: > 1, Name: null } ? 1 : 0; }")]
+    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() >= -1); return s is { Length: > 0 } t ? t.Length : -1; }")]
+    public async Task AParameterOrAGetterHoldsForEitherAnswer(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("public static int M(Node n) { Contract.Ensures(Contract.Result<int>() == 1); return n is { Count: 3 } ? 1 : 0; }")]
+    public async Task ANeededAnswerForAParameterIsNotProven(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // A framework getter has no model, so the body is not lowered and its claim is neither proven nor refuted.
+    [TestCase("public static int M(System.Exception e) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); return e is System.ArgumentException { ParamName: \"a\" } ? 1 : 0; }")]
+    [TestCase("public static int M(System.Exception e) { Contract.Ensures(Contract.Result<int>() == 1); return e is System.ArgumentException { ParamName: \"a\" } ? 1 : 0; }")]
+    public async Task AFrameworkGetterStaysUnknown(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var project = new ShadowTestProject(Types + "public sealed class C { " + member + " }\n");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
+        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
+            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+}
