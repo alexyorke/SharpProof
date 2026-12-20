@@ -89,6 +89,16 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { " + Maybe + "return n is int and > 1 ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is not (> 1 and < 5) ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is (< 1 or > 5) and not 3 ? 1 : 0; }")]
+    // `{ }` tests that the value is present, with or without a variable for it.
+    [TestCase("int Target(int x) { " + Maybe + "return n is { } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is not { } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { } v ? v + 1 : -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { } and > 1 ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { } or null ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is not { } or < 3 ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is int { } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "if (n is { } v) { int F() => v; return F(); } return -1; }")]
+    [TestCase("int Target(int x) { " + Maybe + "int total = 0; if (n is { } v) { total += v; } return total; }")]
     [TestCase("int Target(int x) { " + Maybe + "n += n; return n ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "n -= null; return n ?? -1; }")]
     [TestCase("int Target(int x) { " + Maybe + "object o = x; return n.Equals(o) ? 1 : 0; }")]
@@ -191,10 +201,10 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { Small? s = (Small)x; s++; return (int)(s ?? 0); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { var s = (Small)x; return (int)(s + 1); } enum Small : byte { A }")]
     [TestCase("int Target(int x) { decimal? n = x; return n > 1 ? 1 : 0; }")]
-    // A property pattern, a boxed value whose conversion may change it, a nullable element of an
+    // A type that is not the value's own, a variable below `and`, a boxed value whose conversion may change it, a nullable element of an
     // array and the operands that do not lower are not modeled.
-    [TestCase("int Target(int x) { " + Maybe + "return n is { } ? 1 : 0; }")]
-    [TestCase("int Target(int x) { " + Maybe + "return n is > 2 or { } ? 1 : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is { } v and > 2 ? v : 0; }")]
+    [TestCase("int Target(int x) { " + Maybe + "return n is System.ValueType { } ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n.Equals((object)(int)(decimal)x) ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "n += (int?)(int)(decimal)x; return n ?? 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return -(int?)(int)(decimal)x ?? 0; }")]
@@ -203,7 +213,6 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { int?[] a = new int?[2]; a[0] = x; a[0]++; return a[0] ?? 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is int ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n is int v ? ((System.Func<int>)(() => v))() : 0; }")]
-    [TestCase("int Target(int x) { " + Maybe + "return n is { } v ? v : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "n += System.Environment.TickCount * 0; return n ?? -1; }")]
     [TestCase("int Target(int x) { F = x < 0 ? null : x; F += 1; return F ?? -1; } static int? F;")]
     [TestCase("int Target(int x) { F = x < 0 ? null : x; F++; return F ?? -1; } static int? F;")]
