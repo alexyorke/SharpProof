@@ -997,7 +997,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             // invalidates shared references and their aliases on both exits.
             // Forget exposed variables on normal return too, even for in
             // arguments. Never assume purity by induction here.
-            if (unexpanded && (references ?? readOnly) is { } outputs)
+            if ((unexpanded || unknownConstructorReads) && (references ?? readOnly) is { } outputs)
             {
                 var called = Opaque();
                 _expressions.ForgetOutputs(invocation, called.Continuation, outputs);
