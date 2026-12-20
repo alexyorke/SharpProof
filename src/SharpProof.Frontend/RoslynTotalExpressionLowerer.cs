@@ -430,6 +430,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 ? Approximate(operation, operand.Continuation, FrontendAbstention.UnsupportedType)
                 : new(_factory.Cast(type, reference), operand.Continuation, operand.Classification);
         }
+        if (depth < 256 && ForEachArrayElement(operation, block, depth) is { } loopElement)
+        { return loopElement; }
         if (depth < 256 && CSharpOperationSemantics.ReferenceDowncast(operation) is { } downcast)
         {
             var operand = LowerBodyValue(downcast.Operand, block, depth + 1);
