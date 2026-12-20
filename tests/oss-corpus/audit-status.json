@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-20",
-  "commit": "6cfaca7c6",
+  "commit": "d25f9eea4",
   "repositories": 100,
   "methods": 854932,
-  "methodsExact": 595490,
+  "methodsExact": 595481,
   "entries": 1980015,
-  "entriesExact": 1430598,
+  "entriesExact": 1430578,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 854932,
-      "exact": 595490
+      "exact": 595481
     },
     {
       "kind": "accessor",
@@ -25,12 +25,12 @@
     {
       "kind": "constructor",
       "entries": 133684,
-      "exact": 33166
+      "exact": 33163
     },
     {
       "kind": "conversion",
       "entries": 2175,
-      "exact": 1463
+      "exact": 1459
     },
     {
       "kind": "destructor",
@@ -50,7 +50,7 @@
     {
       "kind": "lambda",
       "entries": 193109,
-      "exact": 69764
+      "exact": 69760
     },
     {
       "kind": "local function",
@@ -70,7 +70,7 @@
     },
     {
       "label": "UnsupportedOperationKind: AnonymousFunction",
-      "methods": 13089
+      "methods": 13088
     },
     {
       "label": "UnsupportedOperationKind: field source class static",
@@ -110,7 +110,7 @@
     },
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of System_Double to indexer",
-      "methods": 1512
+      "methods": 1509
     },
     {
       "label": "UnsupportedOperationKind: property source class",
@@ -122,7 +122,7 @@
     },
     {
       "label": "(lowering work budget exhausted)",
-      "methods": 1236
+      "methods": 1238
     },
     {
       "label": "UnsupportedOperationKind: ParameterReference of class",
@@ -221,12 +221,12 @@
       "methods": 494
     },
     {
-      "label": "ContractBinding: UnsupportedTarget: Out parameter of struct",
-      "methods": 483
+      "label": "UnsupportedControlFlow: field initializer UnsupportedOperationKind",
+      "methods": 487
     },
     {
-      "label": "UnsupportedControlFlow: field initializer UnsupportedOperationKind",
-      "methods": 475
+      "label": "ContractBinding: UnsupportedTarget: Out parameter of struct",
+      "methods": 483
     },
     {
       "label": "UnsupportedOperationKind: call source class instance generic [type-initializer]",
@@ -2465,7 +2465,7 @@
       "methods": 10
     }
   ],
-  "soleBlockersOther": 4616,
+  "soleBlockersOther": 4614,
   "previous": {
     "generated": "2026-12-20",
     "commit": "aa067d6b3",
