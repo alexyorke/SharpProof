@@ -8,18 +8,18 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-20, code at `0683f685bb77630ce21f9fdaf06b0cf8a9806e75` |
+| Snapshot | 2026-12-20, code at `4038823c19dbcdfa12eaee59f963a22dce02aa95` |
 | Repositories | 100 |
-| Methods that lower exactly | 594,092 of 854,932 (69.5%) |
-| All entries that lower exactly | 1,428,892 of 1,980,015 (72.2%) |
-| Methods that do not | 260,840 |
-| Of those, blocked by one reason | 190,890 (73.2%) |
-| Since 2026-12-20 (`dfddf7163c0a9972ba8ebe862a428eda13efa38c`), methods exact | +19 |
-| Since 2026-12-20 (`dfddf7163c0a9972ba8ebe862a428eda13efa38c`), all entries exact | +19 |
+| Methods that lower exactly | 594,114 of 854,932 (69.5%) |
+| All entries that lower exactly | 1,428,914 of 1,980,015 (72.2%) |
+| Methods that do not | 260,818 |
+| Of those, blocked by one reason | 190,874 (73.2%) |
+| Since 2026-12-20 (`0683f685bb77630ce21f9fdaf06b0cf8a9806e75`), methods exact | +22 |
+| Since 2026-12-20 (`0683f685bb77630ce21f9fdaf06b0cf8a9806e75`), all entries exact | +22 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 854,932 | 594,092 | 69.5% |
+| method | 854,932 | 594,114 | 69.5% |
 | accessor | 682,421 | 648,549 | 95.0% |
 | lambda | 193,109 | 69,648 | 36.1% |
 | constructor | 133,684 | 33,136 | 24.8% |
@@ -38,7 +38,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Item | Status | Methods | Share of methods that do not lower | Where it stands |
 | --- | --- | ---: | ---: | --- |
 | Static fields and type initializers (`static-state`) | design | 26,212 | 10.0% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644). |
-| Lambdas and anonymous methods (`anonymous-functions`) | design | 12,994 | 5.0% | Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs. |
+| Lambdas and anonymous methods (`anonymous-functions`) | design | 12,997 | 5.0% | Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs. |
 | Method groups converted to delegates (`method-references`) | design | 7,516 | 2.9% | Same captured-storage design as lambdas. An earlier attempt (#553) had six false proofs. |
 | Struct values: assignment, tuples, defaults and member reads (`struct-values`) | open | 6,678 | 2.6% | Defaults, omitted optional arguments and framework tuples of two through seven elements lower as unknown values. The retry for readonly methods and getters on unmodeled source structs recovered 1,415 methods in this group. Mutating calls, deconstruction and writes inside a struct still need work. See docs/analyzer-audit.md. |
 | Collection expressions and array creation (`collections-and-arrays`) | open | 5,571 | 2.1% |  |
@@ -47,7 +47,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | Reads of a primary constructor's parameter in a member (`captured-parameters`) | open | 3,544 | 1.4% | PR #620. Class, interface, string and scalar reads lower as unconstrained values. Arrays, delegates, type parameters and nullables are not admitted. Why some class and interface reads are still refused has not been investigated. |
 | Assignments, compound assignments and increments of storage the IR does not model (`assignments`) | open | 3,468 | 1.3% | Plain assignments to nullable and unmodeled struct fields of classes record a write and leave reads unknown. Compound assignments and increments on those fields still abstain. A branching value stored to a property or field of this, or of an object of a reference type, lowers after the branches, and so does `??=` on such a property or field. A compound assignment or increment of an integer or boolean property with accessors, of `this` or of an object of a reference type, lowers in the body being verified. A store to an `init` accessor of a compiler-implemented auto-property of a class lowers like a store to a plain one. A compound assignment of an integer, enum or boolean to a local or a parameter lowers when its value branches. A plain or compound assignment of a branching value to a `ref` or `out` parameter of the claimed method lowers when the root treats that parameter as writable. Labels name the store target. |
 | Calls to framework and package methods without a model (`framework-calls`) | open | 3,253 | 1.2% | Each API needs an effect or specification model; rank by count. Calls with an expanded `params` array, `ILogger.Log...` among them, lower now. |
-| Creating an instance of a source type (`new-source-types`) | open | 3,204 | 1.2% | A declared constructor of a source struct that the lowerer does not model runs as an unknown call. A source class is now the largest group of refused constructors (docs/analyzer-audit.md). A target-typed `new(arguments) { ... }` of a class lowers as the explicit form does. A declared constructor of a class with a base class from another project lowers as an unknown call, with its `in` arguments. 68 OpenRA methods still have a class creation as their only blocker for a cause that is not yet identified. |
+| Creating an instance of a source type (`new-source-types`) | open | 3,185 | 1.2% | A declared constructor of a source struct that the lowerer does not model runs as an unknown call. A source class is now the largest group of refused constructors (docs/analyzer-audit.md). A target-typed `new(arguments) { ... }` of a class lowers as the explicit form does. A declared constructor of a class with a base class from another project lowers as an unknown call, with its `in` arguments, including a struct passed by `in`. A plain constructor with an `in` struct parameter is still refused, as are arguments that are not places the lowerer admits for `in`. |
 | Downcasts, unboxing and conversions (`conversions`) | open | 3,086 | 1.2% |  |
 | Floating-point arithmetic and comparison (`floating-point`) | open | 2,905 | 1.1% | Needs a decision on how NaN, infinities and rounding are modeled. |
 | Property and field reads of source classes (`class-members`) | open | 2,729 | 1.0% | Reads that did not lower and are not static state. Capture the refusing case before choosing a fix. |

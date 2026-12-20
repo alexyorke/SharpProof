@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-20",
-  "commit": "0683f685bb77630ce21f9fdaf06b0cf8a9806e75",
+  "commit": "4038823c19dbcdfa12eaee59f963a22dce02aa95",
   "repositories": 100,
   "methods": 854932,
-  "methodsExact": 594092,
+  "methodsExact": 594114,
   "entries": 1980015,
-  "entriesExact": 1428892,
+  "entriesExact": 1428914,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 854932,
-      "exact": 594092
+      "exact": 594114
     },
     {
       "kind": "accessor",
@@ -70,7 +70,7 @@
     },
     {
       "label": "UnsupportedOperationKind: AnonymousFunction",
-      "methods": 12994
+      "methods": 12997
     },
     {
       "label": "UnsupportedOperationKind: field source class static",
@@ -90,7 +90,7 @@
     },
     {
       "label": "UnsupportedOperationKind: new source class",
-      "methods": 2669
+      "methods": 2650
     },
     {
       "label": "UnsupportedOperationKind: AnonymousObjectCreation of class",
@@ -1668,10 +1668,10 @@
   "soleBlockersOther": 6286,
   "previous": {
     "generated": "2026-12-20",
-    "commit": "dfddf7163c0a9972ba8ebe862a428eda13efa38c",
+    "commit": "0683f685bb77630ce21f9fdaf06b0cf8a9806e75",
     "methods": 854932,
-    "methodsExact": 594073,
+    "methodsExact": 594092,
     "entries": 1980015,
-    "entriesExact": 1428873
+    "entriesExact": 1428892
   }
 }

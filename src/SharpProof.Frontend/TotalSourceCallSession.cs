@@ -1004,7 +1004,11 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         frame.BindsOpaqueAsyncCall = opaqueAsync;
         frame.CopiesReferenceResult = referenceCopy;
         frame.WritesBackReferences = referenceArguments;
-        frame.ForgetsReferenceOutputs = (referenceArguments || readOnlyArguments) && contractOnly && unexpanded;
+        // A declared constructor that is not expanded is an unknown call as well: its `in` arguments are
+        // forgotten after it as those of an unexpanded method are, which is how an `in` struct parameter is
+        // admitted for it.
+        frame.ForgetsReferenceOutputs = (referenceArguments || readOnlyArguments) && contractOnly &&
+            (unexpanded || method.MethodKind == MethodKind.Constructor);
         if (readsOwner || capturesReceiver)
         { frame.CaptureOwner = caller; }
         // A constructed symbol supplies exact scalar/reference type arguments even when no
