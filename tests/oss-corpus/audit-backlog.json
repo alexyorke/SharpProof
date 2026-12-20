@@ -166,7 +166,7 @@
       "title": "Collection expressions and array creation",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: (CollectionExpression|ArrayCreation)" ],
-      "note": ""
+      "note": "Array initializers and array collection expressions of class, interface, string and object elements lower (docs/analyzer-audit.md). What remains: a collection expression whose target is an interface or a class (`IEnumerable<T>`, `List<T>`), `[]` of an array, spreads, struct and type-parameter elements, multidimensional and jagged arrays."
     },
     {
       "id": "events",
