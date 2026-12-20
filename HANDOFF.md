@@ -82,6 +82,40 @@ Branch `codex/rebaseline-oss-audit`, docs `a91ffd6c5` and snapshot `e83ddf3e6`, 
 
 **Tooling lesson.** Compare reports by key (repository, project, file, line, method, kind), never by position: when rows are missing a positional comparison misaligns for most of the file and reports a handful of changes where there are hundreds.
 
+## Arrays and collection expressions of reference elements in the verified body, PR #723 (open when written)
+
+Branch `codex/reference-element-arrays` (pushed): `6cfaca7c6` code and tests, `d25f9eea4` initializer limit, `acee02aed` docs and snapshot, on top of #722 (`b4b573e08`). [#723](https://github.com/alexyorke/SharpProof/pull/723) is open with squash auto-merge armed. When it merges: check that `src`, `tests`, `docs`, `eng` and `SEMANTICS.md` of master equal the PR head, fast-forward `C:/w/PurelySharp`, archive `artifacts/oss-audit-report` as `artifacts/oss-audit-baseline-<sha>` and `artifacts/oss-audit-baseline`, and fill in the squash commit and the Start-here row here.
+
+**Change.** `new object[] { a, b }`, `new[] { Name(x), "c" }` and `string[] x = [s, "c"]` (class, interface, string, delegate and object elements) lower as `Allocate` plus one `ElementWrite(block, FreshWriteSite(element), array)` per element, in order (`LowerElementwiseArray` in `RoslynTotalExpressionLowerer.BodyValueCases.cs`; the shape test is `IsSupportedReferenceArrayInitializer` and `IsSupportedReferenceArrayCollection` in `CSharpOperationSemantics.Allocations.cs`). No element value is kept, so a read gives an unknown value and a call given the array forgets memory. The dispatch is gated by `AdmitReferenceArray` in `RoslynTotalExpressionLowerer.cs`, which refuses three places:
+
+1. A callee. `RootBody` (`IsRootBody()` in `RoslynTotalProgramLowerer.cs`, the hook the property mutation already uses) is false there, so a callee that holds an array stays an unknown call, as before.
+2. A field initializer of a class the body constructs. `StoreConstructionInitializers` lowers those under the caller's context, so they looked like the root's own code. A counter (`_constructionInitializers`, hook `InConstructionInitializer`) makes `AdmitReferenceArray` refuse them. Without it two canonical corpus methods, Humanizer `OSS0492` (`RomanianOrdinalNumberConverter.Convert`) and `OSS0493` (`RomanianNumberToWordsConverter.Convert`), moved from SP0047 to SP0002, because both construct `RomanianCardinalNumberConverter` with three array fields. The corpus snapshot and ratchet are unchanged.
+3. An array that is a call's argument, directly or through conversions (`Use(new object[] { a })`, a `params` array, `Task.WhenAll(new Task[] { ... })`). Arguments keep the handling the call gave them.
+
+**What the first version taught.** It had no limits, gained 2,506 rows and broke 17 pinned tests (the unchecked call sites of a `params` call, the fork-join resource plan) and the canonical corpus. The corpus break was `NodaTime` `BclDateTimeZoneSource.GetIds`: it calls a callee that returns `new[] { local.Id }` as an `IEnumerable<string>` under a branch, and the whole worker run was `Failed (CounterexampleReplayFailed)`. A `CalleeExtension.ReferenceArrays` flag was tried and dropped; root-only plus the argument rule is simpler and keeps the callee path as it was.
+
+**Audit** against the verified #722 report (`b4b573e08`), run on `d25f9eea4` (the docs commit changes no code): methods 854,932 rows both, **508 newly exact (283 distinct, 43 repositories), 0 lost, 0 added, 0 removed**, 1,745 label-only; other entries 208 newly exact (113 distinct), 0 lost, 0 added, 0 removed, 38 label-only. Exact methods 594,973 to 595,481. No timeout. Total time 4,339 s (3,639 s on #722); the median ratio over the 123 methods above one second with unchanged labels was 1.14, p90 1.40, so most of it is the machine. `ConvertToReferencedWorkflow` 7.0 s, `ConvertToOnTrigger` 7.2 s (5.8 s; its body has no array literal and other `actions-runner` methods near 2 s took 1.2 to 1.4 times as long), `SolutionModuleAdder.AddAsync` 2.6 s, nopcommerce `CreateCatalogMaps` (not exact) 6.9 s (5.0 s). An earlier run of the version without the initializer limit timed out Orleans `CreatePlan` and `TryCreate` (7.7 s and 6.4 s before, 10 s); they took 7.6 s and 6.3 s this time and neither holds an array, so it was noise. Do not raise the 10 s limit.
+
+| File | SHA-256 of the #723 report |
+| --- | --- |
+| `methods.jsonl` | `456BE2A512B6C6EA039F7AA656ADF2D976D212F391A0E5BD56B6BFFA507286AF` |
+| `non-methods.jsonl` | `4DB48DE871C288379F82F487738771C75FC89071FC6C08D51571E2F597ABEE17` |
+| `summary.json` | `C20FB99CDD84CF5707130543AF19F48619F5F928F88C631768A78DEA25270106` |
+
+**Checks on `acee02aed`.** Worker whole 11,197 passed (1 skipped), frontend whole 4,301, gates whole 760; six coverage shards (`ProjectsA`, `ProjectsB`, `WorkerA`, `WorkerB`, `GatesCorpus`, `GatesShards`) leave exactly the 212 launcher lines (Host 92, Worker 120) uncovered; docs, layout, format-check and lint pass.
+
+**Pitfalls found on the way.**
+
+- `BlockerCensusTests.Compile` takes the **last** method declaration. A census case written `M(...) => Use(new object[] { a }); Use(...) => x;` measures `Use`, which lowers exactly, and the label is `(lowers exactly)`. Put the method under test last.
+- `TypedProgramSubject.LowerSourceCalls(arrayModels: false)` leaves `opaqueCalls` false, so it does not show what the census and the advisory analyzer see. For a case that depends on unknown calls use `RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, ct, opaqueCalls: true)` with `AdmitsUnknownInitializerCalls` and `AdmitsReferenceParameters` set, as `LowerAsVerified` in `ReferenceArrayInitializerLoweringTests` does.
+- The Gates project filters fine with `-TestFilter "Name~A|Name~B"`; a whole-suite run is only needed for the final check.
+
+**Leads this change leaves.**
+
+1. **Replay failure for an interface view of an array (pre-existing, found here).** `[EnforcePure] IEnumerable<string> GetIds() { return Local(); } static IEnumerable<string> Local() { var local = Shim.Local; if (local != null) { return new string[1]; } return null; }` makes the worker run `Failed` with `CounterexampleReplayFailed`; `return new[] { "a" };` does the same. The cause, from instrumenting `ProofKernel.ReplayCounterexample`: the model read-back (`BvEncoder.References.cs`, Decode) gives a nominal (interface or class) view and a built-in (array or string) token separate objects (`token = "nominal:" + token`), so a callee-summary assumption `result == cast(cast(array))` under a path guard evaluates false in replay, and `WorkerResultAssembler.cs:307-319` turns one such claim into a failed run. It is not caused by this change and is hidden from the corpus only because a callee with an array stays an unknown call. Fixing it would let callee arrays lower.
+2. **Arrays as call arguments** are the largest remaining array group in the root body. Sole-blocker distinct methods on the #723 report: `CollectionExpression of interface [elements]` 385, `[empty]` 312; `ArrayCreation of array [initializer,class elements]` 226; `CollectionExpression of class [elements]` 213; `CollectionExpression of array [empty]` 180 and `[elements]` 165; `ArrayCreation ... System_String elements` 113 and `System_Object elements` 69; `CollectionExpression of array [spread]` 78. The `params` expansion, its retries and the fork-join analysis each read the argument array, so reading them first is part of the work.
+3. Patterns: `IsPattern of System_Boolean on class [or,type]` 138 and on `nullable [recursive]` 78 are the largest.
+
 ## Census labels for deconstructions, patterns and arrays, completed in #722
 
 Branch `codex/census-operation-shapes`: labels `aa067d6b3` and docs, snapshot and backlog `bbbe2f6e9`. [#722](https://github.com/alexyorke/SharpProof/pull/722) is squash commit `b4b573e08ea98b57f4573371ec7bc068c37806e6`; `src`, `tests`, `docs`, `eng` and `SEMANTICS.md` of master are byte-identical to the PR head `bbbe2f6e9`, and `C:/w/PurelySharp` is fast-forwarded to it. The lowering is untouched.
@@ -121,7 +155,7 @@ Branch `codex/census-operation-shapes`: labels `aa067d6b3` and docs, snapshot an
 | 20 | `DeconstructionAssignment of struct from metadata class to local` |
 | 17 | `DeconstructionAssignment of struct from tuple to local` |
 
-Patterns are spread over many shapes; the largest is a type test of a class with `or` (138). Two groups are cheap to read: `is null` and `is not null` of a nullable (74).
+Patterns are spread over many shapes; the largest is a type test of a class with `or` (138). The `is null` and `is not null` groups of a nullable (44 and 30) have not been read yet, so nothing is known about how hard they are.
 
 ## Deconstruction of a framework tuple into locals, completed in #721
 
