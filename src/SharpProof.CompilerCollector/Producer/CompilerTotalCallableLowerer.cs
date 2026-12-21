@@ -19,6 +19,7 @@ internal static class CompilerTotalCallableLowerer
             , static item => item.Tree, static item => item.Path);
         var context = new TotalLoweringContext(new IrFactory(), target.Method, tree => documents[tree]) { AdmitsAsync = true };
         context.ModelReceiver();
+        context.ModelExtensionReceiver();
         if (target.Method.IsAsync && ResourceForkJoinPlan.TryCreate(target.Method, compilation, cancellationToken) != null)
         {
             // An owned scalar entry for resource projection only. This does not
@@ -82,6 +83,7 @@ internal static class CompilerTotalCallableLowerer
             CaptureResourceLoopEntries = target.EffectClaims.Any(claim => claim.HasValidConstraint && claim.Entry.EffectContractKind == WorkerEffectContractKind.ResourceUpperBound)
         };
         context.ModelReceiver();
+        context.ModelExtensionReceiver();
         // An auto-property accessor has no body to carry contract clauses.
         var binding = autoAccessor != null ? new TotalContractBindingResult([], ContractBindingFailure.None, context.Origin)
             : new TotalContractBinder(compilation, context.Factory).BindTotal(context,

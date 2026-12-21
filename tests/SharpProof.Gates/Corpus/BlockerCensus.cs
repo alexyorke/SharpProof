@@ -306,6 +306,7 @@ internal static class BlockerCensus
         if (!anonymous)
         {
             context.ModelReceiver();
+            context.ModelExtensionReceiver();
         }
         // An auto-property accessor has no body to carry contract clauses; the
         // product lowers it as a read or write of the property's storage.
