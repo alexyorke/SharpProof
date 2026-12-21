@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace SharpProof.Frontend;
 
 internal static class CompilerIdentityBridge
@@ -302,12 +304,17 @@ internal static class CompilerIdentityBridge
             SymbolReference(symbol);
     }
 
+    // A symbol fixes its display, and building it formats the assembly identity and the
+    // documentation id. Every method that maps a type asks again, so one string per symbol
+    // is shared.
+    private static readonly ConditionalWeakTable<ITypeSymbol, string> s_typeDisplays = new();
+
     public static string CreateTypeDisplay(ITypeSymbol? type)
     {
         return type == null
             ? "<no-type>"
-            : AssemblyIdentity(type.ContainingAssembly) + "::" +
-              TypeReference(type);
+            : s_typeDisplays.GetValue(type, static created =>
+                AssemblyIdentity(created.ContainingAssembly) + "::" + TypeReference(created));
     }
 
     private static string AssemblyIdentity(IAssemblySymbol? assembly)

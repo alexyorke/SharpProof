@@ -6,7 +6,6 @@ internal sealed class RoslynTypeMapper(IrFactory factory)
     private readonly IrFactory _factory =
         ArgumentNullGuard.NotNull(factory, nameof(factory));
     internal Func<ITypeSymbol?, ITypeSymbol?> TypeSpecializer = static type => type;
-    private readonly ImmutableDictionary<ITypeSymbol, bool>.Builder _closedSealedTypes = ImmutableDictionary.CreateBuilder<ITypeSymbol, bool>(SymbolEqualityComparer.Default);
     private readonly ImmutableHashSet<ITypeSymbol>.Builder _classTypesChecked = ImmutableHashSet.CreateBuilder<ITypeSymbol>(SymbolEqualityComparer.Default);
     // A type maps to the same IR type every time, and the factory keeps what
     // the first mapping registered. Equal symbols intern to one identity.
@@ -63,19 +62,14 @@ internal sealed class RoslynTypeMapper(IrFactory factory)
                 CompilerIdentityBridge.CreateTypeDisplay(type));
         if (_factory.GetTypeInfo(mapped).Kind == IrTypeKind.Reference)
         {
-            if (!_closedSealedTypes.TryGetValue(type, out var certified))
-            {
-                using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes));
-                certified = CompilerIdentityBridge.IsClosedSealedReferenceType(type, cancellation.Token);
-                _closedSealedTypes.AddUnique(type, certified);
-            }
-            if (certified)
+            var shape = RoslynTypeShape.Of(type);
+            if (shape.ClosedSealed)
             { _factory.RegisterClosedSealedReferenceType(mapped); }
             if (type.TypeKind == TypeKind.Delegate)
             { _factory.RegisterDelegateReferenceType(mapped); }
             if (_classTypesChecked.Add(type))
             {
-                RegisterClassChain(type);
+                RegisterClassChain(shape.Chain);
                 if (type is INamedTypeSymbol { IsReferenceType: true } named)
                 {
                     if (named.TypeKind == TypeKind.Interface)
@@ -91,20 +85,8 @@ internal sealed class RoslynTypeMapper(IrFactory factory)
         return mapped;
     }
 
-    private void RegisterClassChain(ITypeSymbol type)
+    private void RegisterClassChain(ImmutableArray<INamedTypeSymbol> chain)
     {
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(SharpProof.Ir.AnalysisDefaults.OperationTimeoutMinutes));
-        if (!CompilerIdentityBridge.IsClosedReferenceType(type, cancellation.Token))
-        { return; }
-        var chainBuilder = ImmutableArray.CreateBuilder<INamedTypeSymbol>();
-        for (var current = (INamedTypeSymbol)type; current.SpecialType != SpecialType.System_Object; current = current.BaseType!)
-        {
-            cancellation.Token.ThrowIfCancellationRequested();
-            if (chainBuilder.Count == 64 || current.BaseType == null || current.SpecialType != SpecialType.None)
-            { return; }
-            chainBuilder.Add(current);
-        }
-        var chain = chainBuilder.ToImmutable();
         IrTypeId? parent = null;
         for (var index = chain.Length - 1; index >= 0; index--)
         {
