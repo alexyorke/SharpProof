@@ -240,7 +240,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static object Use(string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_String elements]")]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int a) => [a, 1];", "UnsupportedOperationKind: CollectionExpression of interface [elements]")]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int[] a) => [..a, 1];", "UnsupportedOperationKind: CollectionExpression of interface [spread]")]
-    [TestCase("public static System.Collections.Generic.IEnumerable<int> M() => [];", "UnsupportedOperationKind: CollectionExpression of interface [empty]")]
+    [TestCase("public static System.Collections.Generic.ICollection<int> M() => [];", "UnsupportedOperationKind: CollectionExpression of interface [empty]")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);

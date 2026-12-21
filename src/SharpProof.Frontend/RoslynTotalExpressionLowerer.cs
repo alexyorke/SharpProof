@@ -294,10 +294,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IConversionOperation
             { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } collectionConversion &&
             !collectionConversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(collectionConversion.Type, converted.Type) &&
-            (CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted) ||
+            (CSharpOperationSemantics.EmptyCollectionElement(converted) != null ||
+                CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted) ||
                 CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(converted) ||
                 CSharpOperationSemantics.IsSupportedReferenceArrayCollection(converted) && AdmitReferenceArray(collectionConversion)))
         { return LowerBodyValue(converted, block, depth + 1); }
+        if (depth < 256 && operation is ICollectionExpressionOperation emptyCollection &&
+            EmptyCollection(emptyCollection, block) is { } emptied)
+        { return emptied; }
         if (depth < 256 && operation is ICollectionExpressionOperation collection &&
             CSharpOperationSemantics.IsSupportedConstantArrayCollection(collection))
         {
