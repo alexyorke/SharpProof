@@ -184,7 +184,9 @@ internal sealed partial class TotalLoweringContext
 
     private enum AsyncReturnKind { None, Completion, Value }
 
-    // Task, Task<T>, ValueTask or ValueTask<T> of the core library.
+    // Task, Task<T>, ValueTask or ValueTask<T> of the core library, or the ValueTask types of the extensions package that an
+    // older target takes in their place. Its `ValueTask` is the same struct, awaited through the same awaiter and built by the
+    // same default builder, so an `async` method returning one is lowered as one returning the core library's.
     internal static bool IsTaskType(ITypeSymbol type)
     { return AsyncResultKind(RepositoryParameterGuard.NotNull(type, nameof(type))) != AsyncReturnKind.None; }
 
@@ -193,7 +195,9 @@ internal sealed partial class TotalLoweringContext
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         if (type is not INamedTypeSymbol { ContainingNamespace: { Name: "Tasks", ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } } } named ||
             named.ContainingType != null || named.Name is not ("Task" or "ValueTask") || !named.DeclaringSyntaxReferences.IsEmpty ||
-            named.ContainingAssembly is not { } assembly || !SymbolEqualityComparer.Default.Equals(assembly, assembly.GetTypeByMetadataName("System.Object")?.ContainingAssembly))
+            named.ContainingAssembly is not { } assembly ||
+            !(SymbolEqualityComparer.Default.Equals(assembly, assembly.GetTypeByMetadataName("System.Object")?.ContainingAssembly) ||
+                named.Name == "ValueTask" && TotalSourceCallSession.IsExtensionsValueTask(named)))
         { return AsyncReturnKind.None; }
         return named.Arity switch { 0 => AsyncReturnKind.Completion, 1 => AsyncReturnKind.Value, _ => AsyncReturnKind.None };
     }
