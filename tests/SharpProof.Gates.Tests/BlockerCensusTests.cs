@@ -371,6 +371,27 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
+    // The receiver of an instance member of an extension block is a parameter of the block, bound as one more
+    // input of the member that is lowered as a root. A receiver the block takes by reference, and a block
+    // with type parameters of its own, keep their labels.
+    [TestCase("public sealed class Box { public int N; } public static class E { extension(Box b) { public int Get() => b.N; } }", "(lowers exactly)")]
+    [TestCase("public sealed class Box { public int N; } public static class E { extension(Box b) { public bool IsNull() { return b == null; } } }", "(lowers exactly)")]
+    [TestCase("public static class E { extension(string s) { public int Len(int x) { return s.Length + x; } } }", "(lowers exactly)")]
+    [TestCase("public static class E { extension(System.Collections.Generic.IEnumerable<int> xs) { public bool Has() => xs != null; } }", "(lowers exactly)")]
+    [TestCase("public struct Pt { public int X; } public static class E { extension(Pt p) { public int Get() => p.X; } }", "(lowers exactly)")]
+    [TestCase("public static class E { extension(int i) { public static int Id(int x) { return x; } } }", "(lowers exactly)")]
+    [TestCase("public struct Pt { public int X; } public static class E { extension(in Pt p) { public int Get() => p.X; } }",
+        "UnsupportedOperationKind: ParameterReference of struct")]
+    [TestCase("public static class E { extension<T>(System.Collections.Generic.IEnumerable<T> xs) { public bool Has() => xs != null; } }",
+        "UnsupportedOperationKind: ParameterReference of interface")]
+    public void AnExtensionBlockReceiverIsAnInputOfItsMember(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, declaration) = Compile(source, LanguageVersion.Preview);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
     // The verifier checks a callee type's initializer unless the callee is in the caller's own type.
     // A callee in an enclosing type, and in a nested type, is checked.
     [TestCase("public class K { public static readonly int Seed = System.Environment.ProcessorCount; static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref a); } }",

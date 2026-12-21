@@ -231,13 +231,41 @@ internal sealed partial class TotalLoweringContext
 
     internal void ModelReceiver()
     {
-        if (Receiver != null || Target.IsStatic ||
+        if (Receiver != null || Target.IsStatic || Target.ContainingType.IsExtension ||
             !Target.ContainingType.IsReferenceType && !CSharpOperationSemantics.IsModeledStruct(Target.ContainingType))
         { return; }
         var ordinal = Parameters.Length.ToString(CultureInfo.InvariantCulture);
         var type = Type(Target.ContainingType);
         Receiver = new(Factory.CreateVariable("entry:" + ordinal, type), Factory.CreateVariable("current:" + ordinal, type),
             Factory.CreateVariable("old:" + ordinal, type));
+    }
+
+    // The receiver an instance member of a C# 14 extension block declares:
+    // `extension(Box b) { int Get() => b.N; }`. It is a by-value parameter of
+    // the block, not `this`, so it may be null.
+    internal static IParameterSymbol? ExtensionReceiver(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return method is
+        {
+            IsStatic: false, MethodKind: MethodKind.Ordinary,
+            ContainingType: { IsExtension: true, TypeParameters.IsEmpty: true, ExtensionParameter: { RefKind: RefKind.None, Type.IsRefLikeType: false } receiver }
+        } ? receiver : null;
+    }
+
+    // Binds that receiver as one more input, after the method's own
+    // parameters, and not as the trailing `this` receiver: the worker assumes
+    // `this` is not null, which a call to an extension member does not
+    // guarantee. A caller expands an extension member only as a contract, so
+    // only a member lowered as a root takes this input.
+    internal void ModelExtensionReceiver()
+    {
+        if (ExtensionReceiver(Target) is not { } receiver || OwnsParameter(receiver))
+        { return; }
+        var ordinal = Parameters.Length.ToString(CultureInfo.InvariantCulture);
+        var type = _types.GetTypeId(receiver.Type);
+        Parameters = Parameters.Add(new TotalParameterBinding(receiver, Factory.CreateVariable("entry:" + ordinal, type),
+            Factory.CreateVariable("current:" + ordinal, type), Factory.CreateVariable("old:" + ordinal, type)));
     }
 
     internal IrTerm? ReceiverValue(TotalParameterState state = TotalParameterState.Current)
