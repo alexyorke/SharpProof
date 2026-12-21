@@ -1,21 +1,21 @@
 {
   "generated": "2026-12-21",
-  "commit": "02e84269a",
+  "commit": "7923d3236",
   "repositories": 100,
   "methods": 854932,
-  "methodsExact": 607949,
+  "methodsExact": 608253,
   "entries": 1980015,
-  "entriesExact": 1444334,
+  "entriesExact": 1444658,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 854932,
-      "exact": 607949
+      "exact": 608253
     },
     {
       "kind": "accessor",
       "entries": 682421,
-      "exact": 648662
+      "exact": 648665
     },
     {
       "kind": "anonymous method",
@@ -45,7 +45,7 @@
     {
       "kind": "expression property",
       "entries": 97213,
-      "exact": 76950
+      "exact": 76967
     },
     {
       "kind": "lambda",
@@ -70,7 +70,7 @@
     },
     {
       "label": "UnsupportedOperationKind: AnonymousFunction",
-      "methods": 13679
+      "methods": 13684
     },
     {
       "label": "UnsupportedOperationKind: field source class static",
@@ -118,7 +118,7 @@
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance",
-      "methods": 1144
+      "methods": 1146
     },
     {
       "label": "UnsupportedOperationKind: EventReference of delegate",
@@ -154,7 +154,7 @@
     },
     {
       "label": "UnsupportedOperationKind: binary Add on System_String",
-      "methods": 786
+      "methods": 789
     },
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer] [throws]",
@@ -190,7 +190,7 @@
     },
     {
       "label": "UnsupportedOperationKind: ImplicitIndexerReference of System_String",
-      "methods": 492
+      "methods": 494
     },
     {
       "label": "ContractBinding: UnsupportedTarget: Out parameter of struct",
@@ -215,10 +215,6 @@
     {
       "label": "UnsupportedControlFlow: field initializer UnsupportedOperationKind",
       "methods": 449
-    },
-    {
-      "label": "UnsupportedOperationKind: ParameterReference of class",
-      "methods": 409
     },
     {
       "label": "UnsupportedOperationKind: downcast to System_String",
@@ -334,7 +330,7 @@
     },
     {
       "label": "UnsupportedOperationKind: binary GreaterThan on System_Double",
-      "methods": 277
+      "methods": 279
     },
     {
       "label": "UnsupportedType: Literal of System_String",
@@ -465,10 +461,6 @@
       "methods": 171
     },
     {
-      "label": "UnsupportedOperationKind: ParameterReference of interface",
-      "methods": 169
-    },
-    {
       "label": "UnsupportedType: call System.MemoryExtensions static generic",
       "methods": 166
     },
@@ -509,6 +501,10 @@
       "methods": 147
     },
     {
+      "label": "UnsupportedOperationKind: ParameterReference of interface",
+      "methods": 145
+    },
+    {
       "label": "UnsupportedOperationKind: type pattern on System_Object [declaration,to-value-type]",
       "methods": 145
     },
@@ -537,6 +533,10 @@
       "methods": 142
     },
     {
+      "label": "UnsupportedOperationKind: ParameterReference of class",
+      "methods": 141
+    },
+    {
       "label": "UnsupportedOperationKind: CollectionExpression of interface [empty]",
       "methods": 134
     },
@@ -561,16 +561,16 @@
       "methods": 129
     },
     {
+      "label": "UnsupportedOperationKind: ParameterReference of struct",
+      "methods": 127
+    },
+    {
       "label": "UnsupportedType: conversion to struct",
       "methods": 127
     },
     {
       "label": "UnsupportedOperationKind: binary Multiply on System_Decimal",
       "methods": 125
-    },
-    {
-      "label": "UnsupportedOperationKind: ParameterReference of struct",
-      "methods": 124
     },
     {
       "label": "UnsupportedOperationKind: call System.String static",
@@ -709,10 +709,6 @@
       "methods": 87
     },
     {
-      "label": "UnsupportedOperationKind: ParameterReference of System_String",
-      "methods": 86
-    },
-    {
       "label": "UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of this",
       "methods": 86
     },
@@ -738,6 +734,10 @@
     },
     {
       "label": "UnsupportedMutation: CompoundAssignment of System_String to parameter",
+      "methods": 82
+    },
+    {
+      "label": "UnsupportedOperationKind: ParameterReference of System_String",
       "methods": 82
     },
     {
@@ -2468,10 +2468,10 @@
   "soleBlockersOther": 4813,
   "previous": {
     "generated": "2026-12-21",
-    "commit": "7224f718d",
+    "commit": "02e84269a",
     "methods": 854932,
-    "methodsExact": 606222,
+    "methodsExact": 607949,
     "entries": 1980015,
-    "entriesExact": 1442607
+    "entriesExact": 1444334
   }
 }

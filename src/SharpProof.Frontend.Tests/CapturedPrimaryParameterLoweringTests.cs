@@ -67,9 +67,26 @@ public sealed class CapturedPrimaryParameterLoweringTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
-    // A struct's members read the parameter from the struct's own storage, which a copy of the struct carries.
-    [TestCase("int Target(Box box) { return box.Read(); } public struct Box(Dep dep) { public readonly int Read() { return dep.Value; } }" + Dependencies)]
-    public void StructWithAPrimaryConstructorStillAbstains(string members)
+    // A struct's members read the parameter from the struct's own storage, which a copy of the struct carries. The read is an
+    // unconstrained value there too, and a write to the parameter still abstains.
+    [TestCase("int Target(Box box) { return box.Read(); } public readonly struct Box(Dep dep) { public int Read() { return dep.Value; } }" + Dependencies)]
+    [TestCase("int Target(Box box) { return box.Read(); } public readonly struct Box(string name) { public int Read() { return name.Length; } }")]
+    [TestCase("int Target(Box box, int x) { return box.Read(x); } public readonly struct Box(int limit) { public int Read(int x) { return x < limit ? x : limit; } }")]
+    [TestCase("int Target(Box box) { var copy = box; return box.Read() + copy.Read(); } public readonly struct Box(int limit) { public int Read() { return limit; } }")]
+    public void ReadOfAStructPrimaryConstructorParameterLowersExactly(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members);
+        var lowered = subject.LowerSourceCalls();
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
+        Assert.That(instructions.OfType<IrHavocInstruction>().Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.True);
+        Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
+    }
+
+    [TestCase("void Target(Box box) { box.Reset(); } public struct Box(Dep dep) { public void Reset() { dep = null; } }" + Dependencies)]
+    [TestCase("void Target(Box box) { box.Bump(); } public struct Box(int limit) { public void Bump() { limit++; } }")]
+    [TestCase("int Target(Box box) { return box.Read(); } public readonly struct Box(Pt point) { public int Read() { return point.X; } } public struct Pt { public int X; }")]
+    public void WriteToAStructPrimaryConstructorParameterOrAStructParameterStillAbstains(string members)
     {
         using var subject = TypedProgramSubject.Create(members);
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);

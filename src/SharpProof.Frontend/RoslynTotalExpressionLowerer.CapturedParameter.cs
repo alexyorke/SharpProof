@@ -4,14 +4,15 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    // A member of a class with a primary constructor reads one of its parameters
-    // from storage the compiler adds to the class. The constructor ran before
-    // the member, and any member may have assigned the parameter since, so what
-    // the read yields is unconstrained, as a field read the IR does not model
-    // is. Two reads of one parameter are not related, which loses precision and
-    // nothing else: a proof holds for every value the storage could hold, and a
-    // counterexample that consumes the value cannot be replayed, so it is
-    // reported as unknown. Only a read is admitted. An assignment, an increment,
+    // A member of a class or struct with a primary constructor reads one of its
+    // parameters from storage the compiler adds to the type. The constructor
+    // ran before the member, and any member may have assigned the parameter
+    // since, so what the read yields is unconstrained, as a field read the IR
+    // does not model is. Two reads of one parameter are not related, nor are
+    // reads through two copies of a struct, which carry the same storage; that
+    // loses precision and nothing else: a proof holds for every value the
+    // storage could hold, and a counterexample that consumes the value cannot
+    // be replayed, so it is reported as unknown. Only a read is admitted. An assignment, an increment,
     // or a reference to the parameter could change what the next read yields,
     // so each stays refused where it occurs.
     private TotalBodyValue? CapturedPrimaryParameter(IParameterReferenceOperation read, IrBlockId block)
@@ -20,7 +21,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var parameter = read.Parameter;
         if (!AdmitExtension(CalleeExtension.PrimaryParameter) || _context.ReadsParameter(parameter) || parameter.RefKind != RefKind.None || !IsValueUse(read) ||
             parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Constructor, IsStatic: false } constructor ||
-            constructor.ContainingType is not { TypeKind: TypeKind.Class } declaring ||
+            constructor.ContainingType is not { TypeKind: TypeKind.Class or TypeKind.Struct } declaring ||
             constructor.DeclaringSyntaxReferences.Length != 1 || constructor.DeclaringSyntaxReferences[0].GetSyntax() is not TypeDeclarationSyntax ||
             _context.Target.ContainingType is not { } owner ||
             !SymbolEqualityComparer.Default.Equals(declaring.OriginalDefinition, owner.OriginalDefinition) ||

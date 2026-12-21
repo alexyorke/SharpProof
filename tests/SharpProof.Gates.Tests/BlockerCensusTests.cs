@@ -392,6 +392,24 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
+    // A member of a struct with a primary constructor reads a captured parameter from the struct's storage: an unconstrained value,
+    // as in a class. A write, a ref use or a parameter of a struct type is not a read of a value and keeps its label.
+    [TestCase("public sealed class Dep { public int Value; } public struct Box(Dep dep) { public int Read() { return dep.Value; } }", "(lowers exactly)")]
+    [TestCase("public sealed class Dep { public int Value; } public readonly struct Box(Dep dep) { public int Read() => dep.Value; }", "(lowers exactly)")]
+    [TestCase("public struct Box(string name) { public int Len() { return name.Length; } }", "(lowers exactly)")]
+    [TestCase("public struct Box(int limit) { public int Clamp(int x) { return x < limit ? x : limit; } }", "(lowers exactly)")]
+    [TestCase("public struct Box<T>(System.Collections.Generic.IEnumerable<int> items, T value) { public bool Any() { return items != null; } }", "(lowers exactly)")]
+    [TestCase("public struct Box(int limit) { public void Bump() { limit++; } }", "UnsupportedOperationKind: Increment of System_Int32 to parameter")]
+    [TestCase("public sealed class Dep { } public struct Box(Dep dep) { public void Reset() { dep = null; } }", "UnsupportedOperationKind: SimpleAssignment of class to parameter")]
+    [TestCase("public struct Pt { public int X; } public struct Box(Pt point) { public int Read() { return point.X; } }", "UnsupportedOperationKind: ParameterReference of struct")]
+    public void AStructPrimaryConstructorParameterIsReadAsAnUnconstrainedValue(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, declaration) = Compile(source, LanguageVersion.Preview);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
     // The verifier checks a callee type's initializer unless the callee is in the caller's own type.
     // A callee in an enclosing type, and in a nested type, is checked.
     [TestCase("public class K { public static readonly int Seed = System.Environment.ProcessorCount; static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref a); } }",
