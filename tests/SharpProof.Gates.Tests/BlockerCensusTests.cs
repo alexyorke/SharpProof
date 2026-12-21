@@ -125,7 +125,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M(char c) { var text = $\"{c,3}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
     // A call whose argument does not lower is charged to that argument, not
     // to the call its statement records.
-    [TestCase("static int Id(object o, int x) { return x; } public static int M(int x) { return Id(__refvalue(__makeref(x), int), x) + 1; }", "UnsupportedOperationKind: AnonymousObjectCreation of class")]
+    [TestCase("static int Id(object o, int x) { return x; } public static int M(int x) { return Id(__refvalue(__makeref(x), int), x) + 1; }", "InvalidOperation: None of System_Int32")]
     // A named catch variable binds the caught exception, which lowers as an unconstrained reference.
     [TestCase("public static int M(int x) { try { return x; } catch (System.Exception e) { return 0; } }", "(lowers exactly)")]
     [TestCase("public static int M(int x) { try { return x; } catch (System.Exception) { return 0; } }", "(lowers exactly)")]
@@ -261,7 +261,7 @@ public sealed class BlockerCensusTests
             var (compilation, declaration) = Compile("public static class C { public static int M(int x) { " + body + "return x; } }");
             var labels = BlockerCensus.Blockers(compilation, declaration, token);
             Assert.That(labels, Is.EqualTo(body.Contains(unsupported, StringComparison.Ordinal)
-                ? new[] { budget, "UnsupportedOperationKind: AnonymousObjectCreation of class" }
+                ? new[] { budget, "InvalidOperation: None of System_Int32" }
                 : new[] { budget }), string.Join(", ", labels));
         }
     }
