@@ -72,7 +72,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 | --- | --- | ---: | --- |
 | Declarations without a body (extern, abstract, partial) (`no-body`) | not-a-gap | 70,931 | There is no body to lower. |
 | A handler's exception variable (`caught-exception`) | done | 0 | PR #618. Lowers as an unconstrained reference. |
-| Anonymous object creation (`anonymous-objects`) | done | 0 | An anonymous object creation lowers as its values, one allocation and an unknown call that may write (docs/analyzer-audit.md). |
+| Anonymous object creation (`anonymous-objects`) | done | 0 | PR #730. An anonymous object creation lowers as its values, one allocation and an unknown call that may write (docs/analyzer-audit.md). |
 
 ## Not yet triaged
 
