@@ -231,7 +231,7 @@ public sealed class WorkerVcReferenceTests
 
     [TestCase("int Target(int[] x, long index) { Contract.Ensures(true); return x[index]; }")]
     [TestCase("int Target(int[] x, ulong index) { Contract.Ensures(true); return x[index]; }")]
-    [TestCase("int[] Target() { Contract.Ensures(true); return []; }")]
+    [TestCase("System.Collections.Generic.ICollection<int> Target() { Contract.Ensures(true); return []; }")]
     [TestCase("int[] Target(int[] x) { Contract.Ensures(true); return [..x]; }")]
     [TestCase("System.Collections.Generic.List<int> Target() { Contract.Ensures(true); return [1, 2]; }")]
     public void UnsupportedReferenceOperationsRemainUnenrolled(string member)
