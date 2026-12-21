@@ -572,7 +572,6 @@ internal static partial class CSharpOperationSemantics
         {
             ITypeParameterSymbol => true,
             IArrayTypeSymbol array => MentionsTypeParameter(array.ElementType),
-            IPointerTypeSymbol pointer => MentionsTypeParameter(pointer.PointedAtType),
             INamedTypeSymbol named => named.TypeArguments.Any(MentionsTypeParameter) ||
                 named.ContainingType != null && MentionsTypeParameter(named.ContainingType),
             _ => false
