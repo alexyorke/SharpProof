@@ -70,7 +70,7 @@ public sealed class DeconstructionAssignmentLoweringTests
     [TestCase("int a = 0; ref int r = ref a; (r, _) = (1, 2); return a;")]
     [TestCase("var (a, b, c, d, e, g, h, i) = (1, 2, 3, 4, 5, 6, 7, 8); return a;")]
     [TestCase("int[] z = new int[2]; (z[0], z[1]) = (1, 2); return z[0];")]
-    [TestCase("var (a, _) = (x, new { X = x }); return a;")]
+    [TestCase("var (a, _) = (x, __refvalue(__makeref(x), int)); return a;")]
     public void ATargetThatIsNotALocalKeepsTheRefusal(string body)
     {
         ArgumentNullException.ThrowIfNull(body);

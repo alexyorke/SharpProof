@@ -17,7 +17,7 @@ public sealed class EnlargedBudgetRetryTests
         for (var statement = 0; statement < statements; statement++)
         { callee.Append("n = n + 1; "); }
         if (unsupported)
-        { callee.Append("var value = new { N = n }; "); }
+        { callee.Append("var value = __makeref(n); "); }
         return "int Target(int n) { " + body + "return n; } static int A(int n) { " + callee + "return n; }";
     }
 

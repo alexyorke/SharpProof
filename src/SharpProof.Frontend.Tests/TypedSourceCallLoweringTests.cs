@@ -350,7 +350,7 @@ public sealed class TypedSourceCallLoweringTests
     {
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target(int n) { " + body +
-            " } static void H(ref int n, out int v) { n++; v = 2; var a = new { N = n }; }");
+            " } static void H(ref int n, out int v) { n++; v = 2; var a = __makeref(n); }");
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowering = LowerClaim(subject);
         Assert.That(lowering.IsExact, Is.True);
@@ -364,7 +364,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { H(ref x, out s_field); return x; } static int s_field;")]
     [TestCase("int Target(int x) { var a = new int[1]; H(ref a[0], out x); return x; }")]
     [TestCase("int Target(int x) { ref int y = ref x; H(ref y, out _); return x; }")]
-    [TestCase("int Target(int x) { G(ref x, default); return x; } static void G(ref int n, System.Span<int> s) { n++; var v = new { N = n }; }")]
+    [TestCase("int Target(int x) { G(ref x, default); return x; } static void G(ref int n, System.Span<int> s) { n++; var v = __makeref(n); }")]
     [TestCase("int Target(int x) { G(ref x, out x); return x; } static void G<T>(ref T a, out T b) { b = a; }")]
     [TestCase("int Target(int x) { G(out f); return x; } static int f; static void G<T>(out T n) { n = default; }")]
     [TestCase("int Target(System.Span<int> s) { G(ref s); return 1; } static void G(ref System.Span<int> s) { s = default; }")]
@@ -372,7 +372,7 @@ public sealed class TypedSourceCallLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member +
-            " static void H(ref int n, out int v) { n++; v = 2; var a = new { N = n }; }");
+            " static void H(ref int n, out int v) { n++; v = 2; var a = __makeref(n); }");
         Assert.That(LowerClaim(subject).IsExact, Is.False);
     }
 
@@ -433,7 +433,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { H(ref x, x); return x; } static void H(ref int x, params object[] xs) { x++; }")]
     [TestCase("int Target(int x) { H(x); return x; void H(params object[] xs) { x++; } }")]
     [TestCase("int Target(int x) { H(new object[] { x }); return x; } static void H(params object[] xs) { }")]
-    [TestCase("int Target(int x) { H(new { X = x }); return x; } static void H(params object[] xs) { }")]
+    [TestCase("int Target(int x) { H(__refvalue(__makeref(x), int)); return x; } static void H(params object[] xs) { }")]
     public void TheParamsRetryRequiresAnImplicitArrayAndIsolatedArguments(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -462,7 +462,7 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("var p = (x, x++); return p.Item1;", true)]
     [TestCase("var p = (A: x, B: (x, x++)); return p.A;", true)]
-    [TestCase("var p = (x, new { X = x }); return x;", false)]
+    [TestCase("var p = (x, __refvalue(__makeref(x), int)); return x;", false)]
     [TestCase("var p = (1, 2, 3, 4, 5, 6, 7, x); return x;", false)]
     [TestCase("var p = (x, x); p.Item1 = 7; return x;", false)]
     [TestCase("(x, _) = (1, 2); return x;", false)]
@@ -657,7 +657,7 @@ public sealed class TypedSourceCallLoweringTests
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member +
             " static void Fill(out int n) { n = 1; throw new System.Exception(); }" +
-            " static void H(ref int n, out int v) { n++; v = 2; var a = new { N = n }; }",
+            " static void H(ref int n, out int v) { n++; v = 2; var a = __makeref(n); }",
             "public interface I { void Fill(out int n); void Read(ref int n, out int m); }");
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowered = LowerClaim(subject);
@@ -1644,7 +1644,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(I[] a) { Set(ref a[0]); return 1; } static void Set(ref I s) { s = null; }", true)]
     [TestCase("int Target(Node n) { Write(ref n.Next); return 1; }", true)]
     [TestCase("int Target(Node[] a) { try { Write(ref a[0]); } catch { return 0; } return 1; }", true)]
-    [TestCase("int Target(Node[] a) { Write(ref a[new { I = 1 }.I]); return 1; }", false)]
+    [TestCase("int Target(Node[] a) { int k = 0; Write(ref a[__refvalue(__makeref(k), int)]); return 1; }", false)]
     [TestCase("int Target(I s, Node[] a) { s.Write(ref a[0]); return 1; }", false)]
     [TestCase("int Target(I s, Node n) { s.Write(ref n.Next); return 1; }", false)]
     [TestCase("int Target(Node n) { Write(ref n.Shared); return 1; }", false)]
