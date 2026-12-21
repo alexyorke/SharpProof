@@ -3,24 +3,53 @@ namespace SharpProof.Frontend;
 internal sealed partial class TotalLoweringContext
 {
     // A graph is immutable compiler input that every frame of a callee, and every attempt
-    // at a body, reads again. The facts below are a function of the graph alone.
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ControlFlowGraph,
-        System.Runtime.CompilerServices.StrongBox<(bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver)>> s_trackingBases = new();
+    // at a body, reads again. What the tracking passes ask of it depends on the graph alone.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ControlFlowGraph, GraphFacts> s_graphFacts = new();
+
+    private sealed class GraphFacts
+    {
+        internal GraphFacts(ControlFlowGraph graph)
+        {
+            graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+            Original = [.. graph.OriginalOperation.DescendantsAndSelf()];
+            Flow = [.. graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? ImmutableArray<IOperation>.Empty : ImmutableArray.Create(block.BranchValue)))
+                .SelectMany(operation => operation.DescendantsAndSelf())];
+            All = Original.AddRange(Flow);
+            Bases = BasesOf(All);
+            StoreTargets = StoreTargetCapturesOf(graph);
+        }
+
+        // The operations of the original tree.
+        internal ImmutableArray<IOperation> Original { get; }
+
+        // The operations of every block, each with its descendants, the branch value last.
+        internal ImmutableArray<IOperation> Flow { get; }
+
+        // The original operations, then the flow ones.
+        internal ImmutableArray<IOperation> All { get; }
+
+        internal (bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver) Bases { get; }
+
+        internal ImmutableArray<CaptureId> StoreTargets { get; }
+    }
+
+    private static GraphFacts FactsOf(ControlFlowGraph graph)
+    {
+        return s_graphFacts.GetValue(graph, static created => new GraphFacts(created));
+    }
 
     // Only the presence of possible inputs depends on the graph alone.
     // Every frame still resolves definitions with its own argument facts.
     private static (bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver) TrackingBases(ControlFlowGraph graph)
     {
-        return s_trackingBases.GetValue(graph, BasesOf).Value;
+        return FactsOf(graph).Bases;
     }
 
-    private static System.Runtime.CompilerServices.StrongBox<(bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver)> BasesOf(ControlFlowGraph graph)
+    private static (bool Arrays, bool Dictionaries, bool HashSets, bool Lists, bool Comparers, bool CapturedReceiver) BasesOf(ImmutableArray<IOperation> all)
     {
         bool arrays = false, dictionaries = false, hashSets = false, lists = false;
         bool comparers = false, capturedReceiver = false;
-        var operations = graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? ImmutableArray<IOperation>.Empty : ImmutableArray.Create(block.BranchValue)))
-            .SelectMany(operation => operation.DescendantsAndSelf());
-        foreach (var operation in graph.OriginalOperation.DescendantsAndSelf().Concat(operations))
+        foreach (var operation in all)
         {
             arrays |= operation.Type is IArrayTypeSymbol { IsSZArray: true } array && CSharpOperationSemantics.IsScalar(array.ElementType);
             dictionaries |= CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation);
@@ -31,7 +60,7 @@ internal sealed partial class TotalLoweringContext
                 CSharpOperationSemantics.DefaultComparerElement(operation) != null;
             capturedReceiver |= operation is IInvocationOperation { Instance: IFlowCaptureReferenceOperation };
         }
-        return new((arrays, dictionaries, hashSets, lists, comparers, capturedReceiver));
+        return (arrays, dictionaries, hashSets, lists, comparers, capturedReceiver);
     }
 
     private void TrackFreshCollections(ControlFlowGraph graph, bool lists, bool dictionaryOrigins = false, bool hashSetOrigins = false)
@@ -45,8 +74,6 @@ internal sealed partial class TotalLoweringContext
         if (!(hashSetOrigins ? bases.HashSets : lists ? bases.Lists : bases.Dictionaries) &&
             !(identityOnly && tracked.Any(static symbol => symbol is IParameterSymbol)))
         { return; }
-        var operations = graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? ImmutableArray<IOperation>.Empty : ImmutableArray.Create(block.BranchValue)))
-            .SelectMany(operation => operation.DescendantsAndSelf()).ToImmutableArray();
         var definitions = ImmutableDictionary.CreateBuilder<ISymbol, ImmutableArray<IOperation>.Builder>(SymbolEqualityComparer.Default);
         var captures = ImmutableDictionary.CreateBuilder<CaptureId, ImmutableArray<IOperation>.Builder>();
         var definitionOrder = ImmutableArray.CreateBuilder<ISymbol>();
@@ -55,7 +82,7 @@ internal sealed partial class TotalLoweringContext
         var excludedCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
         var escapedSymbols = ImmutableQueue<ISymbol>.Empty;
         var escapedCaptures = ImmutableQueue<CaptureId>.Empty;
-        foreach (var operation in graph.OriginalOperation.DescendantsAndSelf().Concat(operations))
+        foreach (var operation in FactsOf(graph).All)
         {
             if (operation is ISimpleAssignmentOperation assignment && Symbol(assignment.Target) is { } target)
             {

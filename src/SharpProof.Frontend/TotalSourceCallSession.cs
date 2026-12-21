@@ -1367,7 +1367,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         SyntaxNode? region = local.Body ?? (SyntaxNode?)local.ExpressionBody?.Expression;
         if (!owned || !receiver && captured.Count == 0 || region == null)
         { return false; }
-        var flow = region is ExpressionSyntax expression ? model.AnalyzeDataFlow(expression) : model.AnalyzeDataFlow((StatementSyntax)region);
+        var flow = RegionDataFlow.Analyze(model, region);
         return flow is { Succeeded: true } && !flow.WrittenInside.Any(captured.Contains);
     }
 

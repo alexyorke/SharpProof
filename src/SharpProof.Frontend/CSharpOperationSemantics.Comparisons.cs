@@ -85,11 +85,12 @@ internal static partial class CSharpOperationSemantics
         if (!method.DeclaringSyntaxReferences.IsEmpty)
         { return false; }
         var identity = method.ContainingAssembly.Identity;
-        return new (string Name, byte[] Token)[]
+        foreach (var known in s_frameworkAssemblies)
         {
-            ("System.Private.CoreLib", CoreLibToken), ("mscorlib", EcmaToken), ("System", EcmaToken),
-            ("System.Runtime", MicrosoftToken), ("System.Collections", MicrosoftToken), ("netstandard", NetStandardToken)
-        }.Any(known => identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token));
+            if (identity.Name == known.Name && identity.PublicKeyToken.SequenceEqual(known.Token))
+            { return true; }
+        }
+        return false;
     }
 
     // Public key tokens 7cec85d7bea7798e, b77a5c561934e089, b03f5f7f11d50a3a
@@ -98,6 +99,12 @@ internal static partial class CSharpOperationSemantics
     private static readonly byte[] EcmaToken = [0xb7, 0x7a, 0x5c, 0x56, 0x19, 0x34, 0xe0, 0x89];
     private static readonly byte[] MicrosoftToken = [0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a];
     private static readonly byte[] NetStandardToken = [0xcc, 0x7b, 0x13, 0xff, 0xcd, 0x2d, 0xdd, 0x51];
+
+    private static readonly (string Name, byte[] Token)[] s_frameworkAssemblies =
+    [
+        ("System.Private.CoreLib", CoreLibToken), ("mscorlib", EcmaToken), ("System", EcmaToken),
+        ("System.Runtime", MicrosoftToken), ("System.Collections", MicrosoftToken), ("netstandard", NetStandardToken)
+    ];
 
     internal static bool HasIntegerComparisonOperands(IrFactory factory, IrTerm left, IrTerm right)
     {

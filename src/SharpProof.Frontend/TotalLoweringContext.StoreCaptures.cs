@@ -16,6 +16,12 @@ internal sealed partial class TotalLoweringContext
     internal void TrackStoreTargetCaptures(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+        foreach (var id in FactsOf(graph).StoreTargets)
+        { _storeTargetCaptures.Add(id); }
+    }
+
+    private static ImmutableArray<CaptureId> StoreTargetCapturesOf(ControlFlowGraph graph)
+    {
         var stored = ImmutableHashSet.CreateBuilder<CaptureId>();
         var otherwise = ImmutableHashSet.CreateBuilder<CaptureId>();
         foreach (var block in graph.Blocks)
@@ -31,8 +37,7 @@ internal sealed partial class TotalLoweringContext
                 }
             }
         }
-        foreach (var id in stored.Where(id => !otherwise.Contains(id)))
-        { _storeTargetCaptures.Add(id); }
+        return [.. stored.Where(id => !otherwise.Contains(id))];
     }
 
     // Whether `copy` is the statement right after the one that captured `id`:

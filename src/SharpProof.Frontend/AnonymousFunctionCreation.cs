@@ -72,12 +72,7 @@ internal static class AnonymousFunctionCreation
             cancellationToken.ThrowIfCancellationRequested();
             // A region is a body (a statement or an expression) or a constructor
             // initializer. Roslyn reports one it cannot analyze through Succeeded.
-            var flow = region switch
-            {
-                StatementSyntax statement => model.AnalyzeDataFlow(statement),
-                ExpressionSyntax expression => model.AnalyzeDataFlow(expression),
-                _ => model.AnalyzeDataFlow((ConstructorInitializerSyntax)region)
-            };
+            var flow = RegionDataFlow.Analyze(model, region);
             if (flow is not { Succeeded: true })
             { return default; }
             foreach (var capture in flow.CapturedInside)
@@ -323,7 +318,7 @@ internal static class AnonymousFunctionCreation
             if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
             { usesThis = true; }
         }
-        var flow = model.AnalyzeDataFlow(expression)!;
+        var flow = RegionDataFlow.Analyze(model, expression)!;
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         bool? primaryDelegateSafe = null;
         foreach (var capture in flow.CapturedInside)
@@ -399,19 +394,17 @@ internal static class AnonymousFunctionCreation
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         // An operation without a model has no syntax to inspect.
         var model = body.SemanticModel!;
-        // The scan below spends work and reports only for a function it finds. A body that
-        // holds none of the kinds it looks for is settled by its syntax alone, which every
-        // frame and attempt that lowers the body would otherwise walk again.
-        if (body.SemanticModel == null)
-        { return null; }
-        var kinds = s_functionKinds.GetValue(body.Syntax, FunctionKindsIn);
+        // The scan below spends work and reports only for a function it finds. The functions a
+        // body declares are a fact of its syntax alone, which every frame and attempt that
+        // lowers the body would otherwise walk again. A body with none is settled at once.
+        var kinds = body.SemanticModel == null ? s_noFunctions : s_functionKinds.GetValue(body.Syntax, FunctionKindsIn);
         if (!kinds.CapturesFrame && (!includeAnonymous || !kinds.Anonymous))
         {
             cancellationToken.ThrowIfCancellationRequested();
             return null;
         }
         var remaining = MaximumWork;
-        foreach (var node in body.Syntax.DescendantNodes())
+        foreach (var node in kinds.Functions)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (node is LocalFunctionStatementSyntax local &&
@@ -426,7 +419,7 @@ internal static class AnonymousFunctionCreation
                     if (--remaining < 0)
                     { return model.GetOperation(local, cancellationToken) ?? body; }
                 }
-                var localFlow = model.AnalyzeDataFlow(local)!;
+                var localFlow = RegionDataFlow.Analyze(model, local)!;
                 if (!localFlow.Succeeded || localFlow.CapturedInside.Any(capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
                         SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner.OriginalDefinition)) &&
                     MayExposeLocalFrame())
@@ -442,7 +435,7 @@ internal static class AnonymousFunctionCreation
             if (IsElided(expression))
             { continue; }
             // A failed analysis is taken to capture.
-            if (model.AnalyzeDataFlow(expression) is not { Succeeded: true } flow ||
+            if (RegionDataFlow.Analyze(model, expression) is not { Succeeded: true } flow ||
                 flow.CapturedInside.Any(capture => capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
                     SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, owner.OriginalDefinition)))
             { return function ?? body; }
@@ -490,9 +483,15 @@ internal static class AnonymousFunctionCreation
     // the node alone, whichever frame or attempt asks.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SyntaxNode, FunctionKinds> s_functionKinds = new();
 
+    private static readonly FunctionKinds s_noFunctions = new();
+
     private sealed class FunctionKinds
     {
-        // A local function that is not static, which a frame may hold captured storage for.
+        // The functions a frame may hold captured storage for, in document order: every
+        // local function that is not static and every lambda or anonymous method.
+        internal ImmutableArray<SyntaxNode> Functions = ImmutableArray<SyntaxNode>.Empty;
+
+        // A local function that is not static.
         internal bool CapturesFrame;
 
         // A lambda or anonymous method.
@@ -502,15 +501,22 @@ internal static class AnonymousFunctionCreation
     private static FunctionKinds FunctionKindsIn(SyntaxNode syntax)
     {
         var kinds = new FunctionKinds();
+        var functions = ImmutableArray.CreateBuilder<SyntaxNode>();
         foreach (var node in syntax.DescendantNodes())
         {
-            if (node is LocalFunctionStatementSyntax local)
-            { kinds.CapturesFrame |= !local.Modifiers.Any(static token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword); }
+            if (node is LocalFunctionStatementSyntax local &&
+                !local.Modifiers.Any(static token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
+            {
+                kinds.CapturesFrame = true;
+                functions.Add(node);
+            }
             else if (node is AnonymousFunctionExpressionSyntax)
-            { kinds.Anonymous = true; }
-            if (kinds.CapturesFrame && kinds.Anonymous)
-            { break; }
+            {
+                kinds.Anonymous = true;
+                functions.Add(node);
+            }
         }
+        kinds.Functions = functions.ToImmutable();
         return kinds;
     }
 

@@ -23,15 +23,14 @@ internal sealed partial class TotalLoweringContext
         // already known; with neither, the pass would record nothing.
         if (!TrackingBases(graph).Arrays && _arrayReceivers.Count == 0 && _arrayCaptures.Count == 0)
         { return; }
-        var operations = graph.Blocks.SelectMany(block => block.Operations
-            .Concat(block.BranchValue is { } branchValue ? ImmutableArray.Create(branchValue) : ImmutableArray<IOperation>.Empty))
-            .SelectMany(operation => operation.DescendantsAndSelf()).ToImmutableArray();
+        var facts = FactsOf(graph);
+        var operations = facts.Flow;
         var definitions = ImmutableDictionary.CreateBuilder<ISymbol, ImmutableArray<IOperation>.Builder>(SymbolEqualityComparer.Default);
         var definitionOrder = ImmutableArray.CreateBuilder<ISymbol>();
         var captures = ImmutableDictionary.CreateBuilder<CaptureId, ImmutableArray<IOperation>.Builder>();
         var captureOrder = ImmutableArray.CreateBuilder<CaptureId>();
         var excluded = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
-        foreach (var operation in graph.OriginalOperation.DescendantsAndSelf())
+        foreach (var operation in facts.Original)
         {
             // Source writes also guard assignments whose CFG target is captured.
             // Deconstruction can hide several storage targets: abstain for them.
@@ -142,15 +141,14 @@ internal sealed partial class TotalLoweringContext
         // comparer supplied by this caller. Cycles alone establish nothing.
         if (_defaultComparers.Count == 0 && _entryNullableDefaultComparers.Count == 0 && !TrackingBases(graph).Comparers)
         { return; }
-        var operations = graph.Blocks.SelectMany(block => block.Operations
-            .Concat(block.BranchValue is { } branchValue ? ImmutableArray.Create(branchValue) : ImmutableArray<IOperation>.Empty))
-            .SelectMany(operation => operation.DescendantsAndSelf()).ToImmutableArray();
+        var facts = FactsOf(graph);
+        var operations = facts.Flow;
         var definitions = ImmutableDictionary.CreateBuilder<ISymbol, ImmutableArray<IOperation>.Builder>(SymbolEqualityComparer.Default);
         var definitionOrder = ImmutableArray.CreateBuilder<ISymbol>();
         var captures = ImmutableDictionary.CreateBuilder<CaptureId, ImmutableArray<IOperation>.Builder>();
         var captureOrder = ImmutableArray.CreateBuilder<CaptureId>();
         var excluded = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
-        foreach (var operation in graph.OriginalOperation.DescendantsAndSelf())
+        foreach (var operation in facts.Original)
         {
             // Source writes also guard assignments whose CFG target is captured.
             // Deconstruction can hide several storage targets: abstain for them.
@@ -424,10 +422,24 @@ internal sealed partial class TotalLoweringContext
                     definition = actualOwner.GetTypeMembers(named.Name, named.Arity).Single(candidate =>
                         SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, named.OriginalDefinition));
                 }
-                var arguments = named.TypeArguments.Select(argument => Substitute(argument, depth + 1)!).ToImmutableArray();
-                if (!SymbolEqualityComparer.Default.Equals(definition, named.ConstructedFrom) ||
-                    arguments.Where((argument, index) => argument is null ? throw new ArgumentNullException(nameof(argument)) : !SymbolEqualityComparer.Default.Equals(argument, named.TypeArguments[index])).Any())
+                // An argument that substitutes to itself is the same symbol, so nothing is allocated
+                // for a type none of whose arguments change.
+                var typeArguments = named.TypeArguments;
+                ITypeSymbol[]? substituted = null;
+                for (var index = 0; index < typeArguments.Length; index++)
                 {
+                    var argument = Substitute(typeArguments[index], depth + 1)!;
+                    if (substituted == null && !SymbolEqualityComparer.Default.Equals(argument, typeArguments[index]))
+                    {
+                        substituted = new ITypeSymbol[typeArguments.Length];
+                        typeArguments.CopyTo(0, substituted, 0, index);
+                    }
+                    if (substituted != null)
+                    { substituted[index] = argument; }
+                }
+                if (!SymbolEqualityComparer.Default.Equals(definition, named.ConstructedFrom) || substituted != null)
+                {
+                    var arguments = substituted == null ? typeArguments : ImmutableArray.Create(substituted);
                     var annotations = arguments.Select(static argument => argument.NullableAnnotation).ToImmutableArray();
                     return arguments.Length == 0 ? definition : definition.Construct(arguments, annotations);
                 }
