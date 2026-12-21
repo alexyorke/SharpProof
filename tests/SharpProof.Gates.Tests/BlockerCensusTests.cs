@@ -125,7 +125,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M(char c) { var text = $\"{c,3}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
     // A call whose argument does not lower is charged to that argument, not
     // to the call its statement records.
-    [TestCase("static int Id(object o, int x) { return x; } public static int M(int x) { return Id(new { A = x }, x) + 1; }", "UnsupportedOperationKind: AnonymousObjectCreation of class")]
+    [TestCase("static int Id(object o, int x) { return x; } public static int M(int x) { return Id(__refvalue(__makeref(x), int), x) + 1; }", "InvalidOperation: None of System_Int32")]
     // A named catch variable binds the caught exception, which lowers as an unconstrained reference.
     [TestCase("public static int M(int x) { try { return x; } catch (System.Exception e) { return 0; } }", "(lowers exactly)")]
     [TestCase("public static int M(int x) { try { return x; } catch (System.Exception) { return 0; } }", "(lowers exactly)")]
@@ -149,7 +149,7 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class H { public H? Next; } public struct S { public H? Next; } public static void M(S s, H v) { s.Next ??= v; }", "UnsupportedOperationKind: CoalesceAssignment of class to field of a struct value")]
     [TestCase("public sealed class H { public static H? Shared; } public static void M(H v) { H.Shared ??= v; }", "UnsupportedOperationKind: CoalesceAssignment of class to static field")]
     [TestCase("public struct V { public double D; } public static void M(ref V s, double v) { s.D = v; }", "UnsupportedOperationKind: SimpleAssignment of System_Double to field of a struct value")]
-    [TestCase("static void H(ref int n, out int y) { n++; y = 2; var v = new { N = n }; } public static int M(int x) { H(ref x, out var y); return y; }", "(lowers exactly)")]
+    [TestCase("static void H(ref int n, out int y) { n++; y = 2; var v = __makeref(n); } public static int M(int x) { H(ref x, out var y); return y; }", "(lowers exactly)")]
     [TestCase("static void Log(string format, params object[] args) { } public static void M(int x) { Log(\"x\", x); }", "(lowers exactly)")]
     [TestCase("static async System.Threading.Tasks.Task Log(params object[] args) { await System.Threading.Tasks.Task.Yield(); } public static async System.Threading.Tasks.Task M(int x) { await Log(x); }", "(lowers exactly)")]
     [TestCase("public static (int A, int B) M(int x) => (x, x + 1);", "(lowers exactly)")]
@@ -253,7 +253,7 @@ public sealed class BlockerCensusTests
     public void AnIncompleteScanRetainsOnlyARefusalKnownToPrecedeExhaustion()
     {
         const string budget = "(lowering work budget exhausted)";
-        const string unsupported = "var value = new { A = x }; ";
+        const string unsupported = "var value = __refvalue(__makeref(x), int); ";
         var work = string.Concat(Enumerable.Repeat("x = x + 1; ", 1200));
         var token = TestContext.CurrentContext.CancellationToken;
         foreach (var body in new[] { unsupported + work, work + unsupported, string.Concat(Enumerable.Repeat(work, 4)) })
@@ -261,7 +261,7 @@ public sealed class BlockerCensusTests
             var (compilation, declaration) = Compile("public static class C { public static int M(int x) { " + body + "return x; } }");
             var labels = BlockerCensus.Blockers(compilation, declaration, token);
             Assert.That(labels, Is.EqualTo(body.Contains(unsupported, StringComparison.Ordinal)
-                ? new[] { budget, "UnsupportedOperationKind: AnonymousObjectCreation of class" }
+                ? new[] { budget, "InvalidOperation: None of System_Int32" }
                 : new[] { budget }), string.Join(", ", labels));
         }
     }

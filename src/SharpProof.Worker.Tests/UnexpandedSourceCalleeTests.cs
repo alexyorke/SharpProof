@@ -141,7 +141,7 @@ public sealed class UnexpandedSourceCalleeTests
         var work = string.Concat(Enumerable.Repeat("n = n + 1; ", 120));
         var calls = string.Concat(Enumerable.Repeat("H(0); ", 100));
         var helper = "public static int N; static async System.Threading.Tasks.Task H(int n) { " +
-            work + "N = n; var value = new { N = n }; }";
+            work + "N = n; var value = __refvalue(__makeref(n), int); }";
         var claim = await VerifyAsync(Subject("", helper, "N = 0; " + calls + last));
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }

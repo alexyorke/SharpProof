@@ -7,12 +7,12 @@ namespace SharpProof.Frontend.Test;
 // first one did, so its result is reused and the lowering is not run a second time.
 public sealed class ReusedAttemptTests
 {
-    // The body abstains at an anonymous object and consults no callee feature, so the
+    // The body abstains at a `__makeref` and consults no callee feature, so the
     // second attempt would repeat the first, and the first abstention is reported once.
     [Test]
     public void ABodyThatConsultedNoNewFeatureIsLoweredOnce()
     {
-        using var subject = TypedProgramSubject.Create("int Target(int n) { var value = new { N = n }; return n; }");
+        using var subject = TypedProgramSubject.Create("int Target(int n) { var value = __makeref(n); return n; }");
         var reported = 0;
         var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { FirstAbstentionObserver = _ => reported++ };
 

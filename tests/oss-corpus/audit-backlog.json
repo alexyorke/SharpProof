@@ -245,9 +245,10 @@
     {
       "id": "anonymous-objects",
       "title": "Anonymous object creation",
-      "status": "open",
+      "status": "done",
+      "pr": "#730",
       "patterns": [ "^UnsupportedOperationKind: AnonymousObjectCreation" ],
-      "note": ""
+      "note": "An anonymous object creation lowers as its values, one allocation and an unknown call that may write (docs/analyzer-audit.md)."
     },
     {
       "id": "operators",
