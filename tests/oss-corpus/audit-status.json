@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-21",
-  "commit": "ee3e8a040",
+  "commit": "eb74c9e013ed251eb68911309983504b645428da",
   "repositories": 100,
   "methods": 854932,
-  "methodsExact": 611061,
+  "methodsExact": 611597,
   "entries": 1980015,
-  "entriesExact": 1447589,
+  "entriesExact": 1448130,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 854932,
-      "exact": 611061
+      "exact": 611597
     },
     {
       "kind": "accessor",
@@ -55,7 +55,7 @@
     {
       "kind": "local function",
       "entries": 11316,
-      "exact": 2299
+      "exact": 2304
     },
     {
       "kind": "operator",
@@ -70,27 +70,27 @@
     },
     {
       "label": "UnsupportedOperationKind: AnonymousFunction",
-      "methods": 13786
+      "methods": 13852
     },
     {
       "label": "UnsupportedOperationKind: field source class static",
-      "methods": 10018
+      "methods": 10031
     },
     {
       "label": "UnsupportedOperationKind: MethodReference",
-      "methods": 6378
+      "methods": 6393
     },
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer]",
-      "methods": 5609
+      "methods": 5632
     },
     {
       "label": "UnsupportedOperationKind: call source class instance [type-initializer]",
-      "methods": 4269
+      "methods": 4276
     },
     {
       "label": "UnsupportedOperationKind: new source class",
-      "methods": 2724
+      "methods": 2730
     },
     {
       "label": "UnsupportedOperationKind: property source class static",
@@ -106,7 +106,7 @@
     },
     {
       "label": "UnsupportedOperationKind: property source class",
-      "methods": 1416
+      "methods": 1417
     },
     {
       "label": "(lowering work budget exhausted)",
@@ -114,7 +114,7 @@
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance",
-      "methods": 1146
+      "methods": 1147
     },
     {
       "label": "UnsupportedOperationKind: EventReference of delegate",
@@ -122,11 +122,11 @@
     },
     {
       "label": "UnsupportedOperationKind: property source struct",
-      "methods": 1076
+      "methods": 1077
     },
     {
       "label": "UnsupportedOperationKind: call source class static generic [type-initializer]",
-      "methods": 1051
+      "methods": 1055
     },
     {
       "label": "UnsupportedType: conversion to type parameter",
@@ -146,7 +146,7 @@
     },
     {
       "label": "UnsupportedOperationKind: CollectionExpression of interface [elements]",
-      "methods": 811
+      "methods": 812
     },
     {
       "label": "UnsupportedOperationKind: binary Add on System_String",
@@ -155,10 +155,6 @@
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer] [throws]",
       "methods": 773
-    },
-    {
-      "label": "ContractBinding: UnsupportedTarget: async return of struct",
-      "methods": 765
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance ref/out [same-type]",
@@ -186,7 +182,7 @@
     },
     {
       "label": "UnsupportedOperationKind: CollectionExpression of class [empty]",
-      "methods": 503
+      "methods": 504
     },
     {
       "label": "ContractBinding: UnsupportedTarget: Out parameter of struct",
@@ -229,6 +225,10 @@
       "methods": 385
     },
     {
+      "label": "UnsupportedOperationKind: CollectionExpression of array [elements]",
+      "methods": 384
+    },
+    {
       "label": "UnsupportedOperationKind: binary Subtract on System_Double",
       "methods": 383
     },
@@ -237,12 +237,8 @@
       "methods": 383
     },
     {
-      "label": "UnsupportedOperationKind: CollectionExpression of array [elements]",
-      "methods": 382
-    },
-    {
       "label": "UnsupportedOperationKind: call source class instance [type-initializer] [throws]",
-      "methods": 372
+      "methods": 371
     },
     {
       "label": "UnsupportedOperationKind: call System.Collections.Generic.List instance",
@@ -297,12 +293,12 @@
       "methods": 313
     },
     {
-      "label": "UnsupportedOperationKind: field source struct",
+      "label": "UnsupportedOperationKind: binary LessThan on System_Double",
       "methods": 311
     },
     {
-      "label": "UnsupportedOperationKind: binary LessThan on System_Double",
-      "methods": 308
+      "label": "UnsupportedOperationKind: field source struct",
+      "methods": 311
     },
     {
       "label": "UnsupportedOperationKind: type pattern on System_Object [declaration,to-string]",
@@ -326,14 +322,14 @@
     },
     {
       "label": "UnsupportedOperationKind: binary GreaterThan on System_Double",
-      "methods": 280
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class instance [same-type]",
-      "methods": 273
+      "methods": 281
     },
     {
       "label": "UnsupportedOperationKind: call source class static ref/out [type-initializer]",
+      "methods": 275
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class instance [same-type]",
       "methods": 273
     },
     {
@@ -357,12 +353,8 @@
       "methods": 264
     },
     {
-      "label": "UnsupportedOperationKind: Await of class",
-      "methods": 262
-    },
-    {
       "label": "UnsupportedType: LocalReference of array",
-      "methods": 261
+      "methods": 263
     },
     {
       "label": "UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]",
@@ -377,6 +369,10 @@
       "methods": 254
     },
     {
+      "label": "UnsupportedType: ParameterReference of struct",
+      "methods": 248
+    },
+    {
       "label": "UnsupportedControlFlow: local of <no-assembly>::/PointerType:",
       "methods": 246
     },
@@ -385,20 +381,24 @@
       "methods": 246
     },
     {
-      "label": "UnsupportedType: ParameterReference of struct",
-      "methods": 246
-    },
-    {
       "label": "UnsupportedType: unboxing to struct",
-      "methods": 244
+      "methods": 245
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance [throws]",
       "methods": 240
     },
     {
+      "label": "UnsupportedOperationKind: Await of class",
+      "methods": 224
+    },
+    {
       "label": "UnsupportedOperationKind: CollectionExpression of class [spread]",
-      "methods": 222
+      "methods": 224
+    },
+    {
+      "label": "UnsupportedOperationKind: Await of System_Void",
+      "methods": 203
     },
     {
       "label": "UnsupportedOperationKind: ParameterReference of delegate",
@@ -406,23 +406,19 @@
     },
     {
       "label": "UnsupportedOperationKind: Tuple of struct",
-      "methods": 198
-    },
-    {
-      "label": "UnsupportedOperationKind: Await of System_Void",
-      "methods": 197
+      "methods": 199
     },
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of type parameter to field of this",
-      "methods": 193
+      "methods": 195
+    },
+    {
+      "label": "UnsupportedOperationKind: type pattern on type parameter [declaration]",
+      "methods": 192
     },
     {
       "label": "UnsupportedOperationKind: CollectionExpression of array [spread]",
       "methods": 191
-    },
-    {
-      "label": "UnsupportedOperationKind: type pattern on type parameter [declaration]",
-      "methods": 189
     },
     {
       "label": "UnsupportedOperationKind: property Microsoft.Extensions.Localization.IStringLocalizer",
@@ -497,6 +493,10 @@
       "methods": 147
     },
     {
+      "label": "UnsupportedControlFlow: callee frame abstained",
+      "methods": 145
+    },
+    {
       "label": "UnsupportedOperationKind: ParameterReference of interface",
       "methods": 145
     },
@@ -525,10 +525,6 @@
       "methods": 142
     },
     {
-      "label": "UnsupportedControlFlow: callee frame abstained",
-      "methods": 141
-    },
-    {
       "label": "UnsupportedOperationKind: ParameterReference of class",
       "methods": 141
     },
@@ -538,7 +534,7 @@
     },
     {
       "label": "UnsupportedOperationKind: DeclarationPattern",
-      "methods": 133
+      "methods": 135
     },
     {
       "label": "UnsupportedOperationKind: binary NotEquals on nullable",
@@ -549,16 +545,12 @@
       "methods": 131
     },
     {
-      "label": "UnsupportedType: field source class static",
+      "label": "UnsupportedOperationKind: ParameterReference of struct",
       "methods": 131
     },
     {
-      "label": "UnsupportedOperationKind: Await of struct",
-      "methods": 129
-    },
-    {
-      "label": "UnsupportedOperationKind: ParameterReference of struct",
-      "methods": 127
+      "label": "UnsupportedType: field source class static",
+      "methods": 131
     },
     {
       "label": "UnsupportedType: conversion to struct",
@@ -673,15 +665,23 @@
       "methods": 94
     },
     {
+      "label": "UnsupportedOperationKind: SimpleAssignment of type parameter to property source auto",
+      "methods": 94
+    },
+    {
+      "label": "ContractBinding: UnsupportedTarget: async struct member",
+      "methods": 93
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static generic",
+      "methods": 93
+    },
+    {
       "label": "UnsupportedOperationKind: call source interface interface ref/out",
       "methods": 92
     },
     {
       "label": "UnsupportedOperationKind: call source class instance generic [type-initializer] [throws]",
-      "methods": 91
-    },
-    {
-      "label": "UnsupportedOperationKind: SimpleAssignment of type parameter to property source auto",
       "methods": 91
     },
     {
@@ -697,16 +697,16 @@
       "methods": 88
     },
     {
-      "label": "UnsupportedOperationKind: call source class static [same-type]",
-      "methods": 87
-    },
-    {
       "label": "UnsupportedOperationKind: call source struct instance generic [same-type]",
       "methods": 87
     },
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of this",
       "methods": 86
+    },
+    {
+      "label": "UnsupportedOperationKind: call source class static [same-type]",
+      "methods": 85
     },
     {
       "label": "UnsupportedOperationKind: ArrayCreation of array [initializer,System_IDisposable elements]",
@@ -719,10 +719,6 @@
     {
       "label": "UnsupportedType: call System.Text.Json.JsonElement instance",
       "methods": 84
-    },
-    {
-      "label": "UnsupportedOperationKind: Await of type parameter",
-      "methods": 83
     },
     {
       "label": "UnsupportedOperationKind: CollectionExpression of interface [spread]",
@@ -739,6 +735,10 @@
     {
       "label": "UnsupportedOperationKind: ArrayCreation of array [initializer,struct elements]",
       "methods": 81
+    },
+    {
+      "label": "UnsupportedOperationKind: Await of type parameter",
+      "methods": 80
     },
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of this struct",
@@ -766,15 +766,11 @@
     },
     {
       "label": "UnsupportedOperationKind: call source class static generic [type-initializer] [throws]",
-      "methods": 73
+      "methods": 74
     },
     {
       "label": "UnsupportedType: unboxing to nullable",
       "methods": 73
-    },
-    {
-      "label": "ContractBinding: UnsupportedTarget: async struct member",
-      "methods": 72
     },
     {
       "label": "UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [declaration,not]",
@@ -873,6 +869,10 @@
       "methods": 57
     },
     {
+      "label": "UnsupportedOperationKind: LocalReference of struct",
+      "methods": 57
+    },
+    {
       "label": "UnsupportedOperationKind: SimpleAssignment of class to static field",
       "methods": 57
     },
@@ -882,10 +882,6 @@
     },
     {
       "label": "UnsupportedOperationKind: CollectionExpression of array [empty]",
-      "methods": 56
-    },
-    {
-      "label": "UnsupportedOperationKind: LocalReference of struct",
       "methods": 56
     },
     {
@@ -981,6 +977,10 @@
       "methods": 47
     },
     {
+      "label": "UnsupportedOperationKind: call System.Threading.Interlocked static ref/out generic",
+      "methods": 47
+    },
+    {
       "label": "UnsupportedOperationKind: new System.Span",
       "methods": 47
     },
@@ -999,14 +999,6 @@
     {
       "label": "UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [constant]",
       "methods": 46
-    },
-    {
-      "label": "UnsupportedOperationKind: call source class static generic",
-      "methods": 45
-    },
-    {
-      "label": "UnsupportedOperationKind: call System.Threading.Interlocked static ref/out generic",
-      "methods": 44
     },
     {
       "label": "UnsupportedOperationKind: type test type parameter",
@@ -1065,10 +1057,6 @@
       "methods": 40
     },
     {
-      "label": "UnsupportedOperationKind: Await of System_Boolean",
-      "methods": 39
-    },
-    {
       "label": "UnsupportedOperationKind: CompoundAssignment of System_String to property metadata",
       "methods": 38
     },
@@ -1091,6 +1079,10 @@
     {
       "label": "UnsupportedOperationKind: new OpenRA.Order",
       "methods": 37
+    },
+    {
+      "label": "UnsupportedOperationKind: Await of System_Boolean",
+      "methods": 36
     },
     {
       "label": "UnsupportedOperationKind: call ProtoBuf.BclHelpers static ref/out",
@@ -1133,6 +1125,10 @@
       "methods": 35
     },
     {
+      "label": "UnsupportedOperationKind: Await of array",
+      "methods": 34
+    },
+    {
       "label": "UnsupportedOperationKind: call source class instance ref/out generic [same-type]",
       "methods": 34
     },
@@ -1157,6 +1153,10 @@
       "methods": 33
     },
     {
+      "label": "UnsupportedOperationKind: Await of System_String",
+      "methods": 33
+    },
+    {
       "label": "UnsupportedOperationKind: binary LessThan on System_Decimal",
       "methods": 33
     },
@@ -1167,14 +1167,6 @@
     {
       "label": "UnsupportedOperationKind: call System.IO.Path static",
       "methods": 33
-    },
-    {
-      "label": "UnsupportedOperationKind: Await of array",
-      "methods": 32
-    },
-    {
-      "label": "UnsupportedOperationKind: Await of System_String",
-      "methods": 32
     },
     {
       "label": "UnsupportedOperationKind: new source struct JEnumerable [generic]",
@@ -1365,10 +1357,6 @@
       "methods": 25
     },
     {
-      "label": "UnsupportedOperationKind: Await of interface",
-      "methods": 25
-    },
-    {
       "label": "UnsupportedOperationKind: call Server.Item virtual ref/out",
       "methods": 25
     },
@@ -1501,6 +1489,10 @@
       "methods": 22
     },
     {
+      "label": "UnsupportedOperationKind: Await of interface",
+      "methods": 21
+    },
+    {
       "label": "UnsupportedOperationKind: call Polly.PredicateBuilder instance generic",
       "methods": 21
     },
@@ -1550,6 +1542,10 @@
     },
     {
       "label": "UnsupportedOperationKind: call System.String instance",
+      "methods": 20
+    },
+    {
+      "label": "UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to local",
       "methods": 20
     },
     {
@@ -1610,6 +1606,10 @@
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance generic",
+      "methods": 19
+    },
+    {
+      "label": "UnsupportedOperationKind: call System.Collections.Generic.LinkedList instance",
       "methods": 19
     },
     {
@@ -1677,10 +1677,6 @@
       "methods": 18
     },
     {
-      "label": "UnsupportedOperationKind: call System.Collections.Generic.LinkedList instance",
-      "methods": 18
-    },
-    {
       "label": "UnsupportedOperationKind: CoalesceAssignment of interface to static field",
       "methods": 18
     },
@@ -1694,10 +1690,6 @@
     },
     {
       "label": "UnsupportedOperationKind: Conditional of class",
-      "methods": 18
-    },
-    {
-      "label": "UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to local",
       "methods": 18
     },
     {
@@ -1957,6 +1949,10 @@
       "methods": 14
     },
     {
+      "label": "UnsupportedOperationKind: Await of struct",
+      "methods": 14
+    },
+    {
       "label": "UnsupportedOperationKind: binary NotEquals on class (Symbol: source class static [type-initializer])",
       "methods": 14
     },
@@ -2058,10 +2054,6 @@
     },
     {
       "label": "UnsupportedOperationKind: ArrayElementReference of class",
-      "methods": 13
-    },
-    {
-      "label": "UnsupportedOperationKind: Await of System_Object",
       "methods": 13
     },
     {
@@ -2293,10 +2285,6 @@
       "methods": 12
     },
     {
-      "label": "UnsupportedOperationKind: Await of System_Int32",
-      "methods": 11
-    },
-    {
       "label": "UnsupportedOperationKind: call Garnet.server.CustomProcedureBase static ref/out",
       "methods": 11
     },
@@ -2462,6 +2450,18 @@
     },
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of interface to static property",
+      "methods": 10
+    },
+    {
+      "label": "UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct auto init",
+      "methods": 10
+    },
+    {
+      "label": "UnsupportedOperationKind: SimpleAssignment of System_Int32 to indexer",
+      "methods": 10
+    },
+    {
+      "label": "UnsupportedOperationKind: SimpleAssignment of System_Object to array element",
       "methods": 10
     }
   ],

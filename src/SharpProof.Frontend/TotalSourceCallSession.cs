@@ -206,7 +206,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // violations without replay, so they skip this retry. A lambda is
     // checked only for effects and the unknown call has all effects.
     internal bool RunsUnexpanded(IMethodSymbol method, IOperation operation, TotalLoweringContext caller, IOperation? instance,
-        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences)
+        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences, bool awaited = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -262,7 +262,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface)) ||
             method.DeclaringSyntaxReferences.IsEmpty || method.Parameters.Any(static p => p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
-        var feature = method.IsAsync && method.ReturnType.TypeKind == TypeKind.Struct ? CalleeExtension.ExpandedValueTaskCallee :
+        var feature = awaited ? CalleeExtension.ExpandedAwaitedCallee :
+            method.IsAsync && method.ReturnType.TypeKind == TypeKind.Struct ? CalleeExtension.ExpandedValueTaskCallee :
             readsReferences ? CalleeExtension.ExpandedReadOnlyCallee :
             writesReferences ? CalleeExtension.ExpandedReferenceCallee : CalleeExtension.ExpandedCallee;
         if (method.Parameters.Any(static parameter => parameter.Type.IsRefLikeType))
@@ -706,8 +707,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        var opaqueAsync = contractOnly && unexpanded && detached && !awaited && method.IsAsync &&
-            (CanBindOpaqueAsync(method) || method.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(method));
+        var opaqueAsync = contractOnly && unexpanded && (detached || awaited) && method.IsAsync &&
+            (CanBindOpaqueAsync(method) || !awaited && method.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(method));
         // An async callee runs as its body only when its call is awaited
         // (RoslynTotalProgramLowerer.Async.cs); a contract alone describes no task.
         var asynchronous = (awaited || detached) && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);

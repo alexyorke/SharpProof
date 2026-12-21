@@ -722,9 +722,11 @@ internal sealed partial class RoslynTotalProgramLowerer
                     fieldReceiver.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
                     CSharpOperationSemantics.UnmodeledStructReadReceiver(fieldReceiver) != null &&
                     _context.Target.MethodKind == MethodKind.Ordinary && SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root)));
-        var unexpanded = writeBack == null && !awaited && _expressions.AllowOpaqueCalls && _calls != null &&
+        // An awaited ValueTask callee runs its body, and runs as an unknown call whose task is awaited as an unknown call only
+        // when the caller is lowered again with ExpandedAwaitedCallee refused (RoslynProgramLowering.LowerCandidate).
+        var unexpanded = writeBack == null && _expressions.AllowOpaqueCalls && _calls != null &&
             (!protectedInputs || references == null && !method.IsExtern) &&
-            (_calls.RunsUnexpanded(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences) ||
+            (_calls.RunsUnexpanded(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences, awaited) ||
                 readOnly == null && method.MethodKind == MethodKind.PropertyGet && _calls.RunsFieldGetterUnexpanded(method));
         // Both resolved and dispatched opaque calls forget outputs
         // before a handler can observe a write followed by a throw.
@@ -798,7 +800,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // A generic container's declaration types bridge to the caller's.
         var awaitedType = awaited ? TotalLoweringContext.ReturnedType(method) : null;
         // A detached call can return a task or have no value at all.
-        IrTerm marker = detached && !method.ReturnsVoid ? _context.Factory.Null(_context.Type(method.ReturnType))
+        IrTerm marker = (detached || awaited && unexpanded) && !method.ReturnsVoid ? _context.Factory.Null(_context.Type(method.ReturnType))
             : returned is { } resultStorage
             ? Bridge(_context.Factory.Variable(resultStorage), _context.Type(awaited ? awaitedType : method.ReturnType))
             : _context.Factory.Boolean(false);

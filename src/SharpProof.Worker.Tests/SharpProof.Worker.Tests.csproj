@@ -20,6 +20,7 @@
   <ItemGroup>
     <!-- Shared test helpers from eng/testing. -->
     <Compile Include="../../eng/testing/AllocationWitnessKinds.cs" Link="AllocationWitnessKinds.cs" />
+    <Compile Include="../../eng/testing/ExtensionsValueTaskStub.cs" Link="ExtensionsValueTaskStub.cs" />
     <Compile Include="../../eng/testing/GoldenTest.cs" Link="GoldenTest.cs" />
     <Compile Include="../../eng/testing/ImmutableFixtureRows.cs" Link="ImmutableFixtureRows.cs" />
     <Compile Include="../../eng/testing/ProcessRunner.cs" Link="ProcessRunner.cs" />
