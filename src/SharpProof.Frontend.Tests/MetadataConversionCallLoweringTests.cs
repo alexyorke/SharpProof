@@ -81,6 +81,47 @@ public sealed class MetadataConversionCallLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
+    // An operand that cannot be lowered leaves the conversion unlowered, and no call is made.
+    [Test]
+    public void AnOperandTheModelCannotLowerLeavesTheConversionUnlowered()
+    {
+        using var subject = TypedProgramSubject.Create("object Target(int x) { System.Xml.Linq.XName name = (x * 2m).ToString(); return name; }");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.False);
+        Assert.That(OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Implicit", StringComparison.Ordinal)), Is.Empty);
+    }
+
+    // A callee's conversion binds only as the lowering admits it: a retry that refuses the extension leaves the callee an
+    // unknown call, which is what it was before the conversion was lowered.
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void ACalleesConversionBindsUnlessTheRetryRefusesIt(bool refuse, bool bound)
+    {
+        const string member = "object Target(Box box, string s) { return box.Run(s); }";
+        const string types = "public sealed class Box { public object Run(string s) { System.Xml.Linq.XName name = s; return name; } }";
+        using var subject = TypedProgramSubject.Create(member, types);
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
+            refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
+            .Lower(subject.Graph);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That((session.BoundExtensions & CalleeExtension.MetadataConversion) != CalleeExtension.None, Is.EqualTo(bound));
+    }
+
+    // The body being verified always admits it, whatever the retry refuses.
+    [Test]
+    public void TheVerifiedBodyAdmitsAConversionWhateverTheRetryRefuses()
+    {
+        using var subject = TypedProgramSubject.Create("object Target(string s) { System.Xml.Linq.XName name = s; return name; }");
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refuseCalleeExtensions: CalleeExtension.All);
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
+            .Lower(subject.Graph);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(OpaqueMembers(subject, lowered), Has.Length.EqualTo(1));
+    }
+
     // A scalar operand and a struct result are values too.
     [Test]
     public void AStructResultIsAnUnknownValue()

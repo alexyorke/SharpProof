@@ -1435,10 +1435,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // evaluated, then the method runs with it as its one by-value argument
     // (C# 12.4.3, 10.5). `"name"` as an `XName` is `XName.op_Implicit("name")`.
     // Its result and effects are those of any other metadata call, bounded by
-    // an API specification when one exists, and its result may be null. A
+    // an API specification when one exists, and its result may be null. No
+    // obligation of the conversion is recorded, as PrepareMetadataCallee
+    // prepares no conversion: its clauses stay unchecked. A
     // source conversion, a lifted one, one whose operand or result needs a
     // standard conversion around the call, a static abstract (generic math)
-    // conversion and one over a by-reference struct stay closed.
+    // conversion and one over a by-reference struct stay closed. A callee
+    // holding one is expanded only in the first lowering of a body: it was an
+    // unknown call, and its expansion can leave a later call without the work
+    // it needs (CalleeExtension.MetadataConversion).
     private TotalBodyValue? MetadataConversionCall(IConversionOperation operation, IMethodSymbol method, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -1450,17 +1455,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.ReturnType.IsRefLikeType ||
             !CSharpOperationSemantics.IsValueDomain(parameterType) || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             !SymbolEqualityComparer.Default.Equals(operation.Operand.Type, parameterType) ||
-            !SymbolEqualityComparer.Default.Equals(operation.Type, method.ReturnType))
+            !SymbolEqualityComparer.Default.Equals(operation.Type, method.ReturnType) ||
+            !AdmitExtension(CalleeExtension.MetadataConversion))
         { return null; }
-        var preconditions = MetadataCallee?.Invoke(method);
         var lowered = LowerBodyValue(operation.Operand, block, depth + 1);
         if (!lowered.Classification.IsExact)
         { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-        block = lowered.Continuation;
-        ImmutableArray<IrTerm> arguments = [lowered.Value];
-        if (preconditions != null)
-        { MetadataPreconditions!(operation, preconditions, arguments, block); }
-        return EmitOpaqueCall(operation, method, arguments, block, null,
+        return EmitOpaqueCall(operation, method, [lowered.Value], lowered.Continuation, null,
             OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All);
     }
 
