@@ -123,9 +123,10 @@ internal static class RoslynProgramLowering
         CalleeExtension? recover = null;
         var firstOnlyRefused = false;
         // Every lowering tried for this body: what it refused, its budget and
-        // what it bound.
+        // what it bound, how it was run and what it returned.
         var tried = new List<(CalleeExtension Refused, int Budget, CalleeExtension Bound,
-            (CalleeExtension Bound, bool RanOut)? Abstention)>();
+            (CalleeExtension Bound, bool RanOut)? Abstention, bool Stop, bool Recover,
+            FrontendProgramLoweringResult Result, TotalSourceCallSession Calls)>();
         // A callee's store through the receiver of an object, and a callee's
         // target-typed creation with an initializer, are admitted only in the
         // first lowering, which admits everything. A body that is not exact
@@ -288,6 +289,22 @@ internal static class RoslynProgramLowering
         (FrontendProgramLoweringResult Result, TotalSourceCallSession Calls) Attempt(CalleeExtension refused, int budgetScale,
             bool stop, bool recoverFallbacks = false)
         {
+            // Lowering is deterministic, and a session records every feature it
+            // consults and admits. An earlier attempt with the same budget and
+            // stop that refused nothing this one does not, and never consulted
+            // what this one refuses beyond it, ran exactly what this would run:
+            // its result is this one's, and running it again would only repeat
+            // the work. The lowering of a body that is not exact does this once
+            // for the as-before lowering of its first attempt, and again for each
+            // combination of the newest features that its callees never consulted.
+            var effective = Refusing(refused);
+            foreach (var earlier in tried)
+            {
+                if (earlier.Budget == budgetScale && earlier.Stop == stop && earlier.Recover == recoverFallbacks &&
+                    (earlier.Refused & ~effective) == CalleeExtension.None &&
+                    (effective & ~earlier.Refused & earlier.Bound) == CalleeExtension.None)
+                { return (earlier.Result, earlier.Calls); }
+            }
             var calls = TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
@@ -302,7 +319,7 @@ internal static class RoslynProgramLowering
                 result.ConstructionLimitExceeded && calls.ConstructionLimitExceeded && calls.KeptFallbackWork)
             { recover = refused; }
             bound |= calls.BoundExtensions;
-            tried.Add((Refusing(refused), budgetScale, calls.BoundExtensions, lowerer.FirstAbstention));
+            tried.Add((effective, budgetScale, calls.BoundExtensions, lowerer.FirstAbstention, stop, recoverFallbacks, result, calls));
             return (result, calls);
         }
     }
