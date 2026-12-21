@@ -790,6 +790,10 @@ internal static class OssAudit
         }
     }
 
+    [SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "The metadata of a reference backs the cached reference for the rest of the audit.")]
     internal static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
         string auditDirectory, ProjectDump dump, IDictionary<string, MetadataReference> references)
     {
@@ -829,7 +833,9 @@ internal static class OssAudit
                     continue;
                 }
 
-                reference = MetadataReference.CreateFromFile(file);
+                // The copy is named by a hash of the path, so the reference family of a framework assembly, which the API specs read from the path
+                // (the reference pack, the shared runtime), is recovered from the path the build recorded.
+                reference = AssemblyMetadata.CreateFromFile(file).GetReference(filePath: path);
                 references[file] = reference;
             }
 

@@ -183,6 +183,28 @@ public sealed class OssAuditDumpReaderTests
         }
     }
 
+    // The API specs take a framework assembly's reference family from the path
+    // it is loaded from, so the audit's reference keeps the path the build
+    // recorded, not the hash its copy is named by.
+    [Test]
+    public void AReferenceKeepsThePathTheBuildRecorded()
+    {
+        using var directory = new TempDirectory("oss-reference-paths-");
+        const string corePath = "/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref/10.0.0/ref/net10.0/System.Runtime.dll";
+        var target = Path.Combine(directory.FullName, "refs");
+        Directory.CreateDirectory(target);
+        var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(corePath)));
+        File.WriteAllBytes(Path.Combine(target, name), File.ReadAllBytes(typeof(object).Assembly.Location));
+        var dump = new OssAudit.ProjectDump { AssemblyName = "Recorded", Compile = [], References = [corePath] };
+        var cache = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
+        var built = OssAudit.BuildCompilation(directory.FullName, dump, cache);
+        Assert.That(built.MissingReferences, Is.Zero);
+        Assert.That(built.Compilation.References.OfType<PortableExecutableReference>().Select(static reference => reference.FilePath),
+            Does.Contain(corePath));
+        Assert.That(cache.Values.OfType<PortableExecutableReference>().Select(static reference => reference.FilePath),
+            Does.Contain(corePath));
+    }
+
     // A severity set in .editorconfig decides whether the audit compilation has
     // an error the project's own build did not have, and `generated_code`
     // decides which files are classified.
