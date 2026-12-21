@@ -1,21 +1,21 @@
 {
   "generated": "2026-12-21",
-  "commit": "64f9d5e3b",
+  "commit": "3d0270b3c",
   "repositories": 100,
   "methods": 854932,
-  "methodsExact": 609525,
+  "methodsExact": 609790,
   "entries": 1980015,
-  "entriesExact": 1446021,
+  "entriesExact": 1446291,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 854932,
-      "exact": 609525
+      "exact": 609790
     },
     {
       "kind": "accessor",
       "entries": 682421,
-      "exact": 648668
+      "exact": 648671
     },
     {
       "kind": "anonymous method",
@@ -45,7 +45,7 @@
     {
       "kind": "expression property",
       "entries": 97213,
-      "exact": 76980
+      "exact": 76982
     },
     {
       "kind": "lambda",
@@ -70,11 +70,11 @@
     },
     {
       "label": "UnsupportedOperationKind: AnonymousFunction",
-      "methods": 13777
+      "methods": 13786
     },
     {
       "label": "UnsupportedOperationKind: field source class static",
-      "methods": 10017
+      "methods": 10018
     },
     {
       "label": "UnsupportedOperationKind: MethodReference",
@@ -82,7 +82,7 @@
     },
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer]",
-      "methods": 5602
+      "methods": 5609
     },
     {
       "label": "UnsupportedOperationKind: call source class instance [type-initializer]",
@@ -129,12 +129,12 @@
       "methods": 1076
     },
     {
-      "label": "UnsupportedType: conversion to type parameter",
-      "methods": 1049
+      "label": "UnsupportedOperationKind: call source class static generic [type-initializer]",
+      "methods": 1051
     },
     {
-      "label": "UnsupportedOperationKind: call source class static generic [type-initializer]",
-      "methods": 1048
+      "label": "UnsupportedType: conversion to type parameter",
+      "methods": 1049
     },
     {
       "label": "UnsupportedOperationKind: EventAssignment of System_Void",
@@ -150,7 +150,7 @@
     },
     {
       "label": "UnsupportedOperationKind: CollectionExpression of interface [elements]",
-      "methods": 810
+      "methods": 811
     },
     {
       "label": "UnsupportedOperationKind: binary Add on System_String",
@@ -205,20 +205,16 @@
       "methods": 470
     },
     {
-      "label": "UnsupportedOperationKind: ParameterReference of delegate",
-      "methods": 460
-    },
-    {
       "label": "UnsupportedControlFlow: field initializer UnsupportedOperationKind",
       "methods": 458
     },
     {
       "label": "UnsupportedOperationKind: ParameterReference of type parameter",
-      "methods": 452
+      "methods": 458
     },
     {
       "label": "UnsupportedOperationKind: downcast to System_String",
-      "methods": 403
+      "methods": 406
     },
     {
       "label": "InvalidOperation: field source class",
@@ -227,6 +223,10 @@
     {
       "label": "UnsupportedOperationKind: binary Divide on System_Double",
       "methods": 399
+    },
+    {
+      "label": "UnsupportedOperationKind: SwitchExpressionArm",
+      "methods": 389
     },
     {
       "label": "UnsupportedOperationKind: TranslatedQuery of interface",
@@ -241,12 +241,8 @@
       "methods": 383
     },
     {
-      "label": "UnsupportedOperationKind: SwitchExpressionArm",
-      "methods": 380
-    },
-    {
       "label": "UnsupportedOperationKind: CollectionExpression of array [elements]",
-      "methods": 378
+      "methods": 382
     },
     {
       "label": "UnsupportedOperationKind: call source class instance [type-initializer] [throws]",
@@ -366,7 +362,7 @@
     },
     {
       "label": "UnsupportedOperationKind: Await of class",
-      "methods": 261
+      "methods": 262
     },
     {
       "label": "UnsupportedType: LocalReference of array",
@@ -407,6 +403,10 @@
     {
       "label": "UnsupportedOperationKind: CollectionExpression of class [spread]",
       "methods": 222
+    },
+    {
+      "label": "UnsupportedOperationKind: ParameterReference of delegate",
+      "methods": 200
     },
     {
       "label": "UnsupportedOperationKind: Tuple of struct",
@@ -521,16 +521,16 @@
       "methods": 144
     },
     {
-      "label": "UnsupportedControlFlow: callee frame abstained",
-      "methods": 143
-    },
-    {
       "label": "UnsupportedOperationKind: call source class instance [type-initializer] [same-type]",
       "methods": 143
     },
     {
       "label": "UnsupportedOperationKind: call source struct static [type-initializer]",
       "methods": 142
+    },
+    {
+      "label": "UnsupportedControlFlow: callee frame abstained",
+      "methods": 141
     },
     {
       "label": "UnsupportedOperationKind: ParameterReference of class",
@@ -721,15 +721,15 @@
       "methods": 84
     },
     {
+      "label": "UnsupportedType: call System.Text.Json.JsonElement instance",
+      "methods": 84
+    },
+    {
       "label": "UnsupportedOperationKind: Await of type parameter",
       "methods": 83
     },
     {
       "label": "UnsupportedOperationKind: CollectionExpression of interface [spread]",
-      "methods": 83
-    },
-    {
-      "label": "UnsupportedType: call System.Text.Json.JsonElement instance",
       "methods": 83
     },
     {
@@ -1445,6 +1445,10 @@
       "methods": 24
     },
     {
+      "label": "UnsupportedType: LocalReference of type parameter",
+      "methods": 24
+    },
+    {
       "label": "UserDefinedOperator: unboxing to System_Boolean",
       "methods": 24
     },
@@ -1578,10 +1582,6 @@
     },
     {
       "label": "UnsupportedOperationKind: type test struct",
-      "methods": 20
-    },
-    {
-      "label": "UnsupportedType: LocalReference of type parameter",
       "methods": 20
     },
     {
@@ -2465,13 +2465,13 @@
       "methods": 10
     }
   ],
-  "soleBlockersOther": 4823,
+  "soleBlockersOther": 4826,
   "previous": {
     "generated": "2026-12-21",
-    "commit": "7923d3236",
+    "commit": "64f9d5e3b",
     "methods": 854932,
-    "methodsExact": 608253,
+    "methodsExact": 609525,
     "entries": 1980015,
-    "entriesExact": 1444658
+    "entriesExact": 1446021
   }
 }

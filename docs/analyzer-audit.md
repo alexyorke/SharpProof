@@ -1031,6 +1031,10 @@ A member of a class with a primary constructor reads a captured parameter as an 
 
 The worker tests (`StructPrimaryParameterTests`) check what the audit cannot, as for [the extension receiver](#the-receiver-of-an-extension-block-member): proofs for every value, a claim that is true at run time only because a copy carries the same value (not refuted), and a caller of a readonly struct's member, including one that returns the captured reference under a branch (the run completes). The audit that follows has 304 newly exact methods (125 distinct) and 20 newly exact other entries, none that stopped being exact, none added or removed, and no timeout: Orleans 142, OoplesFinance 116, BenchmarkDotNet 40, Meziantou 4. The slowest methods were `CreatePlan` at 5.0 s, `ConvertToReferencedWorkflow` at 5.0 s and `ConvertToOnTrigger` at 4.6 s, under the 10 s limit.
 
+## A delegate-typed primary constructor parameter
+
+The captured primary constructor parameter read (`CapturedPrimaryParameter`) admitted a parameter of class, interface, string or scalar type and refused a delegate type, so `source()` in a member of `class Box(Func<int> source)` stopped with `ParameterReference of delegate`. A delegate is a reference like the others: the read is an unconstrained value that may be null, and invoking it is already an unknown call that may write anything and throw. The delegate type is admitted, with the same refusals for a write, an increment and a `ref` use. Worker tests (`CapturedDelegateParameterTests`) prove a tautology about each member, so a member that stops lowering cannot pass as `Unknown`, and check that a claim about the delegate's presence, its result, two reads agreeing, or the state it changes is not proved, while one true for every delegate is. The full audit against the preceding report has 265 newly exact methods (100 distinct) and five newly exact other entries, none that stopped being exact, none added or removed, and no timeout.
+
 ## Audit tool work
 
 Done:
