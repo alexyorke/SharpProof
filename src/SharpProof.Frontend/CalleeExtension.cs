@@ -104,8 +104,14 @@ internal enum CalleeExtension
     // was an unknown call.
     Deconstruction = 16777216,
 
+    // An anonymous object creation: its values are evaluated, then an object
+    // the model does not know is allocated and its storage written by an
+    // unknown call. A callee holding one was an unknown call. Admitted like
+    // StoreReceiver, in the first lowering only.
+    AnonymousObject = 33554432,
+
     // The extensions only the first lowering of a body admits.
-    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer,
+    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | Deconstruction | ArrayWidening |

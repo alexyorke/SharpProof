@@ -339,6 +339,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IObjectCreationOperation creation &&
             CSharpOperationSemantics.IsCoreObjectCreation(creation))
         { return AllocateValue(operation, block); }
+        if (depth < 256 && operation is IAnonymousObjectCreationOperation anonymousCreation &&
+            AnonymousObject(anonymousCreation, block, depth) is { } anonymousObject)
+        { return anonymousObject; }
         if (depth < 256 && StackBody(operation, block, depth) is { } stack)
         { return Capture(operation, stack); }
         if (depth < 256 && QueueBody(operation, block, depth) is { } queue)
