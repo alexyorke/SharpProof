@@ -37,6 +37,37 @@ public sealed class EmptyArrayCollectionExpressionTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
     }
 
+    // A callee that returns the empty array as an array under a branch is expanded, and the counterexample the claim has is replayed.
+    [TestCase("public static int[] M(int x) { Contract.Ensures(Contract.Result<int[]>() == null); return Local(x); } static int[] Local(int x) { if (x > 0) { return []; } return null; }")]
+    [TestCase("public static string[] M(int x) { Contract.Ensures(Contract.Result<string[]>() == null); return Local(x); } static string[] Local(int x) { if (x != 0) { return []; } return null; }")]
+    public async Task AClaimAboutACalleesEmptyArrayIsRefutedAndReplayed(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
+    // A callee that returns it as an interface stays an unknown call: its model of an array held as an interface gives the worker
+    // a counterexample it cannot replay, and the run would fail instead of the claim staying unknown.
+    [TestCase("public static IEnumerable<string> M(int x) { Contract.Ensures(Contract.Result<IEnumerable<string>>() == null); return Local(x); } static IEnumerable<string> Local(int x) { if (x > 0) { return []; } return null; }")]
+    [TestCase("public static IReadOnlyList<int> M(int x) { Contract.Ensures(Contract.Result<IReadOnlyList<int>>() == null); return Local(x); } static IReadOnlyList<int> Local(int x) { if (x != 0) { return []; } return null; }")]
+    public async Task AClaimAboutACalleesEmptyInterfaceStaysUnknownAndTheRunCompletes(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    // In the body being verified the interface view is modeled, and the claim is refuted and replayed.
+    [TestCase("public static IEnumerable<string> M(int x) { Contract.Ensures(Contract.Result<IEnumerable<string>>() == null); if (x > 0) { return []; } return null; }")]
+    [TestCase("public static IReadOnlyList<int> M() { Contract.Ensures(Contract.Result<IReadOnlyList<int>>() == null); return []; }")]
+    public async Task AClaimAboutAnEmptyInterfaceViewInTheVerifiedBodyIsRefutedAndReplayed(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
     // An ICollection<T> holds a fresh list that the model does not know, so a claim about it is not decided.
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); ICollection<int> xs = []; return xs.Count == 0; }")]
     public async Task AClaimAboutAFreshListIsNotDecided(string member)

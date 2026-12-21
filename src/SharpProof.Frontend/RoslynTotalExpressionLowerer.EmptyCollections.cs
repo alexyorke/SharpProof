@@ -6,7 +6,7 @@ namespace SharpProof.Frontend;
 // compiler fills with an array: the compiler returns `Array.Empty<T>()`, one cached zero-length array per
 // element type, and runs no code. It is modeled as that call is, as the cached empty array with the call's
 // boundary recorded at the expression, because initializing the cache may allocate. An interface holds the
-// array as any widened array is held. ICollection<T> and IList<T> hold a fresh list and are not lowered.
+// array as any widened array is held, in the body being verified. ICollection<T> and IList<T> hold a fresh list and are not lowered.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? EmptyCollection(ICollectionExpressionOperation collection, IrBlockId block)
@@ -15,7 +15,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!AdmitExtension(CalleeExtension.EmptyCollection) || CSharpOperationSemantics.EmptyCollectionElement(collection) is not { } element)
         { return null; }
         var widened = collection.Type is not IArrayTypeSymbol;
-        if (widened && (!(AllowObjectWidening || AllowOpaqueCalls) || !AdmitExtension(CalleeExtension.ArrayWidening)))
+        // Only the body being verified holds an array as an interface: a callee that returns one under a branch gives the
+        // worker a model it cannot replay for a counterexample (the run fails), as it does for an array of elements.
+        if (widened && (!(AllowObjectWidening || AllowOpaqueCalls) || !AdmitExtension(CalleeExtension.ArrayWidening) ||
+            RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true))
         { return null; }
         if (PrepareEmptyArray?.Invoke(element) is not { } prepared || prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)
         { return null; }

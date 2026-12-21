@@ -32,7 +32,6 @@ public sealed class EmptyCollectionLoweringTests
     [TestCase("System.Collections.Generic.IReadOnlyCollection<string> value = []; return x + 1;", 3, 4)]
     [TestCase("System.Collections.Generic.IReadOnlyList<int> value = []; return x + 1;", 3, 4)]
     [TestCase("return Count([]) + x;", 3, 3, "static int Count(System.Collections.Generic.IEnumerable<string> values) { return 0; }")]
-    [TestCase("return Make() != null ? x : 0;", 3, 3, "static System.Collections.Generic.IEnumerable<int> Make() { return []; }")]
     public void AnInterfaceLowersExactlyInTheLoweringOfAClaim(string body, int input, int expected, string members = "")
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -98,6 +97,36 @@ public sealed class EmptyCollectionLoweringTests
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }");
         Assert.That(Lower(subject, verified: true).IsExact, Is.False);
+    }
+
+    // Only the body being verified holds the array as an interface: a callee that returns one stays an unknown call, as does a
+    // class the body constructs when its initializer holds one, because the worker cannot replay the counterexample of a claim
+    // about one (the run would fail). An array held as an array is expanded there, so its boundary is recorded.
+    [TestCase("return Make() != null ? x : 0;", "static System.Collections.Generic.IEnumerable<int> Make() { return []; }", "", 0)]
+    [TestCase("return Make() != null ? x : 0;", "static int[] Make() { return []; }", "", 1)]
+    [TestCase("System.Collections.Generic.IEnumerable<int> value = []; return x;", "", "", 1)]
+    public void AnInterfaceViewIsLoweredOnlyInTheBodyBeingVerified(string body, string members, string types, int boundaries)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(types);
+        using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " } " + members, types);
+        var lowering = Lower(subject, verified: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var allocations = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Count(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.Allocates);
+        Assert.That(allocations, Is.EqualTo(boundaries));
+    }
+
+    // The initializers of a class the body constructs are that class's code, so an interface view in one keeps its refusal.
+    [Test]
+    public void AnInterfaceViewInAConstructedClassInitializerKeepsItsRefusal()
+    {
+        const string construct = "int Target(int x) { var h = new Holder(); return x; }";
+        using var refused = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly System.Collections.Generic.IEnumerable<int> _a = []; }");
+        Assert.That(Lower(refused, verified: true).IsExact, Is.False);
+        using var scalar = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly int _a = 1; }");
+        Assert.That(Lower(scalar, verified: true).IsExact, Is.True);
     }
 
     // A callee's collection binds only as the lowering admits it: a retry that refuses the extension leaves the callee
