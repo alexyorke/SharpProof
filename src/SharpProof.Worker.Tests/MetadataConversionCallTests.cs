@@ -56,4 +56,29 @@ public sealed class MetadataConversionCallTests
         var result = response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
         Assert.That(result.Outcome, Is.EqualTo(expected), result.Reason.ToString());
     }
+
+    // A source callee returns the conversion's result under a branch. The branch that returns null is refuted by what the callee
+    // does without the conversion; the branch that converts proves and refutes nothing about the result. The tests use `is not null`: XName overloads `!=`, which would be an unknown call of its own.
+    [TestCase("public static bool M(string s) { Contract.Ensures(Contract.Result<bool>()); return Names.Pick(true, s) is not null; }", "Refuted")]
+    [TestCase("public static bool M(string s) { Contract.Ensures(!Contract.Result<bool>()); return Names.Pick(true, s) is not null; }", "Proven")]
+    [TestCase("public static bool M(string s) { Contract.Ensures(Contract.Result<bool>()); return Names.Pick(false, s) is not null; }", "Unknown")]
+    [TestCase("public static bool M(string s) { Contract.Ensures(!Contract.Result<bool>()); return Names.Pick(false, s) is not null; }", "Unknown")]
+    [TestCase("public static bool M(string s, bool b) { Contract.Ensures(!Contract.Result<bool>()); return Names.Pick(b, s) is not null; }", "Unknown")]
+    [TestCase("[DoesNotThrow] public static bool M(string s) { return Names.Pick(true, s) is not null; }", "Proven")]
+    [TestCase("[DoesNotThrow] public static bool M(string s) { return Names.Pick(false, s) is not null; }", "Unknown")]
+    public async Task ACalleeReturningAConversionUnderABranchIsNotAssumedNonNull(string member, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var expected = Enum.Parse<WorkerClaimOutcome>(outcome);
+        const string callee = "public static class Names { public static XName Pick(bool b, string s) { if (b) { return null; } XName n = s; return n; } }\n";
+        using var project = new ShadowTestProject(Header + "\n" + callee + "public sealed class C { " + member + " }\n");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
+            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        var result = response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+        Assert.That(result.Outcome, Is.EqualTo(expected), result.Reason.ToString());
+    }
 }
