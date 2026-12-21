@@ -88,7 +88,7 @@
       "title": "Parameters and returns the contract binding refuses",
       "status": "open",
       "patterns": [ "^ContractBinding: UnsupportedTarget" ],
-      "note": "The census separates declarations without bodies from unsupported signatures. The largest remaining groups are async iterators (1,271), pointer parameters (819) and async methods returning structs (765). See docs/analyzer-audit.md."
+      "note": "The census separates declarations without bodies from unsupported signatures. The largest remaining groups are pointer parameters (819), async methods returning structs (765) and out parameters of a struct (483); the creation of an async iterator now lowers. See docs/analyzer-audit.md."
     },
     {
       "id": "interpolated-strings",

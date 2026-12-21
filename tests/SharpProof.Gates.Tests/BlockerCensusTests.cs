@@ -106,7 +106,6 @@ public sealed class BlockerCensusTests
     [TestCase("static void Read(System.ReadOnlySpan<byte> s, out int n) { n = s[0]; } public static int M(System.ReadOnlySpan<byte> s) { Read(s.Slice(1), out int n); return n; }", "(lowers exactly)")]
     [TestCase("static async void Fire() { await System.Threading.Tasks.Task.Yield(); } public static void M() { Fire(); }", "(lowers exactly)")]
     [TestCase("public static async void M() { await System.Threading.Tasks.Task.Yield(); }", "ContractBinding: UnsupportedTarget: async void")]
-    [TestCase("public static async System.Collections.Generic.IAsyncEnumerable<int> M() { yield return 1; }", "ContractBinding: UnsupportedTarget: async iterator")]
     [TestCase("static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) { yield return n; } public static object M() => Values(1);", "(lowers exactly)")]
     [TestCase("static async System.Collections.Generic.IAsyncEnumerator<T> Values<T>(T n) { yield return n; } public static System.Collections.Generic.IAsyncEnumerator<int> M() => Values(1);", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]

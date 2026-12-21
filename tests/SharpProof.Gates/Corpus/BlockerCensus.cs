@@ -444,7 +444,6 @@ internal static class BlockerCensus
         if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method) && !TotalLoweringContext.IsAsyncIterator(method))
         {
             return method.ReturnsVoid ? "async void"
-                : method.ReturnType.Name is "IAsyncEnumerable" or "IAsyncEnumerator" ? "async iterator"
                 : !TotalLoweringContext.IsTaskType(method.ReturnType) ? "async return of " + Kind(method.ReturnType)
                 : !method.IsStatic && method.ContainingType.IsValueType ? "async struct member" : "async method builder";
         }
