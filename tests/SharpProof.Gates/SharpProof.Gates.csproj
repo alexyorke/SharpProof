@@ -9,6 +9,14 @@
     <ServerGarbageCollection>true</ServerGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
+    <!-- One heap per core woke every collector thread of a 28-core machine for six
+         lowering threads. Eight heaps, not tied to cores, cut the processor time of a
+         sample of the audit by 26 percent and its wall time by 13 percent; six was worse
+         and twelve about the same. A machine with fewer cores gets as many heaps as it has. -->
+    <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="8" />
+    <RuntimeHostConfigurationOption Include="System.GC.NoAffinitize" Value="true" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="..\..\eng\testing\RepositoryRoot.cs"
              Link="RepositoryRoot.cs" />
     <Compile Include="..\..\eng\scripts\SharpProof.JsonDefaults.cs"

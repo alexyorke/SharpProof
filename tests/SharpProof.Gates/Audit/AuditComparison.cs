@@ -45,6 +45,17 @@ internal static class AuditComparison
         public string CurrentLabel { get; set; } = "(entry removed)";
     }
 
+    // What one report holds for one key: how many entries, how many are exact, and the labels of
+    // the last one that is not.
+    private sealed class Tally
+    {
+        public int Count { get; set; }
+
+        public int Exact { get; set; }
+
+        public string? Label { get; set; }
+    }
+
     private sealed class Entry
     {
         public string Repository { get; init; } = string.Empty;
@@ -73,23 +84,32 @@ internal static class AuditComparison
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(repositories);
-        var entries = new Dictionary<(string, string, string, int, string, string?), Counts>();
-        foreach (var (entry, counts) in Read(baseline, repositories, projects, entries))
+        // Parsing the lines is nearly all of the time, so the two reports are read side by side
+        // and then joined by key.
+        Dictionary<(string, string, string, int, string, string?), Tally>? baselineTallies = null;
+        Dictionary<(string, string, string, int, string, string?), Tally>? currentTallies = null;
+        Parallel.Invoke(
+            () => baselineTallies = Read(baseline, repositories, projects),
+            () => currentTallies = Read(current, repositories, projects));
+        var entries = new Dictionary<(string, string, string, int, string, string?), Counts>(baselineTallies!.Count);
+        foreach (var (key, tally) in baselineTallies)
         {
-            counts.Baseline++;
-            counts.BaselineExact += entry.Exact ? 1 : 0;
+            entries.Add(key, new Counts { Baseline = tally.Count, BaselineExact = tally.Exact });
         }
 
-        foreach (var (entry, counts) in Read(current, repositories, projects, entries))
+        foreach (var (key, tally) in currentTallies!)
         {
-            counts.Current++;
-            if (entry.Exact)
+            if (!entries.TryGetValue(key, out var counts))
             {
-                counts.CurrentExact++;
+                counts = new Counts();
+                entries.Add(key, counts);
             }
-            else
+
+            counts.Current = tally.Count;
+            counts.CurrentExact = tally.Exact;
+            if (tally.Label != null)
             {
-                counts.CurrentLabel = string.Join(" ; ", entry.Labels);
+                counts.CurrentLabel = tally.Label;
             }
         }
 
@@ -126,15 +146,14 @@ internal static class AuditComparison
         };
     }
 
-    private static IEnumerable<(Entry, Counts)> Read(
+    private static Dictionary<(string, string, string, int, string, string?), Tally> Read(
         IEnumerable<string> lines,
         IReadOnlySet<string> repositories,
-        IReadOnlySet<(string, string)>? projects,
-        Dictionary<(string, string, string, int, string, string?), Counts> entries)
+        IReadOnlySet<(string, string)>? projects)
     {
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(repositories);
-        ArgumentNullException.ThrowIfNull(entries);
+        var tallies = new Dictionary<(string, string, string, int, string, string?), Tally>();
         foreach (var line in lines)
         {
             var entry = JsonSerializer.Deserialize<Entry>(line)
@@ -145,14 +164,24 @@ internal static class AuditComparison
             }
 
             var key = (entry.Repository, entry.Project, entry.File, entry.Line, entry.Method, entry.Kind);
-            if (!entries.TryGetValue(key, out var counts))
+            if (!tallies.TryGetValue(key, out var tally))
             {
-                counts = new Counts();
-                entries.Add(key, counts);
+                tally = new Tally();
+                tallies.Add(key, tally);
             }
 
-            yield return (entry, counts);
+            tally.Count++;
+            if (entry.Exact)
+            {
+                tally.Exact++;
+            }
+            else
+            {
+                tally.Label = string.Join(" ; ", entry.Labels);
+            }
         }
+
+        return tallies;
     }
 
     internal static string RenderMarkdown(string title, Result result)

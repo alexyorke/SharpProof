@@ -121,7 +121,7 @@ internal sealed class RootParameterClosurePlan
             cancellationToken.ThrowIfCancellationRequested();
             // The root region includes captures made by all nested functions.
             // Later root-owned capture unions are subsets of that bounded set.
-            if (function.Syntax is not ExpressionSyntax expression || model.AnalyzeDataFlow(expression) is not { Succeeded: true } flow ||
+            if (function.Syntax is not ExpressionSyntax expression || RegionDataFlow.Analyze(model, expression) is not { Succeeded: true } flow ||
                 flow.CapturedInside.IsEmpty || flow.CapturedInside.Length > ResourceAllocationShape.MaximumFields)
             { return null; }
             var usesRoot = false;

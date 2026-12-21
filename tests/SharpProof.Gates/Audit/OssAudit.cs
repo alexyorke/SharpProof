@@ -72,6 +72,7 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(sourceIds);
         ArgumentNullException.ThrowIfNull(log);
+        var runStarted = Stopwatch.GetTimestamp();
         var manifestPath = Path.Combine(root, "tests", "oss-corpus", "sources.json");
         var manifest = JsonSerializer.Deserialize<CorpusManifest>(
             await File.ReadAllTextAsync(manifestPath, cancellationToken).ConfigureAwait(false), ReadOptions)
@@ -141,6 +142,7 @@ internal static class OssAudit
                 plans[index] = PlanRepository(index, selected[index], Path.Combine(auditRoot, selected[index]), partRoot, costs[index], oneFramework,
                     log, cancellationToken);
             });
+            log.Info($"Planned {plans.Length} repositories in {Stopwatch.GetElapsedTime(runStarted).TotalSeconds:F0} s.");
             if (oneFramework)
             {
                 log.Info($"One target framework per project: {plans.Sum(static plan => plan.OtherFrameworks)} others not audited. " +
@@ -170,6 +172,7 @@ internal static class OssAudit
             throw;
         }
 
+        log.Info($"Audited {plans.Sum(static plan => plan.Projects.Count)} projects by {Stopwatch.GetElapsedTime(runStarted).TotalSeconds:F0} s.");
         var repositories = new List<RepositorySummary>(plans.Length);
         using (var methods = new FileStream(Path.Combine(reportRoot, "methods.jsonl"), FileMode.Create, FileAccess.Write))
         using (var others = new FileStream(Path.Combine(reportRoot, "non-methods.jsonl"), FileMode.Create, FileAccess.Write))
@@ -204,12 +207,28 @@ internal static class OssAudit
         await File.WriteAllTextAsync(Path.Combine(reportRoot, "summary.md"),
             RenderMarkdown(report), Utf8, cancellationToken).ConfigureAwait(false);
         log.Info("Wrote artifacts/oss-audit-report: methods.jsonl, non-methods.jsonl, summary.json, summary.md.");
+        LogProcessUse(log, runStarted);
         var audited = oneFramework
             ? plans.SelectMany(static plan => plan.Projects.Select(project => (plan.Id, project.Dump.DisplayName))).ToHashSet()
             : null;
         return Directory.Exists(baselineRoot)
             ? CompareWithBaseline(baselineRoot, reportRoot, selected, audited, log)
             : 0;
+    }
+
+    // How the run used the machine: busy cores on average, time the collector held every thread
+    // still, and how much was allocated. A run that is slow with few busy cores waits on
+    // something; one with many busy cores or long pauses needs less work or less allocation.
+    private static void LogProcessUse(RepositoryLogger log, long runStarted)
+    {
+        var elapsed = Stopwatch.GetElapsedTime(runStarted);
+        using var process = Process.GetCurrentProcess();
+        log.Info(string.Create(CultureInfo.InvariantCulture,
+            $"Process: {elapsed.TotalSeconds:F0} s wall, {process.TotalProcessorTime.TotalSeconds:F0} s of processor time " +
+            $"({process.TotalProcessorTime / elapsed:F1} cores busy on average of {Environment.ProcessorCount}), " +
+            $"collector paused every thread {GC.GetTotalPauseDuration().TotalSeconds:F0} s in " +
+            $"{GC.CollectionCount(0)} collections ({GC.CollectionCount(2)} of the oldest generation), " +
+            $"{GC.GetTotalAllocatedBytes() / 1_000_000_000.0:F0} GB allocated."));
     }
 
     private static int ConcurrentProjects()
@@ -290,17 +309,28 @@ internal static class OssAudit
         var selected = repositories.ToHashSet(StringComparer.Ordinal);
         var text = new StringBuilder("# Comparison with the baseline report\n\n");
         var lost = 0;
-        foreach (var (title, file) in new[] { ("Methods", "methods.jsonl"), ("Other entries", "non-methods.jsonl") })
+        var files = new[] { ("Methods", "methods.jsonl"), ("Other entries", "non-methods.jsonl") };
+        // A baseline from before non-method entries were recorded has none to compare. The two
+        // reports are compared side by side; their results are written in order.
+        var results = new AuditComparison.Result?[files.Length];
+        Parallel.For(0, files.Length, index =>
         {
-            var baseline = Path.Combine(baselineRoot, file);
-            // A baseline from before non-method entries were recorded has none to compare.
-            if (!File.Exists(baseline))
+            var baseline = Path.Combine(baselineRoot, files[index].Item2);
+            if (File.Exists(baseline))
+            {
+                results[index] = AuditComparison.Compare(
+                    File.ReadLines(baseline), File.ReadLines(Path.Combine(reportRoot, files[index].Item2)), selected, projects);
+            }
+        });
+        for (var index = 0; index < files.Length; index++)
+        {
+            var (title, file) = files[index];
+            if (results[index] is not { } result)
             {
                 _ = text.Append(CultureInfo.InvariantCulture, $"## {title}\n\nThe baseline has no {file}.\n\n");
                 continue;
             }
 
-            var result = AuditComparison.Compare(File.ReadLines(baseline), File.ReadLines(Path.Combine(reportRoot, file)), selected, projects);
             lost += result.Lost;
             _ = text.Append(AuditComparison.RenderMarkdown(title, result));
             log.Info($"{title}: {result.Gained} newly exact, {result.Lost} no longer exact, {result.Added} added, {result.Removed} removed.");
