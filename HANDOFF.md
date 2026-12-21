@@ -154,6 +154,12 @@ How it was measured (no downloads):
 Dev Drive: Docker Desktop mounts only the drives listed under Settings, Resources, File sharing (a Docker Desktop
 restart applies a change). With `D:` listed, a container mounts it as a 9p `drvfs` share. On the host a Dev Drive
 reads cold files 10 to 50 times faster and writes twice as fast, but the audit is processor and collector bound.
+Measured: the same 20-repository sample task from a `D:` worktree (a Dev Drive shared into Docker as above) and from `C:`
+on the merged #731 tree took the same time in the audit itself (165 s wall, 1,294 s of processor time against 164 s and
+1,271 s). The container copies the worktree into its own workspace first, so the audit never reads the bind mount; the
+`D:` task ended 18 s sooner only because it had no baseline to compare. Do not move the checkout for audit speed. The
+`sp-dev-d_sharpproof-dotnet-home` and `sp-dev-d_sharpproof-nuget` Docker volumes and the `D:/w/sp-dev` worktree are
+leftovers of that test.
 
 ## An anonymous object creation, completed in #730
 
