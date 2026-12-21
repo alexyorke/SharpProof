@@ -106,7 +106,6 @@ public sealed class BlockerCensusTests
     [TestCase("static void Read(System.ReadOnlySpan<byte> s, out int n) { n = s[0]; } public static int M(System.ReadOnlySpan<byte> s) { Read(s.Slice(1), out int n); return n; }", "(lowers exactly)")]
     [TestCase("static async void Fire() { await System.Threading.Tasks.Task.Yield(); } public static void M() { Fire(); }", "(lowers exactly)")]
     [TestCase("public static async void M() { await System.Threading.Tasks.Task.Yield(); }", "ContractBinding: UnsupportedTarget: async void")]
-    [TestCase("public static async System.Collections.Generic.IAsyncEnumerable<int> M() { yield return 1; }", "ContractBinding: UnsupportedTarget: async iterator")]
     [TestCase("static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) { yield return n; } public static object M() => Values(1);", "(lowers exactly)")]
     [TestCase("static async System.Collections.Generic.IAsyncEnumerator<T> Values<T>(T n) { yield return n; } public static System.Collections.Generic.IAsyncEnumerator<int> M() => Values(1);", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
@@ -407,6 +406,21 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class Dep { } public struct Box(Dep dep) { public void Reset() { dep = null; } }", "UnsupportedOperationKind: SimpleAssignment of class to parameter")]
     [TestCase("public struct Pt { public int X; } public struct Box(Pt point) { public int Read() { return point.X; } }", "UnsupportedOperationKind: ParameterReference of struct")]
     public void AStructPrimaryConstructorParameterIsReadAsAnUnconstrainedValue(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, declaration) = Compile(source, LanguageVersion.Preview);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
+    // Calling an async iterator runs none of its body: the call allocates the compiler's object, which holds the receiver and the
+    // arguments, and returns it. An async method that only returns the result of one is an ordinary async method.
+    [TestCase("public sealed class C { public async System.Collections.Generic.IAsyncEnumerable<int> T(int n) { await System.Threading.Tasks.Task.Yield(); yield return n; } }", "(lowers exactly)")]
+    [TestCase("public static class C { public static async System.Collections.Generic.IAsyncEnumerator<int> T() { yield return 1; } }", "(lowers exactly)")]
+    [TestCase("public static class C { public static async System.Collections.Generic.IAsyncEnumerable<int> T(int n, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken token = default) { yield return n; } }", "(lowers exactly)")]
+    [TestCase("public static class C { public static async System.Collections.Generic.IAsyncEnumerable<T> T<T>(this System.Collections.Generic.IAsyncEnumerable<T> source, System.Func<T, bool> predicate) { await foreach (var x in source) { if (predicate(x)) { yield return x; } } } }", "(lowers exactly)")]
+    [TestCase("public struct S { public int N; public async System.Collections.Generic.IAsyncEnumerable<int> T() { yield return N; } }", "(lowers exactly)")]
+    public void AnAsyncIteratorLowersAsTheCreationOfItsObject(string source, string label)
     {
         ArgumentNullException.ThrowIfNull(source);
         var (compilation, declaration) = Compile(source, LanguageVersion.Preview);

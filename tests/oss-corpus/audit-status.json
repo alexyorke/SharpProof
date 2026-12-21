@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-21",
-  "commit": "3d0270b3c",
+  "commit": "ee3e8a040",
   "repositories": 100,
   "methods": 854932,
-  "methodsExact": 609790,
+  "methodsExact": 611061,
   "entries": 1980015,
-  "entriesExact": 1446291,
+  "entriesExact": 1447589,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 854932,
-      "exact": 609790
+      "exact": 611061
     },
     {
       "kind": "accessor",
@@ -55,7 +55,7 @@
     {
       "kind": "local function",
       "entries": 11316,
-      "exact": 2272
+      "exact": 2299
     },
     {
       "kind": "operator",
@@ -107,10 +107,6 @@
     {
       "label": "UnsupportedOperationKind: property source class",
       "methods": 1416
-    },
-    {
-      "label": "ContractBinding: UnsupportedTarget: async iterator",
-      "methods": 1271
     },
     {
       "label": "(lowering work budget exhausted)",
@@ -2463,15 +2459,19 @@
     {
       "label": "UnsupportedOperationKind: SimpleAssignment of enum to property source explicit",
       "methods": 10
+    },
+    {
+      "label": "UnsupportedOperationKind: SimpleAssignment of interface to static property",
+      "methods": 10
     }
   ],
-  "soleBlockersOther": 4826,
+  "soleBlockersOther": 4816,
   "previous": {
     "generated": "2026-12-21",
-    "commit": "64f9d5e3b",
+    "commit": "ee3e8a040",
     "methods": 854932,
-    "methodsExact": 609525,
+    "methodsExact": 611061,
     "entries": 1980015,
-    "entriesExact": 1446021
+    "entriesExact": 1447589
   }
 }

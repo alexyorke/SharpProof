@@ -8,23 +8,23 @@ The loop that keeps it moving is at the end of this page. Measurements and their
 
 | Measure | Value |
 | --- | ---: |
-| Snapshot | 2026-12-21, code at `3d0270b3c` |
+| Snapshot | 2026-12-21, code at `ee3e8a040` |
 | Repositories | 100 |
-| Methods that lower exactly | 609,790 of 854,932 (71.3%) |
-| All entries that lower exactly | 1,446,291 of 1,980,015 (73.0%) |
-| Methods that do not | 245,142 |
-| Of those, blocked by one reason | 181,775 (74.2%) |
-| Since 2026-12-21 (`64f9d5e3b`), methods exact | +265 |
-| Since 2026-12-21 (`64f9d5e3b`), all entries exact | +270 |
+| Methods that lower exactly | 611,061 of 854,932 (71.5%) |
+| All entries that lower exactly | 1,447,589 of 1,980,015 (73.1%) |
+| Methods that do not | 243,871 |
+| Of those, blocked by one reason | 180,504 (74.0%) |
+| Since 2026-12-21 (`ee3e8a040`), methods exact | 0 |
+| Since 2026-12-21 (`ee3e8a040`), all entries exact | 0 |
 
 | Entry kind | Entries | Exact | Share |
 | --- | ---: | ---: | ---: |
-| method | 854,932 | 609,790 | 71.3% |
+| method | 854,932 | 611,061 | 71.5% |
 | accessor | 682,421 | 648,671 | 95.1% |
 | lambda | 193,109 | 70,536 | 36.5% |
 | constructor | 133,684 | 33,287 | 24.9% |
 | expression property | 97,213 | 76,982 | 79.2% |
-| local function | 11,316 | 2,272 | 20.1% |
+| local function | 11,316 | 2,299 | 20.3% |
 | operator | 4,418 | 2,845 | 64.4% |
 | conversion | 2,175 | 1,459 | 67.1% |
 | expression indexer | 458 | 440 | 96.1% |
@@ -37,13 +37,13 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 | Item | Status | Methods | Share of methods that do not lower | Where it stands |
 | --- | --- | ---: | ---: | --- |
-| Static fields and type initializers (`static-state`) | design | 27,236 | 11.1% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644). |
-| Lambdas and anonymous methods (`anonymous-functions`) | design | 13,786 | 5.6% | Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs. |
-| Method groups converted to delegates (`method-references`) | design | 6,481 | 2.6% | Same captured-storage design as lambdas. An earlier attempt (#553) had six false proofs. |
+| Static fields and type initializers (`static-state`) | design | 27,236 | 11.2% | docs/design/type-initializer-effects.md. A call into a source type whose initializer does real work lowers as an unknown call when the type declares a static constructor. A type with only static field initializers is refused, and with it the whole body: it may be initialized before the call, so admitting it needs the assumption that the initializer changes nothing the method relies on. Reading such a static is refused too. Framework values are admitted (#638, #641, #642, #644). |
+| Lambdas and anonymous methods (`anonymous-functions`) | design | 13,786 | 5.7% | Needs the captured-storage design. Earlier attempts (#554) lost entries and had false proofs. |
+| Method groups converted to delegates (`method-references`) | design | 6,481 | 2.7% | Same captured-storage design as lambdas. An earlier attempt (#553) had six false proofs. |
 | Struct values: assignment, tuples, defaults and member reads (`struct-values`) | open | 6,160 | 2.5% | Defaults, omitted optional arguments and framework tuples of two through seven elements lower as unknown values. The retry for readonly methods and getters on unmodeled source structs recovered 1,415 methods in this group. A deconstruction of a framework tuple into locals and discards lowers as unknown values; one into a parameter, a field, a property, an element or through a `Deconstruct` method, mutating calls and writes inside a struct still need work. See docs/analyzer-audit.md. |
-| Parameters and returns the contract binding refuses (`contract-targets`) | open | 5,310 | 2.2% | The census separates declarations without bodies from unsupported signatures. The largest remaining groups are async iterators (1,271), pointer parameters (819) and async methods returning structs (765). See docs/analyzer-audit.md. |
 | Collection expressions and array creation (`collections-and-arrays`) | open | 4,148 | 1.7% | Array initializers and array collection expressions of class, interface, string and object elements lower in the verified body, but not as a call argument, in a callee or in the field initializers of a constructed class (docs/analyzer-audit.md). An empty `[]` of an array, `IEnumerable<T>`, `IReadOnlyCollection<T>` or `IReadOnlyList<T>` lowers as the cached empty array. What remains: a callee or a field initializer that holds an array initializer, a collection expression with elements or a spread, the empty `[]` of `ICollection<T>`, `IList<T>` or a class (`List<T>`), struct and type-parameter elements, multidimensional and jagged arrays. |
-| Assignments, compound assignments and increments of storage the IR does not model (`assignments`) | open | 3,922 | 1.6% | Plain assignments to nullable and unmodeled struct fields of classes record a write and leave reads unknown. Compound assignments and increments on those fields still abstain. A branching value stored to a property or field of this, or of an object of a reference type, lowers after the branches, and so does `??=` on such a property or field. A compound assignment or increment of an integer or boolean property with accessors, of `this` or of an object of a reference type, lowers in the body being verified. A store to an `init` accessor of a compiler-implemented auto-property of a class lowers like a store to a plain one. A compound assignment of an integer, enum or boolean to a local or a parameter lowers when its value branches. A plain or compound assignment of a branching value to a `ref` or `out` parameter of the claimed method lowers when the root treats that parameter as writable. Labels name the store target. |
+| Parameters and returns the contract binding refuses (`contract-targets`) | open | 4,039 | 1.7% | The census separates declarations without bodies from unsupported signatures. The largest remaining groups are pointer parameters (819), async methods returning structs (765) and out parameters of a struct (483); the creation of an async iterator now lowers. See docs/analyzer-audit.md. |
+| Assignments, compound assignments and increments of storage the IR does not model (`assignments`) | open | 3,932 | 1.6% | Plain assignments to nullable and unmodeled struct fields of classes record a write and leave reads unknown. Compound assignments and increments on those fields still abstain. A branching value stored to a property or field of this, or of an object of a reference type, lowers after the branches, and so does `??=` on such a property or field. A compound assignment or increment of an integer or boolean property with accessors, of `this` or of an object of a reference type, lowers in the body being verified. A store to an `init` accessor of a compiler-implemented auto-property of a class lowers like a store to a plain one. A compound assignment of an integer, enum or boolean to a local or a parameter lowers when its value branches. A plain or compound assignment of a branching value to a `ref` or `out` parameter of the claimed method lowers when the root treats that parameter as writable. Labels name the store target. |
 | Creating an instance of a source type (`new-source-types`) | open | 3,447 | 1.4% | A declared constructor of a source struct that the lowerer does not model runs as an unknown call. A source class is now the largest group of refused constructors (docs/analyzer-audit.md). A target-typed `new(arguments) { ... }` of a class lowers as the explicit form does. A declared constructor of a class with a base class from another project lowers as an unknown call, with its `in` arguments, including a struct passed by `in`. A plain constructor with an `in` struct parameter is still refused, as are arguments that are not places the lowerer admits for `in`. |
 | Calls to framework and package methods without a model (`framework-calls`) | open | 3,410 | 1.4% | Each API needs an effect or specification model; rank by count. Calls with an expanded `params` array, `ILogger.Log...` among them, lower now. |
 | Floating-point arithmetic and comparison (`floating-point`) | open | 2,989 | 1.2% | Needs a decision on how NaN, infinities and rounding are modeled. |
@@ -76,7 +76,7 @@ Methods blocked only by the item, most first. A method with several reasons is i
 
 ## Not yet triaged
 
-3,014 methods are blocked only by a reason no backlog item claims, and 4,826 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
+3,014 methods are blocked only by a reason no backlog item claims, and 4,816 more by reasons below the snapshot's cutoff. The largest, to claim with a pattern in the backlog:
 
 | Reason | Methods |
 | --- | ---: |

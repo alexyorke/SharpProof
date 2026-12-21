@@ -119,12 +119,40 @@ public sealed class AsyncLoweringTests
     [TestCase("async System.Threading.Tasks.Task<int> Target(int x) { return x + 1; }", false, true)]
     [TestCase("async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task t) { await t; }", true, false)]
     [TestCase("async void Target(int x) { }", true, true)]
-    [TestCase("async System.Collections.Generic.IAsyncEnumerable<int> Target(int x) { yield return x; }", true, true)]
     public void UnadmittedAsyncShapesDoNotLowerExactly(string member, bool admitsAsync, bool opaqueCalls)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member, Helpers, admitsAsync: admitsAsync);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: opaqueCalls).IsExact, Is.False);
+    }
+
+    // Calling an async iterator runs none of its body, awaits included: the call allocates the compiler's object and returns it,
+    // whether or not the root is admitted as async and whether or not opaque calls are on.
+    [TestCase("async System.Collections.Generic.IAsyncEnumerable<int> Target(int x) { yield return x; }", false)]
+    [TestCase("async System.Collections.Generic.IAsyncEnumerable<int> Target() { await System.Threading.Tasks.Task.Yield(); yield return 1; }", false)]
+    [TestCase("async System.Collections.Generic.IAsyncEnumerator<int> Target(int[] a) { foreach (var x in a) { await System.Threading.Tasks.Task.Yield(); yield return x; } }", false)]
+    [TestCase("async System.Collections.Generic.IAsyncEnumerable<int> Target(int x) { yield return x; }", true)]
+    [TestCase("async System.Collections.Generic.IAsyncEnumerable<T> Target<T>(T x) { yield return x; }", false)]
+    public void AnAsyncIteratorLowersAsOneAllocation(string member, bool admitsAsync)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: admitsAsync);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: admitsAsync);
+        Assert.That(lowering.IsExact, Is.True, string.Join(";", lowering.Abstentions.Select(static item => item.Reason)));
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToImmutableArray();
+        Assert.That(instructions.OfType<IrAllocationInstruction>().Count(), Is.EqualTo(1));
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
+    }
+
+    // An async method that returns an async iterator's result is not itself one: its body is lowered as an async body, which
+    // is not admitted here.
+    [TestCase("async System.Threading.Tasks.Task<System.Collections.Generic.IAsyncEnumerable<int>> Target(int x) { await System.Threading.Tasks.Task.Yield(); return Make(x); } static async System.Collections.Generic.IAsyncEnumerable<int> Make(int n) { yield return n; }")]
+    public void OtherAsyncShapesAreNotAsyncIterators(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
     // A struct member runs on the state machine's copy of `this`, and a

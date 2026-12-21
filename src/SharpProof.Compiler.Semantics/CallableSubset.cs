@@ -19,7 +19,7 @@ internal static class CallableSubset
         method = ArgumentNullGuard.NotNull(method, nameof(method));
         declaration = ArgumentNullGuard.NotNull(declaration, nameof(declaration));
         var outParameters = allowOutParameter && HasOneScalarOutParameter(method) ? 1 : 0;
-        return (!method.IsAsync || allowAsync && TotalLoweringContext.IsAdmittedAsync(method)) && method.TypeParameters.Length == 0 && !method.ReturnsByRef && !method.ReturnsByRefReadonly &&
+        return (!method.IsAsync || allowAsync && (TotalLoweringContext.IsAdmittedAsync(method) || TotalLoweringContext.IsAsyncIterator(method))) && method.TypeParameters.Length == 0 && !method.ReturnsByRef && !method.ReturnsByRefReadonly &&
             !IsUnsupportedType(method.ReturnType) &&
             method.Parameters.Count(parameter => parameter.RefKind != RefKind.None && !IsForwardable(parameter)) == outParameters &&
             !method.Parameters.Any(parameter => !IsForwardable(parameter) && IsUnsupportedType(parameter.Type)) &&
