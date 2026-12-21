@@ -272,9 +272,9 @@ public sealed class BlockerCensusTests
         var (compilation, declaration) = Compile("""
             public static class C
             {
-                public static int M(string[] values)
+                public static int M(System.Collections.ArrayList values)
                 {
-                    foreach (var value in values)
+                    foreach (string value in values)
                     {
                         if (value == null) return 1;
                     }
