@@ -56,12 +56,20 @@ public sealed class AnonymousObjectCreationLoweringTests
         }
     }
 
-    // A value that cannot be lowered leaves the creation unlowered.
+    // A value that cannot be lowered leaves the creation unlowered, at the value and before any allocation.
     [Test]
     public void AValueTheModelCannotLowerLeavesTheCreationUnlowered()
     {
-        using var subject = TypedProgramSubject.Create("int Target(int x) { var o = new { A = __refvalue(__makeref(x), int) }; return x; }");
-        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+        using var subject = TypedProgramSubject.Create("int Target(int x) { var o = new { A = x * 2m }; return x; }");
+        var approximated = new List<Microsoft.CodeAnalysis.IOperation>();
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target) { ApproximationObserver = approximated.Add };
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowered.IsExact, Is.False);
+            Assert.That(approximated, Has.Some.InstanceOf<Microsoft.CodeAnalysis.Operations.IBinaryOperation>());
+        }
     }
 
     // A callee's creation binds only as the lowering admits it: a retry that refuses the extension leaves the callee
