@@ -950,6 +950,38 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(caller.Factory.GetString(caller.Factory.GetMemberInfo(call.Member).Name), Does.Contain("Sum"));
     }
 
+    // The compiler casts each element of an array's enumerator to the loop variable's type; for an array that cast cannot fail.
+    [TestCase("string", "n += k.Length;")]
+    [TestCase("string", "if (k == null) { n++; }")]
+    [TestCase("System.Tuple<string, double>", "n += k.Item1.Length;")]
+    [TestCase("System.Exception", "if (k != null) { n++; }")]
+    [TestCase("System.Collections.Generic.IList<int>", "n += k.Count;")]
+    [TestCase("Box", "n += k.Value;")]
+    public void AnArrayLoopOverReferencesLowersAtTheRoot(string element, string body)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target(" + element + "[] data) { int n = 0; foreach (var k in data) { " + body + " } return n; }",
+            "public sealed class Box { public int Value; }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    // A loop over a collection that is not an array casts a value of any type, and a loop variable of another type than the
+    // element type is a cast that can fail: both stay refused.
+    [TestCase("System.Collections.ArrayList data, string k", "n += k.Length;")]
+    [TestCase("object[] data, string k", "n += k.Length;")]
+    [TestCase("System.Exception[] data, System.ArgumentException k", "n++;")]
+    [TestCase("string[,] data, string k", "n += k.Length;")]
+    public void AForEachCastThatCanFailKeepsItsRefusal(string loop, string body)
+    {
+        ArgumentNullException.ThrowIfNull(loop);
+        ArgumentNullException.ThrowIfNull(body);
+        var parts = loop.Split(", ");
+        using var subject = TypedProgramSubject.Create("int Target(" + parts[0] + ") { int n = 0; foreach (" + parts[1] + " in data) { " + body + " } return n; }");
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     [TestCase("System.Collections.Generic.IEnumerable<int> Target() => Read<int>();")]
     [TestCase("System.Collections.Generic.IList<string> Target() => Read<string>();")]
     [TestCase("System.Array Target() => Read<int>();")]

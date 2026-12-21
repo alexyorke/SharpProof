@@ -226,7 +226,7 @@
         "^UnsupportedType: (unboxing|conversion)",
         "^ConversionMayChangeValue"
       ],
-      "note": ""
+      "note": "A `foreach` over a one-dimensional array of strings, classes or interfaces lowers: the compiler's cast of each enumerator element to the loop variable's type cannot fail for an array, so the element is an unknown value of the element type (docs/analyzer-audit.md). What remains: an explicit `(string)value` or `(T)value` from an `object`, conversions to a type parameter, an array or a delegate, a loop over a collection that is not an array, a loop variable of another type than the element type, and a multidimensional array."
     },
     {
       "id": "framework-value-types",
