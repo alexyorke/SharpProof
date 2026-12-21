@@ -410,6 +410,33 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
+    // A static method group of the compilation converts to an unknown delegate reference that the conversion may have
+    // allocated: the method runs only when the delegate is invoked. An instance, generic, extension, local or framework
+    // method, a type with type parameters, a type whose initializer is not admitted and a delegate type that mentions a
+    // type parameter keep the label.
+    [TestCase("public static class C { static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "(lowers exactly)")]
+    [TestCase("public static class U { public static int F(int x) => x; } public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() => G(U.F); }", "(lowers exactly)")]
+    [TestCase("public static class C { static int F(int x) => x; public static int T(int[] a) { return System.Linq.Enumerable.Count(System.Linq.Enumerable.Select(a, F)); } }", "(lowers exactly)")]
+    [TestCase("public static class C { static int F(int x) => x; public static int T() { System.Func<int,int> f = F; return f == null ? 0 : 1; } }", "(lowers exactly)")]
+    [TestCase("public static class C { static readonly object O = new object(); static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "(lowers exactly)")]
+    [TestCase("public sealed class C { int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(F); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public sealed class C { public int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T(C c) => G(c.F); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { static int F<T>(T x) => 1; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() => G(System.Math.Abs); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public class C<T> { static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int M() => G(F); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() { int Local(int y) => y; return G(Local); } }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { static int X = Init(); static int Init() { System.Console.WriteLine(); return 1; } static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { static int Len(object o) => 1; static int G<U>(System.Func<U,int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<int> f) => f(); public static int T(string s) => G(s.Ext); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<string,int> f) => f(null); public static int T() => G(Ext); }", "UnsupportedOperationKind: MethodReference")]
+    public void AStaticMethodGroupConvertsToAnUnknownDelegateReference(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, declaration) = Compile(source, LanguageVersion.Preview);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
     // The verifier checks a callee type's initializer unless the callee is in the caller's own type.
     // A callee in an enclosing type, and in a nested type, is checked.
     [TestCase("public class K { public static readonly int Seed = System.Environment.ProcessorCount; static int Leaf(ref int x, ref int y) { x = 1; return y; } public static int M(int a) { return Leaf(ref a, ref a); } }",

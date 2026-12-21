@@ -166,15 +166,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // whichever evaluation came first, so it may allocate and its value is
     // an unknown reference. Release may drop a store nothing reads, and
     // with it the allocation, so such a capturing one may allocate too.
-    private TotalBodyValue LowerAnonymousFunctionCreation(IOperation operation, IDelegateCreationOperation creation, bool captures, IrBlockId block)
+    private TotalBodyValue LowerAnonymousFunctionCreation(IOperation operation, IDelegateCreationOperation creation, bool captures, IrBlockId block,
+        string boundary = "anonymous-function")
     {
         if (captures && !CSharpOperationSemantics.DelegateValueIsErased(creation, _context.Compilation))
         { return AllocateValue(operation, block); }
-        var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, "anonymous-function");
+        var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, boundary);
         if (!ShadowCallSkeleton)
         {
             var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-                "opaque-call:anonymous-function", _factory.BooleanType, true);
+                "opaque-call:" + boundary, _factory.BooleanType, true);
             _builder!.Call(block, site, null, member, null);
         }
         var value = _context.Temporary(_context.Type(creation.Type));

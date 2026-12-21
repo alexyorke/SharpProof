@@ -1,6 +1,6 @@
 # Method-group delegate conversions
 
-**Status:** narrow static method-group implementation tested; full-corpus measurement pending.
+**Status:** the static source increment is implemented on master (`IsStaticSourceMethodGroupConversion`) and measured on the full corpus (see the analyzer audit, G7). Instance, virtual, extension, generic and framework method groups remain refused.
 
 ## Existing boundary
 

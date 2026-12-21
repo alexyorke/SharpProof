@@ -539,6 +539,46 @@ internal static partial class CSharpOperationSemantics
                 target is { Instance.Type.IsReferenceType: true, Method: { IsStatic: false, IsVirtual: false, IsOverride: false, IsAbstract: false } });
     }
 
+    // A direct conversion of a static method group to a delegate. The target is an ordinary, non-generic, concrete
+    // method of the compilation in a type with no type parameters in its chain, the conversion names no receiver,
+    // and the delegate type mentions no type parameter. An extension method is excluded: `value.Method` closes the
+    // delegate over the value, and the control flow graph's method reference no longer shows it. The compiler may
+    // reuse a delegate that an earlier evaluation cached, so the conversion's value is an unknown reference that
+    // this evaluation may have allocated. The method's body runs only when the delegate is invoked.
+    internal static bool IsStaticSourceMethodGroupConversion(IDelegateCreationOperation creation, IAssemblySymbol sourceAssembly)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
+        if (IsExplicitDelegateCreation(creation) || creation.Type is not INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType ||
+            MentionsTypeParameter(delegateType) ||
+            creation.Target is not IMethodReferenceOperation
+            {
+                Instance: null,
+                Method: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsExtensionMethod: false, IsAbstract: false, IsVirtual: false, Arity: 0, ReducedFrom: null } method
+            } ||
+            method.DeclaringSyntaxReferences.IsEmpty || !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, sourceAssembly))
+        { return false; }
+        for (var owner = method.ContainingType; owner != null; owner = owner.ContainingType)
+        {
+            if (owner.Arity != 0)
+            { return false; }
+        }
+        return true;
+    }
+
+    private static bool MentionsTypeParameter(ITypeSymbol type)
+    {
+        return type switch
+        {
+            ITypeParameterSymbol => true,
+            IArrayTypeSymbol array => MentionsTypeParameter(array.ElementType),
+            IPointerTypeSymbol pointer => MentionsTypeParameter(pointer.PointedAtType),
+            INamedTypeSymbol named => named.TypeArguments.Any(MentionsTypeParameter) ||
+                named.ContainingType != null && MentionsTypeParameter(named.ContainingType),
+            _ => false
+        };
+    }
+
     internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrTerm? mayCheckNull = null)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
