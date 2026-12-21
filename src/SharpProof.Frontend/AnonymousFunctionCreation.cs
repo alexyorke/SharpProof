@@ -399,8 +399,19 @@ internal static class AnonymousFunctionCreation
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         // An operation without a model has no syntax to inspect.
         var model = body.SemanticModel!;
+        // The scan below spends work and reports only for a function it finds. A body that
+        // holds none of the kinds it looks for is settled by its syntax alone, which every
+        // frame and attempt that lowers the body would otherwise walk again.
+        if (body.SemanticModel == null)
+        { return null; }
+        var kinds = s_functionKinds.GetValue(body.Syntax, FunctionKindsIn);
+        if (!kinds.CapturesFrame && (!includeAnonymous || !kinds.Anonymous))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return null;
+        }
         var remaining = MaximumWork;
-        foreach (var node in body.SemanticModel == null ? [] : body.Syntax.DescendantNodes())
+        foreach (var node in body.Syntax.DescendantNodes())
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (node is LocalFunctionStatementSyntax local &&
@@ -473,6 +484,34 @@ internal static class AnonymousFunctionCreation
                 model.GetOperation(enclosing, cancellationToken)?.Parent is IDelegateCreationOperation creation &&
                 elided?.Invoke(creation) == true);
         }
+    }
+
+    // A syntax node is immutable. The kinds of function a body declares are a fact of
+    // the node alone, whichever frame or attempt asks.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SyntaxNode, FunctionKinds> s_functionKinds = new();
+
+    private sealed class FunctionKinds
+    {
+        // A local function that is not static, which a frame may hold captured storage for.
+        internal bool CapturesFrame;
+
+        // A lambda or anonymous method.
+        internal bool Anonymous;
+    }
+
+    private static FunctionKinds FunctionKindsIn(SyntaxNode syntax)
+    {
+        var kinds = new FunctionKinds();
+        foreach (var node in syntax.DescendantNodes())
+        {
+            if (node is LocalFunctionStatementSyntax local)
+            { kinds.CapturesFrame |= !local.Modifiers.Any(static token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword); }
+            else if (node is AnonymousFunctionExpressionSyntax)
+            { kinds.Anonymous = true; }
+            if (kinds.CapturesFrame && kinds.Anonymous)
+            { break; }
+        }
+        return kinds;
     }
 
     private static bool IsAdmittedOwner(IMethodSymbol owner)
