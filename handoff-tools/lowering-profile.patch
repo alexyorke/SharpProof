@@ -1,0 +1,187 @@
+diff --git a/src/SharpProof.Compiler.Semantics/TotalBodyLowering.cs b/src/SharpProof.Compiler.Semantics/TotalBodyLowering.cs
+index b6c7060b5..9e8cc4983 100644
+--- a/src/SharpProof.Compiler.Semantics/TotalBodyLowering.cs
++++ b/src/SharpProof.Compiler.Semantics/TotalBodyLowering.cs
+@@ -40,9 +40,11 @@ internal static class TotalBodyLowering
+         bool pinElementReads, bool stopAtFirstAbstention, Func<TotalLoweringContext, bool>? prepareMetadataCallee,
+         CancellationToken cancellationToken)
+     {
++        var setupStart = System.Diagnostics.Stopwatch.GetTimestamp();
+         var apiSpecs = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
+         var contracts = new ExternalEffectResolver(compilation, apiSpecs);
+         var invocationEmission = new InvocationEmissionPolicy(compilation);
++        LowerProfile.Add("lowerOnce|setup", System.Diagnostics.Stopwatch.GetTimestamp() - setupStart);
+         // Every frame shares this lowering's factory, and total binding keeps
+         // no per-call state, so one binder serves all inlined callees.
+         TotalContractBinder? binder = null;
+diff --git a/src/SharpProof.Frontend/LowerProfile.cs b/src/SharpProof.Frontend/LowerProfile.cs
+new file mode 100644
+index 000000000..a953196ce
+--- /dev/null
++++ b/src/SharpProof.Frontend/LowerProfile.cs
+@@ -0,0 +1,42 @@
++#pragma warning disable
++using System.Collections.Concurrent;
++using System.Diagnostics;
++
++namespace SharpProof.Frontend;
++
++// Temporary measurement of the lowering ladder. Never committed. At process exit it writes one
++// PROFILE line per key (calls and milliseconds) to the standard error stream.
++internal static class LowerProfile
++{
++    private static readonly ConcurrentDictionary<string, long[]> s_stats = new();
++
++    [ThreadStatic] internal static string? Phase;
++    [ThreadStatic] internal static int Attempts;
++    [ThreadStatic] internal static bool FirstExact;
++
++    static LowerProfile()
++    {
++        AppDomain.CurrentDomain.ProcessExit += (_, _) => Dump();
++    }
++
++    internal static void Add(string key, long ticks)
++    {
++        var entry = s_stats.GetOrAdd(key, static _ => new long[2]);
++        Interlocked.Increment(ref entry[0]);
++        Interlocked.Add(ref entry[1], ticks);
++    }
++
++    private static void Dump()
++    {
++        var text = new System.Text.StringBuilder();
++        foreach (var pair in s_stats.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
++        {
++            text.Append("PROFILE\t").Append(pair.Key).Append('\t').Append(pair.Value[0]).Append('\t')
++                .Append((pair.Value[1] * 1000.0 / Stopwatch.Frequency).ToString("F0")).Append('\n');
++        }
++        using var error = Console.OpenStandardError();
++        var bytes = System.Text.Encoding.UTF8.GetBytes(text.ToString());
++        error.Write(bytes, 0, bytes.Length);
++        error.Flush();
++    }
++}
+diff --git a/src/SharpProof.Frontend/RoslynProgramLowering.cs b/src/SharpProof.Frontend/RoslynProgramLowering.cs
+index 92b697cc1..6ec7ee7bc 100644
+--- a/src/SharpProof.Frontend/RoslynProgramLowering.cs
++++ b/src/SharpProof.Frontend/RoslynProgramLowering.cs
+@@ -113,6 +113,27 @@ internal static class RoslynProgramLowering
+         Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null, bool approximateElementReads = false,
+         bool pinElementReads = false, bool stopAtFirstAbstention = false,
+         Func<TotalLoweringContext, bool>? prepareMetadataCallee = null)
++    {
++        ArgumentNullGuard.NotNull(graph, nameof(graph));
++        ArgumentNullGuard.NotNull(context, nameof(context));
++        ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
++        LowerProfile.Attempts = 0;
++        LowerProfile.FirstExact = false;
++        var start = System.Diagnostics.Stopwatch.GetTimestamp();
++        var result = LowerCandidateCore(graph, context, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
++            opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, stopAtFirstAbstention, prepareMetadataCallee);
++        LowerProfile.Add($"method|first={LowerProfile.FirstExact}|final={result.IsExact}|attempts={LowerProfile.Attempts}",
++            System.Diagnostics.Stopwatch.GetTimestamp() - start);
++        return result;
++    }
++
++    internal static FrontendProgramLoweringResult LowerCandidateCore(ControlFlowGraph graph, TotalLoweringContext context,
++        Func<TotalLoweringContext, bool> prepareCallee, ResolveTotalIlBody? resolveIl, CancellationToken cancellationToken,
++        Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel = null,
++        Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata = null, bool opaqueCalls = false,
++        Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null, bool approximateElementReads = false,
++        bool pinElementReads = false, bool stopAtFirstAbstention = false,
++        Func<TotalLoweringContext, bool>? prepareMetadataCallee = null)
+     {
+         ArgumentNullGuard.NotNull(graph, nameof(graph));
+         ArgumentNullGuard.NotNull(context, nameof(context));
+@@ -133,14 +154,21 @@ internal static class RoslynProgramLowering
+         // then goes down the ladder as it did before that admission, so it cannot
+         // lose what the ladder gave it, and the admission adds one lowering to
+         // its cost, not a second copy of the ladder.
++        LowerProfile.Phase = "first";
+         var first = LowerStaged(CalleeExtension.None);
++        LowerProfile.FirstExact = first.IsExact;
+         var expanded = first;
+         if (!first.IsExact)
+         {
+             firstOnlyRefused = true;
++            var beforeStart = System.Diagnostics.Stopwatch.GetTimestamp();
++            LowerProfile.Phase = "asBefore";
+             var before = LowerAsBefore(CalleeExtension.None, 0);
++            LowerProfile.Add($"beforeStage|firstOnlyBound={(bound & CalleeExtension.FirstLoweringOnly) != CalleeExtension.None}|newestBound={s_newest.Any(n => (bound & n) != CalleeExtension.None)}|firstLimit={first.ConstructionLimitExceeded}|gain={before.IsExact}",
++                System.Diagnostics.Stopwatch.GetTimestamp() - beforeStart);
+             expanded = before.IsExact ? before : first;
+         }
++        LowerProfile.Phase = "tail";
+         if (expanded.IsExact)
+         { return expanded; }
+         if ((bound & CalleeExtension.ExpandedCallee) != CalleeExtension.None)
+@@ -303,8 +331,12 @@ internal static class RoslynProgramLowering
+                 if (earlier.Budget == budgetScale && earlier.Stop == stop && earlier.Recover == recoverFallbacks &&
+                     (earlier.Refused & ~effective) == CalleeExtension.None &&
+                     (effective & ~earlier.Refused & earlier.Bound) == CalleeExtension.None)
+-                { return (earlier.Result, earlier.Calls); }
++                {
++                    LowerProfile.Add($"reuse|{LowerProfile.Phase}|budget={budgetScale}|refused={refused != CalleeExtension.None}", 0);
++                    return (earlier.Result, earlier.Calls);
++                }
+             }
++            var attemptStart = System.Diagnostics.Stopwatch.GetTimestamp();
+             var calls = TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
+                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
+                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
+@@ -320,6 +352,9 @@ internal static class RoslynProgramLowering
+             { recover = refused; }
+             bound |= calls.BoundExtensions;
+             tried.Add((effective, budgetScale, calls.BoundExtensions, lowerer.FirstAbstention, stop, recoverFallbacks, result, calls));
++            LowerProfile.Attempts++;
++            LowerProfile.Add($"attempt|{LowerProfile.Phase}|budget={budgetScale}|refused={refused != CalleeExtension.None}|{(result.IsExact ? "exact" : result.ConstructionLimitExceeded ? "limit" : "abstain")}",
++                System.Diagnostics.Stopwatch.GetTimestamp() - attemptStart);
+             return (result, calls);
+         }
+     }
+diff --git a/tests/SharpProof.Gates/Corpus/BlockerCensus.cs b/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
+index 1fe895005..75f74309d 100644
+--- a/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
++++ b/tests/SharpProof.Gates/Corpus/BlockerCensus.cs
+@@ -283,6 +283,7 @@ internal static class BlockerCensus
+         {
+             return (["UnsupportedCallable"], []);
+         }
++        var analyzeStart = System.Diagnostics.Stopwatch.GetTimestamp();
+         var documents = Documents.GetValue(compilation, static value => new DocumentMaps(value));
+         var paths = documents.Paths;
+         // As the compiler collector does: `this` of an instance member is an
+@@ -312,7 +313,9 @@ internal static class BlockerCensus
+         var autoAccessor = TotalBodyLowering.AutoAccessor(declaration);
+         if (autoAccessor == null)
+         {
++            var bindStart = System.Diagnostics.Stopwatch.GetTimestamp();
+             var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context, cancellationToken: cancellationToken);
++            SharpProof.Frontend.LowerProfile.Add("census|bind", System.Diagnostics.Stopwatch.GetTimestamp() - bindStart);
+             if (!binding.IsSuccess)
+             {
+                 // An extern, static abstract or unimplemented partial method
+@@ -334,10 +337,14 @@ internal static class BlockerCensus
+         }
+         else
+         {
++            var graphStart = System.Diagnostics.Stopwatch.GetTimestamp();
+             var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, cancellationToken);
++            SharpProof.Frontend.LowerProfile.Add("census|graph", System.Diagnostics.Stopwatch.GetTimestamp() - graphStart);
++            var lowerStart = System.Diagnostics.Stopwatch.GetTimestamp();
+             lowering = graph == null
+                 ? null
+                 : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: false);
++            SharpProof.Frontend.LowerProfile.Add("census|lower", System.Diagnostics.Stopwatch.GetTimestamp() - lowerStart);
+         }
+         if (lowering == null)
+         {
+@@ -354,6 +361,7 @@ internal static class BlockerCensus
+         // Exhaustion can itself cause synthetic abstentions. Retain only
+         // the first refusal known to precede any limit in a full-featured
+         // attempt, including the larger retry. The scan remains incomplete.
++        SharpProof.Frontend.LowerProfile.Add("census|total-before-describe", System.Diagnostics.Stopwatch.GetTimestamp() - analyzeStart);
+         var abstentions = lowering.Abstentions;
+         if (lowering.ConstructionLimitExceeded)
+         { abstentions = beforeLimit is { } first ? [first] : []; }
