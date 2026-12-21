@@ -568,14 +568,10 @@ internal static partial class CSharpOperationSemantics
 
     private static bool MentionsTypeParameter(ITypeSymbol type)
     {
-        return type switch
-        {
-            ITypeParameterSymbol => true,
-            IArrayTypeSymbol array => MentionsTypeParameter(array.ElementType),
-            INamedTypeSymbol named => named.TypeArguments.Any(MentionsTypeParameter) ||
-                named.ContainingType != null && MentionsTypeParameter(named.ContainingType),
-            _ => false
-        };
+        return type is ITypeParameterSymbol ||
+            type is IArrayTypeSymbol array && MentionsTypeParameter(array.ElementType) ||
+            type is INamedTypeSymbol named && (named.TypeArguments.Any(MentionsTypeParameter) ||
+                named.ContainingType != null && MentionsTypeParameter(named.ContainingType));
     }
 
     internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrTerm? mayCheckNull = null)
