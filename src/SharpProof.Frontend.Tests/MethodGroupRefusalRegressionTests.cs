@@ -23,6 +23,30 @@ public sealed class MethodGroupRefusalRegressionTests
             "A method-group delegate that mutates its captured state must stay refused until captured storage is modeled. " + members);
     }
 
+    // A static method group of the compilation converts to an unknown delegate reference that may have been allocated.
+    // Invoking it is an unknown call; an instance, generic or extension method group keeps its label.
+    [TestCase("int Target(int x) { System.Func<int, int> f = Twice; return x; } static int Twice(int y) { return y + y; }")]
+    [TestCase("int Target(int x) { System.Func<int, int> f = Twice; return f(x); } static int Twice(int y) { return y + y; }")]
+    [TestCase("int Target(int x) { return Apply(Twice, x); } static int Apply(System.Func<int, int> f, int v) { return f(v); } static int Twice(int y) { return y + y; }")]
+    [TestCase("int Target(int x) { return Apply(Other.Twice, x); } static int Apply(System.Func<int, int> f, int v) { return f(v); }")]
+    public void StaticMethodGroupConversionLowersAsAnUnknownReference(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members, " public static class Other { public static int Twice(int y) { return y; } }");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + " :: " + members);
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<SharpProof.Ir.IrHavocInstruction>().Any(havoc => havoc.Origin == SharpProof.Ir.IrHavocOrigin.Approximation), Is.True);
+    }
+
+    [TestCase("int Target(Box box) { System.Func<int, int> f = box.Twice; return x(f); } static int x(System.Func<int, int> f) { return 1; }")]
+    [TestCase("int Target(int x) { return Apply(Twice<int>, x); } static int Apply(System.Func<int, int> f, int v) { return 1; } static T Twice<T>(T y) { return y; }")]
+    [TestCase("int Target(string s) { return Apply(s.Ext); } static int Apply(System.Func<int> f) { return 1; } static int Ext(this string s) { return 1; }")]
+    public void OtherMethodGroupsStillStop(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members, " public sealed class Box { public int Twice(int y) { return y; } }");
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False, members);
+    }
+
     // Controls: the same mutation through a direct call lowers exactly, so the refusals above come from the
     // method-group conversion and not from the mutated state itself.
     [TestCase("int Target(int x) { int before = Holder.Count; Holder.Bump(); return Holder.Count == before ? 1 : 0; } sealed class Holder { public static int Count; public static void Bump() { Count++; } }", TestName = "StaticDirectCallControl")]
