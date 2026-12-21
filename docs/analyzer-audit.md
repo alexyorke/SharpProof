@@ -1023,6 +1023,12 @@ Because the audit counts lowering and not proofs, the worker tests (`ExtensionBl
 
 The audit that follows [the empty collection expression](#an-empty-collection-expression) has 1,727 newly exact methods (433 distinct) and no other entry that changed, none that stopped being exact, none added or removed, and no timeout. They are in RestSharp (609), Elsa (597), Refit (417), Quartz.NET (71) and a few smaller repositories; 889 were `ParameterReference of interface`, 750 `of class`, 68 `of System_String`. `ParameterReference of class` as a sole blocker fell from 1,248 to 409 and `of interface` from 1,074 to 169; the rest are blocks with type parameters of their own, receivers taken by reference and other constructs. The slowest methods were `CreatePlan` at 5.2 s, `ConvertToReferencedWorkflow` at 5.1 s and `ConvertToOnTrigger` at 4.8 s, under the 10 s limit.
 
+## A struct's primary constructor parameter
+
+A member of a class with a primary constructor reads a captured parameter as an unconstrained value (an Approximation havoc), the value the storage the compiler adds could hold at that point. A struct's members read it from the struct's own storage, which a copy carries, and the lowering refused every such read with no further reason, so those methods stayed at `ParameterReference of class` or `of interface`. The same read is admitted for a struct. Two reads of one parameter, or of a struct and its copy, are not related, which loses precision and nothing else: a proof holds for every value, and a counterexample that consumes the value cannot be replayed, so a claim that is true only for some value is `Unknown`, never `Refuted`. A write, an increment, a `ref`, `out` or `in` use and a parameter of a struct type stay refused.
+
+The worker tests (`StructPrimaryParameterTests`) check what the audit cannot, as for [the extension receiver](#the-receiver-of-an-extension-block-member): proofs for every value, a claim that is true at run time only because a copy carries the same value (not refuted), and a caller of a readonly struct's member, including one that returns the captured reference under a branch (the run completes). The audit that follows has 304 newly exact methods (125 distinct) and 20 newly exact other entries, none that stopped being exact, none added or removed, and no timeout: Orleans 142, OoplesFinance 116, BenchmarkDotNet 40, Meziantou 4. The slowest methods were `CreatePlan` at 5.0 s, `ConvertToReferencedWorkflow` at 5.0 s and `ConvertToOnTrigger` at 4.6 s, under the 10 s limit.
+
 ## Audit tool work
 
 Done:
