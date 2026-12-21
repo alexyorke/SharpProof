@@ -10,9 +10,9 @@ The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof
 
 | Checkout or ref | State at the #698 merge |
 | --- | --- |
-| `C:/w/PurelySharp` | Clean `master` at `a4ed77ae9` (#730), matching GitHub when last checked. #729 is `72dc99a0d`; #728 is `df6fdfe95`; #727 is `6429e6e41`; #726 is `75ab6a837`; #725 is `697dc3e45`; #724 is `a889c23bc`; #723 is `b5430b72f`; #722 is `b4b573e08`; #721 is `34b6ccda6`; #720 is `2aaae807b`; #719 (docs and backlog text only) is `44cb08bdd`. |
+| `C:/w/PurelySharp` | Clean `master` at `899aded00` (#731, audit speed; no lowering change), matching GitHub when last checked. #730 is `a4ed77ae9`; #729 is `72dc99a0d`; #728 is `df6fdfe95`; #727 is `6429e6e41`; #726 is `75ab6a837`; #725 is `697dc3e45`; #724 is `a889c23bc`; #723 is `b5430b72f`; #722 is `b4b573e08`; #721 is `34b6ccda6`; #720 is `2aaae807b`; #719 (docs and backlog text only) is `44cb08bdd`. |
 | `%USERPROFILE%/.codex/worktrees/struct-field-stores/PurelySharp` | Reuse this linked checkout for its local reports and probes. Its historical directory name is unrelated to the current work. Its branch changes with each task, so read `git status -sb` first. The local branch `codex/omitted-null-array-constructors` (commit `41b60e0bd`, never pushed) holds a change that has no effect on the corpus; do not ship it (see the #718 section). After #706 it held `codex/framework-struct-creations`, whose tree matches the #706 squash merge (do not submit it again). Start the next change with `git switch --no-track -c codex/<name> origin/master`. |
-| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is a copy of the verified #730 report, archived as `artifacts/oss-audit-baseline-a4ed77ae9/` (audited commit `16c023bf2`, whose tree is the squash commit's; hashes in the #730 section). The report of #729 is archived as `artifacts/oss-audit-baseline-72dc99a0d/` (audited commit `4ce4ae161`, whose tree is the squash commit's; every verdict and label equals the #728 report, so the hashes differ only by the milliseconds; its hashes are in the #729 section). The report of #728 is archived as `artifacts/oss-audit-baseline-df6fdfe95/` (audited commit `1e63b39c1`; the later commits of the PR changed the docs, the snapshot and one census test, not the lowering; its hashes are in the #728 section). The report of #727 is archived as `artifacts/oss-audit-baseline-6429e6e41/` (audited commit `ff74d129a`; the later commits of the PR changed one worker test, two frontend refusal tests and the spelling list, not the lowering; its hashes are in the #727 section). The report of #726 is archived as `artifacts/oss-audit-baseline-75ab6a837/` (audited commit `f3e232c28`, whose code is the squash commit's; its hashes are in the #726 section). The report of #725 is archived as `artifacts/oss-audit-baseline-697dc3e45/` (audited commit `59181e572`; its hashes are in the #725 section). The report of #724 is archived as `artifacts/oss-audit-baseline-a889c23bc/` (audited commit `763af2994`; its hashes are in the #724 section). The report of #723 is archived as `artifacts/oss-audit-baseline-b5430b72f/` (audited commit `d25f9eea4`, whose code is the squash commit's; its hashes are in the #723 section). The report of #722 is archived as `artifacts/oss-audit-baseline-b4b573e08/` (the lowering of #722 is identical to #721; the audited commit is `aa067d6b3`; its hashes are in the #722 section). The report of #721 is archived as `artifacts/oss-audit-baseline-34b6ccda6/` (hashes in the #721 section), and that of #720 is archived as `artifacts/oss-audit-baseline-2aaae807b/`; the one before that, #718, is archived as `artifacts/oss-audit-baseline-0817fe560/`; the one before that as `artifacts/oss-audit-baseline-13309ae32/` (#717), then `artifacts/oss-audit-baseline-af48321f8/` (#715), and the one before that, on the rebuilt corpus, as `artifacts/oss-audit-baseline-a5d256785/` (#714). Do not commit anything from `artifacts/`. |
+| Local reports in the linked checkout | `artifacts/oss-audit-baseline/` is a copy of the verified #730 report, and the report of #731 (`artifacts/oss-audit-baseline-899aded00/`, audited commit `fe88ffddd`, whose tree is the squash commit's) has every verdict and label equal to it: 854,932 method rows and 1,125,083 other rows, none newly exact, lost, added or removed, so either can be the baseline; the #730 report is also archived as `artifacts/oss-audit-baseline-a4ed77ae9/` (audited commit `16c023bf2`, whose tree is the squash commit's; hashes in the #730 section). The report of #729 is archived as `artifacts/oss-audit-baseline-72dc99a0d/` (audited commit `4ce4ae161`, whose tree is the squash commit's; every verdict and label equals the #728 report, so the hashes differ only by the milliseconds; its hashes are in the #729 section). The report of #728 is archived as `artifacts/oss-audit-baseline-df6fdfe95/` (audited commit `1e63b39c1`; the later commits of the PR changed the docs, the snapshot and one census test, not the lowering; its hashes are in the #728 section). The report of #727 is archived as `artifacts/oss-audit-baseline-6429e6e41/` (audited commit `ff74d129a`; the later commits of the PR changed one worker test, two frontend refusal tests and the spelling list, not the lowering; its hashes are in the #727 section). The report of #726 is archived as `artifacts/oss-audit-baseline-75ab6a837/` (audited commit `f3e232c28`, whose code is the squash commit's; its hashes are in the #726 section). The report of #725 is archived as `artifacts/oss-audit-baseline-697dc3e45/` (audited commit `59181e572`; its hashes are in the #725 section). The report of #724 is archived as `artifacts/oss-audit-baseline-a889c23bc/` (audited commit `763af2994`; its hashes are in the #724 section). The report of #723 is archived as `artifacts/oss-audit-baseline-b5430b72f/` (audited commit `d25f9eea4`, whose code is the squash commit's; its hashes are in the #723 section). The report of #722 is archived as `artifacts/oss-audit-baseline-b4b573e08/` (the lowering of #722 is identical to #721; the audited commit is `aa067d6b3`; its hashes are in the #722 section). The report of #721 is archived as `artifacts/oss-audit-baseline-34b6ccda6/` (hashes in the #721 section), and that of #720 is archived as `artifacts/oss-audit-baseline-2aaae807b/`; the one before that, #718, is archived as `artifacts/oss-audit-baseline-0817fe560/`; the one before that as `artifacts/oss-audit-baseline-13309ae32/` (#717), then `artifacts/oss-audit-baseline-af48321f8/` (#715), and the one before that, on the rebuilt corpus, as `artifacts/oss-audit-baseline-a5d256785/` (#714). Do not commit anything from `artifacts/`. |
 | Other GitHub refs | Preserve `archive/codex/hm-inference-prototype` at the owner's request. Old local staging branches, remote-tracking names, stashes and ignored probes are not a merge queue. |
 
 Use `git worktree list` to locate the linked checkout. Run these there. Stop and inspect unexpected local edits or differences from the baseline before starting a new branch.
@@ -81,6 +81,79 @@ Branch `codex/rebaseline-oss-audit`, docs `a91ffd6c5` and snapshot `e83ddf3e6`, 
 | `summary.json` | `1D669304BE30BBC18D849B377823DAFEFFA0EB816750A01DAD713B935886A1B3` |
 
 **Tooling lesson.** Compare reports by key (repository, project, file, line, method, kind), never by position: when rows are missing a positional comparison misaligns for most of the file and reports a handful of changes where there are hundreds.
+
+## Audit speed, completed in #731
+
+Branch `codex/audit-speed` (pushed, deleted by the merge): `92eae2dc0` parallel comparison, phase and process logging, and the first caches; `fe88ffddd` the rest and the eight-heap setting. Squash commit `899aded00`; its tree equals the PR head's (`9aa59a6dc`). No lowering result changed: the full 100-repository audit (six workers, alone) equals the #730 report on all 854,932 method rows and 1,125,083 other rows (0 newly exact, 0 lost, 0 label-only, 0 added, 0 removed), with no timeouts. It took 739 s wall (866 to 925 s before), 5,529 s of processor time, 1,582 GB allocated and 140 s of collector pause. Total method time fell from 3,816 s to 3,328 s; `ConvertToReferencedWorkflow` 9.3 s to 5.5 s (exact), `ConvertToOnTrigger` 6.3 s to 4.8 s, `TryCreate` 6.6 s to 5.1 s, `CreatePlan` 6.5 s to 5.7 s, `AddAsync` 2.5 s to 2.1 s. Hashes are unchanged from the #730 report except the milliseconds. The whole frontend test project passes (4,406 tests); `RegionDataFlowTests` is new.
+
+Measured on the one-framework sample: the 20 repositories listed in `tests/oss-corpus` order picked for profiling,
+748 projects, about 36,000 methods, six workers. A container task takes about 4.5 minutes: copy 15 s, build 19 s,
+audit 160 to 190 s, in-container comparison 18 s (it was 44 s before the comparison read the two reports side by
+side), export 5 s. The audit now logs its phases and ends with a `Process:` line: wall, processor time, cores busy,
+time the collector paused every thread, collections, allocation. Compare runs by processor seconds, collections and
+allocation, not by wall seconds: wall time on this machine moved 10 to 15 percent between identical runs.
+
+What the numbers say:
+
+- The machine is not the limit. Six workers keep 8 to 9 of 28 cores busy on average. The lowering is the long pole:
+  830 s of the 1,570 to 1,750 s of processor time is `TotalBodyLowering.Lower` on six threads, so 80 percent or more of
+  the wall time is those six threads. The rest is Roslyn compiling each project (parallel) and the census.
+- 12 workers cut the sample wall time by 27 percent but made the slowest methods 35 to 40 percent slower
+  (`TryCreate` 8.9 s against 6.2 s), so it is unsafe against the 10 s limit. The full audit lost 2 methods to the
+  timeout with 12 workers. Keep six.
+- Server GC was on with one heap per core (28). Each collection woke 28 collector threads for six lowering threads.
+  `System.GC.HeapCount=8` with `System.GC.NoAffinitize` (now in `SharpProof.Gates.csproj`) took the sample from
+  1,750 s of processor time to 1,292 s (-26 percent), collections from 609 to 247 and wall from 187 s to 162 s
+  (-13 percent). 12 heaps: 158 s, 1,319 s, 22 s pause. 6 heaps: 201 s, 1,482 s, 39 s pause. Not measured: concurrent
+  GC off, a gen0 budget cap.
+- Collector pause is about 17 percent of the wall (28 s of 162 s) and did not move when allocation fell. A trace of
+  the GC events shows 50 to 58 collections on the 4-repository subset, 100 to 180 ms each, promoting 200 to 650 MB
+  each out of a heap of about 1.5 GB: the pause follows what survives (Roslyn's bound trees, graphs, the working set
+  of six threads), not the amount of garbage. Less garbage means fewer collections and less processor time, not a
+  shorter pause per collection. To shorten the pause, reduce what is retained: for example, the caches added in #731
+  (per graph operation lists) retain arrays until the graph dies.
+- Allocation is 3.7 MB per method (370 GB on the sample), 80 percent of it in the lowering. An allocation-tick
+  trace (below) found, as percentages of the lowering's allocation: `FrameCapture` 8.3 percent (its
+  `model.AnalyzeDataFlow` results are lazy, so the cost shows when `CapturedInside` is read, not when the call
+  returns), `SpecializeSourceType.Substitute` 6.3, `RoslynTypeMapper.Map` and `RegisterClassChain` 6.7 (a type's
+  display string, and a `CancellationTokenSource` with a timer per type per method), `TotalLoweringContext`
+  construction 3.7 to 5.3 (34 collection builders per callee frame), `IrFactory.Variable` 3.8 (dictionary
+  growth), `IsFrameworkCollectionMember` 1.5 (built a tuple array per call), the seven `Track*` passes about 3.
+  #731 removes the first, second and last two of these: allocation on the sample fell from 371 GB to 323 GB (-13
+  percent), on the 4-repository subset from 73 GB to 62 GB, with processor time -9 percent.
+- Left for a follow-up: cache a type's display string, closed and sealed certification and class chain per symbol
+  (about 8 percent of the lowering's allocation, and a global timer queue touched per type per method); build the 34
+  builders of a `TotalLoweringContext` lazily; the closures in `NullableBody` and `IsInExpressionTree`, the
+  `Nullable<IrVariable>[]` arrays in `ReferenceArguments` and `ReadOnlyArguments` and the `ImmutableStack` in
+  `HasOwnIteratorBody`, each about 1 percent.
+- The retry ladder is a quarter of the lowering: the as-before stage runs 12,000 attempts (240 s) and gains 47 exact
+  methods in the sample. 1,700 of those attempts are methods whose first lowering ran out of work (190 s, 47 gains),
+  and 1,400 more abstained before binding any of the newest features (about 30 s, no gains). A skip for the second
+  group needs the argument that the as-before run repeats the first abstention, plus the full-audit zero-loss gate;
+  `stopAtFirstAbstention` cannot simply be turned on for them because a limit hit after the first abstention triggers
+  the stage retries.
+
+How it was measured (no downloads):
+
+- `DOTNET_EnableEventPipe=1`, `DOTNET_EventPipeOutputPath=/workspace/SharpProof/artifacts/prof/trace-{pid}.nettrace`,
+  `DOTNET_EventPipeOutputStreaming=1`,
+  `DOTNET_EventPipeConfig=Microsoft-Windows-DotNETRuntime:14C14FCCBD:5` records GC events and one allocation tick
+  per 100 KB with its stack (add `Microsoft-DotNETCore-SampleProfiler:0:5` for processor samples, which slows the
+  audit by 78 percent and is biased toward safe points). The folder must exist first: EventPipe does not create it.
+  Pass the variables through `docker compose run --env`.
+- Host `dotnet-trace` (9.0.661903) is in `~/.dotnet/tools` and can `report` a trace, but idle threads dominate. A small
+  console project that references TraceEvent 3.1.21 (restored offline from the global NuGet cache with
+  `dotnet restore --source <empty dir>`) sums allocation ticks by type, by nearest SharpProof frame and inclusively,
+  and lists GC pauses by generation and reason (`proftool <x.nettrace> alloc|gc`). It is not committed. Delete trace
+  folders before the next container run: 3 GB under `artifacts` made `docker compose run` start in 52 s instead of
+  1.6 s.
+- Unbiased counters: a temporary class that records calls, milliseconds and `GC.GetAllocatedBytesForCurrentThread()`
+  per key around a site, dumped on process exit. Never commit it. A scope around `model.AnalyzeDataFlow(...)` alone
+  measured nothing, because Roslyn does the work when a result property is read.
+
+Dev Drive: Docker Desktop mounts only the drives listed under Settings, Resources, File sharing (a Docker Desktop
+restart applies a change). With `D:` listed, a container mounts it as a 9p `drvfs` share. On the host a Dev Drive
+reads cold files 10 to 50 times faster and writes twice as fast, but the audit is processor and collector bound.
 
 ## An anonymous object creation, completed in #730
 
