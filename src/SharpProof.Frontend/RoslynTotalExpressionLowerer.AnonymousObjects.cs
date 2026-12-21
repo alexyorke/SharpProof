@@ -18,20 +18,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!AllowOpaqueCalls || !AdmitExtension(CalleeExtension.AnonymousObject) || creation.Type is not INamedTypeSymbol { IsAnonymousType: true, TypeKind: TypeKind.Class } type ||
             type.InstanceConstructors.Length != 1)
         { return null; }
-        var values = ImmutableArray.CreateBuilder<IrTerm>(creation.Initializers.Length);
+        // The control-flow graph captures each value that is not a constant, a local or a parameter, so the
+        // creation reads them back; all of them are lowered before the classification is read, as for any
+        // operation with operands.
+        var values = ImmutableArray.CreateBuilder<TotalBodyValue>(creation.Initializers.Length);
         foreach (var initializer in creation.Initializers)
         {
             // The compiler gives every member of an anonymous object a simple assignment.
             var lowered = LowerBodyValue(((ISimpleAssignmentOperation)initializer).Value, block, depth + 1);
-            if (!lowered.Classification.IsExact)
-            { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
-            values.Add(lowered.Value);
+            values.Add(lowered);
             block = lowered.Continuation;
         }
+        var classification = First([.. values.Select(static value => value.Classification)]);
+        return classification.IsExact ? StoreAnonymousObject(creation, type, [.. values.Select(static value => value.Value)], block) : Approximate(creation, block, classification.Abstention);
+    }
+
+    private TotalBodyValue StoreAnonymousObject(IAnonymousObjectCreationOperation creation, INamedTypeSymbol type, ImmutableArray<IrTerm> values, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var created = AllocateValue(creation, block);
-        var snapshot = values.ToImmutable();
-        var member = OpaqueCallMember(type.InstanceConstructors[0], snapshot, _factory.BooleanType, out var display);
-        _builder!.CallSnapshot(created.Continuation, _context.OpaqueCallSite(creation, IrOpaqueCallEffects.Writes, display), null, member, null, snapshot);
+        var member = OpaqueCallMember(type.InstanceConstructors[0], values, _factory.BooleanType, out var display);
+        _builder!.CallSnapshot(created.Continuation, _context.OpaqueCallSite(creation, IrOpaqueCallEffects.Writes, display), null, member, null, values);
         return created;
     }
 }
