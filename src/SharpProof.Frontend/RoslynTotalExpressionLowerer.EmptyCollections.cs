@@ -17,7 +17,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var widened = collection.Type is not IArrayTypeSymbol;
         if (widened && (!(AllowObjectWidening || AllowOpaqueCalls) || !AdmitExtension(CalleeExtension.ArrayWidening)))
         { return null; }
-        if (Calls?.PrepareEmptyArray(element) is not { } prepared || prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)
+        if (PrepareEmptyArray?.Invoke(element) is not { } prepared || prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)
         { return null; }
         RecordScalarEffects(collection, prepared.Method, prepared.Model, [], block);
         if (!widened)

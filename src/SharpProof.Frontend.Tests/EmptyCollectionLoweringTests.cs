@@ -14,6 +14,9 @@ public sealed class EmptyCollectionLoweringTests
     [TestCase("string[] value = []; return value.Length + x;", 3, 3)]
     [TestCase("return Length([]) + x;", 3, 3, "static int Length(int[] values) { return values.Length; }")]
     [TestCase("return x + Make().Length;", 3, 3, "static int[] Make() { return []; }")]
+    // The lowering of a protected region holds the model as the rest of the body does.
+    [TestCase("try { return x; } catch (System.InvalidOperationException) { int[] value = []; return value.Length; }", 3, 3)]
+    [TestCase("try { int[] value = []; return value.Length + x; } finally { x++; }", 3, 3)]
     public void AnArrayLowersExactly(string body, int input, int expected, string members = "")
     {
         ArgumentNullException.ThrowIfNull(body);

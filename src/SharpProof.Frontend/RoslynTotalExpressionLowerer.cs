@@ -22,6 +22,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<IrExceptionKind, OperationId, IrBlockId>? ExceptionTarget { get; init; }
     internal Action? Spend { get; init; }
     internal TotalSourceCallSession? Calls { get; init; }
+
+    // The owned Array.Empty model for an empty collection expression of the element type, as the session gives
+    // an empty params array. A lowerer of regions holds it without holding the session.
+    internal Func<ITypeSymbol, (IMethodSymbol Method, TotalScalarCallModel Model)?>? PrepareEmptyArray { get; init; }
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? SourceCall { get; init; }
     // Whether a type's initializer can run with no effect a body can observe.
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
