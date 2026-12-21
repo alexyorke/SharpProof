@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -25,6 +26,21 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
         var lowering = subject.LowerSourceCalls(true, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    // A cast of the expression to its own type is an identity conversion over it, which is the expression.
+    [TestCase("int[] value = (int[])[]; return x + value.Length;", 3, 3)]
+    [TestCase("string[] value = (string[])[]; return x + value.Length;", 3, 3)]
+    public void AnIdentityCastOfAnEmptyArrayLowersExactly(string body, int input, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }");
+        Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
+        var lowering = subject.LowerSourceCalls(true, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var cast = subject.Graph.OriginalOperation.DescendantsAndSelf().OfType<IConversionOperation>()
+            .Single(static conversion => conversion.Operand is ICollectionExpressionOperation);
+        Assert.That(CSharpOperationSemantics.EmptyCollectionElement(cast), Is.Not.Null);
     }
 
     // An interface holds the array as any widened array is held, which only the lowering of a claim admits.

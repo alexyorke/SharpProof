@@ -1,16 +1,16 @@
 {
   "generated": "2026-12-21",
-  "commit": "04cb1e361",
+  "commit": "7224f718d",
   "repositories": 100,
   "methods": 854932,
-  "methodsExact": 606265,
+  "methodsExact": 606222,
   "entries": 1980015,
-  "entriesExact": 1442651,
+  "entriesExact": 1442607,
   "entryKinds": [
     {
       "kind": "method",
       "entries": 854932,
-      "exact": 606265
+      "exact": 606222
     },
     {
       "kind": "accessor",
@@ -25,7 +25,7 @@
     {
       "kind": "constructor",
       "entries": 133684,
-      "exact": 33254
+      "exact": 33253
     },
     {
       "kind": "conversion",
@@ -70,15 +70,15 @@
     },
     {
       "label": "UnsupportedOperationKind: AnonymousFunction",
-      "methods": 13634
+      "methods": 13633
     },
     {
       "label": "UnsupportedOperationKind: field source class static",
-      "methods": 10020
+      "methods": 10011
     },
     {
       "label": "UnsupportedOperationKind: MethodReference",
-      "methods": 7653
+      "methods": 7644
     },
     {
       "label": "UnsupportedOperationKind: call source class static [type-initializer]",
@@ -118,7 +118,7 @@
     },
     {
       "label": "(lowering work budget exhausted)",
-      "methods": 1214
+      "methods": 1211
     },
     {
       "label": "UnsupportedOperationKind: call source struct instance",
@@ -158,7 +158,7 @@
     },
     {
       "label": "UnsupportedOperationKind: CollectionExpression of interface [elements]",
-      "methods": 804
+      "methods": 801
     },
     {
       "label": "UnsupportedOperationKind: binary Add on System_String",
@@ -182,7 +182,7 @@
     },
     {
       "label": "UnsupportedControlFlow: field initializer store",
-      "methods": 598
+      "methods": 595
     },
     {
       "label": "UnsupportedOperationKind: InterpolatedString of System_String",
@@ -221,6 +221,10 @@
       "methods": 450
     },
     {
+      "label": "UnsupportedControlFlow: field initializer UnsupportedOperationKind",
+      "methods": 449
+    },
+    {
       "label": "UnsupportedOperationKind: downcast to System_String",
       "methods": 403
     },
@@ -231,10 +235,6 @@
     {
       "label": "UnsupportedOperationKind: binary Divide on System_Double",
       "methods": 396
-    },
-    {
-      "label": "UnsupportedControlFlow: field initializer UnsupportedOperationKind",
-      "methods": 393
     },
     {
       "label": "UnsupportedOperationKind: binary Subtract on System_Double",
@@ -529,16 +529,16 @@
       "methods": 144
     },
     {
+      "label": "UnsupportedControlFlow: callee frame abstained",
+      "methods": 143
+    },
+    {
       "label": "UnsupportedOperationKind: call source class instance [type-initializer] [same-type]",
       "methods": 143
     },
     {
       "label": "UnsupportedOperationKind: call source struct static [type-initializer]",
       "methods": 142
-    },
-    {
-      "label": "UnsupportedControlFlow: callee frame abstained",
-      "methods": 140
     },
     {
       "label": "UnsupportedOperationKind: DeclarationPattern",
@@ -561,6 +561,10 @@
       "methods": 129
     },
     {
+      "label": "UnsupportedOperationKind: binary NotEquals on nullable",
+      "methods": 128
+    },
+    {
       "label": "UnsupportedOperationKind: ParameterReference of struct",
       "methods": 128
     },
@@ -570,10 +574,6 @@
     },
     {
       "label": "UnsupportedOperationKind: binary Multiply on System_Decimal",
-      "methods": 125
-    },
-    {
-      "label": "UnsupportedOperationKind: binary NotEquals on nullable",
       "methods": 125
     },
     {
@@ -2468,10 +2468,10 @@
   "soleBlockersOther": 4809,
   "previous": {
     "generated": "2026-12-21",
-    "commit": "6f124b65c",
+    "commit": "04cb1e361",
     "methods": 854932,
-    "methodsExact": 604966,
+    "methodsExact": 606265,
     "entries": 1980015,
-    "entriesExact": 1441105
+    "entriesExact": 1442651
   }
 }
