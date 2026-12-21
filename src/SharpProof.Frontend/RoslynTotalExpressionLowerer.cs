@@ -22,6 +22,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<IrExceptionKind, OperationId, IrBlockId>? ExceptionTarget { get; init; }
     internal Action? Spend { get; init; }
     internal TotalSourceCallSession? Calls { get; init; }
+
+    // The owned Array.Empty model for an empty collection expression of the element type, as the session gives
+    // an empty params array. A lowerer of regions holds it without holding the session.
+    internal Func<ITypeSymbol, (IMethodSymbol Method, TotalScalarCallModel Model)?>? PrepareEmptyArray { get; init; }
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? SourceCall { get; init; }
     // Whether a type's initializer can run with no effect a body can observe.
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
@@ -294,10 +298,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IConversionOperation
             { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } collectionConversion &&
             !collectionConversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(collectionConversion.Type, converted.Type) &&
-            (CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted) ||
+            (CSharpOperationSemantics.EmptyCollectionElement(converted) != null ||
+                CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted) ||
                 CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(converted) ||
                 CSharpOperationSemantics.IsSupportedReferenceArrayCollection(converted) && AdmitReferenceArray(collectionConversion)))
         { return LowerBodyValue(converted, block, depth + 1); }
+        if (depth < 256 && operation is ICollectionExpressionOperation emptyCollection &&
+            EmptyCollection(emptyCollection, block) is { } emptied)
+        { return emptied; }
         if (depth < 256 && operation is ICollectionExpressionOperation collection &&
             CSharpOperationSemantics.IsSupportedConstantArrayCollection(collection))
         {

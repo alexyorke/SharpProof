@@ -166,7 +166,7 @@
       "title": "Collection expressions and array creation",
       "status": "open",
       "patterns": [ "^UnsupportedOperationKind: (CollectionExpression|ArrayCreation)" ],
-      "note": "Array initializers and array collection expressions of class, interface, string and object elements lower in the verified body, but not as a call argument, in a callee or in the field initializers of a constructed class (docs/analyzer-audit.md). What remains: those two,  a collection expression whose target is an interface or a class (`IEnumerable<T>`, `List<T>`), `[]` of an array, spreads, struct and type-parameter elements, multidimensional and jagged arrays."
+      "note": "Array initializers and array collection expressions of class, interface, string and object elements lower in the verified body, but not as a call argument, in a callee or in the field initializers of a constructed class (docs/analyzer-audit.md). An empty `[]` of an array, `IEnumerable<T>`, `IReadOnlyCollection<T>` or `IReadOnlyList<T>` lowers as the cached empty array. What remains: a callee or a field initializer that holds an array initializer, a collection expression with elements or a spread, the empty `[]` of `ICollection<T>`, `IList<T>` or a class (`List<T>`), struct and type-parameter elements, multidimensional and jagged arrays."
     },
     {
       "id": "events",

@@ -125,6 +125,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         _expressions = new(_context, _builder, _regionExceptionalExit)
         {
             Spend = SpendRegion,
+            PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
             SourceCall = InlineSourceCall,
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,

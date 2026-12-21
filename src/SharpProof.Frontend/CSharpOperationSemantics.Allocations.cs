@@ -113,6 +113,30 @@ internal static partial class CSharpOperationSemantics
             ? constructor : EmptyCollectionConstructor(operation);
     }
 
+    // The element type of the array an empty collection expression `[]` evaluates to, or null for any other operation. The
+    // compiler returns the cached empty array of the element type, `Array.Empty<T>()`, for an array
+    // target and for IEnumerable<T>, IReadOnlyCollection<T> and IReadOnlyList<T>, which hold an array
+    // (EmptyCollectionRuntimeTests runs it). ICollection<T> and IList<T> hold a fresh List<T> and stay
+    // with the operations the model does not lower. Its identity conversion to the same type is the
+    // expression.
+    internal static ITypeSymbol? EmptyCollectionElement(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        if (operation is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
+            !conversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(conversion.Type, converted.Type))
+        { operation = converted; }
+        if (operation is not ICollectionExpressionOperation { Elements.IsEmpty: true, ConstructMethod: null, Type: { } target })
+        { return null; }
+        return target switch
+        {
+            IArrayTypeSymbol { IsSZArray: true } array => array.ElementType,
+            INamedTypeSymbol { TypeKind: TypeKind.Interface, TypeArguments.Length: 1 } named when named.OriginalDefinition.SpecialType is
+                SpecialType.System_Collections_Generic_IEnumerable_T or SpecialType.System_Collections_Generic_IReadOnlyCollection_T or
+                SpecialType.System_Collections_Generic_IReadOnlyList_T => named.TypeArguments[0],
+            _ => null
+        };
+    }
+
     internal static bool IsSupportedConstantArrayCollection(ICollectionExpressionOperation collection)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));

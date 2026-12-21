@@ -1009,6 +1009,12 @@ The string-state fix on its own gives 165,017,535 (+14.0%), with the same 451 ca
 - **G18 tuples and anonymous objects:** `Tuple of struct` (1,518) and `AnonymousObjectCreation of class` (1,385) are sole blockers for 2,903 method entries together.
 - **G19 creation and declarations:** `new source class` and `VariableDeclarator` are sole blockers for 2,264 and 2,358 entries respectively. A temporary Jellyfin stack probe sampled refused creation of a source struct and a source class at the general operation-admission guard. It also found that some `VariableDeclarator` labels correspond to implicit conversions in `foreach` loops: Roslyn's declarator and the failed conversion share a syntax span. The census correction, merged as #562, retains the observed conversion in that case; on Jellyfin it changed labels on 93 of 6,160 entries while leaving all exact classifications unchanged. These examples do not estimate corpus-wide frequencies.
 
+## An empty collection expression
+
+`[]` whose target is an array, `IEnumerable<T>`, `IReadOnlyCollection<T>` or `IReadOnlyList<T>` is the cached `Array.Empty<T>()` the compiler returns, so it lowers as that call does (the cached empty array and the call's allocation boundary), through the session's `Array.Empty` model. An interface holds the array as any widened array is held, so it lowers only where a claim's lowering admits that, and only in the body being verified: a callee that returns one under a branch stays an unknown call, because the worker cannot replay a counterexample about an array held as an interface and the run would fail (as for an array of elements, [#723](https://github.com/alexyorke/SharpProof/pull/723)). A callee that holds an empty array is expanded only in the first lowering of a body. `ICollection<T>`, `IList<T>` and a class get a fresh `List<T>`, so they stay refused.
+
+The audit that follows [the framework specs](#audit-tool-work) (the `Array.Empty` model resolves in it) has 1,256 newly exact methods and 246 newly exact other entries, none that stopped being exact, none added or removed, and no timeout. The sole blocker `CollectionExpression of array [empty]` fell from 537 methods to 52 and `CollectionExpression of interface [empty]` from 807 to 132 (the `ICollection<T>`, `IList<T>` and nested targets); the methods that remain blocked by the same construct now show the next one, such as `[elements]`. The slowest methods were `ConvertToReferencedWorkflow` at 4.9 s and `ConvertToOnTrigger` at 4.9 s, under the 10 s limit.
+
 ## Audit tool work
 
 Done:

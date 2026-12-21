@@ -110,8 +110,14 @@ internal enum CalleeExtension
     // StoreReceiver, in the first lowering only.
     AnonymousObject = 33554432,
 
+    // An empty collection expression `[]` of an array or of IEnumerable<T>,
+    // IReadOnlyCollection<T> or IReadOnlyList<T>: the cached empty array of the
+    // element type, as Array.Empty. A callee holding one was an unknown call.
+    // Admitted like StoreReceiver, in the first lowering only.
+    EmptyCollection = 67108864,
+
     // The extensions only the first lowering of a body admits.
-    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject,
+    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | Deconstruction | ArrayWidening |

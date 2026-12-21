@@ -641,6 +641,19 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     {
         if (!IsEmptyParamsArray(argument) || !Spend() || argument.Value.Type is not IArrayTypeSymbol array)
         { return null; }
+        return EmptyArrayModel(array);
+    }
+
+    // The same for an empty `[]` that is an array of the element type or one of the interfaces the compiler fills with one.
+    internal (IMethodSymbol Method, TotalScalarCallModel Model)? PrepareEmptyArray(ITypeSymbol element)
+    {
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        var array = _compilation.CreateArrayTypeSymbol(element);
+        return CSharpOperationSemantics.IsReferenceDomain(array) && Spend() ? EmptyArrayModel(array) : null;
+    }
+
+    private (IMethodSymbol Method, TotalScalarCallModel Model)? EmptyArrayModel(IArrayTypeSymbol array)
+    {
         var emptyMethods = _compilation.GetSpecialType(SpecialType.System_Array).GetMembers("Empty")
             .OfType<IMethodSymbol>().Where(method => method.IsStatic && method.DeclaredAccessibility == Accessibility.Public &&
                 method.Arity == 1 && method.Parameters.IsEmpty &&
