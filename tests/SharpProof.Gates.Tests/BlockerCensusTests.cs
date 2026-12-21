@@ -414,6 +414,21 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
+    // Calling an async iterator runs none of its body: the call allocates the compiler's object, which holds the receiver and the
+    // arguments, and returns it. An async method that only returns the result of one is an ordinary async method.
+    [TestCase("public sealed class C { public async System.Collections.Generic.IAsyncEnumerable<int> T(int n) { await System.Threading.Tasks.Task.Yield(); yield return n; } }", "(lowers exactly)")]
+    [TestCase("public static class C { public static async System.Collections.Generic.IAsyncEnumerator<int> T() { yield return 1; } }", "(lowers exactly)")]
+    [TestCase("public static class C { public static async System.Collections.Generic.IAsyncEnumerable<int> T(int n, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken token = default) { yield return n; } }", "(lowers exactly)")]
+    [TestCase("public static class C { public static async System.Collections.Generic.IAsyncEnumerable<T> T<T>(this System.Collections.Generic.IAsyncEnumerable<T> source, System.Func<T, bool> predicate) { await foreach (var x in source) { if (predicate(x)) { yield return x; } } } }", "(lowers exactly)")]
+    [TestCase("public struct S { public int N; public async System.Collections.Generic.IAsyncEnumerable<int> T() { yield return N; } }", "(lowers exactly)")]
+    public void AnAsyncIteratorLowersAsTheCreationOfItsObject(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, declaration) = Compile(source, LanguageVersion.Preview);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
     // A static method group of the compilation converts to an unknown delegate reference that the conversion may have
     // allocated: the method runs only when the delegate is invoked. An instance, generic, extension, local or framework
     // method, a type with type parameters, a type whose initializer is not admitted and a delegate type that mentions a

@@ -158,6 +158,20 @@ internal sealed partial class TotalLoweringContext
             (method.IsStatic || method.ContainingType.IsReferenceType) && !HasMethodBuilder(method);
     }
 
+    // An async iterator, `async IAsyncEnumerable<T>` or `async IAsyncEnumerator<T>` with a `yield` in its own body. Calling one
+    // runs none of the body, as for an iterator: the call only creates the compiler's object, which holds the receiver and the
+    // arguments, and returns it. The body runs as the result is enumerated, through later calls on that object. So it needs no
+    // builder, no await and no admitted async receiver; it is the creation alone that is lowered.
+    internal static bool IsAsyncIterator(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return method.IsAsync && method.ReturnType is INamedTypeSymbol
+        {
+            Name: "IAsyncEnumerable" or "IAsyncEnumerator", Arity: 1, TypeKind: TypeKind.Interface, DeclaringSyntaxReferences.IsEmpty: true,
+            ContainingNamespace: { Name: "Generic", ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
+        } && !HasMethodBuilder(method);
+    }
+
     internal static bool HasMethodBuilder(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -321,7 +335,7 @@ internal sealed partial class TotalLoweringContext
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
-        (!Target.IsAsync || BindsOpaqueAsyncCall || (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target)) &&
+        (!Target.IsAsync || IsAsyncIterator(Target) || BindsOpaqueAsyncCall || (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target)) &&
         (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&

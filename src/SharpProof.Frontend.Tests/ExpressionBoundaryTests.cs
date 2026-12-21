@@ -13,7 +13,6 @@ public sealed class ExpressionBoundaryTests
     [TestCase("char Target(int x) => ((string)(object)(int)(double)x)[0];")]
     [TestCase("char Target(string s, int x) => s[(int)(double)x];")]
     [TestCase("bool Target(object o) => Is<int>(o); static bool Is<T>(object o) => (T)o is null;")]
-    [TestCase("async System.Collections.Generic.IAsyncEnumerable<int> Target() { await System.Threading.Tasks.Task.Yield(); yield return 1; }")]
     [TestCase("async System.Threading.Tasks.Task<int> Target(int x) => await System.Threading.Tasks.Task.FromResult((int)(double)x);")]
     [TestCase("async System.Threading.Tasks.Task<int> Target(int x) { await System.Threading.Tasks.Task.Delay((int)(double)x); return 1; }")]
     [TestCase("string Target(object o) => $\"a{o}\";")]

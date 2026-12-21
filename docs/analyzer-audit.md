@@ -268,6 +268,10 @@ Compared with `51b9ff69d`, the full audit gained 288 methods and two expression 
 
 Of the 4,774 ranked `source-calls` methods, 151 became exact and one fell below the ranking cutoff, leaving 4,622. Counting all labels, 205 of the original 5,058 methods became exact. Source calls alone still block 4,838 methods and 1,038 other entries. A further 11,036 methods and 138 other entries have a source-call blocker alongside another reason.
 
+#### Async iterators as roots
+
+An async iterator method, one returning `IAsyncEnumerable<T>` or `IAsyncEnumerator<T>` with a `yield` in its own body, stopped the contract binding at its signature (`ContractBinding: UnsupportedTarget: async iterator`), because the signature check admitted an `async` method only when it was a task-returning root. Calling one runs none of its body, as for a synchronous iterator: the call creates the compiler's object, which holds the receiver and the arguments, and returns it. `LowerIteratorCall` now lowers it as that one allocation, and `CallableSubset` admits it as a root without the admission of async roots. A call to one from another body is still an unknown call. Worker tests (`AsyncIteratorCallTests`) prove `EnforcePure` and `DoesNotThrow` of creations whose bodies throw, divide by zero, await and write state, refute `ZeroAllocations`, and keep a clause on an async iterator, an `await foreach` over one and a call to one from another body `Unknown`.
+
 #### Outputs visible to exception handlers
 
 A resolved source method can write an `out` argument before throwing. The [verifier](../SEMANTICS.md) can now model a call inside a protected region when its only reference arguments are outputs with independent storage or discards. It checks preconditions and records the inputs before forgetting the output values. That order covers normal return, exception filters, catch and finally blocks.

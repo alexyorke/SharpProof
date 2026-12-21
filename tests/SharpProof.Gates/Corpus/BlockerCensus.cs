@@ -441,7 +441,7 @@ internal static class BlockerCensus
             return "async anonymous function";
         }
         // An admitted async method fails only on what follows.
-        if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method))
+        if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method) && !TotalLoweringContext.IsAsyncIterator(method))
         {
             return method.ReturnsVoid ? "async void"
                 : method.ReturnType.Name is "IAsyncEnumerable" or "IAsyncEnumerator" ? "async iterator"

@@ -385,7 +385,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private void LowerIteratorCall(IOperation root, Func<IrBlockId, SourceCallFrame>? createFrame)
     {
         root = RepositoryParameterGuard.NotNull(root, nameof(root));
-        if (!_context.HasScalarSignature || _context.Target.IsAsync || !_context.OwnsBody(root) ||
+        if (!_context.HasScalarSignature || _context.Target.IsAsync && !TotalLoweringContext.IsAsyncIterator(_context.Target) || !_context.OwnsBody(root) ||
             _context.HasSpecifications || _context.Result is not { } result || !_context.Target.ReturnType.IsReferenceType)
         { throw new RegionIncompleteException(FrontendAbstention.UnsupportedStatement); }
         var structural = _context.Factory.CreateOperation("candidate:cfg");
