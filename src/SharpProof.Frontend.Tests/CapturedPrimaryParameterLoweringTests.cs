@@ -25,6 +25,7 @@ public sealed class CapturedPrimaryParameterLoweringTests
     [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(int limit) { public int Read() { var copy = limit; return copy + 1; } }")]
     [TestCase("int Target(Box box) { return box.Read(); } public sealed class Box(int limit) { public int Read() { int copy = limit; return copy; } }")]
     [TestCase("int Target(Box box) { return box.Read(1); } public sealed class Box(int limit) { public int Read(int x) { return x > 0 ? limit : x; } }")]
+    [TestCase("bool Target(Box box) { return box.Has(); } public sealed class Box(System.Func<int> source) { public bool Has() { return source != null; } }")]
     public void ReadOfACapturedPrimaryConstructorParameterLowersExactly(string members)
     {
         using var subject = TypedProgramSubject.Create(members);
@@ -44,10 +45,27 @@ public sealed class CapturedPrimaryParameterLoweringTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.True);
     }
 
+    // A delegate parameter is a reference like any other; invoking what the read yields is an unknown call.
+    [TestCase("int Target(Box box) { return box.Call(); } public sealed class Box(System.Func<int> source) { public int Call() { return source(); } }")]
+    [TestCase("void Target(Box box) { box.Run(); } public sealed class Box(System.Action action) { public void Run() { action(); } }")]
+    [TestCase("void Target(Box box) { box.Run(); } public sealed class Box(System.Action? action) { public void Run() { action?.Invoke(); } }")]
+    [TestCase("int Target(Box box) { return box.Call(2); } public readonly struct Box(System.Func<int, int> source) { public int Call(int x) { return source(x); } }")]
+    public void InvokingACapturedDelegateParameterLowersAsAnUnknownCall(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
+        Assert.That(instructions.OfType<IrHavocInstruction>().Any(havoc => havoc.Origin == IrHavocOrigin.Approximation), Is.True);
+        Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
+    }
+
     // A write, a reference or any other use that could change what the next read yields is not a read.
     [TestCase("void Target(Box box) { box.Reset(); } public sealed class Box(Dep dep) { public void Reset() { dep = null; } }" + Dependencies)]
     [TestCase("void Target(Box box) { box.Reset(); } public sealed class Box(Dep dep) { public void Reset() { dep = new Dep(); } }" + Dependencies)]
     [TestCase("void Target(Box box) { box.Reset(); } public sealed class Box(Dep dep) { public void Reset() { dep ??= new Dep(); } }" + Dependencies)]
+    [TestCase("void Target(Box box) { box.Reset(); } public sealed class Box(System.Action action) { public void Reset() { action = null; } }")]
+    [TestCase("void Target(Box box) { box.Add(); } public sealed class Box(System.Action action) { public void Add() { action += () => { }; } }")]
     [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { limit++; } }")]
     [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { limit += 2; } }")]
     [TestCase("void Target(Box box) { box.Bump(); } public sealed class Box(int limit) { public void Bump() { limit = limit + 1; } }")]
