@@ -38,6 +38,20 @@ public sealed class ExtensionsValueTaskRootLoweringTests
         Assert.That(instructions.OfType<IrAssumeInstruction>(), Is.Empty);
     }
 
+    // The shape of RestSharp's ExecuteAsync on an older target: a root awaiting a generic callee that returns the package's
+    // ValueTask of a constructed type. It runs as an unknown call, as one returning the core library's does.
+    [TestCase("string")]
+    [TestCase("Box<int>")]
+    public void AnAwaitedGenericExtensionsValueTaskCalleeRunsAsAnUnknownCall(string argument)
+    {
+        ArgumentNullException.ThrowIfNull(argument);
+        var lowered = Lower("System.Threading.Tasks.Extensions",
+            "public class Box<T> { public int Count; } public sealed class B { public async System.Threading.Tasks.Task<int> Target(int x) { " +
+            "var b = await Callee<" + argument + ">(x).ConfigureAwait(false); return b.Count; } " +
+            "private static async ext::System.Threading.Tasks.ValueTask<Box<T>> Callee<T>(int x) { return new Box<T>(); } }", "B");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
     [Test]
     public void AnInstanceMemberOfAStructReturningOneIsNotARoot()
     {
@@ -57,7 +71,7 @@ public sealed class ExtensionsValueTaskRootLoweringTests
         var method = compilation.GetTypeByMetadataName(typeName)!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
         var graph = TotalSourceCallSession.CreateGraph(declaration, method, compilation.GetSemanticModel(tree), default)!;
-        var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true };
+        var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();
         return RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
     }

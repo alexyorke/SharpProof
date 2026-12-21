@@ -116,6 +116,12 @@ internal enum CalleeExtension
     // Admitted like StoreReceiver, in the first lowering only.
     EmptyCollection = 67108864,
 
+    // An awaited source async callee run as an unknown call and an unknown await, in place of its body. A callee that
+    // could not be expanded, such as a generic one returning a ValueTask of a constructed type, made its caller inexact,
+    // though an unknown call stands for anything it does. Only the last retry of a body that is not exact refuses it, so
+    // no caller loses a callee that expands.
+    ExpandedAwaitedCallee = 134217728,
+
     // The extensions only the first lowering of a body admits.
     FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection,
 

@@ -15,7 +15,7 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class ExtensionsValueTaskRootTests
 {
-    private const string Header = "using System.Threading.Tasks; using SharpProof.Attributes;\npublic sealed class Box { public int F; }\n";
+    private const string Header = "using System.Threading.Tasks; using SharpProof.Attributes;\npublic sealed class Box { public int F; }\npublic sealed class Cell<T> { public int Count; }\n";
 
     [TestCase("[EnforcePure] public static async VT<int> M(int x) => x * 2;", "Proven")]
     [TestCase("[EnforcePure] public static async VT M() { }", "Proven")]
@@ -28,6 +28,11 @@ public sealed class ExtensionsValueTaskRootTests
     [TestCase("[EnforcePure] public static async Task M() { await Store(); } private static async VT Store() { s_value = 1; } private static int s_value;", "Refuted")]
     [TestCase("[EnforcePure] public static async VT M(Box b) { b.F = 1; }", "Unknown")]
     [TestCase("[AllowedExceptions(typeof(System.ArgumentException))] public static async VT M() { throw new System.InvalidOperationException(\"x\"); }", "Refuted")]
+    // An awaited generic callee returning a ValueTask of a constructed type runs as an unknown call: a claim is proved by a
+    // path that never reaches it, and is not proved, or refuted, by what the callee would do.
+    [TestCase("[EnforcePure] public static async Task<int> M(int x) { if (x > 0) { return x; } if (x <= 0) { return 0; } return (await Make<string>(x).ConfigureAwait(false)).Count; } private static async VT<Cell<T>> Make<T>(int x) { return new Cell<T>(); }", "Proven")]
+    [TestCase("[EnforcePure] public static async Task<int> M(int x) { return (await Make<string>(x).ConfigureAwait(false)).Count; } private static async VT<Cell<T>> Make<T>(int x) { return new Cell<T>(); }", "Unknown")]
+    [TestCase("[DoesNotThrow] public static async Task<int> M(int x) { return (await Make<int>(x)).Count; } private static async VT<Cell<T>> Make<T>(int x) { throw new System.InvalidOperationException(\"x\"); }", "Unknown")]
     // An unknown await may do and throw anything.
     [TestCase("[EnforcePure] public static async VT<int> M(VT<int> t) { return await t; }", "Unknown")]
     [TestCase("[DoesNotThrow] public static async VT M(VT t) { await t; }", "Unknown")]

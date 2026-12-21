@@ -217,6 +217,14 @@ internal static class RoslynProgramLowering
             if (unknown.IsExact)
             { return unknown; }
         }
+        // The last resort: a body awaiting a source async callee that does not expand is lowered with those awaits unknown
+        // calls.
+        if ((bound & CalleeExtension.ExpandedAwaitedCallee) != CalleeExtension.None)
+        {
+            var (unknown, _) = Attempt(CalleeExtension.ExpandedAwaitedCallee, EnlargedBudget, true);
+            if (unknown.IsExact)
+            { return unknown; }
+        }
         return expanded;
 
         FrontendProgramLoweringResult LowerAsBefore(CalleeExtension refused, int admission)
