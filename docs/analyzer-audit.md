@@ -1067,6 +1067,10 @@ Built-in `float` and `double` arithmetic, ordered comparisons, unary minus, incr
 
 The label "SimpleAssignment of System_Double to indexer" was not a floating-point gap: it is a store to an element of a `Span<double>`, and a store of an `int` was refused the same way, as was a read ("property System.Span"). An element of a `Span<T>` or a `ReadOnlySpan<T>` is now read by an unknown call that may throw, and stored by that call, the right-hand side and then an unknown write. Uses that keep the reference stay refused. Worker tests (`SpanElementAndFloatingArithmeticTests`) check that no claim about an array element or a field survives a span store, and that none is proved from an arithmetic result.
 
+## String concatenation with other operands, and `+=`
+
+A `+` chain lowered only when every operand was a `string`, so `"``" + index` and `url + '/'` stopped their caller, and `s += t` on a string was refused as a compound assignment. An operand that is not a string is now formatted as an interpolation hole of its type is (an unknown call for a reference or a struct, a text of unknown content that may be null) and concatenated, and `+=` on a `string` local or parameter is the concatenation of the old value with the right-hand side. Compilers differ in when the formatting call runs, so one that can run user code or throw is admitted only before operands that read the same value either way. `+=` on a property, field, indexer or element, and the nullable of a user struct, stay refused. An interpolated string passed as `FormattableString` (BTCPayServer's `SendHttpRequest($"api/v1/stores/{storeId}/...")`) was refused too, under a label naming `System_String`: it is now an unknown call over the hole values. A callee's use of any of these binds only in the first lowering of a body (`CalleeExtension.StringBuilding`).
+
 ## Audit tool work
 
 Done:

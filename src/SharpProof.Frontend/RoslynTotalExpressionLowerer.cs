@@ -343,8 +343,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 ? LowerElementwiseArray(operation, referenceCreation.Initializer!.ElementValues, dimension.Continuation, depth)
                 : Approximate(operation, dimension.Continuation, dimension.Classification.Abstention);
         }
-        if (depth < 256 && CSharpOperationSemantics.IsStringConcatenation(operation))
+        if (depth < 256 && CSharpOperationSemantics.IsEmittedConcatenation(operation))
         { return LowerStringConcatenation(operation, block, depth); }
+        if (depth < 256 && operation is IConversionOperation { Operand: IInterpolatedStringOperation formattable } boxedText &&
+            Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(boxedText).IsInterpolatedString)
+        { return LowerFormattableString(boxedText, formattable, block, depth); }
         if (depth < 256 && operation is IInterpolatedStringOperation interpolated)
         { return LowerInterpolatedString(interpolated, block, depth); }
         if (depth < 256 && operation is IObjectCreationOperation creation &&
@@ -1010,7 +1013,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private bool CollectSplicedOperands(IOperation current, int nesting, ImmutableArray<IOperation>.Builder leaves)
     {
         Spend?.Invoke();
-        if (nesting < 256 && CSharpOperationSemantics.IsStringConcatenation(current) && !current.ConstantValue.HasValue)
+        if (nesting < 256 && CSharpOperationSemantics.IsEmittedConcatenation(current) && !current.ConstantValue.HasValue)
         {
             var binary = (IBinaryOperation)current;
             var left = CollectSplicedOperands(binary.LeftOperand, nesting + 1, leaves);
@@ -1035,15 +1038,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // String.Concat over the leaves in order, as the compiler emits it for a
     // `+` chain or for an interpolated string whose holes are all strings.
     private TotalBodyValue ConcatenateLeaves(IOperation operation, ImmutableArray<IOperation> leaves, IrBlockId block, int depth,
-        bool deferred, bool handled)
+        bool deferred, bool handled, IrTerm? prefix = null)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(leaves.IsDefault, nameof(leaves), "Array must be initialized.");
         var operands = ImmutableArray.CreateBuilder<IrTerm>();
         var constant = ImmutableArray.CreateBuilder<string>();
-        foreach (var leaf in leaves)
+        if (prefix != null)
+        { operands.Add(prefix); }
+        for (var index = 0; index < leaves.Length; index++)
         {
-            var value = LowerBodyValue(leaf, block, depth + 1);
+            var leaf = leaves[index];
+            var value = ConcatenationOperand(leaves, index, block, depth, deferred);
             if (!value.Classification.IsExact)
             { return value; }
             block = value.Continuation;
@@ -2577,6 +2583,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
+        if (CSharpOperationSemantics.IsStringAppend(operation))
+        { return StringAppend(operation, target, block, depth, capturedTarget); }
         var oldSource = capturedTarget == null ? target : _context.Capture(capturedTarget.Id, capturedTarget.Type);
         var old = Capture(operation, new(_factory.Variable(oldSource), block, FrontendSubsetClassification.Exact));
         var right = LowerBodyValue(operation.Value, old.Continuation, depth + 1);
