@@ -141,6 +141,9 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         }
         else if (term is IrBinaryTerm binary)
         {
+            // The text of an evaluated concatenation is that of its operands.
+            if (binary.Content is { } content)
+            { return Encode(content, meter); }
             var left = Encode(binary.Left, meter);
             var right = Encode(binary.Right, meter);
             switch (binary.Operator)
@@ -223,6 +226,9 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
     {
         var source = factory.GetTypeInfo(cast.Operand.Type);
         var target = factory.GetTypeInfo(cast.Type);
+        // A concatenated string used as an object has its evaluation's identity.
+        if (cast.Type != factory.StringType && source.Kind == IrTypeKind.String)
+        { return EncodeStringObject(cast.Operand, meter); }
         // All references share one sort: widening to object and casts between
         // class types keep the reference itself.
         if (cast.Type == factory.ObjectType && source.Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ||
