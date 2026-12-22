@@ -60,9 +60,11 @@ contended (891 of 571 million entries). Retries are the largest allocator; skipp
 but moves labels of non-exact methods. The owner accepted label moves; a branch is being built and needs a full audit
 (no method may stop being exact).
 
-Leads left open: some frontend tests use a tautology postcondition as a "must lower" control, which is Proven even
-when the body does not lower (check `CapturedDelegateParameterTests`); string `+=` on property, field or element;
-string ranges and from-end indexing.
+#747 (skip repeat retry attempts) passed a full audit (0 lost, 29 labels moved) but saves only 1.8% of allocation
+on the full run; it waits for the owner's decision. #748 (auto-merge armed) fixes the worker tests whose tautology
+control passed bodies that did not lower; write such controls with a probe early return.
+
+Leads left open: string `+=` on property, field or element; string ranges and from-end indexing.
 
 ## Interlocked and Volatile calls on a variable, completed in #704
 
