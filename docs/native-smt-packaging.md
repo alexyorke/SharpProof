@@ -6,7 +6,7 @@ SharpProof ships an exact-version three-package graph:
 
 Consumers install only `SharpProof`. NuGet restores the exact-version dependencies automatically, and the package enables strict full verification without SharpProof configuration properties. Keep this standard reference without `PrivateAssets="all"` so the transitive application contract dependency propagates. `SharpProof.Verifier` remains a compatibility entrypoint with the same defaults. Explicit advisory/off settings opt out of the default strict verifier.
 
-Attributes supplies the application API. SharpProof is the standard entrypoint; Verifier owns the analyzer, companion loading hook, compiler collector, managed implementation closure, build tooling and worker/native payloads. The graph is cycle-free and supports Windows, macOS, and glibc Linux on x64/ARM64, as well as the canonical Linux container.
+Attributes supplies the application API. SharpProof is the standard entrypoint; Verifier owns the analyzer, compiler collector, managed implementation closure, build tooling and worker/native payloads. The graph is cycle-free and supports Windows, macOS, and glibc Linux on x64/ARM64, as well as the canonical Linux container.
 
 ## Layout and isolation
 

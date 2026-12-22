@@ -41,7 +41,7 @@ public sealed class AnonymousPrimaryConstructorTests
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.False);
     }
 
-    [TestCase("public class C(int value) { public System.Action Target() { int local = 0; return () => { value++; local++; }; } }")]
+    [TestCase("public class C(int value) { public System.Action Target() { object local = null; return () => { value++; local = null; }; } }")]
     [TestCase("public class C(object value) { public System.Func<object> Target(object local) => () => local ?? value; }")]
     public void OwnedMutableCapturesAndAForeignCaptureOfAPrimaryParameterRemainUnsupported(string source)
     {

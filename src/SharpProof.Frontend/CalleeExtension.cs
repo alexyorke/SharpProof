@@ -146,13 +146,18 @@ internal enum CalleeExtension : long
     // Admitted like StoreReceiver, in the first lowering only.
     TypeParameterValue = 1L << 33,
 
+    // A lambda that writes a captured scalar. A callee holding one was an
+    // unknown call. Admitted like StoreReceiver, in the first lowering only.
+    CapturedWrite = 1L << 36,
+
     // A type whose initializer makes a framework encoding or lock, so that a call into the type is expanded.
     // Admitted like StoreReceiver, in the first lowering only.
     EncodingInitializer = 1L << 35,
 
     // The extensions only the first lowering of a body admits.
     FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection | MetadataConversion | StringBuilding |
-        Events | FloatingAndSpan | TypeParameterValue | EncodingInitializer,
+        Events | FloatingAndSpan | TypeParameterValue | EncodingInitializer |
+        CapturedWrite,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | Deconstruction | ArrayWidening |
