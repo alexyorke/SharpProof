@@ -55,6 +55,18 @@ public sealed class TypeParameterConversionLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
+    // The compiler tests a value-type T through `box`, which only an optimizing JIT folds.
+    [TestCase(Microsoft.CodeAnalysis.OptimizationLevel.Release, 0)]
+    [TestCase(Microsoft.CodeAnalysis.OptimizationLevel.Debug, 1)]
+    public void ANullTestMayAllocateInADebugBuild(Microsoft.CodeAnalysis.OptimizationLevel optimization, int allocations)
+    {
+        using var subject = TypedProgramSubject.Create("T Target<T>(T v, T w) { return v ?? w; }", optimization: optimization);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(),
+            Is.EqualTo(allocations));
+    }
+
     // A nullable of a type parameter is not one of these conversions, and neither is one whose operand does not lower.
     [TestCase("T? Target<T>(object o) where T : struct { return (T?)o; }")]
     [TestCase("T Target<T>(int x) { return (T)(object)(x * 2m).ToString(); }")]
