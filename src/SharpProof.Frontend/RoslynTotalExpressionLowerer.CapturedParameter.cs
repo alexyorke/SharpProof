@@ -38,7 +38,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // returns by reference. An assignment target, an increment, an address, a
     // tuple element, a ref or out argument, a ref local's initializer, a ref
     // return and a ref conditional all use the storage, not its value.
-    private bool IsValueUse(IParameterReferenceOperation read)
+    private bool IsValueUse(IOperation read)
     {
         var parent = read.Parent;
         if (parent == null)

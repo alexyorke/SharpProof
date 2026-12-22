@@ -810,6 +810,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IParameterReferenceOperation primaryRead &&
             CapturedPrimaryParameter(primaryRead, block) is { } primaryValue)
         { return primaryValue; }
+        if (depth < 256 && operation is IEventReferenceOperation eventRead &&
+            FieldLikeEventRead(eventRead, block, depth) is { } eventValue)
+        { return eventValue; }
+        if (depth < 256 && operation is IEventAssignmentOperation eventAssignment &&
+            EventSubscription(eventAssignment, block, depth) is { } subscribed)
+        { return subscribed; }
         var rejected = Reject(operation, depth);
         if (rejected != FrontendAbstention.None)
         {
@@ -1221,10 +1227,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // A setter takes the assigned value last; the assignment's value is it.
     private TotalBodyValue? OpaqueCall(IOperation operation, IMethodSymbol method, IOperation? instance,
         ImmutableArray<IArgumentOperation> arguments, IrBlockId block, int depth, IOperation? assigned = null,
-        ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences = default)
+        ImmutableArray<(int Ordinal, IrVarId? Local)> validatedReferences = default, bool compilerAccessor = false)
     {
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
-        if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched ||
+        if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched && !compilerAccessor ||
             IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
@@ -1264,7 +1270,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             block = lowered.Continuation;
         }
         // Requires over a callee with writable parameters are not checked here.
-        var preconditions = dispatched || !outputs.IsEmpty ? null : MetadataCallee?.Invoke(method);
+        var preconditions = dispatched || compilerAccessor || !outputs.IsEmpty ? null : MetadataCallee?.Invoke(method);
         var values = ImmutableArray.CreateBuilder<IrTerm>(arguments.Length + (assigned != null ? 1 : 0));
         values.Count = arguments.Length + (assigned != null ? 1 : 0);
         // The elements of an expanded `params` array come after every other
@@ -1321,7 +1327,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         // A dispatched call may run an override the specification does not describe.
         var call = EmitOpaqueCall(operation, method, values.ToImmutable(), block, assigned != null ? values[values.Count - 1] : null,
-            (dispatched ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
+            (dispatched || compilerAccessor ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
         ForgetOutputs(operation, call.Continuation, outputs);
         return call;
     }
