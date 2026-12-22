@@ -43,7 +43,7 @@ internal static class AdvisoryEffectSites
 {
     private static readonly ImmutableArray<string> ReadPrefixes =
         ["FieldReference@", "StaticFieldReference@", "PropertyReference@", "ArrayElementReference@", "Increment@", "Decrement@",
-            "CompoundAssignment@"];
+            "CompoundAssignment@", "StateReference@"];
 
     internal static AdvisoryEffectAnalysis Analyze(CSharpCompilation compilation, IMethodSymbol method,
         SyntaxNode declaration, CancellationToken cancellationToken)

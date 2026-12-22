@@ -115,9 +115,9 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
     [TestCase("public static void M(in System.DateTime d) { }", "(lowers exactly)")]
     [TestCase("public static void M(ref System.DateTime admitted, in int? refused) { }", "ContractBinding: UnsupportedTarget: In parameter of nullable")]
-    // A modeled struct held by ref or in is admitted; its out form keeps its label.
+    // A modeled struct held by ref, out or in is admitted.
     [TestCase("public struct Cell { public int Number; } public static void M(ref Cell c, Cell v) { c = v; }", "(lowers exactly)")]
-    [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "ContractBinding: UnsupportedTarget: Out parameter of struct")]
+    [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(in Cell c) { }", "(lowers exactly)")]
     // A format clause on an integer lowers; one on a char still names the interpolation.
     [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "(lowers exactly)")]

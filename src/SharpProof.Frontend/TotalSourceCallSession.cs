@@ -107,7 +107,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         { return true; }
         var needed = TypeInitialization.Classify(compilation, type, InitializerValues.Framework, cancellationToken) != InitializationEffect.Effectful
             ? CalleeExtension.FrameworkInitializer
-            : CalleeExtension.FrameworkInitializer | CalleeExtension.PatternInitializer;
+            : TypeInitialization.Classify(compilation, type, InitializerValues.Patterns, cancellationToken) != InitializationEffect.Effectful
+            ? CalleeExtension.FrameworkInitializer | CalleeExtension.PatternInitializer
+            : CalleeExtension.EncodingInitializer;
         if ((RefusedExtensions & needed) != CalleeExtension.None)
         { return false; }
         BoundExtensions |= needed;
