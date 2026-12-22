@@ -8,12 +8,12 @@ The corpus includes 500 selected methods from four real, buildable libraries, se
 
 | Source | Repository | Commit | License | Roots | Methods (files) | Supported | Proven / Refuted / Unknown |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `aalhour-c-sharp-algorithms` | `https://github.com/aalhour/C-Sharp-Algorithms` | `b82432474a916ac784cd1446eabcba615c333463` | MIT | `Algorithms/`, `DataStructures/` | 200 (87) | 18 | 9 / 9 / 182 |
-| `morelinq` | `https://github.com/morelinq/MoreLINQ` | `d217ab1e8eac68247650c27e977b767dd66bcab0` | Apache-2.0 | `MoreLinq/` | 100 (100) | 4 | 3 / 1 / 96 |
-| `nodatime` | `https://github.com/nodatime/nodatime` | `6e024ddefed3ea21169f0eca5ab5c32312adb9cf` | Apache-2.0 | `src/NodaTime/` | 100 (100) | 8 | 7 / 1 / 92 |
+| `aalhour-c-sharp-algorithms` | `https://github.com/aalhour/C-Sharp-Algorithms` | `b82432474a916ac784cd1446eabcba615c333463` | MIT | `Algorithms/`, `DataStructures/` | 200 (87) | 26 | 17 / 9 / 174 |
+| `morelinq` | `https://github.com/morelinq/MoreLINQ` | `d217ab1e8eac68247650c27e977b767dd66bcab0` | Apache-2.0 | `MoreLinq/` | 100 (100) | 35 | 3 / 32 / 65 |
+| `nodatime` | `https://github.com/nodatime/nodatime` | `6e024ddefed3ea21169f0eca5ab5c32312adb9cf` | Apache-2.0 | `src/NodaTime/` | 100 (100) | 32 | 23 / 9 / 68 |
 | `humanizer` | `https://github.com/Humanizr/Humanizer` | `3ebc38de585fc641a04b0e78ed69468453b0f8a1` (v2.14.1) | MIT | `src/Humanizer/` | 100 (100) | 9 | 9 / 0 / 91 |
 
-No Unknown is silent: each carries a diagnostic that names its reason, and the ratchet allows no `silent-unclassified` bucket. Two trivially pure methods, NodaTime `HebrewScripturalCalculator.IsLeapYear` and Humanizer `IsAndSplitNeeded`, remain Unknown with SP0047 `Advisory:EntryInitialization:TypeInitializer`. Each declaring type's static initializer calls code (`YearStartCacheEntry.CreateCache()`, and a `Dictionary` collection initializer), which is an entry effect. The gate prints this table's last three columns per source on every run. [verdicts-by-source.md](verdicts-by-source.md) is generated with the snapshot and breaks the Unknowns down by diagnostic and reason for each source.
+No Unknown is silent: each carries a diagnostic that names its reason, and the ratchet allows no `silent-unclassified` bucket. One trivially pure method, Humanizer `IsAndSplitNeeded`, remains Unknown with SP0047 `Advisory:EntryInitialization:TypeInitializer`. Its declaring type's static initializer calls code (a `Dictionary` collection initializer), which is an entry effect. The gate prints this table's last three columns per source on every run. [verdicts-by-source.md](verdicts-by-source.md) is generated with the snapshot and breaks the Unknowns down by diagnostic and reason for each source.
 
 Source notes:
 
@@ -196,6 +196,8 @@ Once a built-in `float` or `double` operator ran as an unconstrained value after
 Once a string `+` with an operand that is not a string, and `+=` on a `string` local or parameter, lowered as concatenations (SEMANTICS.md, "Typed execution model"), two selected methods began to lower and now stop at SP0002 instead of SP0047: C-Sharp-Algorithms' `BreadthFirstShortestPaths._breadthFirstSearch` (OSS0174) and Humanizer's `Vocabulary.AddIrregular` (OSS0428). Both write state their `[EnforcePure]` claim forbids or cannot prove, so both verdicts stay Unknown. `_checkOptimalityConditions` (OSS0171) and Humanizer's Italian `Convert` (OSS0482) still abstain, at a later construct.
 
 Once an interpolated string converted to `FormattableString` or `IFormattable` lowered as an unknown call over its holes, three NodaTime methods began to lower and now stop at SP0002 instead of SP0047: `CalendarSystem.GetIslamicId` (OSS0302), `SimpleWeekYearRule.GetLocalDate` (OSS0318) and `TextCursor.ToString` (OSS0390). Their verdicts stay Unknown.
+
+Once a built-in conversion from a reference to a type parameter lowered as a possible unbox (SEMANTICS.md, "Typed execution model"), one selected method began to lower: Humanizer's `EnumDehumanizeExtensions.DehumanizeTo` (OSS0421), which unboxes the object its helper returns to its `struct` type argument. The helper humanizes each value of the enum through a lambda, and its effects do not prove observable purity, so it stops at SP0002 instead of SP0047 and stays Unknown. The SP0047 ceiling fell by one (112 to 111) and the SP0002 ceiling rose by one (286 to 287); the total-Unknown ceiling is unchanged.
 
 ## Contracts on real code
 

@@ -142,6 +142,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         TotalBodyValue next;
         if (operation is IIncrementOrDecrementOperation increment)
         { next = ApplyClassifiedRule(operation, IncrementRule(increment, old.Value, old.Continuation), old.Continuation); }
+        else if (AdmitStringAppend(operation))
+        { next = AppendString((ICompoundAssignmentOperation)operation, old.Value, old.Continuation, depth); }
         else
         {
             var compound = (ICompoundAssignmentOperation)operation;

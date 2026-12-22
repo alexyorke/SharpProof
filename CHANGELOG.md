@@ -6,6 +6,63 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Strings
+
+- Fixed a wrong proof: two evaluations of the same concatenation were treated
+  as one object. A claim that compares their identity is no longer proven.
+- A counterexample that needs the identity of a string computed at run time is
+  `Unknown` instead of failing the whole run.
+- `+` with one operand that is not a `string`, `+=` on a `string` local,
+  parameter, field, property, indexer or array element, and an interpolation
+  converted to `FormattableString` or `IFormattable` now lower. Formatted text
+  is unknown.
+- In the body being verified, `s[^n]` and ranges written in the brackets, such
+  as `s[1..^1]`, lower with their exceptions. The string a range gives is
+  non-null and otherwise unknown.
+
+### Collections, arrays and tuples
+
+- Array initializers and collection expressions of reference elements, empty
+  collection expressions, and other collection expressions lower in the body
+  being verified. Their contents are largely unknown.
+- A `foreach` over a one-dimensional array of strings, classes or interfaces
+  lowers, with an unknown element.
+- Anonymous object creation, framework tuple literals of two through seven
+  elements, and their deconstruction into locals and discards lower. Nothing is
+  proven about what they hold.
+
+### Operators, assignments and patterns
+
+- Built-in `float` and `double` arithmetic and comparisons, span element reads
+  and writes, and non-lifted user-defined conversions declared in another
+  assembly now lower as unknown values.
+- Compound assignment and increment of integer and boolean properties with
+  accessors, `??=` on properties and fields, assignments whose value branches,
+  and stores to compiler-implemented `init` accessors now lower.
+- `is` patterns that join type and null tests with `and`, `or` and `not`,
+  property patterns over a reference, and patterns over nullable structs the
+  verifier does not model now lower.
+
+### Events, delegates, members and async
+
+- Reading a field-like event, `+=` and `-=` on an event, and static method
+  groups of the compilation now lower. Invoking them is an unknown call.
+- A member can read its primary constructor's parameter, including in a struct,
+  as an unknown value. Instance members of C# extension blocks are verified with
+  the receiver as an input.
+- Creating an async iterator lowers as one allocation. Async methods that return
+  the `System.Threading.Tasks.Extensions` package's `ValueTask` now lower.
+
+### Unknown calls on retry
+
+- More calls that do not lower precisely run as unknown calls after their
+  preconditions are checked: calls with `ref`, `out` or `in` arguments, expanded
+  `params` arrays, native imports, `Interlocked` and `Volatile` calls, framework
+  struct constructors, and constructors of source structs the verifier does not
+  model. [Semantics](SEMANTICS.md#calls-and-loops) lists the conditions.
+- Parameter attributes and exported preconditions are now checked on
+  non-lifted binary operators declared in referenced assemblies.
+
 ### Structs
 
 - SharpProof can analyze a plain assignment to a nullable or unmodeled
@@ -184,9 +241,10 @@ listing changes against an earlier one. Development history is in the Git log.
   `Ensures`, `Assume`, `Result`, `Old` and `ValueAtReturn`. They are compiled
   out of the binary and add no runtime checks.
 - `Contract.ValueAtReturn(out x)` names an out parameter's final value in a
-  postcondition. A method with one `bool`, character, integer or enum out
-  parameter has its postconditions verified when its body touches no memory
-  and makes no call; effect claims on it stay Unknown.
+  postcondition. A method with out parameters can have its postconditions
+  verified when its body touches no memory and makes no call. A store to one
+  out parameter forgets what was known about the others, and counts as a write
+  to argument state for effect claims.
 - Closed attributes state common conditions: `[NonNull]`, `[Positive]` and
   `[InRange]` on parameters and returns.
 - Effect contracts: `[EnforcePure]`, `[EffectContract]`, `[ZeroAllocations]`,

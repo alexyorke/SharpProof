@@ -664,7 +664,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsModeledElementAccess(incremented) && incremented.Type?.IsValueType == true)
         { return ElementAccess(incremented, operation, block, depth); }
         if (depth < 256 && AllowOpaqueCalls && operation is ICompoundAssignmentOperation { Target: IArrayElementReferenceOperation compounded } &&
-            CSharpOperationSemantics.IsModeledElementAccess(compounded) && compounded.Type?.IsValueType == true)
+            CSharpOperationSemantics.IsModeledElementAccess(compounded) &&
+            (compounded.Type?.IsValueType == true || compounded.Type?.SpecialType == SpecialType.System_String))
         { return ElementAccess(compounded, operation, block, depth); }
         // A captured `this` is the modeled receiver; without one, as a value
         // it stays closed.
@@ -1754,7 +1755,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (!array.Classification.IsExact)
         { return Approximate(mutation ?? access, array.Continuation, array.Classification.Abstention); }
         var managedReceiver = addressOnly || mutation == null && _context.NeedsManagedValueLocation(access);
-        if (managedReceiver)
+        // A string `+=` holds the array and the index while the right-hand side runs.
+        var appends = mutation != null && AdmitStringAppend(mutation);
+        if (managedReceiver || appends)
         { array = Pin(access.ArrayReference, array); }
         block = array.Continuation;
         var indices = ImmutableArray.CreateBuilder<IrTerm>();
@@ -1763,7 +1766,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var lowered = LowerBodyValue(index, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(mutation ?? access, lowered.Continuation, lowered.Classification.Abstention); }
-            if (managedReceiver)
+            if (managedReceiver || appends)
             { lowered = Pin(index, lowered); }
             indices.Add(lowered.Value);
             block = lowered.Continuation;
@@ -1846,6 +1849,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             {
                 var rule = IncrementRule(increment, old.Value, block);
                 next = ApplyClassifiedRule(mutation, rule, block);
+            }
+            else if (appends)
+            {
+                var held = Pin(access, old);
+                next = AppendString((ICompoundAssignmentOperation)mutation, held.Value, held.Continuation, depth);
             }
             else
             {
@@ -2167,6 +2175,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             var rule = IncrementRule(increment, old.Value, old.Continuation);
             next = ApplyClassifiedRule(operation, rule, old.Continuation);
+        }
+        // A captured target of another object is read here, after the right-hand
+        // side branched, so its null check would come too late.
+        else if ((!captured || IsImplicitThis(instance)) && AdmitStringAppend(operation))
+        {
+            var held = Pin(access, old);
+            // The right-hand side may assign the variable that names the receiver.
+            if (receiver != null)
+            { receiver = Pin(instance!, receiver, held.Continuation); }
+            next = AppendString((ICompoundAssignmentOperation)operation, held.Value, held.Continuation, depth);
         }
         else
         {
