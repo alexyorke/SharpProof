@@ -79,7 +79,7 @@ See Microsoft's
 | Visual Studio 2019 and older | Existing analyzer compiler minimum is not met; no compatibility promise |
 | Classic non-SDK project or `packages.config` | Not covered by the one-reference SDK-style tests; requires separate package import/compiler integration |
 
-Full-framework Windows MSBuild 18+ launches the four verifier tasks through
+Full-framework Windows MSBuild 18+ launches the verifier tasks through
 `UsingTask` declarations with `Runtime="NET"` and `TaskHostFactory`, while the
 `dotnet` CLI retains its Core MSBuild execution path. The package requires a
 compatible .NET 10 SDK/runtime on that machine and rejects older full-framework
