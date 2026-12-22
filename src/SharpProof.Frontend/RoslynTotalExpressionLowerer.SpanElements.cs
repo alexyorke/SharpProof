@@ -25,16 +25,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // struct is read only where C# copies it.
     private bool IsSpanElementValue(IPropertyReferenceOperation element)
     {
-        // A control flow graph gives a returned value no parent.
+        // A control flow graph gives a returned value no parent. The uses
+        // that keep the reference are refused before the value is read; they
+        // stay excluded here so that none becomes a copy.
         var parent = element.Parent;
-        if (parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } or ISimpleAssignmentOperation { IsRef: true } or
-                IAddressOfOperation ||
-            parent is null or IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly))
-        { return false; }
-        return element.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(element.Type) ||
+        var keepsReference = parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } or
+                ISimpleAssignmentOperation { IsRef: true } or IAddressOfOperation ||
+            parent is null or IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly);
+        return !keepsReference && (element.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(element.Type) ||
             CSharpOperationSemantics.IsFloatingPoint(element.Type) ||
             parent is null or IArgumentOperation or IReturnOperation ||
-            parent is ISimpleAssignmentOperation assignment && assignment.Value == element;
+            parent is ISimpleAssignmentOperation assignment && assignment.Value == element);
     }
 
     private TotalBodyValue? SpanElement(IOperation operation, IrBlockId block, int depth)
