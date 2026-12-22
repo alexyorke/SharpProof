@@ -36,16 +36,20 @@ If master has moved, check whether the audited inputs or implementation changed 
 - Use the canonical Linux amd64 tooling container for repository .NET, PowerShell, tests, formatting, packaging and acceptance. Keep the pinned SDK and `eng/common` intact. Use one isolated task at a time per checkout. Leave resource limits to Docker.
 - Use a `codex/` implementation branch, one finished change at a time. The owner authorized commit, push, ready PRs and squash auto-merge. Fix failures through merge, verify the merged tree and fast-forward clean local master. Keep notes on `handoff` only.
 
-## In flight: PR #741 and five parallel branches
+## A user-defined conversion declared in another assembly, completed in #741
 
-- #741 (`codex/metadata-conversion-call`): a user-defined conversion declared in another assembly lowers as an unknown call.
-  Its full audit is clean against the #740 baseline (3,538 newly exact methods, 0 lost, added or removed). The coverage
-  floor was one line short on head `1e6410f27`; fix that before arming auto-merge.
-- Five agents work in `D:/w/sp-agent-{audit,strings,events,collections,floats}` (branches `codex/agent-*`, renamed by
-  the agent), based on #741: audit speed, string concatenation and interpolation, events, collection expressions, and
-  floating-point arithmetic and indexer stores. They push and open PRs; they do not run the full audit or merge.
-  Each PR still needs the full audit (one at a time, alone) against the current baseline before it merges, and the
-  branches need `origin/master` merged in after #741 lands.
+Merged as `dd7e8e2c9`. Such a conversion lowers as one unknown call. Census labels name a span, so these were
+counted as `Literal of System_String` and similar. The first audit lost ABP `SolutionModuleAdder.AddAsync` to the work
+budget; callee conversions now bind only in the first lowering (`CalleeExtension.MetadataConversion`). Final audit
+against #740: 3,538 newly exact methods (2,408 distinct), 549 other entries, 0 lost, added or removed. Methods SHA-256
+`6f791856…0662`, non-methods `c3b9604c…8ded`, summary `caf43fc5…6583`. Canonical corpus re-pinned (SP0002 279, SP0047
+119). The local baseline `artifacts/oss-audit-baseline` is now this report.
+
+## In flight: five parallel branches
+
+Five agents work in `D:/w/sp-agent-{audit,strings,events,collections,floats}`: audit speed, strings, events, collection
+expressions, floating point. They push and open PRs but do not run the full audit or merge. Each PR needs `origin/master`
+merged in and the full audit (one at a time, alone) before it merges.
 
 ## Interlocked and Volatile calls on a variable, completed in #704
 
