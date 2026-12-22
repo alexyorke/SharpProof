@@ -31,6 +31,7 @@ public sealed class UnknownCollectionLoweringTests
     [TestCase("return Count([a, a]); } static int Count(System.Collections.Generic.IReadOnlyList<int> values) { return values.Count;")]
     [TestCase("System.Collections.Immutable.ImmutableArray<int> x = [a]; return a;")]
     [TestCase("object[] x = [a]; return Use([x, a]); } static int Use(object[] values) { return 1;")]
+    [TestCase("string s = null; object[] o = new object[1]; object[] x = [.. o, s]; return x.Length;")]
     [TestCase("try { System.Collections.Generic.List<int> x = [a]; return x.Count; } catch (System.Exception) { return 0; }")]
     public void TheVerifiedBodyLowers(string body)
     {
