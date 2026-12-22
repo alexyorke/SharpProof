@@ -20,6 +20,32 @@ internal static partial class CSharpOperationSemantics
                 source.SpecialType == SpecialType.System_Single && conversion.Type!.SpecialType == SpecialType.System_Double);
     }
 
+    // A built-in conversion from float, double or decimal whose result the IR
+    // cannot derive, to an integer, an enum or another of those types; or from
+    // an enum to one of them.
+    internal static bool IsValueChangingConversion(IConversionOperation conversion)
+    {
+        conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
+        return conversion is { IsTryCast: false, OperatorMethod: null } &&
+            conversion.Conversion is { Exists: true, IsUserDefined: false, IsNullable: false } &&
+            conversion.Operand.Type is { } source && conversion.Type is { } target &&
+            (conversion.Conversion.IsNumeric || IsEnum(source) || IsEnum(target)) &&
+            (IsFloatingPoint(source) && (IsFloatingPoint(target) || TryGetScalarInteger(ScalarSpecialType(target), out _)) ||
+                IsEnum(source) && IsFloatingPoint(target));
+    }
+
+    // A conversion to decimal from float or double throws for a value out of
+    // range, and one from decimal to an integer does so in every context. One
+    // from float or double to an integer throws only in a checked context.
+    internal static bool ConversionMayOverflow(ITypeSymbol source, ITypeSymbol target, bool isChecked)
+    {
+        source = RepositoryParameterGuard.NotNull(source, nameof(source));
+        target = RepositoryParameterGuard.NotNull(target, nameof(target));
+        return target.SpecialType == SpecialType.System_Decimal
+            ? source.SpecialType is SpecialType.System_Single or SpecialType.System_Double
+            : !IsFloatingPoint(target) && (isChecked || source.SpecialType == SpecialType.System_Decimal);
+    }
+
     // IEEE 754 operations never throw, in a checked context too. Decimal ones can, so decimal is not among them.
     internal static bool IsIeeeFloatingPoint(ITypeSymbol? type)
     {

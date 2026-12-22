@@ -1093,6 +1093,10 @@ A classification probe over the corpus initializers found these refusals that st
 
 A claimed method's own `out` parameter of a modeled struct is now a writable root reference, as its `ref` form already was. A store replaces the whole value and counts as an argument write on both exits; a field store, a member call or a `ref` local through the parameter still does not lower. See [By-reference struct parameters](design/by-ref-struct-parameters.md).
 
+## Conversions that may change the value
+
+`(int)elapsed.TotalMilliseconds` stopped with `ConversionMayChangeValue`. A numeric conversion from `float`, `double` or `decimal`, or from an enum to one of them, now lowers as an unknown value of the target type after its operand. Where the conversion can overflow (checked, or between `decimal` and another type), it may also throw `OverflowException`. Nothing is assumed about the value, not even that two conversions of one operand agree. Lifted conversions and native integers stay refused. A callee admits the conversion in the first lowering only.
+
 ## Conversions to and from a type parameter
 
 `(T)value`, a type-parameter value used as `object`, an interface or a constraint type, and `value as T` were refused unless the frame knew what `T` stood for. They now lower in the body being verified. A value that is not known to be a reference is boxed, which may allocate. An explicit conversion may throw `InvalidCastException`, and unboxing null may throw `NullReferenceException`; a class constraint removes the second and a struct constraint decides it. Between reference types the object is kept; otherwise nothing is known of the result. So does the null test of `??`, `?.` and `using` on such a value, which `is null` already had. A callee holding any of these binds it only in the first lowering of a body (`CalleeExtension.TypeParameterValue`). A `T?` of a struct type parameter, `ref struct` type arguments, arrays on either side and type patterns over a type parameter are unchanged.

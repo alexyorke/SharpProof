@@ -76,8 +76,8 @@
     {
       "methodId": "OSS0124",
       "companion": "[SharpProof.Attributes.ContractFor(typeof(DataStructures.Common.PrimesList))]\ninternal static class OSS0124Contracts\n{\n    public static bool IsPrime(DataStructures.Common.PrimesList receiver, int candidate)\n    {\n        SharpProof.Attributes.Contract.Ensures(candidate != 2 || SharpProof.Attributes.Contract.Result<bool>());\n        return default!;\n    }\n}\n",
-      "expectedVerdict": "Unknown",
-      "review": "True: an even candidate returns `candidate == 2` before the loop. Unknown (CounterexampleNotReplayable): the candidate witness runs through the loop and Math.Sqrt(double), which the replay does not model."
+      "expectedVerdict": "Proven",
+      "review": "True: an even candidate returns `candidate == 2` before the loop, and an odd candidate is not 2. The bound `(int)Math.Sqrt(candidate)` is an unknown value, on which the claim does not depend."
     },
     {
       "methodId": "OSS0015",

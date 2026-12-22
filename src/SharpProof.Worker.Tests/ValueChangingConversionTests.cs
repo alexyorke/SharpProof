@@ -1,0 +1,64 @@
+using NUnit.Framework;
+using SharpProof.Worker.Protocol;
+
+namespace SharpProof.Worker.Test;
+
+// A conversion that may change the value gives an unknown value of the target
+// type. It can throw OverflowException in a checked context, and between
+// decimal and another type in every context.
+[TestFixture]
+public sealed class ValueChangingConversionTests
+{
+    private const string Types = "#nullable enable\nusing System;\nusing SharpProof.Attributes;\n";
+
+    [TestCase("[DoesNotThrow] public static int M(double x) { return (int)x; }")]
+    [TestCase("[DoesNotThrow] public static double M(decimal x, float y) { return (double)x + (float)(double)y; }")]
+    [TestCase("public static int M(double x) { Contract.Ensures(Contract.Result<int>() == 1); var i = 0; var y = (long)(x + i++); return i; }")]
+    [TestCase("[DoesNotThrow] public static int M(decimal x) { try { return (int)x; } catch (OverflowException) { return 0; } }")]
+    [TestCase("[DoesNotThrow] public static int M(double x) { try { return checked((int)x); } catch (OverflowException) { return 0; } }")]
+    [TestCase("public static bool M(double x) { Contract.Ensures(Contract.Result<bool>()); var y = (byte)x; return y <= 255; }")]
+    public async Task ClaimsThatHoldForEveryResultAreProven(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // Nothing is assumed about the result, not even that two conversions of one value agree.
+    [TestCase("public static int M(double x) { Contract.Ensures(Contract.Result<int>() == 1); return (int)x; }")]
+    [TestCase("public static bool M(double x) { Contract.Ensures(Contract.Result<bool>()); return (int)x == (int)x; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var x = 2.5; return (int)x; }")]
+    // A callee that returns the conversion under a branch.
+    [TestCase("public static int M(double x, bool c) { Contract.Ensures(Contract.Result<int>() == 1); return Get(x, c); } private static int Get(double x, bool c) { if (c) { return (int)x; } return 1; }")]
+    // These can overflow.
+    [TestCase("[DoesNotThrow] public static int M(double x) { return checked((int)x); }")]
+    [TestCase("[DoesNotThrow] public static int M(decimal x) { return unchecked((int)x); }")]
+    [TestCase("[DoesNotThrow] public static decimal M(double x) { return (decimal)x; }")]
+    public async Task ClaimsThatDependOnTheResultAreNotProven(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // A path that returns before the conversion is still refuted.
+    [TestCase("public static int M(double x, bool c) { Contract.Requires(c); Contract.Ensures(Contract.Result<int>() == 1); if (c) { return 2; } return (int)x; }")]
+    public async Task AnEarlyReturnIsStillRefuted(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var project = new ShadowTestProject(Types + "public static class C { " + member + " }\n");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
+            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+}
