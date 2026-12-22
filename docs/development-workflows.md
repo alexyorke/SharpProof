@@ -83,7 +83,7 @@ Repository validation lanes are implemented in [ci.sh](../ci.sh). The workflows 
 
 PR lanes ([ci.yml](../.github/workflows/ci.yml): pull requests, `master` pushes, weekly, on demand):
 
-- `build`: `security`, the dependency audit plus the complete Release solution with all analyzers and `-warnaserror`, then `format-check`, which checks only whitespace and leaves code style to that build.
+- `build`: `security`, the dependency audit plus the complete Release solution with all analyzers and `-warnaserror`, then `format-check`, which checks C# whitespace and PowerShell and shell lint and formatting, and leaves C# code style to that build.
 - `worker-a1`, `worker-a4`, `worker-b`, `projects-a`, `projects-b`, `gates-corpus-a`, `gates-corpus-b`, `gates-shards`: `coverage -CoveragePart Semantic -TaskGroup <group>`. The lane-to-group mapping is in `ci.sh`; WorkerA is split further into WorkerA1 and WorkerA4. Each lane builds only its task group's closure, without analyzers.
 - `package-0`..`package-5`: `coverage -CoveragePart Package -PackagePartitionCount 6 -PackagePartition <n>`. Each test filter, largest first, goes to the partition with the fewest cases of its class: a case renamed with `TestName=` is placed on its own, and a method's other parameter cases stay together.
 - `self-apply`: SharpProof's own analyzer over `src/`, then the package-backed samples. It skips the .NET and code-style analyzers that `build` already enforces.

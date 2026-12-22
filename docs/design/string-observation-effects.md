@@ -8,7 +8,7 @@ An explicit field store through a certified nominal class receiver cannot modify
 
 This is a conservative boundary, not a heap-aware string model. IR simplification can fold some literal expressions before the check, and a full model must account for mutation before entry, interned strings, aliases, string construction, snapshots, and replay evidence. The tests cover the reproduced callback cases and their runtime witnesses, pre-write scalar observations, nullness, branch joins, and a literal-length probe. They do not establish completeness for every string operation.
 
-The existing closure-frame problem is separate: an unknown callback can replace a captured reference through a delegate target, and current master can prove that reference unchanged. The unpublished closure changes address additional cases but require their own review and verification.
+The closure-frame problem is separate: an unknown callback can replace a captured reference through a delegate target. The [captured-storage admission rules](anonymous-function-delegates.md#captured-storage-admission) handle it for anonymous functions.
 
 ## Solver-work comparison
 
