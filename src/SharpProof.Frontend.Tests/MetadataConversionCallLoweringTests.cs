@@ -91,6 +91,16 @@ public sealed class MetadataConversionCallLoweringTests
         Assert.That(OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Implicit", StringComparison.Ordinal)), Is.Empty);
     }
 
+    // The same operand under an operator of another assembly leaves the operator unlowered too.
+    [Test]
+    public void AnOperandTheModelCannotLowerLeavesAMetadataOperatorUnlowered()
+    {
+        using var subject = TypedProgramSubject.Create("bool Target(System.Xml.Linq.XName name, int x) { return name == (x * 2m).ToString(); }");
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.False);
+        Assert.That(OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Equality", StringComparison.Ordinal)), Is.Empty);
+    }
+
     // A callee's conversion binds only as the lowering admits it: a retry that refuses the extension leaves the callee an
     // unknown call, which is what it was before the conversion was lowered.
     [TestCase(false, true)]
