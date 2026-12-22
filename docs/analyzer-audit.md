@@ -1093,6 +1093,10 @@ A classification probe over the corpus initializers found these refusals that st
 
 A claimed method's own `out` parameter of a modeled struct is now a writable root reference, as its `ref` form already was. A store replaces the whole value and counts as an argument write on both exits; a field store, a member call or a `ref` local through the parameter still does not lower. See [By-reference struct parameters](design/by-ref-struct-parameters.md).
 
+## Conversions that may change the value
+
+`(int)elapsed.TotalMilliseconds` stopped with `ConversionMayChangeValue`. A numeric conversion from `float`, `double` or `decimal`, or from an enum to one of them, now lowers as an unknown value of the target type after its operand. Where the conversion can overflow (checked, or between `decimal` and another type), it may also throw `OverflowException`. Nothing is assumed about the value, not even that two conversions of one operand agree. Lifted conversions and native integers stay refused. A callee admits the conversion in the first lowering only.
+
 ## Audit tool work
 
 Done:

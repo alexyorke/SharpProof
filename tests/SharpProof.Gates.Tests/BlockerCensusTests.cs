@@ -604,9 +604,9 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
     }
 
-    // Conversions out of floating point, decimal arithmetic and lifted floating
-    // arithmetic still abstain.
-    [TestCase("public static int M(double x) { return checked((int)x); }")]
+    // Lifted conversions out of floating point, decimal arithmetic and lifted
+    // floating arithmetic still abstain.
+    [TestCase("public static int? M(double x) { return (int?)x; }")]
     [TestCase("public static decimal M(decimal x) { return x + 1m; }")]
     [TestCase("public static double? M(double? x) { return x * 2.0; }")]
     public void FloatingFaultsStillAbstain(string member)
