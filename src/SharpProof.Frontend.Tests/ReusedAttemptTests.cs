@@ -25,4 +25,24 @@ public sealed class ReusedAttemptTests
             Assert.That(reported, Is.EqualTo(1));
         }
     }
+
+    // The body abstains before its callee consults the long concatenation, so a lowering
+    // that refuses it would reach the same abstention: the callee is prepared once.
+    [Test]
+    public void ALoweringThatWouldReachTheSameAbstentionIsNotRun()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "string Target(string n) { if (n != null) { var value = __makeref(n); } return Join(n); } " +
+            "static string Join(string s) { return s + s + s + s + s; }");
+        var prepared = 0;
+
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, subject.Context, _ => { prepared++; return true; }, null,
+            TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(lowered.IsExact, Is.False);
+            Assert.That(prepared, Is.EqualTo(1));
+        }
+    }
 }

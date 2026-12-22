@@ -122,6 +122,8 @@ internal static class RoslynProgramLowering
         var bound = CalleeExtension.None;
         CalleeExtension? recover = null;
         var firstOnlyRefused = false;
+        // Whether an earlier attempt stood in for the last one asked for.
+        var stoodIn = false;
         // Every lowering tried for this body: what it refused, its budget and
         // what it bound, how it was run and what it returned.
         var tried = new List<(CalleeExtension Refused, int Budget, CalleeExtension Bound,
@@ -170,7 +172,7 @@ internal static class RoslynProgramLowering
             // Awaited callees can still expand on this retry. Keep its
             // previous result if widening arrays in them consumed the
             // remaining budget. Retry skips an equivalent attempt.
-            if (!unknown.IsExact && (calls.BoundExtensions & CalleeExtension.ArrayWidening) != 0)
+            if (!unknown.IsExact && (stoodIn || (calls.BoundExtensions & CalleeExtension.ArrayWidening) != 0))
             { unknown = Retry(references | CalleeExtension.ArrayWidening, EnlargedBudget) ?? unknown; }
             if (unknown.IsExact)
             { return unknown; }
@@ -251,7 +253,9 @@ internal static class RoslynProgramLowering
             // Lowering again with the newest of those refused in callees, and then
             // with each older one, gives back what the body lowered to before the
             // newest were admitted, so no body loses exactness.
-            if (lowered.IsExact || !(lowered.ConstructionLimitExceeded || calls.ConstructionLimitExceeded))
+            // A stand-in does not say whether this lowering would have run
+            // out of work, so the retries are tried.
+            if (lowered.IsExact || !(stoodIn || lowered.ConstructionLimitExceeded || calls.ConstructionLimitExceeded))
             { return lowered; }
             // The last stage refuses everything, so that a body that lowered
             // exactly before any of them were admitted still does.
@@ -281,12 +285,22 @@ internal static class RoslynProgramLowering
             refused = Refusing(refused);
             if (tried.Exists(attempt => attempt.Budget == budgetScale && (attempt.Refused & ~refused) == CalleeExtension.None &&
                     (refused & ~attempt.Refused & attempt.Bound) == CalleeExtension.None) ||
-                tried.Exists(attempt => attempt.Abstention is { RanOut: false } first && attempt.Budget <= budgetScale &&
-                    (attempt.Refused & ~refused) == CalleeExtension.None &&
-                    (refused & ~attempt.Refused & first.Bound) == CalleeExtension.None))
+                tried.Exists(attempt => ReachesAbstention(attempt.Refused, attempt.Budget, attempt.Abstention, refused, budgetScale)))
             { return null; }
             var (retried, _) = Attempt(refused, budgetScale, true);
             return retried.IsExact ? retried : null;
+        }
+
+        // Lowering is deterministic, so a lowering that refuses all an earlier
+        // one did does what it did until it consults a feature it newly
+        // refuses, or runs out of work. It runs out where the earlier one did
+        // only with the same budget.
+        static bool ReachesAbstention(CalleeExtension earlierRefused, int earlierBudget,
+            (CalleeExtension Bound, bool RanOut)? abstention, CalleeExtension refused, int budgetScale)
+        {
+            return abstention is { } first && (first.RanOut ? earlierBudget == budgetScale : earlierBudget <= budgetScale) &&
+                (earlierRefused & ~refused) == CalleeExtension.None &&
+                (refused & ~earlierRefused & first.Bound) == CalleeExtension.None;
         }
 
         CalleeExtension Refusing(CalleeExtension refused)
@@ -306,12 +320,24 @@ internal static class RoslynProgramLowering
             // for the as-before lowering of its first attempt, and again for each
             // combination of the newest features that its callees never consulted.
             var effective = Refusing(refused);
+            stoodIn = false;
             foreach (var earlier in tried)
             {
                 if (earlier.Budget == budgetScale && earlier.Stop == stop && earlier.Recover == recoverFallbacks &&
                     (earlier.Refused & ~effective) == CalleeExtension.None &&
                     (effective & ~earlier.Refused & earlier.Bound) == CalleeExtension.None)
                 { return (earlier.Result, earlier.Calls); }
+                // Nor is one that would reach an earlier attempt's first
+                // abstention, so cannot be exact: that attempt stands in for
+                // it. What else it would have bound or approximated is lost,
+                // which can name a body's blockers differently. Attempts that
+                // report that abstention or a body to recover are run.
+                if (!recoverFallbacks && !earlier.Recover && refused is not (CalleeExtension.None or CalleeExtension.ExpandedCallee) &&
+                    ReachesAbstention(earlier.Refused, earlier.Budget, earlier.Abstention, effective, budgetScale))
+                {
+                    stoodIn = true;
+                    return (earlier.Result, earlier.Calls);
+                }
             }
             var calls = TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
