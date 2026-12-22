@@ -68,26 +68,28 @@ control passed bodies that did not lower; write such controls with a probe early
 
 Leads left open: string `+=` on property, field or element; string ranges and from-end indexing.
 
-## Current state, 2026-12-22
+## Current state, 2026-12-22 (afternoon)
 
-**Merged.** #748, #749 (string `+=` on members, audit 0 lost), #750, #751 (the computed-string identity false proof that was
-open here is fixed), #752 (string ranges, 0 lost), #753 (docs), #754 (captured storage tests), #755 (parallel image
-scan and `tooling coverage-changed`; CI time did not measurably change). #747 was closed (1.8% allocation only).
+**Merged, each after a clean audit:** #759 (three false proofs; closes #696), #756 (`out` structs), #757 (framework
+encodings and `Lock` in initializers), #758 (lambdas writing captured scalars), #761 (value-changing numeric
+conversions; audited with #758: 1,308 methods and 277 non-methods newly exact, 0 lost). Also #760 (docs).
 
-**Merging after one combined audit** (503 methods and 58 non-methods newly exact, 0 lost): #759 (three false proofs:
-exception filters across calls, and reads of field-like events and captured primary constructor parameters not counted
-in effect contracts; fixes issue #696, the failing nightly), #756 (`out` struct parameters), #757 (framework encodings
-and `Lock` in type initializers). Auto-merge is on; each needs `gh pr update-branch` after the one before it merges.
-The audit report is `D:/w/sp-audit-combo/artifacts/oss-audit-report`; copy it over `oss-audit-baseline` once all three
-are on master.
+**#764 (type-parameter values)** audited clean on top of those: 2,922 methods and 514 non-methods newly exact, 0 lost.
+Its agent is merging master (corpus pins conflicted with #761); merge it if `src` is unchanged from the audit. The
+report is `artifacts/oss-audit-764` in the struct-field-stores checkout; make it the baseline once #764 is on master.
+Open question for the owner: interface casts do not model `IDynamicInterfaceCastable`, as existing downcasts do not.
 
-**In progress by agents.** #758 (lambdas writing captured scalars; needs master merged and its own audit),
-type-parameter values, floating-point arithmetic and stores, a line-by-line docs fix, and audit profiling
-(`D:/w/sp-profile`, uncommitted probes).
+**Speed.** #762 (ask once per callee; full audit identical rows, about 8% faster) has auto-merge on. #763 is the
+site-label catalog, step 1 of the approved refactor plan; typed labels follow. An agent is also measuring memory:
+large-object allocation appears to drive many oldest-generation collections (one sample trace; PerfView is in
+`D:/w/tools/PerfView`).
 
-**Studied and not worth building.** Retries are 71% of lowering allocation on a six-repository sample; no
-row-identical way to cut that paid off (a prototype allocated more). Trying a likely flag set first might save up to
-a third in simulation but can change which lowering is verified, so it needs the owner's decision.
+**Prototype.** Branch `codex/lowering-core-prototype` (`D:/w/sp-core`) tests per-call fallback instead of whole-body
+retries. First finding: ordinary by-value callees are already built aside and can be discarded; `ref`/`out` callees,
+one shared budget and unrefunded failed expansions are what force retries. Speed not measured. No PR, do not merge.
+
+**Approved refactor order:** label catalog, then typed labels; a table-driven retry ladder; split
+`TotalSourceCallSession`. One behaviour-preserving PR each.
 
 ## Interlocked and Volatile calls on a variable, completed in #704
 
