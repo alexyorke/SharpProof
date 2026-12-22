@@ -25,13 +25,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var compound = operation as ICompoundAssignmentOperation;
         if ((increment?.Target ?? compound?.Target) is not IPropertyReferenceOperation
             {
-                Arguments.IsEmpty: true,
                 Property: { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, GetMethod: not null, SetMethod: not null } property
             } target ||
-            !IsLanguageOperator(increment, compound) ||
-            !CSharpOperationSemantics.IsScalar(property.Type) ||
-            _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean) ||
             CSharpOperationSemantics.SetterField(property) != null)
+        { return null; }
+        // A string `+=` also takes an indexer.
+        var appends = compound != null && CSharpOperationSemantics.IsStringAppend(compound);
+        if (appends
+            ? !HasPlainArguments(target.Arguments)
+            : !target.Arguments.IsEmpty || !IsLanguageOperator(increment, compound) ||
+                !CSharpOperationSemantics.IsScalar(property.Type) ||
+                _factory.GetTypeInfo(_context.Type(property.Type)).Kind is not (IrTypeKind.Integer or IrTypeKind.Boolean))
         { return null; }
         var receiver = target.Instance;
         var held = false;
@@ -55,6 +59,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { return Approximate(operation, pinned.Continuation, pinned.Classification.Abstention); }
                 block = pinned.Continuation;
             }
+            if (PinIndexerArguments(operation, target.Arguments, ref block, depth) is { } failed)
+            { return failed; }
             var read = LowerBodyValue(target, block, depth + 1);
             if (!read.Classification.IsExact)
             { return Approximate(operation, read.Continuation, read.Classification.Abstention); }
@@ -65,6 +71,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 var rule = IncrementRule(increment, old, read.Continuation);
                 next = ApplyClassifiedRule(operation, rule, read.Continuation);
             }
+            else if (appends)
+            { next = AppendString(compound!, old, read.Continuation, depth); }
             else
             {
                 var right = LowerBodyValue(compound!.Value, read.Continuation, depth + 1);
@@ -93,6 +101,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             // A body lowers more than once over the same operations.
             if (held)
             { _context.ReleaseOperand(receiver!); }
+            foreach (var argument in target.Arguments)
+            { _context.ReleaseOperand(argument.Value); }
         }
     }
 
