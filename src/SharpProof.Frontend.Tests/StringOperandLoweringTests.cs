@@ -59,6 +59,25 @@ public sealed class StringOperandLoweringTests
         Assert.That(lowering.IsExact, Is.False);
     }
 
+    // A callee's formatted operand or `+=` binds only as the lowering admits it: a retry that refuses the extension leaves
+    // the callee an unknown call, which is what it was before.
+    [TestCase("public string Run(string s, int i) => s + i;", false, true)]
+    [TestCase("public string Run(string s, int i) => s + i;", true, false)]
+    [TestCase("public string Run(string s, int i) { s += \"a\"; return s; }", false, true)]
+    [TestCase("public string Run(string s, int i) { s += \"a\"; return s; }", true, false)]
+    public void ACalleesStringShapeBindsUnlessTheRetryRefusesIt(string callee, bool refuse, bool bound)
+    {
+        const string member = "string Target(Runner runner, string s) { return runner.Run(s, 1); }";
+        using var subject = TypedProgramSubject.Create(member, "public sealed class Runner { " + callee + " }");
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
+            refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
+            .Lower(subject.Graph);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That((session.BoundExtensions & CalleeExtension.StringBuilding) != CalleeExtension.None, Is.EqualTo(bound));
+    }
+
     [TestCase("string Target(string s, object o) => s + o;")]
     [TestCase("string Target(string s, int i) => s + i;")]
     public void AFormattingCallNeedsUnknownCalls(string member)
