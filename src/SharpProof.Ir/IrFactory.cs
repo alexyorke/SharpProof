@@ -119,56 +119,51 @@ internal sealed class IrFactory
             typeof(T),
             comparer,
             valueHashCode);
-        ExternalIdentityBucket<T> bucket;
-        lock (_gate)
-        {
-            if (_externalIdentityBuckets.TryGetValue(
-                    bucketKey,
-                    out var existingBucket))
-            {
-                bucket = existingBucket as ExternalIdentityBucket<T> ??
-                    throw new InvalidOperationException("External identity bucket has an unexpected type.");
-            }
-            else
-            {
-                bucket = new ExternalIdentityBucket<T>([]);
-                _externalIdentityBuckets.Add(bucketKey, bucket);
-            }
-        }
-
+        // A bucket's entries are an immutable snapshot, read outside the lock because the
+        // comparer may call back into the factory. A hit, the usual case, takes the lock once.
         var comparedCount = 0;
         while (true)
         {
-            ImmutableArray<ExternalIdentityEntry<T>> candidates;
+            ImmutableList<ExternalIdentityEntry<T>> candidates;
             lock (_gate)
             {
-                bucket = (ExternalIdentityBucket<T>)_externalIdentityBuckets[bucketKey];
-                candidates = bucket.Entries.Skip(comparedCount).ToImmutableArray();
+                candidates = ExternalIdentityEntries<T>(bucketKey);
             }
 
-            foreach (var candidate in candidates)
+            for (; comparedCount < candidates.Count; comparedCount++)
             {
+                var candidate = candidates[comparedCount];
                 if (comparer.Equals(candidate.Value, identity))
                 {
                     return candidate.Id;
                 }
             }
 
-            comparedCount += candidates.Length;
             lock (_gate)
             {
-                bucket = (ExternalIdentityBucket<T>)_externalIdentityBuckets[bucketKey];
-                if (bucket.Entries.Count != comparedCount)
+                var entries = ExternalIdentityEntries<T>(bucketKey);
+                if (entries.Count != comparedCount)
                 {
                     continue;
                 }
 
                 var id = CreateIdentityCore();
                 _externalIdentityBuckets[bucketKey] =
-                    new ExternalIdentityBucket<T>(bucket.Entries.Add(new ExternalIdentityEntry<T>(identity, id)));
+                    new ExternalIdentityBucket<T>(entries.Add(new ExternalIdentityEntry<T>(identity, id)));
                 return id;
             }
         }
+    }
+
+    private ImmutableList<ExternalIdentityEntry<T>> ExternalIdentityEntries<T>(ExternalIdentityBucketKey key) where T : notnull
+    {
+        if (!_externalIdentityBuckets.TryGetValue(key, out var bucket))
+        {
+            return ImmutableList<ExternalIdentityEntry<T>>.Empty;
+        }
+
+        return (bucket as ExternalIdentityBucket<T> ??
+            throw new InvalidOperationException("External identity bucket has an unexpected type.")).Entries;
     }
 
     public IrStringId InternString(string value)

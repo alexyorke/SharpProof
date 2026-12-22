@@ -735,6 +735,9 @@ switch ($Command) {
         Invoke-SharpProofRequiredDotnet @('restore', $gateProject, '--locked-mode')
         Invoke-SharpProofRequiredDotnet @(
             'build', $gateProject, '--configuration', $Configuration, '--no-restore', '--nologo')
+        # A larger generation 0 budget halves the audit's collections. The runtime
+        # reads it from the environment only, not from runtimeconfig.json.
+        if ($Command -eq 'oss-audit' -and -not $env:DOTNET_GCgen0size) { $env:DOTNET_GCgen0size = '0x20000000' }
         foreach ($gateRun in $gateRuns) {
             Write-Host ('Gate: ' + ($gateRun -join ' '))
             Invoke-SharpProofRequiredDotnet (@(

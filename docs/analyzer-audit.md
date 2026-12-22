@@ -1100,6 +1100,7 @@ Also done:
 - **A14 Compare two runs.** See [Compare with an earlier run](#compare-with-an-earlier-run).
 - **A15 Record every entry.** Auto-property accessors and expression-bodied properties and indexers are classified as the product lowers them, and every non-method entry is written out.
 - **A16 Keep the reference path the build recorded.** The audit loads each reference from a copy named by a hash of its path, and the API specs read a framework assembly's reference family (the reference pack, the shared runtime) from the path it is loaded from. With the hash as the path, 5 of the 90 specs of the table resolved and every audited method was analyzed as if the framework had none (no `Array.Empty`, `String.Concat` or `Math.Abs` model). A reference now keeps the recorded path while its bytes come from the copy, and 67 of the 90 specs resolve for a .NET 10 project (the others are types the project's framework does not have, such as `DateOnly` for .NET Framework). Against the report from before, 439 methods and 27 other entries are newly exact (a source callee whose body calls a framework member the specs model), none stopped being exact, none was added or removed, and no method timed out.
+- **A17 Collect less often.** The container command runs the audit with a 512 MB generation 0 budget (`DOTNET_GCgen0size`, unless the caller set one). The runtime reads the budget from the environment only.
 
 ## Next steps
 
