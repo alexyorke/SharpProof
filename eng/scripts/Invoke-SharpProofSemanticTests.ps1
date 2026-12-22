@@ -270,10 +270,10 @@ $gatesRemainderFilterBuilder.Add('TestCategory!=Corpus')
 $gatesCorpusFilter = $gatesCorpusFilterBuilder.ToImmutable() -join '|'
 $unpartitionedCorpusFilter = "($gatesCorpusFilter)&($semanticFilter)"
 # The corpus tests run one after another, so their two halves are split by
-# measured time: the snapshot workflows and one of the two full corpus commands,
-# then everything else.
+# measured time: the snapshot workflows and the limited oracle commands, then
+# everything else.
 $gatesCorpusFirstHalf = 'FullyQualifiedName~SharpProof.Gates.Test.CorpusSnapshotWorkflowTests.|' +
-'FullyQualifiedName~SharpProof.Gates.Test.GatesCommandWorkflowTests.DefaultCorpusCommandVerifiesTheReviewedCorpus'
+'FullyQualifiedName~SharpProof.Gates.Test.GatesCommandWorkflowTests.LimitedOrdinaryOracleCommandReportsItsActualSelectedUniverse'
 $gatesCorpusSecondHalf = $gatesCorpusFirstHalf.Replace('~', '!~').Replace('|', '&')
 if ($TaskGroup -eq 'GatesCorpusA') {
     $gatesCorpusFilter = "($gatesCorpusFilter)&($gatesCorpusFirstHalf)"
@@ -364,16 +364,11 @@ if (-not $ArchitectureOnly) {
                     DefaultEstimatedMilliseconds = 250000L
                 }).AsReadOnly())
     }
-    # CI runs the remainder shards alone on four slots. Two slots each would
-    # leave the third shard to run by itself after the other two, so there they
-    # start together and keep their two-slot process parallelism.
-    $gatesShardSlots = if (-not $coverageEnabled -or $TaskGroup -eq 'GatesShards') { 1 } else { [Math]::Min($parallelism, 2) }
     for ($index = 0; $index -lt $gatesRemainderShardFilters.Length; $index++) {
         $gatesDescriptorBuilder.Add(([ordered]@{
                     Name                         = $gatesRemainderTaskNames[$index]
                     Filter                       = "($gatesRemainderFilter)&($semanticFilter)&$($gatesRemainderShardFilters[$index])"
-                    Slots                        = $gatesShardSlots
-                    ProcessSlots                 = $(if ($coverageEnabled) { [Math]::Min($parallelism, 2) } else { 1 })
+                    Slots                        = $(if ($coverageEnabled) { [Math]::Min($parallelism, 2) } else { 1 })
                     DefaultEstimatedMilliseconds = 100000L
                 }).AsReadOnly())
     }
@@ -387,7 +382,6 @@ if (-not $ArchitectureOnly) {
                         ProjectParallelism           = 0
                         IsolateOutput                = $true
                         Slots                        = $descriptor.Slots
-                        ProcessSlots                 = $(if ($descriptor.Keys -contains 'ProcessSlots') { $descriptor.ProcessSlots } else { $descriptor.Slots })
                         DefaultEstimatedMilliseconds = $descriptor.DefaultEstimatedMilliseconds
                     }).AsReadOnly())
         }
