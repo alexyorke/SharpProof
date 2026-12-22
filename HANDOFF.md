@@ -1,4 +1,4 @@
-# SharpProof audit handoff · 2026-12-19
+# SharpProof audit handoff · 2026-12-22
 
 **Keep this notes-only branch separate. Never merge `handoff` into `master`.** Its source tree is old. Read the [current agent instructions](https://github.com/alexyorke/SharpProof/blob/master/AGENTS.md) in the implementation checkout.
 
@@ -7,6 +7,8 @@ The extension-block fix landed in [#697](https://github.com/alexyorke/SharpProof
 **Environment, 2026-12-19 and 20 (read before running anything in a container).** Docker Desktop updated itself from 4.101.0 to 4.103.0 at about 15:22 local time, during a whole-suite run, and came back with an empty data disk. The owner approved a rebuild and it is done: the tooling image `sp-tuple-tooling:local` and the lint image `sp-struct-field-stores-lint:local` (`docker compose build lint` with `SHARPPROOF_TOOLING_IMAGE=sp-tuple-tooling:local`) were rebuilt from `eng/container/Dockerfile` and `eng/lint/Dockerfile`, and the corpus was rebuilt from the checked-in scripts (the section on #714 below says how and what changed). At 15:50 the engine hung (the VM log shows a flood of `dns.leases` lines for `api.nuget.org`, then `docker version` gets no answer) while three corpus builds and the gates suite shared it; the owner approved a restart of Docker Desktop, and every image and volume survived it. Rules that came out of this: run corpus builds two at a time and never beside a test task; on a cold NuGet volume run a worker or gates task before the frontend task, because `GenuineNativePeIsAReadableUnsupportedPayload` needs the `Microsoft.Z3` package and the frontend task does not restore it; use `--user 0` to change files in `sp-oss-corpus`, because the SDK containers wrote them as root. The wrapper scripts of that session lived in its scratchpad and are gone; the Runbook commands are the reference.
 
 ## Start here
+
+Read "Current state" below first; the table here describes an older point (the #698 merge).
 
 | Checkout or ref | State at the #698 merge |
 | --- | --- |
@@ -66,14 +68,26 @@ control passed bodies that did not lower; write such controls with a probe early
 
 Leads left open: string `+=` on property, field or element; string ranges and from-end indexing.
 
-## OPEN FALSE PROOF: identity of computed strings
+## Current state, 2026-12-22
 
-On master: with non-null `a`, `b`, `object first = a + b; object second = a + b; for (var i = 0; i < n; i++) { }
-return first == second;` gets `Ensures(result)` Proven, which is false (a type test on an unrelated object in place of
-the loop does the same). The solver takes a computed string's identity from its contents, and such bodies are checked
-without a normal-return witness. Fixing it changes the string identity encoding (design; owner to decide).
-#750 (auto-merge armed) stops the related whole-run CounterexampleReplayFailed. #749 (string `+=` on members, audit
-clean: 142 newly exact, 0 lost) is held, since it makes more callee code reach these concatenations.
+**Merged.** #748, #749 (string `+=` on members, audit 0 lost), #750, #751 (the computed-string identity false proof that was
+open here is fixed), #752 (string ranges, 0 lost), #753 (docs), #754 (captured storage tests), #755 (parallel image
+scan and `tooling coverage-changed`; CI time did not measurably change). #747 was closed (1.8% allocation only).
+
+**Merging after one combined audit** (503 methods and 58 non-methods newly exact, 0 lost): #759 (three false proofs:
+exception filters across calls, and reads of field-like events and captured primary constructor parameters not counted
+in effect contracts; fixes issue #696, the failing nightly), #756 (`out` struct parameters), #757 (framework encodings
+and `Lock` in type initializers). Auto-merge is on; each needs `gh pr update-branch` after the one before it merges.
+The audit report is `D:/w/sp-audit-combo/artifacts/oss-audit-report`; copy it over `oss-audit-baseline` once all three
+are on master.
+
+**In progress by agents.** #758 (lambdas writing captured scalars; needs master merged and its own audit),
+type-parameter values, floating-point arithmetic and stores, a line-by-line docs fix, and audit profiling
+(`D:/w/sp-profile`, uncommitted probes).
+
+**Studied and not worth building.** Retries are 71% of lowering allocation on a six-repository sample; no
+row-identical way to cut that paid off (a prototype allocated more). Trying a likely flag set first might save up to
+a third in simulation but can change which lowering is verified, so it needs the owner's decision.
 
 ## Interlocked and Volatile calls on a variable, completed in #704
 
