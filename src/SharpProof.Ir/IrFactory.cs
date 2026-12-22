@@ -596,11 +596,15 @@ internal sealed class IrFactory
 
     public OperationId CreateOperation(string? description = null, IrSourceSpan? sourceSpan = null)
     {
+        return CreateOperation(new IrOperationLabel(description), sourceSpan);
+    }
+
+    internal OperationId CreateOperation(IrOperationLabel /* SPINT001: all values valid - the default label describes nothing */ label, IrSourceSpan? sourceSpan = null)
+    {
         lock (_gate)
         {
             var id = new OperationId(_scope, _operations.Count);
-            var descriptionId = string.IsNullOrWhiteSpace(description) ? (IrStringId?)null : InternStringCore(description!);
-            _operations.Add(new IrOperationInfo(id, descriptionId, sourceSpan));
+            _operations.Add(new IrOperationInfo(this, id, label, sourceSpan));
             return id;
         }
     }

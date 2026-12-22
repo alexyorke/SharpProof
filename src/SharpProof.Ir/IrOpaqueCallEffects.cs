@@ -239,11 +239,14 @@ internal static class IrOpaqueCallSite
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        return IrOperationSites.Describe(factory, site).StartsWith(Prefix, StringComparison.Ordinal);
+        return IrOperationSites.Label(factory, site).StartsWith(Prefix);
     }
 
     internal static string Describe(IrOpaqueCallEffects effects, string member)
-    { member = RepositoryParameterGuard.NotNull(member, nameof(member)); return Prefix + ((int)effects).ToString(CultureInfo.InvariantCulture) + ":" + member; }
+    { member = RepositoryParameterGuard.NotNull(member, nameof(member)); return Label(effects, member).Text!; }
+
+    internal static IrOperationLabel Label(IrOpaqueCallEffects effects, string member)
+    { member = RepositoryParameterGuard.NotNull(member, nameof(member)); return new(Prefix, (int)effects, member); }
 
     // A recursive call to the callable being verified. It may do anything:
     // every check but purity treats it as an unknown call. Purity alone may
@@ -252,17 +255,16 @@ internal static class IrOpaqueCallSite
     // in a frame whose nested calls had all been pure, which the proof
     // excludes.
     private const string InductiveRootMember = "inductive-root:";
+    private static readonly string InductiveRootPrefix = Describe(IrOpaqueCallEffects.All, InductiveRootMember);
 
-    internal static string DescribeInductiveRootCall(string member)
-    { member = RepositoryParameterGuard.NotNull(member, nameof(member)); return Describe(IrOpaqueCallEffects.All, InductiveRootMember + member); }
+    internal static IrOperationLabel InductiveRootCall(string member)
+    { member = RepositoryParameterGuard.NotNull(member, nameof(member)); return Label(IrOpaqueCallEffects.All, InductiveRootMember + member); }
 
     internal static bool IsInductiveRootCall(IrFactory factory, OperationId site)
     {
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         ArgumentNullGuard.NotNull(factory, nameof(factory));
-        var description = IrOperationSites.Describe(factory, site);
-        return description.StartsWith(Prefix + ((int)IrOpaqueCallEffects.All).ToString(CultureInfo.InvariantCulture) + ":" + InductiveRootMember,
-            StringComparison.Ordinal);
+        return IrOperationSites.Label(factory, site).StartsWith(InductiveRootPrefix);
     }
 
     // A call site that does not carry this description may do anything.
@@ -270,14 +272,21 @@ internal static class IrOpaqueCallSite
     {
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         ArgumentNullGuard.NotNull(factory, nameof(factory));
-        var description = IrOperationSites.Describe(factory, site);
-        if (!description.StartsWith(Prefix, StringComparison.Ordinal))
+        var label = IrOperationSites.Label(factory, site);
+        if (!label.StartsWith(Prefix))
         { return IrOpaqueCallEffects.All; }
-        var end = description.IndexOf(':', Prefix.Length);
-        return end > Prefix.Length && int.TryParse(description.Substring(Prefix.Length, end - Prefix.Length),
-            NumberStyles.None, CultureInfo.InvariantCulture, out var value) &&
+        // A lowered site keeps its number; a decoded one has only the text.
+        return (label.NumberAfter(Prefix) ?? WrittenEffects(label.Text!)) is { } value &&
             (value & ~((int)IrOpaqueCallEffects.All | (int)IrOpaqueCallEffects.ReadsAmbient |
                 (int)IrOpaqueCallEffects.DeclaredCapabilities | CapabilityMask << CapabilityShift)) == 0
             ? (IrOpaqueCallEffects)value : IrOpaqueCallEffects.All;
+    }
+
+    private static int? WrittenEffects(string description)
+    {
+        description = RepositoryParameterGuard.NotNull(description, nameof(description));
+        var end = description.IndexOf(':', Prefix.Length);
+        return end > Prefix.Length && int.TryParse(description.Substring(Prefix.Length, end - Prefix.Length),
+            NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
     }
 }
