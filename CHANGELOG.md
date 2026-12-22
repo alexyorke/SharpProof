@@ -6,6 +6,16 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Soundness
+
+- Fixed a wrong proof: in a body with calls, what an exception filter observed
+  was kept into the handler, although `finally` blocks of the frames being left
+  run in between. The heap and variables a call may have written are now
+  forgotten after the filter search.
+- Fixed wrong effect proofs: reading a field-like instance event or a captured
+  primary constructor parameter now counts as a state read, so
+  `EffectContract(None, Complete = true)` is no longer proven for it.
+
 ### Strings
 
 - Fixed a wrong proof: two evaluations of the same concatenation were treated
@@ -431,17 +441,18 @@ listing changes against an earlier one. Development history is in the Git log.
   `s.Length > 0 ? s[0] : ' '` was `Unknown` under `DoesNotThrow`, because the
   catalog let the call throw for any index. The character's value is still
   unknown.
-- Interpolated strings converted to `string` are modeled when every hole is a
-  `string`, `char`, `bool`, built-in integer or reference, with no alignment
-  or format clause. Before, any interpolation left the body unsupported. With
+- Interpolated strings converted to `string` are modeled, including enum,
+  floating-point, `decimal`, date and time, nullable, struct and reference
+  holes, and alignment or format clauses on holes other than `string`, `char`
+  and `bool`. Before, any interpolation left the body unsupported. With
   only `string` holes the value is the same `String.Concat` as the equivalent
   `+` chain. Otherwise it is a fresh non-null string of unknown content, so
   `$"line-{n}"` can be proved not to throw. An integer hole formats through
   the ambient culture, an ambient read that keeps `EnforcePure` `Unknown` and
   that the ambient-culture assumption now also covers; a reference hole's
   `ToString` is an unknown call. `char` and `bool` holes are culture-free, so
-  `$"{c}={flag}"` can be proved pure. Other hole types, alignment and format
-  clauses, and `FormattableString` or handler conversions stay unsupported.
+  `$"{c}={flag}"` can be proved pure. Ref-like holes and handler conversions
+  stay unsupported.
 - A `new` of a source class whose constructor the lowerer does not expand
   now runs that constructor as an unknown call, as one of a class with source
   base classes already did. That covers a class whose instance initializers
@@ -483,8 +494,8 @@ listing changes against an earlier one. Development history is in the Git log.
   it counts as an unknown call. The returned task is a possible allocation,
   so `[ZeroAllocations]` is never proved. `Ensures` and resource bounds stay
   `Unknown`.
-  `async void`, async iterators, custom builders, async struct members,
-  `await foreach` and `await using` stay unsupported. See SEMANTICS.md, "Async methods".
+  The bodies of `async void` methods and async iterators, custom builders and
+  async instance methods of a struct stay unsupported. See SEMANTICS.md, "Async methods".
 - A `return` inside a `try`, `using` or `lock` region now converts its value
   to the method's declared result type, as other returns do. Before, a
   widened or generic value there stopped the whole project's analysis with

@@ -252,6 +252,6 @@ public member, and parameter, type-parameter, return, and property-value text
 where applicable. This makes an undocumented addition or stale entry a test
 failure.
 
-Analyzer, generator, protocol, and worker implementation assemblies are
+Analyzer, collector, protocol, and worker implementation assemblies are
 package payloads rather than supported compile assets. Their public CLR
 visibility is not a compatibility promise for consumers.

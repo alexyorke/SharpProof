@@ -1079,6 +1079,10 @@ A `+` chain lowered only when every operand was a `string`, so `"``" + index` an
 
 `s[..n]`, `s[i..]`, `s[a..b]` and `s[^n]` over a string lower in the body being verified. The bounds and their faults are exact; the sliced string is unknown apart from being non-null. Its length is not stated, because the artifact keeps assumptions for the user's own contracts. Ranges over spans and arrays, `Index` and `Range` values held in variables, and slices in callees are still refused.
 
+## Lambdas that write captured scalars
+
+A lambda that assigns, increments or passes by `ref` or `out` a captured scalar now lowers, when everything its method captures is a scalar. The owner's variable is the shared cell and is forgotten after anything that may write. Local-function writes, `async` and ref-returning lambdas, and captures that are not scalars stay refused.
+
 ## Encodings and the framework lock in type initializers
 
 The classifier admits `Encoding.UTF8`, `ASCII`, `Unicode`, `BigEndianUnicode`, `UTF32` and `Latin1`, `new UTF8Encoding()` and `new System.Threading.Lock()` as fresh values (`CSharpOperationSemantics.InitializerEncodings.cs`). No effectful initializer is admitted by this: each member is bound by identity and runs no user code, reads no ambient state and cannot throw. A callee needing them is expanded only in the first lowering (`CalleeExtension.EncodingInitializer`), so no body that lowered before loses its retry.

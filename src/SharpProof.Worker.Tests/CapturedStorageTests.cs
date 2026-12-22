@@ -74,6 +74,52 @@ public sealed class CapturedStorageTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    // A lambda that writes a captured scalar leaves it alone until invoked.
+    [TestCase("int x = n; System.Action a = () => x++; return x;")]
+    [TestCase("int x = 0; System.Action a = () => { x = 1; }; x = n; return x;")]
+    public async Task AnUninvokedWritingLambdaKeepsTheValue(string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        var result = await ResultAsync(Claim + body + " }");
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("int x = n; System.Func<int> a = () => x++; a(); return x;")]
+    [TestCase("int x = n; System.Func<int> a = () => x = 0; Invoke(a); return x;")]
+    [TestCase("int x = n; System.Func<int> a = () => x += 1; Keep(a); x = n; System.Console.Read(); return x;")]
+    [TestCase("int x = n; System.Func<int> a = () => x--; Retarget(a); return x;")]
+    [TestCase("int x = n; System.Func<int> a = () => { Set(out x); return 0; }; a(); return x;")]
+    [TestCase("int x = n; int y = 0; System.Func<int> a = () => { (x, y) = (y, x); return 0; }; a(); return x;")]
+    [TestCase("int x = n; System.Func<int> f = () => x; System.Func<int> a = () => x++; Invoke(a); return x;")]
+    [TestCase("int x = n; System.Func<int> a = () => x++; return x - (a() * 0 + x) + n;")]
+    public async Task InvokingAWritingLambdaForgetsTheValue(string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        var result = await ResultAsync("static void Set(out int value) { value = 0; } " + Claim + body + " }");
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+        Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
+    }
+
+    // The finally below the filter runs the writing lambda before the handler.
+    [TestCase("int x = n; System.Func<int> a = () => x++; try { ThrowThenRun(a); } catch (System.InvalidOperationException) when (x == n) { return x; } return n;")]
+    [TestCase("int x = n; System.Func<int> a = () => x++; try { ThrowThenRun(a); } catch (System.InvalidOperationException) { return x; } return n;")]
+    public async Task FilteredHandlersDoNotKeepValuesALambdaWrites(string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        var result = await ResultAsync(Claim + body + " }");
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // An expanded callee's captured cells are forgotten as the root's are.
+    [TestCase("", true)]
+    [TestCase("a(); ", false)]
+    public async Task ACalleesCapturedCellIsItsOwnSharedStorage(string call, bool proven)
+    {
+        var result = await ResultAsync("static int Count(int n) { int x = n; System.Func<int> a = () => x++; " + call + "return x; } " +
+            Claim + "return Count(n); }");
+        Assert.That(result.Outcome == WorkerClaimOutcome.Proven, Is.EqualTo(proven), result.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string member)
     {
         using var project = new ShadowTestProject(Helpers + member + " }\n");
