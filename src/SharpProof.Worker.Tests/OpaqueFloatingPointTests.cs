@@ -75,9 +75,8 @@ public sealed class OpaqueFloatingPointTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    // Conversions out of these types and decimal arithmetic remain outside this subset.
+    // Conversions that can overflow and decimal arithmetic are not proven free of faults.
     [TestCase("[DoesNotThrow] public static int M(double x) { return checked((int)x); }")]
-    [TestCase("[DoesNotThrow] public static int M(double x) { return (int)x; }")]
     [TestCase("[DoesNotThrow] public static decimal M(double x) { return (decimal)x; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal x) { return x + 1m; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal x) { return 1m / x; }")]
