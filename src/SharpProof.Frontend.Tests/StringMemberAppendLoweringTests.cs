@@ -9,7 +9,7 @@ public sealed class StringMemberAppendLoweringTests
 {
     private const string Types = "public sealed class Box { public string F; public static string S; public static string T { get; set; } " +
         "public string P { get; set; } public string E { get => F; set => F = value; } public string this[int i] { get => F; set => F = value; } " +
-        "public string this[params string[] keys] { get => F; set => F = value; } public Box Inner; } public struct V { public string F; public string P { get; set; } }";
+        "public string this[params string[] keys] { get => F; set => F = value; } public Box Inner; } public struct V { public int N; public string F; public string P { get; set; } }";
 
     [TestCase("void Target(Box b, string s) { b.F += s; }")]
     [TestCase("void Target(Box b, int n) { b.F += n; }")]
@@ -40,6 +40,8 @@ public sealed class StringMemberAppendLoweringTests
     [TestCase("void Target(Box b, decimal m) { b.P += m * 2m; }", false)]
     [TestCase("void Target(string[] a, decimal m) { a[0] += m * 2m; }", false)]
     [TestCase("void Target(Box b, decimal m, string s) { b[(int)(m * 2m)] += s; }", false)]
+    [TestCase("void Target(V v, decimal m) { v.F += m * 2m; }", false)]
+    [TestCase("void Target(V v, decimal m) { v.N = (int)(m * 2m); }", false)]
     public void MemberAppendsLowerOrStayRefused(string member, bool exact = true)
     {
         System.ArgumentNullException.ThrowIfNull(member);
