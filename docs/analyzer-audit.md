@@ -1079,6 +1079,16 @@ A `+` chain lowered only when every operand was a `string`, so `"``" + index` an
 
 `s[..n]`, `s[i..]`, `s[a..b]` and `s[^n]` over a string lower in the body being verified. The bounds and their faults are exact; the sliced string is unknown apart from being non-null. Its length is not stated, because the artifact keeps assumptions for the user's own contracts. Ranges over spans and arrays, `Index` and `Range` values held in variables, and slices in callees are still refused.
 
+## Encodings and the framework lock in type initializers
+
+The classifier admits `Encoding.UTF8`, `ASCII`, `Unicode`, `BigEndianUnicode`, `UTF32` and `Latin1`, `new UTF8Encoding()` and `new System.Threading.Lock()` as fresh values (`CSharpOperationSemantics.InitializerEncodings.cs`). No effectful initializer is admitted by this: each member is bound by identity and runs no user code, reads no ambient state and cannot throw. A callee needing them is expanded only in the first lowering (`CalleeExtension.EncodingInitializer`), so no body that lowered before loses its retry.
+
+A classification probe over the corpus initializers found these refusals that stay, each needing more than this rule: constructions in third-party packages (`MessageParser<T>`, `LoggerMessage.Define`), a `ConditionalWeakTable` over types that loading could reject, `CultureInfo.InvariantCulture` (culture data is excluded), `ArrayPool<T>.Shared` (reads environment settings), and reflection lookups.
+
+## `out` parameters of modeled structs
+
+A claimed method's own `out` parameter of a modeled struct is now a writable root reference, as its `ref` form already was. A store replaces the whole value and counts as an argument write on both exits; a field store, a member call or a `ref` local through the parameter still does not lower. See [By-reference struct parameters](design/by-ref-struct-parameters.md).
+
 ## Audit tool work
 
 Done:
