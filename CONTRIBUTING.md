@@ -17,7 +17,7 @@ For a bug, reproduce the failure or trace the incorrect behavior before editing.
 | Language semantics | Collector, frontend, verifier and replay boundaries | A compiler-backed regression covering affected stages |
 | Package/MSBuild integration | `SharpProof.Package`, `SharpProof.Verifier`, package tests | Package-backed external consumer reproducing the issue |
 | Protocol/cache/publication | Worker protocol and validator tests | Matching-evidence, malformed-input and compatibility regressions |
-| Guides/templates | `docs`, `templates` | Documentation checks, snippet tests and exact-feed template smoke check |
+| Guides/templates | `docs`, `src/SharpProof.Templates` | Documentation checks, snippet tests and exact-feed template smoke check |
 
 For a first contribution, reproduce one issue, locate its existing test cohort, add the smallest meaningful regression, make the fix, run that focused test, then the relevant broader gate below. The [architecture](docs/architecture.md) maps the pipeline; [development workflows](docs/development-workflows.md) explains feedback versus qualification.
 
