@@ -168,6 +168,26 @@ scan_image() {
       --output table --output json=artifacts/toolchain-vulnerabilities.json
 }
 
+# The image scan only reads the tooling image, so it runs beside the other
+# checks. Its output follows theirs, and its failure fails the lane like theirs.
+repository_checks() {
+  local status=0 scan_status=0 scan_log scan_pid
+  scan_log="$(mktemp)" || return
+  scan_image > "$scan_log" 2>&1 &
+  scan_pid=$!
+  all_of lint docs layout tooling_regressions consumer_baseline || status=$?
+  wait "$scan_pid" || scan_status=$?
+  echo "::group::scan_image"
+  cat "$scan_log"
+  echo "::endgroup::"
+  rm -f -- "$scan_log"
+  if ((scan_status)); then
+    echo "Failed: scan_image" >&2
+    status=1
+  fi
+  return "$status"
+}
+
 # Run every check, then fail if any did, so one CI run reports them all.
 # errexit is off inside `check || ...`, so multi-command checks chain with &&.
 all_of() {
@@ -320,7 +340,7 @@ run_lane() {
     self-apply) tooling self-apply -Configuration Release ;;
     repository)
       local status=0
-      all_of lint docs layout tooling_regressions consumer_baseline scan_image || status=$?
+      repository_checks || status=$?
       if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
         cat artifacts/lint/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
       fi
