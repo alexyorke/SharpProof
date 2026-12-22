@@ -28,7 +28,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = lowered.Continuation;
         }
         var value = _context.Temporary(_context.Type(read.Type));
-        _builder!.Havoc(block, @event.IsStatic ? _context.StaticReadSite(read) : _context.Site(read),
+        _builder!.Havoc(block, @event.IsStatic ? _context.StaticReadSite(read) : _context.StateReadSite(read),
             IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         return ApplyRule(read, CSharpOperationSemantics.FieldRead(_factory, _factory.Variable(value), receiver), block);
     }
