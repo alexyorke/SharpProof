@@ -165,6 +165,44 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
+    // The operand a concatenation formats: one that is not a string, seen
+    // through the conversion to object the binder adds. Null for a string or a
+    // null operand.
+    internal static IOperation? FormattedConcatenationOperand(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        var operand = operation is IConversionOperation
+        {
+            OperatorMethod: null, IsImplicit: true, Type.SpecialType: SpecialType.System_Object
+        } boxed ? boxed.Operand : operation;
+        return operand.Type is null or { SpecialType: SpecialType.System_String } ? null : operand;
+    }
+
+    // A string `+`, over strings or with one operand the compiler formats.
+    internal static bool IsEmittedConcatenation(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        if (operation is not IBinaryOperation
+            {
+                OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null, IsLifted: false,
+                Type.SpecialType: SpecialType.System_String
+            } binary)
+        { return false; }
+        return IsStringConcatenation(binary) ||
+            binary.LeftOperand.Type?.SpecialType == SpecialType.System_String && FormattedConcatenationOperand(binary.RightOperand) != null ||
+            binary.RightOperand.Type?.SpecialType == SpecialType.System_String && FormattedConcatenationOperand(binary.LeftOperand) != null;
+    }
+
+    internal static bool IsStringAppend(ICompoundAssignmentOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return operation is
+        {
+            OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null, IsLifted: false,
+            Type.SpecialType: SpecialType.System_String, Target.Type.SpecialType: SpecialType.System_String
+        };
+    }
+
     // Whether the compiler may flatten this expression into an enclosing `+`
     // or `+=` string concatenation. Parentheses, casts, `!`, checked and
     // unchecked do not stop it.
@@ -224,7 +262,7 @@ internal static partial class CSharpOperationSemantics
     internal static bool IsSplicedConcatenation(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return IsStringConcatenation(operation) ||
+        return IsEmittedConcatenation(operation) ||
             operation is IInterpolatedStringOperation interpolated && StringOnlyInterpolationOperands(interpolated) is { IsDefault: false };
     }
 

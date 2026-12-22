@@ -127,8 +127,12 @@ internal enum CalleeExtension
     // Admitted like StoreReceiver, in the first lowering only.
     MetadataConversion = 268435456,
 
+    // A string `+` with an operand that is not a string, and a string `+=`. A callee holding one was an unknown call.
+    // Admitted like StoreReceiver, in the first lowering only.
+    StringBuilding = 536870912,
+
     // The extensions only the first lowering of a body admits.
-    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection | MetadataConversion,
+    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection | MetadataConversion | StringBuilding,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | Deconstruction | ArrayWidening |
