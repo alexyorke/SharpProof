@@ -659,7 +659,7 @@ internal sealed class IrInterpreter(IrFactory factory)
         {
             if (IrValue.HasUnknownStringIdentity(operand.Value))
             {
-                return Unsupported(IrUnsupportedReason.UnsupportedCast,
+                return Unsupported(IrUnsupportedReason.UnknownStringIdentity,
                     "Computed string allocation identity is not represented.");
             }
             return Value(_factory.CreateReferenceValue(
