@@ -799,6 +799,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !CSharpOperationSemantics.IsUnmodeledDelegateEquality(userOperator) &&
             MetadataOperatorCall(userOperator, operatorMethod, block, depth) is { } operatorCall)
         { return operatorCall; }
+        if (depth < 256 && operation is IConversionOperation
+            {
+                IsTryCast: false, Conversion: { IsUserDefined: true, IsNullable: false }, OperatorMethod: { } conversionMethod
+            } userConversion &&
+            MetadataConversionCall(userConversion, conversionMethod, block, depth) is { } metadataConversion)
+        { return metadataConversion; }
         if (depth < 256 && operation is IParameterReferenceOperation primaryRead &&
             CapturedPrimaryParameter(primaryRead, block) is { } primaryValue)
         { return primaryValue; }
@@ -1421,6 +1427,41 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (preconditions != null)
         { MetadataPreconditions!(operation, preconditions, arguments, block); }
         return EmitOpaqueCall(operation, method, arguments, block, null,
+            OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All);
+    }
+
+    // A user-defined conversion declared in another assembly, implicit or
+    // explicit, is a call to its static conversion method: the operand is
+    // evaluated, then the method runs with it as its one by-value argument
+    // (C# 12.4.3, 10.5). `"name"` as an `XName` is `XName.op_Implicit("name")`.
+    // Its result and effects are those of any other metadata call, bounded by
+    // an API specification when one exists, and its result may be null. No
+    // obligation of the conversion is recorded, as PrepareMetadataCallee
+    // prepares no conversion: its clauses stay unchecked. A
+    // source conversion, a lifted one, one whose operand or result needs a
+    // standard conversion around the call, a static abstract (generic math)
+    // conversion and one over a by-reference struct stay closed. A callee
+    // holding one is expanded only in the first lowering of a body: it was an
+    // unknown call, and its expansion can leave a later call without the work
+    // it needs (CalleeExtension.MetadataConversion).
+    private TotalBodyValue? MetadataConversionCall(IConversionOperation operation, IMethodSymbol method, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls ||
+            method.MethodKind != MethodKind.Conversion || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
+            !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
+            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 1 ||
+            method.Parameters[0] is not { RefKind: RefKind.None, Type: { IsRefLikeType: false } parameterType } ||
+            method.ReturnType.IsRefLikeType ||
+            !CSharpOperationSemantics.IsValueDomain(parameterType) || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
+            !SymbolEqualityComparer.Default.Equals(operation.Operand.Type, parameterType) ||
+            !SymbolEqualityComparer.Default.Equals(operation.Type, method.ReturnType) ||
+            !AdmitExtension(CalleeExtension.MetadataConversion))
+        { return null; }
+        var lowered = LowerBodyValue(operation.Operand, block, depth + 1);
+        if (!lowered.Classification.IsExact)
+        { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+        return EmitOpaqueCall(operation, method, [lowered.Value], lowered.Continuation, null,
             OpaqueEffects?.Invoke(method) ?? IrOpaqueCallEffects.All);
     }
 

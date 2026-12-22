@@ -122,8 +122,13 @@ internal enum CalleeExtension
     // no caller loses a callee that expands.
     ExpandedAwaitedCallee = 134217728,
 
+    // A user-defined conversion declared in another assembly (`"name"` as an `XName`): one unknown call after its operand. A
+    // callee holding one was an unknown call whose body was never lowered; expanding it spends work its caller may need.
+    // Admitted like StoreReceiver, in the first lowering only.
+    MetadataConversion = 268435456,
+
     // The extensions only the first lowering of a body admits.
-    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection,
+    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection | MetadataConversion,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | Deconstruction | ArrayWidening |

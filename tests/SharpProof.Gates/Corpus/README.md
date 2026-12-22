@@ -183,6 +183,10 @@ Once a `new` of a source struct that the lowerer does not model ran its declared
 
 Once a compound assignment with a branching value lowered for a local or a parameter (SEMANTICS.md, "Typed execution model"), C-Sharp-Algorithms' `BinomialMinHeap._mergeForestOnly` (OSS0142) began to lower. It builds `whichCase` with `whichCase += (treeRoot2 == null ? 0 : 2)` and stops at SP0002 instead of SP0047: it resizes and stores into its own `_forest` and calls `_combineTrees`, so its effects do not prove observable purity, and its verdict stays Unknown. The SP0047 ceiling fell by one (121 to 120) and the SP0002 ceiling rose by one (277 to 278); the total-Unknown ceiling is unchanged.
 
+### Reviewed classification for a conversion declared in another assembly
+
+Once a non-lifted user-defined conversion declared in another assembly ran as an unknown call after its operand (SEMANTICS.md, unknown calls), one selected method began to lower: C-Sharp-Algorithms' `BinomialCoefficients.Factorial` (OSS0100), which converts to `BigInteger` through its implicit conversion. It was reviewed against its body. It memoizes into its static cache, a real write to shared state, and the conversion is an unknown call that may throw or allocate, so its effects do not prove observable purity and the method stops at SP0002 instead of SP0047. Its verdict stays Unknown. The SP0047 ceiling fell by one (120 to 119) and the SP0002 ceiling rose by one (278 to 279); the total-Unknown ceiling is unchanged.
+
 ## Contracts on real code
 
 The corpus above checks one purity claim per method. [oss-contracts.json](oss-contracts.json) adds hand-written postconditions and preconditions for 15 of those methods, so contracts are also tested on real code. Each entry is a `[ContractFor]` companion class, compiled beside the unchanged pinned source with no effect attribute (`OpenSourceCorpusRunner.PrepareContracts`). A type has at most one companion, so a second method of the same type names the first entry in `sharedWith`. Each expected verdict was checked against the method's body, and its `review` says why it holds or why it is not decided. Two contracts are deliberately false.
