@@ -1071,6 +1071,10 @@ The label "SimpleAssignment of System_Double to indexer" was not a floating-poin
 
 A `+` chain lowered only when every operand was a `string`, so `"``" + index` and `url + '/'` stopped their caller, and `s += t` on a string was refused as a compound assignment. An operand that is not a string is now formatted as an interpolation hole of its type is (an unknown call for a reference or a struct, a text of unknown content that may be null) and concatenated, and `+=` on a `string` local or parameter is the concatenation of the old value with the right-hand side. Compilers differ in when the formatting call runs, so one that can run user code or throw is admitted only before operands that read the same value either way. `+=` on a property, field, indexer or element, and the nullable of a user struct, stay refused. An interpolated string passed as `FormattableString` (BTCPayServer's `SendHttpRequest($"api/v1/stores/{storeId}/...")`) was refused too, under a label naming `System_String`: it is now an unknown call over the hole values. A callee's use of any of these binds only in the first lowering of a body (`CalleeExtension.StringBuilding`).
 
+## String ranges and from-end indexes
+
+`s[..n]`, `s[i..]`, `s[a..b]` and `s[^n]` over a string lower in the body being verified. The bounds and their faults are exact; the sliced string is unknown apart from being non-null. Its length is not stated, because the artifact keeps assumptions for the user's own contracts. Ranges over spans and arrays, `Index` and `Range` values held in variables, and slices in callees are still refused.
+
 ## Audit tool work
 
 Done:
