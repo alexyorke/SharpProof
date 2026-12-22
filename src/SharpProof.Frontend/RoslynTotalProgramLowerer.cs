@@ -406,12 +406,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
 
     private bool HasOwnIteratorBody(IOperation root)
     {
-        var pending = ImmutableStack<IOperation>.Empty;
-        pending = pending.Push(root);
-        while (!pending.IsEmpty)
+        var pending = new Stack<IOperation>();
+        pending.Push(root);
+        while (pending.Count != 0)
         {
-            var operation = pending.Peek();
-            pending = pending.Pop();
+            var operation = pending.Pop();
             _cancellationToken.ThrowIfCancellationRequested();
             if (operation != root &&
                 (operation is ILocalFunctionOperation or IAnonymousFunctionOperation))
@@ -420,7 +419,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             { return true; }
             foreach (var child in operation.ChildOperations)
             {
-                pending = pending.Push(child);
+                pending.Push(child);
             }
         }
         return false;

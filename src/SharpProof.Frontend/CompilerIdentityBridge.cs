@@ -293,15 +293,16 @@ internal static class CompilerIdentityBridge
         };
     }
 
+    // Lowering asks for the same symbols' displays in every method that calls
+    // or reads them, so these strings are shared too.
+    private static readonly ConditionalWeakTable<ISymbol, string> s_symbolDisplays = new();
+
     public static string CreateSymbolDisplay(ISymbol? symbol)
     {
-        if (symbol == null)
-        {
-            return "<operation>";
-        }
-
-        return AssemblyIdentity(symbol.ContainingAssembly) + "::" +
-            SymbolReference(symbol);
+        return symbol == null
+            ? "<operation>"
+            : s_symbolDisplays.GetValue(symbol, static created =>
+                AssemblyIdentity(created.ContainingAssembly) + "::" + SymbolReference(created));
     }
 
     // A symbol fixes its display, and building it formats the assembly identity and the

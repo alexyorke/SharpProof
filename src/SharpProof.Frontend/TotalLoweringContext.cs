@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace SharpProof.Frontend;
 
 // A callable input: its value on entry, its current storage and its Old
@@ -655,7 +657,15 @@ internal sealed partial class TotalLoweringContext
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         var ordinal = _temporary++;
-        return Factory.CreateVariable(ownedName ?? "temp:" + ordinal, type);
+        return Factory.CreateVariable(ownedName ?? TemporaryName(ordinal), type);
+    }
+
+    // Every body numbers its temporaries from zero.
+    private static readonly ConcurrentDictionary<int, string> s_temporaryNames = new();
+
+    private static string TemporaryName(int ordinal)
+    {
+        return s_temporaryNames.GetOrAdd(ordinal, static value => "temp:" + value.ToString(CultureInfo.InvariantCulture));
     }
 
     internal OperationId Site(IOperation operation)
