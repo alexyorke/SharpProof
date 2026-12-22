@@ -36,6 +36,17 @@ If master has moved, check whether the audited inputs or implementation changed 
 - Use the canonical Linux amd64 tooling container for repository .NET, PowerShell, tests, formatting, packaging and acceptance. Keep the pinned SDK and `eng/common` intact. Use one isolated task at a time per checkout. Leave resource limits to Docker.
 - Use a `codex/` implementation branch, one finished change at a time. The owner authorized commit, push, ready PRs and squash auto-merge. Fix failures through merge, verify the merged tree and fast-forward clean local master. Keep notes on `handoff` only.
 
+## In flight: PR #741 and five parallel branches
+
+- #741 (`codex/metadata-conversion-call`): a user-defined conversion declared in another assembly lowers as an unknown call.
+  Its full audit is clean against the #740 baseline (3,538 newly exact methods, 0 lost, added or removed). The coverage
+  floor was one line short on head `1e6410f27`; fix that before arming auto-merge.
+- Five agents work in `D:/w/sp-agent-{audit,strings,events,collections,floats}` (branches `codex/agent-*`, renamed by
+  the agent), based on #741: audit speed, string concatenation and interpolation, events, collection expressions, and
+  floating-point arithmetic and indexer stores. They push and open PRs; they do not run the full audit or merge.
+  Each PR still needs the full audit (one at a time, alone) against the current baseline before it merges, and the
+  branches need `origin/master` merged in after #741 lands.
+
 ## Interlocked and Volatile calls on a variable, completed in #704
 
 Branch `codex/framework-atomic-references`, code `b6d5d766b`, a docs commit, the snapshot and a CI fix `a502fc47b`, on top of #703. Squash commit `1fc279214`, tree identical to the PR head, 26 checks passed and auto-merge fired.
