@@ -1061,6 +1061,12 @@ The census labels `CollectionExpression of interface [elements]`, `of class [emp
 
 `Changed?.Invoke(this, args)` stopped with `EventReference of delegate`, and `x.Changed += handler` with `EventAssignment of System_Void`. A field-like event read is now an unconstrained, possibly null delegate (the hidden field has no symbol the model could track, and any code may change it), and a subscription is an unknown call to the add or remove accessor with the handler, with all effects. A source accessor with a body that is not dispatched stays refused, as do an assignment to the event, a by-reference use, a struct's event read and a static event of a type whose initializer is not admitted. A handler that is an instance method group still stops with `MethodReference`, which the census did not show while the subscription hid it. Callees admit these shapes only in the first lowering (`CalleeExtension.Events`). Worker tests (`EventOperationTests`) check that no claim about the delegate, or about state a subscriber or accessor could change, is proved.
 
+## Floating-point operators and span elements
+
+Built-in `float` and `double` arithmetic, ordered comparisons, unary minus, increments, compound assignments and constant or relational patterns now lower as unknown values after their operands: IEEE 754 operations cannot throw. `decimal` operators can, and stay refused, as do lifted ones.
+
+The label "SimpleAssignment of System_Double to indexer" was not a floating-point gap: it is a store to an element of a `Span<double>`, and a store of an `int` was refused the same way, as was a read ("property System.Span"). An element of a `Span<T>` or a `ReadOnlySpan<T>` is now read by an unknown call that may throw, and stored by that call, the right-hand side and then an unknown write. Uses that keep the reference stay refused. Worker tests (`SpanElementAndFloatingArithmeticTests`) check that no claim about an array element or a field survives a span store, and that none is proved from an arithmetic result.
+
 ## Audit tool work
 
 Done:

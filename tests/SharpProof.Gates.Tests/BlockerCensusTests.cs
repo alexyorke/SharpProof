@@ -218,7 +218,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M() { var (a, b) = System.Tuple.Create(1, 2); return 1; }", "UnsupportedOperationKind: DeconstructionAssignment of class from metadata class to local")]
     [TestCase("public sealed class P { public int X; public void Deconstruct(out int x, out int y) { x = X; y = 0; } } public static int M(P p) { var (a, b) = p; return a; }", "UnsupportedOperationKind: DeconstructionAssignment of struct from source Deconstruct to local")]
     [TestCase("public static int M(int x) { int a; (x, a) = (1, 2); return a; }", "UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to local,parameter")]
-    [TestCase("public static bool M(double d) => d is > 0.5 and < 2;", "UnsupportedOperationKind: IsPattern of System_Boolean on System_Double [and,relational]")]
+    [TestCase("public static bool M(double d) => d is > 0.5 and < 2;", "(lowers exactly)")]
+    [TestCase("public static bool M(decimal d) => d is > 0.5m and < 2;", "UnsupportedOperationKind: IsPattern of System_Boolean on System_Decimal [and,relational]")]
     [TestCase("public static bool M(string s) => s is \"a\" or \"b\";", "(lowers exactly)")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive,relational]")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]")]
@@ -603,10 +604,11 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
     }
 
-    // Conversions out of floating point and arithmetic still abstain.
+    // Conversions out of floating point, decimal arithmetic and lifted floating
+    // arithmetic still abstain.
     [TestCase("public static int M(double x) { return checked((int)x); }")]
     [TestCase("public static decimal M(decimal x) { return x + 1m; }")]
-    [TestCase("public static double M(double x) { return x * 2.0; }")]
+    [TestCase("public static double? M(double? x) { return x * 2.0; }")]
     public void FloatingFaultsStillAbstain(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

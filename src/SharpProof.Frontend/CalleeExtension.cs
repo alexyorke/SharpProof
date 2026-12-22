@@ -132,8 +132,13 @@ internal enum CalleeExtension : long
     // an unknown call. Admitted like StoreReceiver, in the first lowering only.
     Events = 1L << 30,
 
+    // Built-in float and double arithmetic, comparisons and patterns, and an element of a Span<T> or a ReadOnlySpan<T>.
+    // A callee holding one was an unknown call. Admitted like StoreReceiver, in the first lowering only.
+    FloatingAndSpan = 1L << 32,
+
     // The extensions only the first lowering of a body admits.
-    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection | MetadataConversion | Events,
+    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection | MetadataConversion | Events |
+        FloatingAndSpan,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | Deconstruction | ArrayWidening |

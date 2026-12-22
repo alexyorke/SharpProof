@@ -141,14 +141,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
             FrontendSubsetClassification.Exact));
         TotalBodyValue next;
         if (operation is IIncrementOrDecrementOperation increment)
-        { next = ApplyClassifiedRule(operation, CSharpOperationSemantics.Increment(_factory, increment, old.Value), old.Continuation); }
+        { next = ApplyClassifiedRule(operation, IncrementRule(increment, old.Value, old.Continuation), old.Continuation); }
         else
         {
             var compound = (ICompoundAssignmentOperation)operation;
             var right = LowerBodyValue(compound.Value, old.Continuation, depth + 1);
             if (!right.Classification.IsExact)
             { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-            var rule = CSharpOperationSemantics.Compound(_factory, compound, old.Value, right.Value, _context.Compilation?.Options.CheckOverflow);
+            var rule = CompoundRule(compound, old.Value, right.Value, right.Continuation);
             next = ApplyClassifiedRule(operation, rule, right.Continuation);
         }
         if (!next.Classification.IsExact)

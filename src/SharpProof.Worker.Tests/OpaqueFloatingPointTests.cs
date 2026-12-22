@@ -22,6 +22,9 @@ public sealed class OpaqueFloatingPointTests
     [TestCase("[DoesNotThrow] public static void M(Box b, int v) { if (b != null) { b.Value = v; } } public sealed class Box { public double Value; }")]
     [TestCase("[EnforcePure] public static double M(int x) { return Forward(x); } private static double Forward(double value) { return value; }")]
     [TestCase("[EnforcePure] public static Box M(int v) { return new Box(v); } public sealed class Box { private readonly double _value; public Box(double value) { _value = value; } }")]
+    [TestCase("[DoesNotThrow] public static double M(double x) { return x + 1.0; }")]
+    [TestCase("[DoesNotThrow] public static double M(double x) { return -x; }")]
+    [TestCase("[DoesNotThrow] public static bool M(double x) { return x < 1.0; }")]
     public async Task ForwardingAndUnknownResultsAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -72,14 +75,11 @@ public sealed class OpaqueFloatingPointTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    // Conversions out of these types and arithmetic remain outside this subset.
+    // Conversions out of these types and decimal arithmetic remain outside this subset.
     [TestCase("[DoesNotThrow] public static int M(double x) { return checked((int)x); }")]
     [TestCase("[DoesNotThrow] public static int M(double x) { return (int)x; }")]
     [TestCase("[DoesNotThrow] public static decimal M(double x) { return (decimal)x; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal x) { return x + 1m; }")]
-    [TestCase("[DoesNotThrow] public static double M(double x) { return x + 1.0; }")]
-    [TestCase("[DoesNotThrow] public static double M(double x) { return -x; }")]
-    [TestCase("[DoesNotThrow] public static bool M(double x) { return x < 1.0; }")]
     [TestCase("[DoesNotThrow] public static decimal M(decimal x) { return 1m / x; }")]
     public async Task UnmodeledFloatingOperationsStayUnknown(string member)
     {

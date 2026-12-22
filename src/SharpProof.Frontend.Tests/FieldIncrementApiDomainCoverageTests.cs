@@ -14,7 +14,7 @@ public sealed class FieldIncrementApiDomainCoverageTests
     public void ActualFieldIncrementRetainsScalarAdmission(bool floating)
     {
         const string source = "int Target() { var cell = new Cell(); cell.Value = 4; cell.Value++; return (int)cell.Value; }";
-        var cellSource = floating ? "public sealed class Cell { public float Value; }"
+        var cellSource = floating ? "public sealed class Cell { public decimal Value; }"
             : "public sealed class Cell { public int Value; }";
         using var subject = TypedProgramSubject.Create(source, cellSource);
         Assert.That(subject.Invoke([]), Is.EqualTo(5));
@@ -28,11 +28,11 @@ public sealed class FieldIncrementApiDomainCoverageTests
         Assert.That(increment.Target, Is.AssignableTo<IFieldReferenceOperation>());
         var field = (IFieldReferenceOperation)increment.Target;
         Assert.That(field.Field.Type.SpecialType,
-            Is.EqualTo(floating ? SpecialType.System_Single : SpecialType.System_Int32));
+            Is.EqualTo(floating ? SpecialType.System_Decimal : SpecialType.System_Int32));
         Assert.That(field.Instance, Is.AssignableTo<ILocalReferenceOperation>());
         Assert.That(CSharpOperationSemantics.IsSupportedFieldRead(field.Field), Is.True);
-        // A floating field can be stored, but its increment is floating
-        // arithmetic on a field, which stays unmodeled.
+        // A decimal field can be stored, but its increment is decimal
+        // arithmetic, which can overflow and stays unmodeled.
         Assert.That(CSharpOperationSemantics.IsSupportedFieldWrite(field.Field,
             subject.Compilation.Assembly), Is.True);
         var builder = new IrProgramBuilder(subject.Factory);

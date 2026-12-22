@@ -96,9 +96,9 @@ public sealed class BranchingCompoundLoweringTests
         }
     }
 
-    // A string, a floating-point value and a nullable integer keep the earlier refusal.
+    // A string, a decimal and a nullable integer keep the earlier refusal.
     [TestCase("string Target(string t, bool h) { t += h ? \"a\" : \"b\"; return t; }")]
-    [TestCase("double Target(double t, bool h) { t += h ? 1.5 : 2.5; return t; }")]
+    [TestCase("decimal Target(decimal t, bool h) { t += h ? 1.5m : 2.5m; return t; }")]
     [TestCase("int? Target(int? t, bool h) { t += h ? 1 : 2; return t; }")]
     public void ABranchingCompoundAssignmentOfAnotherTypeIsRefused(string member)
     {

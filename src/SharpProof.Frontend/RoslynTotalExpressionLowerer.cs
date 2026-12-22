@@ -642,6 +642,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, constant);
             return new(_factory.Variable(constant), block, FrontendSubsetClassification.Exact);
         }
+        if (depth < 256 && SpanElement(operation, block, depth) is { } spanElement)
+        { return spanElement; }
         if (depth < 256 && operation is IArrayElementReferenceOperation element && CSharpOperationSemantics.IsModeledElementAccess(element) &&
             (ApproximateElementReads || element.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } single ||
                 !CSharpOperationSemantics.IsScalar(single.ElementType)))
@@ -752,6 +754,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 : _factory.Boolean(false);
             return Capture(operation, new(nullWhenTrue ? isNull : Not(isNull), tested.Continuation, FrontendSubsetClassification.Exact));
         }
+        if (depth < 256 && operation is IIsPatternOperation floatingPattern && FloatingPattern(floatingPattern, block, depth) is { } floatingMatch)
+        { return floatingMatch; }
         // A switch case, switch arm or `is` test over a built-in scalar,
         // or a null test over a reference.
         if (depth < 256 && operation is IIsPatternOperation { Value: var patternInput } isPattern &&
@@ -1844,7 +1848,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             TotalBodyValue next;
             if (mutation is IIncrementOrDecrementOperation increment)
             {
-                var rule = CSharpOperationSemantics.Increment(_factory, increment, old.Value);
+                var rule = IncrementRule(increment, old.Value, block);
                 next = ApplyClassifiedRule(mutation, rule, block);
             }
             else
@@ -1853,7 +1857,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 var right = LowerBodyValue(compound.Value, block, depth + 1);
                 if (!right.Classification.IsExact)
                 { return Approximate(mutation, right.Continuation, right.Classification.Abstention); }
-                var rule = CSharpOperationSemantics.Compound(_factory, compound, old.Value, right.Value, _context.Compilation?.Options.CheckOverflow);
+                var rule = CompoundRule(compound, old.Value, right.Value, right.Continuation);
                 next = ApplyClassifiedRule(mutation, rule, right.Continuation);
             }
             if (next.Classification.IsExact)
@@ -2164,7 +2168,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         TotalBodyValue next;
         if (operation is IIncrementOrDecrementOperation increment)
         {
-            var rule = CSharpOperationSemantics.Increment(_factory, increment, old.Value);
+            var rule = IncrementRule(increment, old.Value, old.Continuation);
             next = ApplyClassifiedRule(operation, rule, old.Continuation);
         }
         else
@@ -2173,7 +2177,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var right = LowerBodyValue(compound.Value, old.Continuation, depth + 1);
             if (!right.Classification.IsExact)
             { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-            var rule = CSharpOperationSemantics.Compound(_factory, compound, old.Value, right.Value, _context.Compilation?.Options.CheckOverflow);
+            var rule = CompoundRule(compound, old.Value, right.Value, right.Continuation);
             next = ApplyClassifiedRule(operation, rule, right.Continuation);
         }
         if (next.Classification.IsExact)
@@ -2321,15 +2325,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             return Approximate(operation, block, classification.Abstention);
         }
-        if (operation is IBinaryOperation { IsLifted: false, OperatorMethod: null, OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } binary &&
-            binary.LeftOperand.Type?.SpecialType is SpecialType.System_Single or SpecialType.System_Double &&
-            binary.RightOperand.Type?.SpecialType == binary.LeftOperand.Type?.SpecialType)
-        {
-            // Built-in floating equality runs no user code; its result is unknown to the IR.
-            var compared = _context.Temporary(_factory.BooleanType);
-            _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, compared);
-            return new(_factory.Variable(compared), block, FrontendSubsetClassification.Exact);
-        }
+        if (IsAdmittedFloatingOperator(operation))
+        { return new(Unknown(operation, block, _context.Type(operation.Type)), block, FrontendSubsetClassification.Exact); }
         if (operation is IConversionOperation conversion && CSharpOperationSemantics.IsOpaqueFloatingConversion(conversion))
         {
             var unknown = _context.Temporary(_context.Type(conversion.Type));
@@ -2556,7 +2553,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
         var old = Capture(operation, new(_factory.Variable(target), block, FrontendSubsetClassification.Exact));
-        var rule = CSharpOperationSemantics.Increment(_factory, operation, old.Value);
+        var rule = IncrementRule(operation, old.Value, old.Continuation);
         if (!rule.Classification.IsExact)
         { return Approximate(operation, block, rule.Classification.Abstention); }
         var next = ApplyRule(operation, rule, old.Continuation);
@@ -2579,7 +2576,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             return Approximate(operation, right.Continuation, right.Classification.Abstention);
         }
-        var rule = CSharpOperationSemantics.Compound(_factory, operation, old.Value, right.Value, _context.Compilation?.Options.CheckOverflow);
+        var rule = CompoundRule(operation, old.Value, right.Value, right.Continuation);
         if (!rule.Classification.IsExact)
         { return Approximate(operation, right.Continuation, rule.Classification.Abstention); }
         var result = ApplyRule(operation, rule, right.Continuation);
