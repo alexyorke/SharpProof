@@ -80,6 +80,28 @@ public sealed class ContractBindingEdgeTests
         Assert.That(lowered.Program.Blocks, Is.Not.Empty);
     }
 
+    // The size of a callee's body is remembered, so every call of it gets the first call's answer:
+    // a body past the work limit is not expanded, and a small one is.
+    [TestCase(1, true)]
+    [TestCase(TotalBodyLowering.MaximumWork, false)]
+    public void EveryCallOfACalleeSharesTheAnswerAboutItsSize(int statements, bool exact)
+    {
+        var compilation = TestCompilation.Create("CalleeSize",
+            "public static class C { static int Callee(int x) { " + string.Concat(Enumerable.Repeat("x = 1; ", statements)) + "return x; } " +
+            "public static int Caller(int x) => Callee(x) + Callee(x); }");
+        var tree = compilation.SyntaxTrees.Single();
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Last();
+        var model = compilation.GetSemanticModel(tree);
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, TestContext.CurrentContext.CancellationToken)!;
+
+        for (var run = 0; run < 2; run++)
+        {
+            var lowered = TotalBodyLowering.Lower(compilation, graph, new TotalLoweringContext(new IrFactory(), model.GetDeclaredSymbol(syntax)!),
+                TestContext.CurrentContext.CancellationToken);
+            Assert.That(lowered.IsExact, Is.EqualTo(exact));
+        }
+    }
+
     // A nested companion of an open generic type is specialized layer by layer, outer types first.
     [Test]
     public void ACompanionNestedInANonGenericTypeBinds()
