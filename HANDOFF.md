@@ -45,11 +45,24 @@ against #740: 3,538 newly exact methods (2,408 distinct), 549 other entries, 0 l
 `6f791856…0662`, non-methods `c3b9604c…8ded`, summary `caf43fc5…6583`. Canonical corpus re-pinned (SP0002 279, SP0047
 119). The local baseline `artifacts/oss-audit-baseline` is now this report.
 
-## In flight: five parallel branches
+## Events, collection expressions, floating point and strings, completed in #743, #745, #744 and #742
 
-Five agents work in `D:/w/sp-agent-{audit,strings,events,collections,floats}`: audit speed, strings, events, collection
-expressions, floating point. They push and open PRs but do not run the full audit or merge. Each PR needs `origin/master`
-merged in and the full audit (one at a time, alone) before it merges.
+One combined full audit covered all four (and a final one with #746 matched it on every row): 15,134 newly exact
+methods (6,580 distinct) and 4,373 other entries, 0 lost, added or removed, none over 10 s. Report hashes for the
+baseline now in `artifacts/oss-audit-baseline`: methods `36d4f6ba…f634`, non-methods `78058ef7…4c88`, summary
+`b4d4f367…a39a`. Canonical corpus is at SP0002 286, SP0047 112. Batching several branches into one audit saved most of
+the audit time; merge them into a throwaway branch and compare by key.
+
+## Audit speed, #746 (auto-merge armed) and the retry ladder
+
+#746 gives the audit a 512 MB generation 0 budget and caches some strings (small gain). IrFactory locks are not
+contended (891 of 571 million entries). Retries are the largest allocator; skipping repeat attempts saves about 8%
+but moves labels of non-exact methods. The owner accepted label moves; a branch is being built and needs a full audit
+(no method may stop being exact).
+
+Leads left open: some frontend tests use a tautology postcondition as a "must lower" control, which is Proven even
+when the body does not lower (check `CapturedDelegateParameterTests`); string `+=` on property, field or element;
+string ranges and from-end indexing.
 
 ## Interlocked and Volatile calls on a variable, completed in #704
 
