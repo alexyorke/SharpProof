@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace SharpProof.Frontend;
 
 internal readonly struct TotalBodyValue(IrTerm value, IrBlockId continuation,
@@ -1512,6 +1514,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return matched && result.All(static value => value != null) ? [.. result.Select(static value => value!)] : null;
     }
 
+    // A symbol fixes its member name, so one string per symbol is shared.
+    private static readonly ConditionalWeakTable<IMethodSymbol, string> s_opaqueCallNames = new();
+    private static readonly ConditionalWeakTable<IFieldSymbol, string> s_fieldSiteNames = new();
+
     // Every opaque effect call uses the same compiler-owned member signature.
     // A null result override maps the return type at its original interning position.
     private IrMemberId OpaqueCallMember(IMethodSymbol method, IEnumerable<IrTerm> arguments,
@@ -1520,7 +1526,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         display = CompilerIdentityBridge.CreateSymbolDisplay(method);
         return _factory.GetOrCreateMemberSnapshot(
             CompilerIdentityBridge.InternSymbol(_factory, method), _context.Type(method.ContainingType),
-            "opaque-call:" + display, resultType ?? _context.Type(method.ReturnType), true,
+            s_opaqueCallNames.GetValue(method, static called => "opaque-call:" + CompilerIdentityBridge.CreateSymbolDisplay(called)),
+            resultType ?? _context.Type(method.ReturnType), true,
             [.. arguments.Select(value => value.Type)]);
     }
 
@@ -2113,7 +2120,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var definition = field.OriginalDefinition;
         var identity = SymbolEqualityComparer.Default.Equals(field.Type, definition.Type) ? definition : field;
         return _factory.GetOrCreateMember(CompilerIdentityBridge.InternSymbol(_factory, identity), _factory.ObjectType,
-            IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(identity), _context.Type(field.Type), false);
+            s_fieldSiteNames.GetValue(identity, static read => IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(read)),
+            _context.Type(field.Type), false);
     }
 
     private IrTerm AsObject(IrTerm receiver)
