@@ -1,6 +1,6 @@
 # Captured storage for delegates
 
-**Status:** design only. No implementation is proposed in this note. It sets the invariants and the regression cases that any lambda or method-group admission must satisfy first. The two drafts, `docs/design/anonymous-function-delegates.md` and `docs/design/method-group-delegates.md`, each cover one shape. Neither is on master yet, so they are named here rather than linked. This note covers what they share.
+**Status:** design only. No implementation is proposed in this note. It sets the invariants and the regression cases that any lambda or method-group admission must satisfy first. [Anonymous-function delegates](anonymous-function-delegates.md) and [method-group delegates](method-group-delegates.md) each cover one shape. This note covers what they share.
 
 ## What exists on master
 
@@ -25,7 +25,7 @@ These cover a narrow set of delegate shapes. The `AnonymousFunction` census labe
 - **Non-static local functions.** Their captures can be missing from the lambda's data-flow capture set, so they are refused.
 - **`ref` aliases and mutable struct receivers.** A by-reference capture or a struct receiver can alias storage the analysis does not track.
 - **Expression trees, async invocation, and ref-like captures.** Each needs its own semantics.
-- **Copied strings.** A string can change through unsafe code or reflection even though it is a reference. The string-state rule on `fix/string-state-soundness` drops string facts after an opaque call that may write memory.
+- **Copied strings.** A string can change through unsafe code or reflection even though it is a reference. The [string-state rule](string-observation-effects.md) declines a callable that observes a string after an opaque call that may write memory.
 
 ## Ordering
 
@@ -48,3 +48,4 @@ These answer the questions this note raised. They were chosen by the project own
 - **Frame representation: one certificate per delegate shape.** A single frame covering the owner's whole scope would make every delegate in that scope depend on one proof, so a change for one shape could invalidate the others. Each lambda or method-group shape gets its own certificate, which also matches the one-PR-per-shape ordering above.
 - **Invalidation after an unknown call: forget every captured value.** Any unknown call that may invoke or retain a delegate clears all captured values from the owner's view, not only those the callee could reach. This is simple and clearly sound. Its cost is lost exactness in call-heavy methods. That cost is to be measured on a corpus replay, and a narrower reachability rule is considered only if the measured loss is large. The solver-work gate and the 4096 lowering limit both apply.
 - **`delegate.Target` reads: no separate rule.** A reflection read or write of a delegate's target is treated as an ordinary unknown call, so the general invalidation above covers it.
+- **Step 1: the owner's variable is the shared cell.** A captured local or parameter keeps its one IR variable. No frame object is added to the IR. The owner reads and writes that variable, a delegate reaches it only when an unknown call invokes it, and every captured scalar variable is forgotten after an instruction that may write. Captured values that are not scalars are not forgotten yet, so a delegate over them stays refused where the owner reads them after it can be reached. `CapturedStorageTests` and `CapturedStorageLoweringTests` hold the validation listed above. The next admission is a lambda that changes scalar captures.

@@ -22,8 +22,19 @@ param(
     # separate Attributes and Fuzz-console hosts, and Merge combines every
     # shard's lines.tsv under ResultsDirectory into one summary.
     [Parameter()]
-    [ValidateSet('All', 'Semantic', 'Package', 'Isolated', 'Merge')]
+    # Changed runs only the test projects matching the changed src/ projects (or
+    # -Target) and fails on an added or edited line that they did not run. It is
+    # feedback before a push: another test project may still cover such a line,
+    # and only Merge decides the floor.
+    [ValidateSet('All', 'Semantic', 'Package', 'Isolated', 'Merge', 'Changed')]
     [string]$Part = 'All',
+
+    # Changed only: the test project to run instead of the matching ones.
+    [string]$Target = '',
+
+    # Changed only: compare with this commit instead of the merge base of HEAD
+    # and the origin's master.
+    [string]$ComparisonRef = '',
 
     [Parameter()]
     [ValidateSet('All', 'WorkerA', 'WorkerA1', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards')]
@@ -50,6 +61,63 @@ $results = Resolve-SharpProofContainedPath -Root $repositoryRoot -Path $ResultsD
 if ($TaskGroup -ne 'All' -and $Part -ne 'Semantic') { throw '-TaskGroup is supported only for the Semantic part.' }
 if ($PackagePartitionCount -ne 1 -and $Part -ne 'Package') { throw 'Package partitions are supported only for the Package part.' }
 if ($Part -eq 'Semantic' -and $TaskGroup -eq 'All') { throw 'The Semantic part requires a task group.' }
+if ($Part -ne 'Changed' -and ($Target -ne '' -or $ComparisonRef -ne '')) { throw '-Target and -ComparisonRef are supported only for the Changed part.' }
+
+function Invoke-ChangedGit {
+    $output = @(& git -C $repositoryRoot -c core.quotePath=false @args)
+    if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed with exit code $LASTEXITCODE." }
+    return $output
+}
+
+# The added and edited lines of the C# sources, as the keys of lines.tsv.
+function Get-ChangedSourceLine {
+    $base = $ComparisonRef
+    if ($base -eq '') {
+        # A task clone's origin/master is the host's local master, which may be
+        # stale, so ask the origin first.
+        $env:GIT_TERMINAL_PROMPT = '0'
+        & git -C $repositoryRoot fetch --quiet --no-tags origin master 2> $null
+        $upstream = 'FETCH_HEAD'
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning 'Could not fetch master from origin; comparing with origin/master.'
+            $upstream = 'origin/master'
+        }
+        $base = @(Invoke-ChangedGit merge-base HEAD $upstream)[0]
+    }
+    Write-Host "Comparing with $base."
+    $file = $null
+    foreach ($line in Invoke-ChangedGit diff --unified=0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ $base -- 'src/*.cs') {
+        if ($line.StartsWith('+++ ', [StringComparison]::Ordinal)) {
+            $file = if ($line.StartsWith('+++ b/', [StringComparison]::Ordinal)) { $line.Substring(6).TrimEnd("`t") } else { $null }
+            if ($file -match '^src/[^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests)/') { $file = $null }
+        }
+        elseif ($null -ne $file -and $line -match '^@@ -\S+ \+(\d+)(?:,(\d+))? @@') {
+            $first = [int]$Matches[1]
+            $count = if ($Matches.ContainsKey(2)) { [int]$Matches[2] } else { 1 }
+            for ($number = $first; $number -lt $first + $count; $number++) { "${file}:$number" }
+        }
+    }
+}
+
+if ($Part -eq 'Changed') {
+    $changedLines = @(Get-ChangedSourceLine)
+    if ($changedLines.Count -eq 0) {
+        Write-Host 'No C# source lines under src/ changed.'
+        return
+    }
+    $changedTargets = @($Target | Where-Object { $_ -ne '' })
+    if ($changedTargets.Count -eq 0) {
+        $changedProjects = @($changedLines | ForEach-Object { $_.Split('/')[1] } | Sort-Object -Unique)
+        $changedTargets = @(foreach ($name in $changedProjects) {
+                foreach ($candidate in @("src/$name.Tests/$name.Tests.csproj", "tests/$name.Tests/$name.Tests.csproj")) {
+                    if (Test-Path -LiteralPath (Join-Path $repositoryRoot $candidate) -PathType Leaf) { $candidate }
+                }
+            })
+        if ($changedTargets.Count -eq 0) {
+            throw "No test project is named after $($changedProjects -join ', '); pass -Target <test project>."
+        }
+    }
+}
 
 if ($Part -ne 'Merge') {
     Import-Module (Join-Path $PSScriptRoot 'SharpProof.ContainerExecution.psm1') -Force
@@ -60,6 +128,8 @@ if ($Part -ne 'Merge') {
         'Semantic' { Join-Path $mergeRoot ('semantic-' + $TaskGroup.ToLowerInvariant()) }
         'Package' { Join-Path $mergeRoot ('package-' + $PackagePartition) }
         'Isolated' { Join-Path $mergeRoot 'isolated' }
+        # Kept apart from the shards, which a later Merge reads.
+        'Changed' { $mergeRoot + '-changed' }
     }
     if (Test-Path -LiteralPath $results) { Remove-Item -LiteralPath $results -Recurse -Force }
     [void][IO.Directory]::CreateDirectory($results)
@@ -71,6 +141,23 @@ if ($Part -ne 'Merge') {
     }
     # All runs over the prebuilt solution; shards build only what they run.
     $buildSwitch = if ($Part -eq 'All') { @{ NoBuild = $true } } else { @{ Fast = $true } }
+
+    if ($Part -eq 'Changed') {
+        foreach ($changedTarget in $changedTargets) {
+            $project = Join-Path $repositoryRoot $changedTarget
+            & $dotnetWrapper -TimeoutSeconds $TimeoutSeconds restore $project --locked-mode
+            if ($LASTEXITCODE -ne 0) { throw "Restoring $changedTarget failed with exit code $LASTEXITCODE." }
+            & $dotnetWrapper -TimeoutSeconds $TimeoutSeconds build $project -c Release --no-restore '-p:RunAnalyzersDuringBuild=false'
+            if ($LASTEXITCODE -ne 0) { throw "Building $changedTarget failed with exit code $LASTEXITCODE." }
+            & (Join-Path $PSScriptRoot 'Export-SharpProofEmbeddedSymbols.ps1') -RepositoryRoot $repositoryRoot -Configuration Release
+            $filter = @(if (-not [string]::IsNullOrWhiteSpace($TestFilter)) { '--filter', $TestFilter })
+            & $dotnetWrapper -TimeoutSeconds $TimeoutSeconds test $project -c Release --no-build @filter `
+                --settings $managedSettings `
+                --collect 'Code Coverage;Format=Cobertura' `
+                --results-directory (Join-Path $results ([IO.Path]::GetFileNameWithoutExtension($project)))
+            if ($LASTEXITCODE -ne 0) { throw "Tests of $changedTarget failed with exit code $LASTEXITCODE." }
+        }
+    }
 
     if ($Part -in @('All', 'Semantic')) {
         & (Join-Path $PSScriptRoot 'Invoke-SharpProofSemanticTests.ps1') `
@@ -200,6 +287,23 @@ public static class SharpProofCoberturaReport
     # lines.tsv is all that is read from here on. Remove the reports, about a
     # gigabyte of them, so the task does not copy them out of the container.
     foreach ($report in $reports) { Remove-Item -LiteralPath $report.FullName -Force }
+}
+
+if ($Part -eq 'Changed') {
+    $missed = @($changedLines | Where-Object { $seenLines.Contains($_) -and -not $hitLines.Contains($_) })
+    # A file with no line in any report either has nothing executable or belongs
+    # to an assembly these tests do not load, so say which were not judged.
+    $measuredFiles = @{}
+    foreach ($key in $seenLines) { $measuredFiles[$key.Substring(0, $key.LastIndexOf(':'))] = $true }
+    foreach ($file in @($changedLines | ForEach-Object { $_.Substring(0, $_.LastIndexOf(':')) } | Sort-Object -Unique)) {
+        if (-not $measuredFiles.ContainsKey($file)) { Write-Warning "Not measured by these tests: $file" }
+    }
+    if ($missed.Count -gt 0) {
+        $missed | ForEach-Object { Write-Host "Not run: $_" }
+        throw "$($missed.Count) changed lines were not run by $($changedTargets -join ', ')."
+    }
+    Write-Host 'Every measured changed line was run.'
+    return
 }
 
 if ($Part -notin @('All', 'Merge')) { return }

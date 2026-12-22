@@ -1,6 +1,6 @@
 # SharpProof.Attributes
 
-This package supplies SharpProof's supported application API: compiler-bound `Contract.Requires`, `Ensures`, `Assume`, `Result`, and `Old`, closed parameter/return attributes, effect declarations, companions, and explicit trust/reporting controls. It targets .NET Standard 2.0 and includes IntelliSense XML documentation.
+This package supplies SharpProof's supported application API: compiler-bound `Contract.Requires`, `Ensures`, `Assume`, `Result`, `Old`, and `ValueAtReturn`, closed parameter/return attributes, effect declarations, companions, and explicit trust/reporting controls. It targets .NET Standard 2.0 and includes IntelliSense XML documentation.
 
 The assembly is fully strong-named for strong-named .NET Framework consumers. Its stable open-source identity key is deliberately public and is not publisher authentication or a package-signing credential. See the [identity policy](https://github.com/alexyorke/SharpProof/blob/master/eng/signing/README.md). Matching portable PDB/source information is supplied through its symbol package; see [debugging guidance](https://github.com/alexyorke/SharpProof/blob/master/docs/nuget-debugging.md).
 
@@ -12,7 +12,7 @@ dotnet add package SharpProof --version 1.0.0-preview.2
 
 Installing Attributes alone does not install the analyzer or prove claims. Keep its dependency available to applications that consume or reflect your attributed library. Application target compatibility is separate from the modern verifier host; see [legacy compatibility](https://github.com/alexyorke/SharpProof/blob/master/docs/legacy-compatibility.md).
 
-Clauses belong in a contiguous callable prologue. They are normally compiler-elided, including argument evaluation. `Result<T>` and `Old<T>` are supported only within admitted postconditions and throw if executed. Do not define the reserved `SHARPPROOF_CONTRACTS` symbol. SharpProof does not add runtime input guards or exception handlers.
+Clauses belong in a contiguous callable prologue. They are normally compiler-elided, including argument evaluation. `Result<T>`, `Old<T>` and `ValueAtReturn<T>` are supported only within admitted postconditions and throw if executed. Do not define the reserved `SHARPPROOF_CONTRACTS` symbol. SharpProof does not add runtime input guards or exception handlers.
 
 `NonNull`, `Positive`, and inclusive `InRange` express admitted parameter/normal-return conditions. Effects and capabilities select separate obligations; purity does not imply zero allocation or termination. Trust requires a nonempty review rationale and a complete admitted boundary contract; it remains an assumption. Suppression changes reporting and adds no proof evidence. No string-based `Requires` attribute or arbitrary contract-string grammar is provided.
 
