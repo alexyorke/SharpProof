@@ -61,6 +61,7 @@ public sealed class StringOperandLoweringTests
 
     // A callee's formatted operand or `+=` binds only as the lowering admits it: a retry that refuses the extension leaves
     // the callee an unknown call, which is what it was before.
+    [TestCase("public System.IFormattable Make(int i) => $\"{i}\"; public string Run(string s, int i) { var f = Make(i); return s; }", false, true)]
     [TestCase("public string Run(string s, int i) => s + i;", false, true)]
     [TestCase("public string Run(string s, int i) => s + i;", true, false)]
     [TestCase("public string Run(string s, int i) { s += \"a\"; return s; }", false, true)]
@@ -78,8 +79,31 @@ public sealed class StringOperandLoweringTests
         Assert.That((session.BoundExtensions & CalleeExtension.StringBuilding) != CalleeExtension.None, Is.EqualTo(bound));
     }
 
+    [TestCase("System.FormattableString Target(string s, int i) => $\"a/{s}/{i,4:X}\";")]
+    [TestCase("System.IFormattable Target(object o) => $\"{o}\";")]
+    [TestCase("System.FormattableString Target() => $\"plain\";")]
+    [TestCase("object Target(Box b, bool h) { System.FormattableString f = $\"{(h ? b.F : null)}\"; return f; }")]
+    public void FormattableStringsLowerExactly(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, Types);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True,
+            string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
+    }
+
+    [TestCase("System.FormattableString Target(P? p) => $\"{p}\";")]
+    [TestCase("System.FormattableString Target(string s) => $\"{s.ToCharArray().LongLength * 2.5m}\";")]
+    public void FormattableStringsWithAnUnmodeledHoleStayRefused(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, Types);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase("string Target(string s, object o) => s + o;")]
     [TestCase("string Target(string s, int i) => s + i;")]
+    [TestCase("System.FormattableString Target(int i) => $\"{i}\";")]
     public void AFormattingCallNeedsUnknownCalls(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

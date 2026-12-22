@@ -191,6 +191,8 @@ Once a non-lifted user-defined conversion declared in another assembly ran as an
 
 Once a string `+` with an operand that is not a string, and `+=` on a `string` local or parameter, lowered as concatenations (SEMANTICS.md, "Typed execution model"), two selected methods began to lower and now stop at SP0002 instead of SP0047: C-Sharp-Algorithms' `BreadthFirstShortestPaths._breadthFirstSearch` (OSS0174) and Humanizer's `Vocabulary.AddIrregular` (OSS0428). Both write state their `[EnforcePure]` claim forbids or cannot prove, so both verdicts stay Unknown. `_checkOptimalityConditions` (OSS0171) and Humanizer's Italian `Convert` (OSS0482) still abstain, at a later construct.
 
+Once an interpolated string converted to `FormattableString` or `IFormattable` lowered as an unknown call over its holes, three NodaTime methods began to lower and now stop at SP0002 instead of SP0047: `CalendarSystem.GetIslamicId` (OSS0302), `SimpleWeekYearRule.GetLocalDate` (OSS0318) and `TextCursor.ToString` (OSS0390). Their verdicts stay Unknown.
+
 ## Contracts on real code
 
 The corpus above checks one purity claim per method. [oss-contracts.json](oss-contracts.json) adds hand-written postconditions and preconditions for 15 of those methods, so contracts are also tested on real code. Each entry is a `[ContractFor]` companion class, compiled beside the unchanged pinned source with no effect attribute (`OpenSourceCorpusRunner.PrepareContracts`). A type has at most one companion, so a second method of the same type names the first entry in `sharedWith`. Each expected verdict was checked against the method's body, and its `review` says why it holds or why it is not decided. Two contracts are deliberately false.

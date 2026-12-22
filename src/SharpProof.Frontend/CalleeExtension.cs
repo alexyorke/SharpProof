@@ -127,7 +127,8 @@ internal enum CalleeExtension
     // Admitted like StoreReceiver, in the first lowering only.
     MetadataConversion = 268435456,
 
-    // A string `+` with an operand that is not a string, and a string `+=`. A callee holding one was an unknown call.
+    // A string `+` with an operand that is not a string, a string `+=`, and an interpolated string converted to
+    // FormattableString or IFormattable. A callee holding one was an unknown call.
     // Admitted like StoreReceiver, in the first lowering only.
     StringBuilding = 536870912,
 

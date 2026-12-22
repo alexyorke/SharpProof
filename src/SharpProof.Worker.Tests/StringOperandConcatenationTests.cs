@@ -84,6 +84,30 @@ public sealed class StringOperandConcatenationTests
         { context.Unload(); }
     }
 
+    // Creating a FormattableString formats nothing, but it keeps the hole values, so whatever it is passed to may write them.
+    [TestCase("public static System.FormattableString M(int x) { Contract.Requires(x == 1); Contract.Ensures(x == 1); return $\"{x}\"; }", "Proven")]
+    [TestCase("public static object M(int x) { Contract.Ensures(Contract.Result<object>() != null); System.FormattableString f = $\"a{x}\"; return f; }", "Unknown")]
+    [TestCase("[ZeroAllocations] public static void M(int x) { System.FormattableString f = $\"a{x}\"; }", "Unknown")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var a = new int[1]; System.FormattableString f = $\"{a}\"; var args = f.GetArguments(); ((int[])args[0])[0] = 1; return a[0]; }", "Unknown")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var a = new int[1]; System.FormattableString f = $\"{a}\"; return a[0]; }", "Unknown")]
+    public async Task ClaimsOverFormattableStrings(string member, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outcome);
+        await CheckAsync(Types + "public static class C { " + member + " }\n", outcome);
+    }
+
+    [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); return Names.Make(true, x) != null; }", "Refuted")]
+    [TestCase("public static bool M(int x) { Contract.Ensures(Contract.Result<bool>()); return Names.Make(false, x) != null; }", "Unknown")]
+    [TestCase("public static bool M(int x) { Contract.Ensures(!Contract.Result<bool>()); return Names.Make(false, x) != null; }", "Unknown")]
+    public async Task ACalleeReturningAFormattableStringUnderABranch(string member, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(outcome);
+        const string callee = "public static class Names { public static System.FormattableString Make(bool b, int x) { if (b) { return null; } return $\"a{x}\"; } }\n";
+        await CheckAsync(Types + callee + "public static class C { " + member + " }\n", outcome);
+    }
+
     private static async Task CheckAsync(string source, string outcome)
     {
         var expected = Enum.Parse<WorkerClaimOutcome>(outcome);

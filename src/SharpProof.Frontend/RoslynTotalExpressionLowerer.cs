@@ -342,6 +342,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && CSharpOperationSemantics.IsEmittedConcatenation(operation))
         { return LowerStringConcatenation(operation, block, depth); }
+        if (depth < 256 && operation is IConversionOperation { Operand: IInterpolatedStringOperation formattable } boxedText &&
+            Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(boxedText).IsInterpolatedString)
+        { return LowerFormattableString(boxedText, formattable, block, depth); }
         if (depth < 256 && operation is IInterpolatedStringOperation interpolated)
         { return LowerInterpolatedString(interpolated, block, depth); }
         if (depth < 256 && operation is IObjectCreationOperation creation &&
