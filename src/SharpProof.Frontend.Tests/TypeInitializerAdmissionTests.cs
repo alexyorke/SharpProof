@@ -323,6 +323,79 @@ internal sealed class TypeInitializerAdmissionTests
         }
     }
 
+    // The encodings and the lock are the newest values: every earlier level refuses them.
+    [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.ASCII;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Unicode;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.BigEndianUnicode;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.UTF32;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Latin1;")]
+    [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new();")]
+    [TestCase("private static readonly System.Text.Encoding Utf8 = new System.Text.UTF8Encoding();")]
+    public void EncodingsAndTheLockAreFreshOnlyAtTheNewestLevel(string members)
+    {
+        System.ArgumentNullException.ThrowIfNull(members);
+        var source = "public static class C { " + members + " }";
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(Classify(source, "C"), Is.EqualTo(InitializationEffect.FreshValues));
+            Assert.That(Classify(source, "C", values: InitializerValues.Patterns), Is.EqualTo(InitializationEffect.Effectful));
+        }
+    }
+
+    // This project's runtime has no System.Threading.Lock, so it is bound against a later one's reference assemblies.
+    [TestCase("private static readonly System.Threading.Lock Gate = new();", InitializerValues.Encodings, InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.Lock Gate = new();", InitializerValues.Patterns, InitializationEffect.Effectful)]
+    public void TheFrameworkLockIsFreshOnlyAtTheNewestLevel(string members, InitializerValues values, InitializationEffect expected)
+    {
+        var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "9.*").Order(StringComparer.Ordinal).Last();
+        var references = Directory.GetFiles(Path.Combine(directory, "ref", "net9.0"), "*.dll")
+            .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path));
+        var token = TestContext.CurrentContext.CancellationToken;
+        var compilation = CSharpCompilation.Create("LockAdmission", [CSharpSyntaxTree.ParseText("public static class C { " + members + " }", cancellationToken: token)],
+            references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, values, token), Is.EqualTo(expected));
+    }
+
+    // An ambient encoding, a call on an admitted one and an encoding that is not listed stay effects.
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Default;")]
+    [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.GetEncoding(\"utf-8\");")]
+    [TestCase("private static readonly string Text = System.Text.Encoding.UTF8.WebName;")]
+    [TestCase("private static readonly byte[] Bytes = System.Text.Encoding.UTF8.GetBytes(\"a\");")]
+    [TestCase("private static readonly System.Text.UnicodeEncoding Text = new();")]
+    [TestCase("private static readonly System.Text.ASCIIEncoding Text = new();")]
+    public void OtherEncodingValuesStayEffectful(string members)
+    {
+        System.ArgumentNullException.ThrowIfNull(members);
+        Assert.That(Classify("public static class C { " + members + " }", "C"), Is.EqualTo(InitializationEffect.Effectful));
+    }
+
+    [Test]
+    public void AnEncodingTypeIsBoundAsAFirstLoweringExtension()
+    {
+        const string members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { " +
+            "private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8; public int A(int n) { return n; } }";
+        using var subject = TypedProgramSubject.Create(members);
+        var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
+        var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
+        Assert.That(box, Is.Not.Null);
+        var admitting = Session(CalleeExtension.None);
+        var refusing = Session(CalleeExtension.FirstLoweringOnly);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(admitting.HasNoTypeInitialization(box!), Is.True);
+            Assert.That(admitting.BoundExtensions, Is.EqualTo(CalleeExtension.EncodingInitializer));
+            Assert.That(refusing.HasNoTypeInitialization(box!), Is.False);
+            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
+        }
+
+        TotalSourceCallSession Session(CalleeExtension refused)
+        {
+            return TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken,
+                opaqueCalls: true, refuseCalleeExtensions: refused);
+        }
+    }
+
     // Helper.Deep cannot call into Box while Box's Regex is refused, so it is an unknown call. Expanding it
     // runs out of work inside Read, which takes a reference and so has no unknown call to fall back to. Refusing
     // every framework value would lose Clock.Out, which only lowers when its type is admitted.
@@ -478,7 +551,8 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify("extern alias Fake;\n" + source, "C", reference), Is.EqualTo(InitializationEffect.Effectful));
     }
 
-    private static InitializationEffect Classify(string source, string typeName, MetadataReference? extra = null)
+    private static InitializationEffect Classify(string source, string typeName, MetadataReference? extra = null,
+        InitializerValues values = InitializerValues.Encodings)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(source.StartsWith("extern alias", StringComparison.Ordinal) ? source + "\n" + Shared : Shared + "\n" + source,
@@ -488,6 +562,6 @@ internal sealed class TypeInitializerAdmissionTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var type = compilation.GetTypeByMetadataName(typeName);
         Assert.That(type, Is.Not.Null);
-        return TypeInitialization.Classify(compilation, type!, token);
+        return TypeInitialization.Classify(compilation, type!, values, token);
     }
 }
