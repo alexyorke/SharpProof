@@ -6,6 +6,16 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ## Unreleased
 
+### Soundness
+
+- Fixed a wrong proof: in a body with calls, what an exception filter observed
+  was kept into the handler, although `finally` blocks of the frames being left
+  run in between. The heap and variables a call may have written are now
+  forgotten after the filter search.
+- Fixed wrong effect proofs: reading a field-like instance event or a captured
+  primary constructor parameter now counts as a state read, so
+  `EffectContract(None, Complete = true)` is no longer proven for it.
+
 ### Strings
 
 - Fixed a wrong proof: two evaluations of the same concatenation were treated
