@@ -91,7 +91,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             if (operation is IIncrementOrDecrementOperation increment)
             {
                 next = ApplyClassifiedRule(operation,
-                    CSharpOperationSemantics.Increment(_factory, increment, read.Value), read.Continuation);
+                    IncrementRule(increment, read.Value, read.Continuation), read.Continuation);
             }
             else
             {
@@ -100,7 +100,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (!right.Classification.IsExact)
                 { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
                 next = ApplyClassifiedRule(operation,
-                    CSharpOperationSemantics.Compound(_factory, compound, read.Value, right.Value, _context.Compilation?.Options.CheckOverflow), right.Continuation);
+                    CompoundRule(compound, read.Value, right.Value, right.Continuation), right.Continuation);
             }
             if (next.Classification.IsExact)
             {

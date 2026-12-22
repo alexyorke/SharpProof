@@ -62,7 +62,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             TotalBodyValue next;
             if (increment != null)
             {
-                var rule = CSharpOperationSemantics.Increment(_factory, increment, old);
+                var rule = IncrementRule(increment, old, read.Continuation);
                 next = ApplyClassifiedRule(operation, rule, read.Continuation);
             }
             else
@@ -70,7 +70,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 var right = LowerBodyValue(compound!.Value, read.Continuation, depth + 1);
                 if (!right.Classification.IsExact)
                 { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-                var rule = CSharpOperationSemantics.Compound(_factory, compound, old, right.Value, _context.Compilation?.Options.CheckOverflow);
+                var rule = CompoundRule(compound, old, right.Value, right.Continuation);
                 next = ApplyClassifiedRule(operation, rule, right.Continuation);
             }
             if (!next.Classification.IsExact)

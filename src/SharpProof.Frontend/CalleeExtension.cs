@@ -5,7 +5,7 @@ namespace SharpProof.Frontend;
 // added. A lowering that runs out of work may recover by lowering again
 // without the newest of them (RoslynProgramLowering.LowerCandidate).
 [Flags]
-internal enum CalleeExtension
+internal enum CalleeExtension : long
 {
     None = 0,
 
@@ -130,10 +130,20 @@ internal enum CalleeExtension
     // A string `+` with an operand that is not a string, a string `+=`, and an interpolated string converted to
     // FormattableString or IFormattable. A callee holding one was an unknown call.
     // Admitted like StoreReceiver, in the first lowering only.
-    StringBuilding = 536870912,
+    StringBuilding = 1L << 29,
+
+    // A read of a field-like event, as an unknown delegate, and a subscription
+    // to an event, as an unknown call to its accessor. A callee holding one was
+    // an unknown call. Admitted like StoreReceiver, in the first lowering only.
+    Events = 1L << 30,
+
+    // Built-in float and double arithmetic, comparisons and patterns, and an element of a Span<T> or a ReadOnlySpan<T>.
+    // A callee holding one was an unknown call. Admitted like StoreReceiver, in the first lowering only.
+    FloatingAndSpan = 1L << 32,
 
     // The extensions only the first lowering of a body admits.
-    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection | MetadataConversion | StringBuilding,
+    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection | MetadataConversion | StringBuilding |
+        Events | FloatingAndSpan,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | Deconstruction | ArrayWidening |

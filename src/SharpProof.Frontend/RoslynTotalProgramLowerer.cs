@@ -559,6 +559,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 when _expressions.IsImplicitThis(thisCapture.Value):
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
+            // A span element captured only as the target of an assignment: the
+            // getter and its bounds check run here, before the right-hand side.
+            case IFlowCaptureOperation { Value: IPropertyReferenceOperation element } spanCapture
+                when _context.IsStoreTargetCapture(spanCapture.Id) && _expressions.IsAdmittedSpanElement(element):
+                {
+                    var target = _expressions.LowerSpanElement(element, block, 0);
+                    if (!target.Classification.IsExact)
+                    { Abstain(new(_context.Site(element), target.Classification.Abstention)); }
+                    _context.RecordPropertyCapture(spanCapture.Id, element);
+                    return target.Continuation;
+                }
             // A property of `this` captured only as the target of an assignment
             // is named, not read: the getter does not run.
             case IFlowCaptureOperation { Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: false } property } propertyCapture
