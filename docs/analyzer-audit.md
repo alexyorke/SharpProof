@@ -1085,6 +1085,10 @@ The classifier admits `Encoding.UTF8`, `ASCII`, `Unicode`, `BigEndianUnicode`, `
 
 A classification probe over the corpus initializers found these refusals that stay, each needing more than this rule: constructions in third-party packages (`MessageParser<T>`, `LoggerMessage.Define`), a `ConditionalWeakTable` over types that loading could reject, `CultureInfo.InvariantCulture` (culture data is excluded), `ArrayPool<T>.Shared` (reads environment settings), and reflection lookups.
 
+## `out` parameters of modeled structs
+
+A claimed method's own `out` parameter of a modeled struct is now a writable root reference, as its `ref` form already was. A store replaces the whole value and counts as an argument write on both exits; a field store, a member call or a `ref` local through the parameter still does not lower. See [By-reference struct parameters](design/by-ref-struct-parameters.md).
+
 ## Audit tool work
 
 Done:

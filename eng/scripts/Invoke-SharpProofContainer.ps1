@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('lint', 'doctor', 'quick', 'pr', 'nightly', 'security', 'layout', 'restore', 'build', 'self-apply', 'check', 'pr-gates', 'test', 'test-changed', 'semantic-tests', 'portable-tests', 'worker-tests', 'package-tests', 'samples', 'corpus', 'corpus-update', 'oss-census', 'oss-audit', 'effect-oracles', 'perf-baseline', 'perf-self', 'library-build', 'coverage', 'fuzz-nightly', 'dependency-audit', 'pack', 'pack-tool', 'format-check', 'docs')]
+    [ValidateSet('lint', 'doctor', 'quick', 'pr', 'nightly', 'security', 'layout', 'restore', 'build', 'self-apply', 'check', 'pr-gates', 'test', 'test-changed', 'semantic-tests', 'portable-tests', 'worker-tests', 'package-tests', 'samples', 'corpus', 'corpus-update', 'oss-census', 'oss-audit', 'effect-oracles', 'perf-baseline', 'perf-self', 'library-build', 'coverage', 'coverage-changed', 'fuzz-nightly', 'dependency-audit', 'pack', 'pack-tool', 'format-check', 'docs')]
     [string]$Command,
 
     [ValidateSet('Debug', 'Release')]
@@ -34,6 +34,9 @@ param(
     [string]$TaskGroup = 'All',
 
     [string]$TestResultsDirectory = '',
+
+    # coverage-changed only: the commit to compare with.
+    [string]$ComparisonRef = '',
 
     # CI collects coverage in parallel shards; see Invoke-SharpProofCoverage.ps1.
     [ValidateSet('All', 'Semantic', 'Package', 'Isolated')]
@@ -96,6 +99,9 @@ if ($PSBoundParameters.ContainsKey('TaskGroup') -and
 }
 if ($PSBoundParameters.ContainsKey('CoveragePart') -and $Command -ne 'coverage') {
     throw '-CoveragePart is supported only for coverage.'
+}
+if ($PSBoundParameters.ContainsKey('ComparisonRef') -and $Command -ne 'coverage-changed') {
+    throw '-ComparisonRef is supported only for coverage-changed.'
 }
 if ($SkipPackageTests -and $Command -notin @('pr', 'pr-gates')) {
     throw '-SkipPackageTests is supported only for pr and pr-gates.'
@@ -768,6 +774,16 @@ switch ($Command) {
                 PackagePartition      = $PackagePartition
                 PackagePartitionCount = $PackagePartitionCount
             }).AsReadOnly()
+    }
+    'coverage-changed' {
+        $changedArguments = [ordered]@{
+            TestFilter    = $TestFilter
+            Part          = 'Changed'
+            ComparisonRef = $ComparisonRef
+        }
+        if ($PSBoundParameters.ContainsKey('Target')) { $changedArguments.Target = $Target }
+        Invoke-RequiredScript 'eng/scripts/Invoke-SharpProofCoverage.ps1' `
+            'Changed-line coverage failed.' $changedArguments.AsReadOnly()
     }
     'fuzz-nightly' {
         if ($Configuration -ne 'Release') {
