@@ -1,6 +1,6 @@
 # Anonymous-function delegate conversions
 
-**Status:** narrow static-local-function increment tested; broader implementation and full-corpus measurement pending.
+**Status:** the static-local-function increment, the primary-constructor captures and the captured-storage admission below are implemented; shared storage for mutable captures (proposed increment 2) and full-corpus measurement are pending.
 
 ## Existing boundary
 

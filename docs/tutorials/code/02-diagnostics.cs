@@ -12,7 +12,9 @@ public static class Diagnostics
     [ZeroAllocations]
     public static int DelegateCall()
     {
-        System.Func<int> value = () => 1;
-        return value();
+        int count = 0;
+        System.Action add = () => count++;
+        add();
+        return count;
     }
 }

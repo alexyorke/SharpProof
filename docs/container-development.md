@@ -79,7 +79,7 @@ The `loop` service uses a separate named workspace with read-only host source in
 | `perf-self` | Verification cost of SharpProof's own `src/` projects; advisory |
 | `library-build` | Build the pinned NodaTime source as a user of the packed package |
 | `fuzz-nightly` | Clean exact-commit fuzz campaign |
-| `nightly` | Dependency audit, corpus, then fuzz campaign |
+| `nightly` | Dependency audit, corpus, effect oracles, performance baseline, fuzz campaign, self-verification cost and the NodaTime library build |
 
 `dev` opens a shell directly through the container entrypoint:
 
