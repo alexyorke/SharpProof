@@ -7,8 +7,7 @@ namespace SharpProof.Frontend.Test;
 
 // An array initializer or collection expression of class, interface, string or object elements allocates the array,
 // then evaluates each element and stores it, in order. The stored values are not kept: each store names the array
-// the body allocated and forgets memory. A spread, an array of arrays, a struct element, a collection that is not an
-// array, an array in a callee or in an initializer of a class the body constructs, and an array handed to a call keep
+// the body allocated and forgets memory. An array of arrays, a struct element, an array in a callee or in an initializer of a class the body constructs, and an array handed to a call keep
 // their refusal.
 [TestFixture]
 public sealed class ReferenceArrayInitializerLoweringTests
@@ -61,14 +60,11 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(instructions.OfType<IrAllocationInstruction>().Count(static allocation => allocation.Length != null), Is.GreaterThanOrEqualTo(1));
     }
 
-    [TestCase("int Target(int a) { object[] x = [.. new object[1], a]; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new object[][] { new object[1] }; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new Cell[] { new Cell(), default }; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new object[] { __refvalue(__makeref(a), int) }; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new object[,] { { a, a } }; return x.Length; }")]
-    [TestCase("int Target(int a) { System.Collections.Generic.List<string> x = [\"a\", Name(a)]; return x.Count; }")]
-    [TestCase("int Target(int a) { System.Collections.Generic.IEnumerable<string> x = [Name(a)]; return 1; }")]
-    public void ASpreadAnArrayOfArraysAStructAndANonArrayKeepTheirRefusal(string member)
+    public void AnArrayOfArraysAndAStructArrayKeepTheirRefusal(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member + " " + Members, Types);

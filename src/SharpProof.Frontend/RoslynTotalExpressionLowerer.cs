@@ -301,7 +301,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (CSharpOperationSemantics.EmptyCollectionElement(converted) != null ||
                 CSharpOperationSemantics.IsSupportedConstantArrayCollection(converted) ||
                 CSharpOperationSemantics.IsSupportedElementwiseArrayCollection(converted) ||
-                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(converted) && AdmitReferenceArray(collectionConversion)))
+                CSharpOperationSemantics.IsSupportedReferenceArrayCollection(converted) && AdmitReferenceArray(collectionConversion) ||
+                AdmittedUnknownCollection(converted) != null))
         { return LowerBodyValue(converted, block, depth + 1); }
         if (depth < 256 && operation is ICollectionExpressionOperation emptyCollection &&
             EmptyCollection(emptyCollection, block) is { } emptied)
@@ -363,6 +364,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return LowerRepeatedCharacterString(operation, stringCreation, block, depth); }
         if (depth < 256 && HashSetBody(operation, block, depth) is { } hashSet)
         { return Capture(operation, hashSet); }
+        if (depth < 256 && operation is ICollectionExpressionOperation otherCollection &&
+            UnknownCollection(otherCollection, block, depth) is { } collected)
+        { return collected; }
         if (depth < 256 && operation is IObjectCreationOperation forwardedCreation &&
             CSharpOperationSemantics.ForwardedCoreExceptionConstructor(forwardedCreation, _context.Compilation, default) is { } forwarded)
         { return LowerExceptionCreation(operation, forwardedCreation, block, depth, forwarded); }

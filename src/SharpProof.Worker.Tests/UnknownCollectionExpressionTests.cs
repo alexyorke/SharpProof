@@ -1,0 +1,92 @@
+using NUnit.Framework;
+using SharpProof.Worker.Protocol;
+
+namespace SharpProof.Worker.Test;
+
+// A collection expression the exact models do not cover runs its elements in order and builds a value the model does not
+// know. A claim that does not depend on the value is proven; nothing is proven about what it holds, reads, writes or runs.
+// A callee holding one stays an unknown call, and one that returns it under a branch leaves the run complete.
+[TestFixture]
+public sealed class UnknownCollectionExpressionTests
+{
+    private const string Types = "using System.Collections.Generic;\nusing SharpProof.Attributes;\n" +
+        "public sealed class Box { public int F; }\n" +
+        "public static class Globals { public static int Count; public static int Counted() { Count++; return 1; } " +
+        "public static int Fails() { throw new System.InvalidOperationException(); } }\n";
+
+    [TestCase("public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 2); var y = x; IReadOnlyList<int> a = [y++, y++]; return y; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 1); var y = x; List<int> a = [y++]; return y; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); IList<string> a = [\"a\"]; return 1; }")]
+    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 2); return Use([s, \"b\"]) ? 2 : 2; } static bool Use(string[] a) { return a.Length == 2; }")]
+    public async Task AClaimThatDoesNotDependOnTheCollectionIsProven(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); List<int> a = [1]; return a.Count; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var o = new Box(); o.F = 1; List<Box> a = [o]; a[0].F = 2; return o.F; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var before = Globals.Count; IList<int> a = [Globals.Counted()]; return Globals.Count - before; }")]
+    [TestCase("[DoesNotThrow] public static int M(int x) { IEnumerable<int> a = [Globals.Fails()]; return x; }")]
+    [TestCase("[DoesNotThrow] public static int M(IEnumerable<int> s) { int[] a = [.. s]; return 1; }")]
+    [TestCase("[EnforcePure] public static int M(int x) { List<int> a = [x]; return x; }")]
+    [TestCase("[EnforcePure] public static int M(IEnumerable<int> s) { List<int> a = [.. s]; return 1; }")]
+    [TestCase("[ZeroAllocations] public static int M(int x) { IReadOnlyList<int> a = [x]; return x; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); List<int> a = [1]; return a.Count; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); IList<int> a = [1]; return a.Count; }")]
+    [TestCase("public static int M(IEnumerable<int> s) { Contract.Ensures(Contract.Result<int>() == 0); int[] a = [.. s, 7]; return a.Length == 0 ? 1 : a[0]; }")]
+    [TestCase("public static int M(IEnumerable<int> s) { Contract.Ensures(Contract.Result<int>() == 0); return Use([7, .. s]); } static int Use(int[] a) { return a.Length == 0 ? 0 : a[0]; }")]
+    [TestCase("public static int M(IEnumerable<string> s) { Contract.Ensures(Contract.Result<int>() == 1); string[] a = [.. s]; return a.Length == 0 || a[0] == null ? 1 : 0; }")]
+    public async Task NothingIsProvenAboutWhatItHoldsReadsOrRuns(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // The callee returns the collection under a branch and the claim is false on that path: the run completes.
+    [TestCase("IEnumerable<string>", "[s]")]
+    [TestCase("IReadOnlyList<string>", "[s, s]")]
+    [TestCase("IList<string>", "[s]")]
+    [TestCase("List<string>", "[s]")]
+    [TestCase("string[]", "[.. new[] { s }]")]
+    [TestCase("IEnumerable<string>", "[.. new[] { s }]")]
+    public async Task ACalleeThatReturnsOneUnderABranchLeavesTheRunComplete(string type, string expression)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(expression);
+        var callee = " static " + type + " Make(string s) { if (s != null) { return " + expression + "; } return null; }";
+        var result = await ResultAsync("public static bool M(string s) { Contract.Ensures(!Contract.Result<bool>()); return Make(s) != null; }" + callee);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        var effect = await ResultAsync("[EnforcePure] public static object M(string s) { return Make(s); }" + callee);
+        Assert.That(effect.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), effect.Reason.ToString());
+    }
+
+    // The body being verified builds the collection, hands it to a callee that returns it under a branch, and the claim
+    // is false on that path.
+    [TestCase("IEnumerable<string>", "[s]")]
+    [TestCase("string[]", "[s]")]
+    [TestCase("IEnumerable<string>", "[.. new[] { s }]")]
+    [TestCase("string[]", "[.. new[] { s }]")]
+    public async Task ACollectionHandedThroughACalleeLeavesTheRunComplete(string type, string expression)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(expression);
+        var result = await ResultAsync("public static bool M(string s) { Contract.Ensures(!Contract.Result<bool>()); return Pass(" + expression +
+            ", s) != null; } static " + type + " Pass(" + type + " value, string s) { if (s != null) { return value; } return null; }");
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var project = new ShadowTestProject(Types + "public static class C { " + member + " }\n");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
+        var claim = response.Manifest.Claims.Single(static claim => claim.CallableId.Contains("C.M", StringComparison.Ordinal) &&
+            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect);
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+}
