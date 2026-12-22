@@ -312,6 +312,7 @@ internal static class IrSubstitution
             return ReferenceEquals(left, binary.Left) &&
                    ReferenceEquals(right, binary.Right)
                 ? binary
+                : binary.Allocation != 0 ? state.Factory.StringConcatEvaluation(left, right, binary.Allocation)
                 : state.Factory.RewriteBinary(binary.Operator, left, right);
         }
 

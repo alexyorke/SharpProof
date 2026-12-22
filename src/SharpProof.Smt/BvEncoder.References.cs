@@ -209,6 +209,31 @@ internal sealed partial class BvEncoder
             owner.Own(context.MkITE(rightEmpty, left, value))));
     }
 
+    // The object a string is. For an evaluated concatenation of two nonempty
+    // strings it is one of its own, which nothing says is or is not another
+    // object; an empty operand keeps the alias of the other.
+    private Expr EncodeStringObject(IrTerm text, SmtQueryResourceMeter meter)
+    {
+        meter.Consume();
+        if (text is IrConditionalTerm choice)
+        {
+            return owner.Own(context.MkITE((BoolExpr)Encode(choice.Condition, meter),
+                EncodeStringObject(choice.WhenTrue, meter), EncodeStringObject(choice.WhenFalse, meter)));
+        }
+        if (text is not IrBinaryTerm { Allocation: not 0 } concat)
+        { return Encode(text, meter); }
+        var value = owner.Own(context.MkConst("concatObject" + concat.Id.Value.ToString(CultureInfo.InvariantCulture), ReferenceSort));
+        AddReferenceFact(owner.Own(context.MkNot(owner.Own(context.MkEq(value, NullReference)))));
+        AddReferenceFact(owner.Own(context.MkEq(EncodeLength(value, meter), EncodeLength(Encode(concat, meter), meter))));
+        var leftEmpty = owner.Own(context.MkEq(EncodeLength(Encode(concat.Left, meter), meter), owner.Own(context.MkBV(0, 32))));
+        var rightEmpty = owner.Own(context.MkEq(EncodeLength(Encode(concat.Right, meter), meter), owner.Own(context.MkBV(0, 32))));
+        var empty = EncodeStringLiteral((IrStringTerm)factory.String(""), meter);
+        var left = EncodeStringObject(concat.Left, meter);
+        var right = EncodeStringObject(concat.Right, meter);
+        return owner.Own(context.MkITE(leftEmpty, owner.Own(context.MkITE(rightEmpty, empty, right)),
+            owner.Own(context.MkITE(rightEmpty, left, value))));
+    }
+
     private Expr EncodeEmptyArray(IrEmptyArrayTerm term, SmtQueryResourceMeter meter)
     {
         // EmptyArray terms are canonical per type; Encode's successful identity

@@ -388,7 +388,8 @@ internal static partial class CSharpOperationSemantics
                 binary.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals) ||
                 factory.GetTypeInfo(left.Type).Kind == IrTypeKind.String &&
                     left is not IrNullTerm && right is not IrNullTerm ||
-                binary.OperatorMethod != null && binary.OperatorMethod.ContainingType.SpecialType != SpecialType.System_String)
+                binary.OperatorMethod != null && binary.OperatorMethod.ContainingType.SpecialType != SpecialType.System_String ||
+                ComparesComputedStrings(factory, left, right))
             {
                 return Fail(factory, FrontendAbstention.UnsupportedOperationKind);
             }
@@ -399,6 +400,23 @@ internal static partial class CSharpOperationSemantics
                 left, right));
         }
         return null;
+    }
+
+    // Whether a reference comparison is between two concatenations written in
+    // it. A term does not say which evaluation it is, so two of the same
+    // operands would be one object. A body holds each result in a variable.
+    internal static bool ComparesComputedStrings(IrFactory factory, IrTerm left, IrTerm right)
+    {
+        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
+        left = RepositoryParameterGuard.NotNull(left, nameof(left));
+        right = RepositoryParameterGuard.NotNull(right, nameof(right));
+        return IsComputed(left) && IsComputed(right);
+
+        bool IsComputed(IrTerm operand)
+        {
+            return operand.Type != factory.StringType && IrTraversal.Any(operand, static term =>
+                term is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat });
+        }
     }
 
     internal static bool IsUnmodeledDelegateEquality(IBinaryOperation binary)

@@ -11,6 +11,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         foreach (var argument in invocation.Arguments)
         { values[argument.Parameter!.Ordinal] = LowerClause(argument.Value, state, depth + 1); }
         var classification = First([values[0].Classification, values[1].Classification]);
+        if (classification.IsExact && CSharpOperationSemantics.ComparesComputedStrings(_factory, values[0].Value, values[1].Value))
+        { return Failed(invocation, FrontendAbstention.UnsupportedOperationKind); }
         return classification.IsExact ? new(_factory.Binary(IrBinaryOperator.Equal, values[0].Value, values[1].Value),
             And(values[0].SafeCondition, values[1].SafeCondition), classification) : Failed(invocation, classification.Abstention);
     }

@@ -40,6 +40,7 @@ internal sealed class IrFactory
     private readonly Dictionary<IrTypeId, ImmutableArray<ResourceStorageKind>> _objectStorageTypes = [];
     private readonly long _scope;
     private int _identityCount;
+    private long _stringEvaluations;
 
     public IrFactory()
     {
@@ -939,6 +940,39 @@ internal sealed class IrFactory
                 (resultType, @operator, left, right),
                 static (id, state) => id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : (new IrBinaryTerm(
                     id, state.resultType, state.@operator, state.left, state.right)));
+        }
+    }
+
+    // The concatenation of `left` and `right` as evaluation `allocation` of
+    // this factory made it, or as a new one.
+    internal IrTerm StringConcatEvaluation(IrTerm left, IrTerm right, long allocation = 0)
+    {
+        left = RepositoryParameterGuard.NotNull(left, nameof(left));
+        right = RepositoryParameterGuard.NotNull(right, nameof(right));
+
+        lock (_gate)
+        {
+            EnsureTermCore(left, nameof(left));
+            EnsureTermCore(right, nameof(right));
+            var semantics = IrOperatorCatalog.Get(IrBinaryOperator.StringConcat);
+            var resultType = IrTermServices.ValidateBinaryAndGetResultType(
+                this,
+                IrBinaryOperator.StringConcat,
+                semantics.Operand,
+                semantics.Result,
+                left,
+                right);
+            var evaluation = allocation != 0 ? allocation : ++_stringEvaluations;
+            var content = RewriteBinary(IrBinaryOperator.StringConcat,
+                left is IrBinaryTerm { Content: { } leftContent } ? leftContent : left,
+                right is IrBinaryTerm { Content: { } rightContent } ? rightContent : right);
+            return Intern(
+                new StructuralKey(IrTermKind.Binary, resultType.Value, semantics.Key,
+                    second: left.Id.Value, third: right.Id.Value, number: evaluation),
+                (resultType, left, right, evaluation, content),
+                static (id, state) => id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : (new IrBinaryTerm(
+                    id, state.resultType, IrBinaryOperator.StringConcat, state.left, state.right)
+                { Allocation = state.evaluation, Content = state.content }));
         }
     }
 

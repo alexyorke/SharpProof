@@ -81,6 +81,8 @@ internal sealed class PassiveCallableVcBuilder
     private readonly ImmutableDictionary<IrVarId, IrVarId>.Builder _inputBindings = ImmutableDictionary.CreateBuilder<IrVarId, IrVarId>();
     private int _fresh;
     private bool _hasStringConcat;
+    // Some string is used as an object, so the identity of a computed one shows.
+    private bool _observesStringIdentity;
     private Heap _heap = new([]);
     private bool _hasUnmodeledStringAllocations;
     private readonly CancellationToken _cancellationToken;
@@ -194,6 +196,11 @@ internal sealed class PassiveCallableVcBuilder
                     IrReturnInstruction returned => returned.Value,
                     _ => null
                 }));
+        _observesStringIdentity = _hasStringConcat &&
+            (_candidate.Requires.Concat(_candidate.Ensures)
+                .Any(clause => UsesStringAsObject(clause.Value) || UsesStringAsObject(clause.Safe)) ||
+            program.Blocks.SelectMany(block => block.Instructions)
+                .SelectMany(IrInstructionFacts.ReadTerms).Any(UsesStringAsObject));
         var stringAllocationSites = program.Blocks.SelectMany(block => block.Instructions)
             .OfType<IrAllocationInstruction>().Where(allocation => allocation.AllocatedType == _factory.StringType)
             .Select(allocation => allocation.Operation).ToImmutableHashSet();
@@ -473,7 +480,7 @@ internal sealed class PassiveCallableVcBuilder
                         break;
                     case IrAssignInstruction assign:
                         if (_inputBindings.TryGetValue(assign.Target, out var assignedInput) && assignedInput == assign.Target ||
-                            !TryRewrite(assign.Value, state, out var value))
+                            !TryRewrite(_observesStringIdentity ? Evaluated(assign.Value) : assign.Value, state, out var value))
                         { return null; }
                         if (assign.Value is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } &&
                             value is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } concat)
@@ -1003,6 +1010,27 @@ internal sealed class PassiveCallableVcBuilder
             return term is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat };
         });
     }
+
+    private bool UsesStringAsObject(IrTerm root)
+    {
+        return IrTraversal.Any(root, term =>
+        {
+            Spend();
+            return term is IrCastTerm cast && cast.Operand.Type == _factory.StringType && cast.Type != _factory.StringType;
+        });
+    }
+
+    // Terms are shared by structure, so two evaluations of `a + b` would be one
+    // term and one object. Each executed concatenation gets its own term, which
+    // copies of the value carry with them.
+    private IrTerm Evaluated(IrTerm term)
+    {
+        Spend();
+        return term is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } concat
+            ? _factory.StringConcatEvaluation(Evaluated(concat.Left), Evaluated(concat.Right))
+            : term;
+    }
+
     private void Spend(int amount = 1)
     {
         _cancellationToken.ThrowIfCancellationRequested();
