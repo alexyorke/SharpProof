@@ -1,6 +1,6 @@
 # Captured storage for delegates
 
-**Status:** design only. No implementation is proposed in this note. It sets the invariants and the regression cases that any lambda or method-group admission must satisfy first. The two drafts, `docs/design/anonymous-function-delegates.md` and `docs/design/method-group-delegates.md`, each cover one shape. Neither is on master yet, so they are named here rather than linked. This note covers what they share.
+**Status:** design only. No implementation is proposed in this note. It sets the invariants and the regression cases that any lambda or method-group admission must satisfy first. [Anonymous-function delegates](anonymous-function-delegates.md) and [method-group delegates](method-group-delegates.md) each cover one shape. This note covers what they share.
 
 ## What exists on master
 
@@ -25,7 +25,7 @@ These cover a narrow set of delegate shapes. The `AnonymousFunction` census labe
 - **Non-static local functions.** Their captures can be missing from the lambda's data-flow capture set, so they are refused.
 - **`ref` aliases and mutable struct receivers.** A by-reference capture or a struct receiver can alias storage the analysis does not track.
 - **Expression trees, async invocation, and ref-like captures.** Each needs its own semantics.
-- **Copied strings.** A string can change through unsafe code or reflection even though it is a reference. The string-state rule on `fix/string-state-soundness` drops string facts after an opaque call that may write memory.
+- **Copied strings.** A string can change through unsafe code or reflection even though it is a reference. The [string-state rule](string-observation-effects.md) declines a callable that observes a string after an opaque call that may write memory.
 
 ## Ordering
 
