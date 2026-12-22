@@ -66,6 +66,15 @@ control passed bodies that did not lower; write such controls with a probe early
 
 Leads left open: string `+=` on property, field or element; string ranges and from-end indexing.
 
+## OPEN FALSE PROOF: identity of computed strings
+
+On master: with non-null `a`, `b`, `object first = a + b; object second = a + b; for (var i = 0; i < n; i++) { }
+return first == second;` gets `Ensures(result)` Proven, which is false (a type test on an unrelated object in place of
+the loop does the same). The solver takes a computed string's identity from its contents, and such bodies are checked
+without a normal-return witness. Fixing it changes the string identity encoding (design; owner to decide).
+#750 (auto-merge armed) stops the related whole-run CounterexampleReplayFailed. #749 (string `+=` on members, audit
+clean: 142 newly exact, 0 lost) is held, since it makes more callee code reach these concatenations.
+
 ## Interlocked and Volatile calls on a variable, completed in #704
 
 Branch `codex/framework-atomic-references`, code `b6d5d766b`, a docs commit, the snapshot and a CI fix `a502fc47b`, on top of #703. Squash commit `1fc279214`, tree identical to the PR head, 26 checks passed and auto-merge fired.
