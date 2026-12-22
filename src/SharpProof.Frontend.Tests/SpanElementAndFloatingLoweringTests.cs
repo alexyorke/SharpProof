@@ -1,0 +1,56 @@
+using NUnit.Framework;
+
+namespace SharpProof.Frontend.Test;
+
+[TestFixture]
+public sealed class SpanElementAndFloatingLoweringTests
+{
+    [TestCase("void Target(System.Span<double> s, int i) { s[i] = 1; }")]
+    [TestCase("void Target(System.Span<double> s, int i, bool b) { s[i] = b ? 1 : 2; }")]
+    [TestCase("void Target(System.Span<string> s, int i) { s[i] ??= \"a\"; }")]
+    [TestCase("int Target(System.Span<int> s, int i) { s[i] += 2; ++s[i]; return s[i]++; }")]
+    [TestCase("double Target(System.Span<double> s, System.ReadOnlySpan<double> r, int i) { s[i] *= r[i]; s[i]--; return s[i] + r[i]; }")]
+    [TestCase("System.DateTime Target(System.Span<System.DateTime> s) { var value = s[0]; return s[1]; }")]
+    [TestCase("bool Target(System.Span<System.DateTime> s) => Use(s[0]); private static bool Use(System.DateTime value) => true;")]
+    [TestCase("bool Target(float x) => x is < 0 or > 1 and not 2 || x is 3;")]
+    [TestCase("bool Target(double x) { x += 1; x++; return -x < +x; }")]
+    public void SpanElementsAndFloatingOperatorsLower(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
+    }
+
+    // A use that keeps the reference, an index that is not an int expression and
+    // an operand that does not lower stay refused.
+    [TestCase("void Target(System.Span<int> s) { ref var r = ref s[0]; r = 1; }")]
+    [TestCase("void Target(System.Span<int> s) { N(ref s[0]); } private static void N(ref int x) { x = 1; }")]
+    [TestCase("void Target(System.Span<int> s) { System.Threading.Interlocked.Increment(ref s[0]); }")]
+    [TestCase("string Target(System.Span<System.DateTime> s) => s[0].ToString();")]
+    [TestCase("void Target(System.Span<int> s) { s[^1] = 1; }")]
+    [TestCase("int Target(System.Span<int> s, double x) => s.Slice((int)x)[0];")]
+    [TestCase("int Target(System.Span<int> s, double x) => s[(int)x];")]
+    [TestCase("void Target(System.Span<int> s, double x) { s[(int)x] = 1; }")]
+    [TestCase("void Target(System.Span<int> s, double x) { s[0] = (int)x; }")]
+    [TestCase("void Target(System.Span<int> s, double x, bool b) { s[(int)x] = b ? 1 : 2; }")]
+    [TestCase("void Target(System.Span<int> s, double x) { s[(int)x]++; }")]
+    [TestCase("void Target(System.Span<int> s, double x) { s[0] += (int)x; }")]
+    [TestCase("void Target(System.Span<string> s) { s[0] += \"a\"; }")]
+    [TestCase("void Target(System.Span<double> s, bool b) { s[0] += b ? 1 : 2; }")]
+    [TestCase("bool Target(double x) => (double)(int)x is > 1;")]
+    [TestCase("bool Target(double x) => x is var y;")]
+    [TestCase("void Target(System.Span<int> s) { N(s[0]); } private static void N(in int x) { }")]
+    [TestCase("void Target(System.Span<int> s) { N(in s[0]); } private static void N(in int x) { }")]
+    [TestCase("ref int Target(System.Span<int> s) => ref s[0];")]
+    [TestCase("ref readonly int Target(System.ReadOnlySpan<int> s) => ref s[0];")]
+    [TestCase("double Target(double? x) => (x * 2) ?? 0;")]
+    [TestCase("decimal Target(decimal x) => x * 2;")]
+    public void OtherUsesStayUnsupported(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var result = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(result.IsExact, Is.False);
+    }
+}

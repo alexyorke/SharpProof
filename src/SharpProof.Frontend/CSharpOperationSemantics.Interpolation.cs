@@ -73,7 +73,7 @@ internal static partial class CSharpOperationSemantics
         return operands.MoveToImmutable();
     }
 
-    private static InterpolationPart? HoleKind(ITypeSymbol type)
+    internal static InterpolationPart? HoleKind(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         switch (type.SpecialType)

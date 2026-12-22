@@ -112,9 +112,10 @@ public sealed class ReferenceParameterBranchingStoreLoweringTests
     [TestCase("void Target(int n, out int a, out int b) { a = n > 0 ? n : -n; b = n > 5 && n < 10 ? 1 : 0; }", true)]
     [TestCase("void Target(bool h, ref int a, ref int b) { a = h ? 1 : 2; b = h ? 3 : 4; }", true)]
     [TestCase("void Target(bool h, ref int y) { y += h ? 1 : 2; }", true)]
-    // A string, a floating-point value and a nullable integer keep the earlier refusal of a compound assignment.
-    [TestCase("void Target(bool h, ref string s) { s += h ? \"a\" : \"b\"; }", false)]
-    [TestCase("void Target(bool h, ref double d) { d += h ? 1.5 : 2.5; }", false)]
+    // A string concatenates and a floating-point value is unconstrained; a decimal and a nullable integer keep the earlier refusal of a compound assignment.
+    [TestCase("void Target(bool h, ref string s) { s += h ? \"a\" : \"b\"; }", true)]
+    [TestCase("void Target(bool h, ref double d) { d += h ? 1.5 : 2.5; }", true)]
+    [TestCase("void Target(bool h, ref decimal d) { d += h ? 1.5m : 2.5m; }", false)]
     [TestCase("void Target(bool h, ref int? n) { n += h ? 1 : 2; }", false)]
     public void AReferenceParameterTakesABranchingStoreOnlyWhereTheOtherStoresAreAdmitted(string member, bool admitted)
     {

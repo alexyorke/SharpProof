@@ -218,7 +218,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M() { var (a, b) = System.Tuple.Create(1, 2); return 1; }", "UnsupportedOperationKind: DeconstructionAssignment of class from metadata class to local")]
     [TestCase("public sealed class P { public int X; public void Deconstruct(out int x, out int y) { x = X; y = 0; } } public static int M(P p) { var (a, b) = p; return a; }", "UnsupportedOperationKind: DeconstructionAssignment of struct from source Deconstruct to local")]
     [TestCase("public static int M(int x) { int a; (x, a) = (1, 2); return a; }", "UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to local,parameter")]
-    [TestCase("public static bool M(double d) => d is > 0.5 and < 2;", "UnsupportedOperationKind: IsPattern of System_Boolean on System_Double [and,relational]")]
+    [TestCase("public static bool M(double d) => d is > 0.5 and < 2;", "(lowers exactly)")]
+    [TestCase("public static bool M(decimal d) => d is > 0.5m and < 2;", "UnsupportedOperationKind: IsPattern of System_Boolean on System_Decimal [and,relational]")]
     [TestCase("public static bool M(string s) => s is \"a\" or \"b\";", "(lowers exactly)")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive,relational]")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]")]
@@ -237,8 +238,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static object M(int n) => new string[n, 2];", "UnsupportedOperationKind: ArrayCreation of array [sized,System_String elements,multi-dimensional]")]
     [TestCase("public static object M(int n) => new int[n][];", "UnsupportedOperationKind: ArrayCreation of array [sized,array elements]")]
     [TestCase("public static object Use(string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_String elements]")]
-    [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int a) => [a, 1];", "UnsupportedOperationKind: CollectionExpression of interface [elements]")]
-    [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int[] a) => [..a, 1];", "UnsupportedOperationKind: CollectionExpression of interface [spread]")]
+    [TestCase("public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M(int a) => [a, 1];", "UnsupportedOperationKind: CollectionExpression of class [elements]")]
+    [TestCase("public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M(int[] a) => [..a, 1];", "UnsupportedOperationKind: CollectionExpression of class [spread]")]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M() => [];", "(lowers exactly)")]
     [TestCase("public static int[] M() => [];", "(lowers exactly)")]
     [TestCase("public interface IDirs { System.Collections.Generic.IReadOnlyList<string> Paths(string p); } public static System.Collections.Generic.IReadOnlyList<string> M(string p, IDirs d) { if (!System.IO.Directory.Exists(p)) { return []; } try { return d.Paths(p); } catch (System.IO.IOException) { return []; } }", "(lowers exactly)")]
@@ -250,7 +251,9 @@ public sealed class BlockerCensusTests
     [TestCase("public static string[] M(int x) { return []; }", "(lowers exactly)")]
     [TestCase("public static System.Collections.Generic.IReadOnlyList<string> M(string p) { if (p == null) { return []; } return new string[] { p }; }", "(lowers exactly)")]
     [TestCase("static System.Collections.Generic.IReadOnlyList<string> G(string p) => new string[] { p }; public static System.Collections.Generic.IReadOnlyList<string> M(string p) { if (p == null) { return []; } try { return G(p); } catch (System.IO.IOException) { return []; } }", "(lowers exactly)")]
-    [TestCase("public static System.Collections.Generic.ICollection<int> M() => [];", "UnsupportedOperationKind: CollectionExpression of interface [empty]")]
+    [TestCase("public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M() => [];", "UnsupportedOperationKind: CollectionExpression of class [empty]")]
+    [TestCase("public static System.Collections.Generic.ICollection<int> M() => [];", "(lowers exactly)")]
+    [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int[] a) => [..a, 1];", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -601,10 +604,11 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
     }
 
-    // Conversions out of floating point and arithmetic still abstain.
+    // Conversions out of floating point, decimal arithmetic and lifted floating
+    // arithmetic still abstain.
     [TestCase("public static int M(double x) { return checked((int)x); }")]
     [TestCase("public static decimal M(decimal x) { return x + 1m; }")]
-    [TestCase("public static double M(double x) { return x * 2.0; }")]
+    [TestCase("public static double? M(double? x) { return x * 2.0; }")]
     public void FloatingFaultsStillAbstain(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
