@@ -778,6 +778,9 @@ internal static class CompilerTotalCallableArtifactCodec
     {
         if (instruction is IrHavocInstruction havoc)
         {
+            // Forgetting all memory, which only makes facts unknown.
+            if (havoc.HavocKind == IrHavocKind.Memory)
+            { return havoc.Origin == IrHavocOrigin.Approximation && havoc.Variables.IsEmpty; }
             // One approximated temporary: a delegate-emission choice or an
             // unmodeled heap value. Parameters and result storage stay exact.
             return havoc.HavocKind == IrHavocKind.Variables && havoc.Origin == IrHavocOrigin.Approximation &&
