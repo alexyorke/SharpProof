@@ -1,0 +1,122 @@
+namespace SharpProof.Frontend;
+
+// An element of a Span<T> or a ReadOnlySpan<T>. The indexer returns a reference
+// into memory the IR does not model: an array, a stack buffer or native memory.
+// A read is an unknown call of the getter after the span and the index, which
+// may throw and gives an unknown value. A store is that same call, then the
+// right-hand side, then a write through the reference: an unknown call that
+// may change any memory, so no array element or field keeps its value.
+internal sealed partial class RoslynTotalExpressionLowerer
+{
+    internal bool IsAdmittedSpanElement(IPropertyReferenceOperation element)
+    {
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        var compilation = _context.Compilation ?? element.SemanticModel?.Compilation;
+        return AllowOpaqueCalls && element is { Instance: not null, Arguments.Length: 1, Property: { IsIndexer: true, IsStatic: false, Parameters.Length: 1 } } &&
+            element.Property.Parameters[0].Type.SpecialType == SpecialType.System_Int32 &&
+            CSharpOperationSemantics.IsValueDomain(element.Type) &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(element.Property.ContainingType, "System.Span`1", compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(element.Property.ContainingType, "System.ReadOnlySpan`1", compilation)) &&
+            AdmitExtension(CalleeExtension.FloatingAndSpan);
+    }
+
+    // Whether the read takes the element's value rather than the reference to
+    // it. A mutable struct's member could write through the element, so a
+    // struct is read only where C# copies it.
+    private bool IsSpanElementValue(IPropertyReferenceOperation element)
+    {
+        // A control flow graph gives a returned value no parent.
+        var parent = element.Parent;
+        if (parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } or ISimpleAssignmentOperation { IsRef: true } or
+                IAddressOfOperation ||
+            parent is null or IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly))
+        { return false; }
+        return element.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(element.Type) ||
+            CSharpOperationSemantics.IsFloatingPoint(element.Type) ||
+            parent is null or IArgumentOperation or IReturnOperation ||
+            parent is ISimpleAssignmentOperation assignment && assignment.Value == element;
+    }
+
+    private TotalBodyValue? SpanElement(IOperation operation, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return operation switch
+        {
+            IPropertyReferenceOperation element when IsAdmittedSpanElement(element) && IsSpanElementValue(element) =>
+                LowerSpanElement(element, block, depth),
+            ISimpleAssignmentOperation { IsRef: false, Target: IPropertyReferenceOperation element } store when
+                IsAdmittedSpanElement(element) => SpanElementStore(store, element, block, depth),
+            // The capture of this target already ran the getter.
+            ISimpleAssignmentOperation { IsRef: false, Target: IFlowCaptureReferenceOperation target } captured when
+                _context.CapturedProperty(target) is { } element && IsAdmittedSpanElement(element) =>
+                SpanElementWrite(captured, element, captured.Value, block, depth),
+            IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation element } increment when
+                IsAdmittedSpanElement(element) => SpanElementMutation(increment, element, block, depth),
+            ICompoundAssignmentOperation { Target: IPropertyReferenceOperation element } compound when
+                IsAdmittedSpanElement(element) => SpanElementMutation(compound, element, block, depth),
+            _ => null
+        };
+    }
+
+    // The getter call: the span, then the index, then the bounds check.
+    internal TotalBodyValue LowerSpanElement(IPropertyReferenceOperation element, IrBlockId block, int depth)
+    {
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var span = LowerBodyValue(element.Instance!, block, depth + 1);
+        if (!span.Classification.IsExact)
+        { return Approximate(element, span.Continuation, span.Classification.Abstention); }
+        var index = LowerBodyValue(element.Arguments[0].Value, span.Continuation, depth + 1);
+        if (!index.Classification.IsExact)
+        { return Approximate(element, index.Continuation, index.Classification.Abstention); }
+        return EmitOpaqueCall(element, element.Property.GetMethod!, [index.Value], index.Continuation, null,
+            IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws);
+    }
+
+    private TotalBodyValue SpanElementStore(ISimpleAssignmentOperation store, IPropertyReferenceOperation element, IrBlockId block,
+        int depth)
+    {
+        var target = LowerSpanElement(element, block, depth);
+        return target.Classification.IsExact
+            ? SpanElementWrite(store, element, store.Value, target.Continuation, depth)
+            : Approximate(store, target.Continuation, target.Classification.Abstention);
+    }
+
+    private TotalBodyValue SpanElementWrite(IOperation operation, IPropertyReferenceOperation element, IOperation assigned,
+        IrBlockId block, int depth)
+    {
+        var value = LowerBodyValue(assigned, block, depth + 1);
+        if (!value.Classification.IsExact)
+        { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
+        return new(value.Value, WriteSpanElement(operation, element, value.Value, value.Continuation),
+            FrontendSubsetClassification.Exact);
+    }
+
+    private IrBlockId WriteSpanElement(IOperation operation, IPropertyReferenceOperation element, IrTerm value, IrBlockId block)
+    {
+        return EmitOpaqueCall(operation, element.Property.GetMethod!, [value], block, null, IrOpaqueCallEffects.Writes).Continuation;
+    }
+
+    private TotalBodyValue SpanElementMutation(IOperation operation, IPropertyReferenceOperation element, IrBlockId block, int depth)
+    {
+        var old = LowerSpanElement(element, block, depth);
+        if (!old.Classification.IsExact)
+        { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
+        TotalBodyValue next;
+        if (operation is IIncrementOrDecrementOperation increment)
+        { next = ApplyClassifiedRule(operation, IncrementRule(increment, old.Value, old.Continuation), old.Continuation); }
+        else
+        {
+            var compound = (ICompoundAssignmentOperation)operation;
+            var right = LowerBodyValue(compound.Value, old.Continuation, depth + 1);
+            if (!right.Classification.IsExact)
+            { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
+            next = ApplyClassifiedRule(operation, CompoundRule(compound, old.Value, right.Value, right.Continuation), right.Continuation);
+        }
+        if (!next.Classification.IsExact)
+        { return next; }
+        var written = WriteSpanElement(operation, element, next.Value, next.Continuation);
+        return new(operation is IIncrementOrDecrementOperation { IsPostfix: true } ? old.Value : next.Value, written,
+            FrontendSubsetClassification.Exact);
+    }
+}

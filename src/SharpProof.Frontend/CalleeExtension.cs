@@ -5,7 +5,7 @@ namespace SharpProof.Frontend;
 // added. A lowering that runs out of work may recover by lowering again
 // without the newest of them (RoslynProgramLowering.LowerCandidate).
 [Flags]
-internal enum CalleeExtension
+internal enum CalleeExtension : long
 {
     None = 0,
 
@@ -127,8 +127,12 @@ internal enum CalleeExtension
     // Admitted like StoreReceiver, in the first lowering only.
     MetadataConversion = 268435456,
 
+    // Built-in float and double arithmetic, comparisons and patterns, and an element of a Span<T> or a ReadOnlySpan<T>.
+    // A callee holding one was an unknown call. Admitted like StoreReceiver, in the first lowering only.
+    FloatingAndSpan = 1L << 32,
+
     // The extensions only the first lowering of a body admits.
-    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection | MetadataConversion,
+    FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection | MetadataConversion | FloatingAndSpan,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | Deconstruction | ArrayWidening |

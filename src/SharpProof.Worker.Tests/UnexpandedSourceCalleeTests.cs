@@ -11,9 +11,9 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class UnexpandedSourceCalleeTests
 {
-    // Floating-point arithmetic does not lower, so a callee holding this is not
+    // Decimal arithmetic does not lower, so a callee holding this is not
     // expanded.
-    private const string Opaque = "double z = System.Math.Sqrt(2); z = z * z; ";
+    private const string Opaque = "decimal z = 2m; z = z * z; ";
 
     [TestCase("", "public static int N; static void H() { N++; _ }", "int a = N; H(); return N == a;")]
     [TestCase("Box b", "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }", "int a = b.X; H(b); return b.X == a;")]
@@ -413,7 +413,7 @@ public sealed class UnexpandedSourceCalleeTests
         var claim = await VerifyAsync(Subject(parameters,
             "public ref struct State { public ref int Value; } public interface I { int Read(ref State state); } " +
             "static int Read(ref State state) => ++state.Value; " +
-            "static void Write(System.Span<int> data, out int n, int i = 0) { n = 1; data[i]++; }", body));
+            "static void Write(System.Span<int> data, out int n, int i = 0) { n = 1; data[i]++; " + Opaque + "}", body));
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 

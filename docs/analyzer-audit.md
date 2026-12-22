@@ -1053,6 +1053,12 @@ A non-lifted user-defined conversion declared in another assembly, implicit or e
 
 The first audit of this change lost two methods, both ABP `SolutionModuleAdder.AddAsync` (two targets): callees that held a conversion were unknown calls, now they expanded, and the root ran out of work. Like the other shapes a callee used to leave unknown, a callee's conversion binds only in the first lowering of a body (`CalleeExtension.MetadataConversion`, in `FirstLoweringOnly`), and a body that is not exact is lowered again as before; the body being verified always admits it. The audit of that against the one before found 3,538 newly exact methods (2,408 distinct, 64 repositories; Elsa Core 423, Kavita 298, ABP 277, PdfSharpCore 210, MassTransit 180, Lean 177) and 549 other entries (374 distinct). Their previous labels named the operand the conversion wraps, since the two share their syntax: a string literal (354), a call of a virtual `ControllerBase` member (313), an `IStringLocalizer` property (186, and 105 for another localizer), an `int` literal (154), a conversion to a struct (90) and, for 133, running out of work. No method that was exact stopped being so, no entry was added or removed, none timed out, and none took 10 seconds (the slowest was `ConvertToReferencedWorkflow`, 5.7 seconds). Exact methods went from 611,597 to 615,135.
 
+## Floating-point operators and span elements
+
+Built-in `float` and `double` arithmetic, ordered comparisons, unary minus, increments, compound assignments and constant or relational patterns now lower as unknown values after their operands: IEEE 754 operations cannot throw. `decimal` operators can, and stay refused, as do lifted ones.
+
+The label "SimpleAssignment of System_Double to indexer" was not a floating-point gap: it is a store to an element of a `Span<double>`, and a store of an `int` was refused the same way, as was a read ("property System.Span"). An element of a `Span<T>` or a `ReadOnlySpan<T>` is now read by an unknown call that may throw, and stored by that call, the right-hand side and then an unknown write. Uses that keep the reference stay refused. Worker tests (`SpanElementAndFloatingArithmeticTests`) check that no claim about an array element or a field survives a span store, and that none is proved from an arithmetic result.
+
 ## Audit tool work
 
 Done:
