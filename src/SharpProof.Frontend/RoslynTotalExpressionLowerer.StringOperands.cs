@@ -44,7 +44,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return LowerBodyValue(leaf, block, depth + 1); }
         if (CSharpOperationSemantics.HoleKind(operand.Type!) is not { } kind || !AdmitExtension(CalleeExtension.StringBuilding))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedOperationKind); }
-        var calls = kind is not (InterpolationPart.String or InterpolationPart.Boolean);
+        var calls = kind != InterpolationPart.Boolean;
         if (calls && (!AllowOpaqueCalls || ShadowCallSkeleton))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedInvocationShape); }
         // Char and integer formatting run no user code and cannot throw.
@@ -52,7 +52,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             (deferred || !leaves.Skip(index + 1).All(IsUnaffectedByCalls)))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedControlFlow); }
         var value = LowerBodyValue(operand, block, depth + 1);
-        if (!value.Classification.IsExact || kind == InterpolationPart.String)
+        if (!value.Classification.IsExact)
         { return value; }
         block = value.Continuation;
         if (calls)

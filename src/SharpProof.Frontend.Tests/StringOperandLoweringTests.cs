@@ -23,6 +23,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(object o, object p) => \"a\" + o + \"b\" + p;")]
     [TestCase("string Target(Box b, int n) => \"a\" + n + b.F;")]
     [TestCase("string Target(string s, int i) => (string)(s + i) + \"a\";")]
+    [TestCase("string Target(object o, int n) => \"a\" + o + n;")]
     [TestCase("string Target(string s, string t) { s += t; return s; }")]
     [TestCase("string Target(string s, char t) { s += t; return s; }")]
     [TestCase("string Target(string s, int t) { s += \"a\" + t; return s; }")]
@@ -51,6 +52,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(C c, object o) => \"a\" + c + o.ToString();")]
     [TestCase("string Target(object o, object p) => \"a\" + o + (string)p;")]
     [TestCase("string Target(string s, P? p) { s += p; return s; }")]
+    [TestCase("string Target(string s, decimal m) => s + m * 2m;")]
     public void UnsafeOrUnmodeledShapesStayRefused(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -99,6 +101,18 @@ public sealed class StringOperandLoweringTests
         System.ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member, Types);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    // An interpolation converted to FormattableString has no string parts, so a concatenation never splices it.
+    [Test]
+    public void AFormattableStringHasNoInterpolationParts()
+    {
+        using var subject = TypedProgramSubject.Create("System.FormattableString Target(string s) => $\"a{s}\";");
+        var syntax = subject.Compilation.SyntaxTrees.SelectMany(static tree => tree.GetRoot().DescendantNodes())
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InterpolatedStringExpressionSyntax>().Single();
+        var operation = (Microsoft.CodeAnalysis.Operations.IInterpolatedStringOperation)subject.Compilation
+            .GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax)!;
+        Assert.That(CSharpOperationSemantics.InterpolationParts(operation).IsDefault, Is.True);
     }
 
     [TestCase("string Target(string s, object o) => s + o;")]
