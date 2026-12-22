@@ -14,10 +14,11 @@ namespace SharpProof.Frontend;
 //
 // A captured variable is shared between the method and the closure. An
 // unknown call can invoke a delegate or reflect into its target, so the owner
-// must forget captured scalar facts after potentially writing calls. The
-// existing admission checks still refuse source-function writes and aliases
-// that are not modeled; owner writes remain visible to later invocations.
-internal static class AnonymousFunctionCreation
+// must forget captured scalar facts after potentially writing calls. A lambda
+// may therefore write a captured scalar; the existing admission checks still
+// refuse local-function writes and aliases that are not modeled. Owner writes
+// remain visible to later invocations.
+internal static partial class AnonymousFunctionCreation
 {
     private const int MaximumWork = 4096;
 
@@ -276,13 +277,17 @@ internal static class AnonymousFunctionCreation
     internal static bool? Captures(IDelegateCreationOperation creation, Compilation? compilation, CancellationToken cancellationToken)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return Captures(creation, compilation, cancellationToken, out _);
+        return Captures(creation, compilation, cancellationToken, out _, out _);
     }
 
-    internal static bool? Captures(IDelegateCreationOperation creation, Compilation? compilation, CancellationToken cancellationToken, out bool newShape)
+    // writesCaptures is set when a lambda may change a captured scalar, which
+    // the caller admits only where every captured cell is forgotten.
+    internal static bool? Captures(IDelegateCreationOperation creation, Compilation? compilation, CancellationToken cancellationToken,
+        out bool newShape, out bool writesCaptures)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         newShape = false;
+        writesCaptures = false;
         var (symbol, syntax) = creation.Target switch
         {
             IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
@@ -350,6 +355,7 @@ internal static class AnonymousFunctionCreation
             var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
             var body = declaration.SyntaxTree == expression.SyntaxTree ? model.GetOperation(declaration, cancellationToken) : null;
             // Without the owner's body here to scan, a capture may change anywhere.
+            var writes = false;
             if (body == null || body.Descendants().Any(operation =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -359,10 +365,15 @@ internal static class AnonymousFunctionCreation
                     IParameterReferenceOperation parameter => parameter.Parameter,
                     _ => null
                 };
-                return --remaining < 0 ||
-                    variable != null && captured.Contains(variable) && WithinFunction(operation, body) && MayChange(operation, 0);
+                if (--remaining < 0)
+                { return true; }
+                if (variable == null || !captured.Contains(variable) || !WithinFunction(operation, body) || !MayChange(operation, 0))
+                { return false; }
+                writes = true;
+                return !IsScalarLambdaWrite(operation, variable, body);
             }))
             { return null; }
+            writesCaptures = writes;
         }
         return usesThis || captured.Count != 0;
     }
