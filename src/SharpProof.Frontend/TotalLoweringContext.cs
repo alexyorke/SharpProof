@@ -721,6 +721,14 @@ internal sealed partial class TotalLoweringContext
         return Factory.CreateOperation("ImmutableStaticReference@" + operation.Syntax.SpanStart, Span(operation.Syntax));
     }
 
+    // A read of the current instance's state through something that does not
+    // name a field, such as a field-like event or a captured parameter.
+    internal OperationId StateReadSite(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return Factory.CreateOperation("StateReference@" + operation.Syntax.SpanStart, Span(operation.Syntax));
+    }
+
     internal OperationId StaticReadSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));

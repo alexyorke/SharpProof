@@ -185,6 +185,12 @@ internal sealed class IrProgramBuilder(IrFactory factory)
                 [.. arguments]));
     }
 
+    // Whether any call was added: a call may run code this body does not hold.
+    internal bool HasCall { get; private set; }
+
+    // Variables that such a call may write through a reference.
+    internal HashSet<IrVarId> CallWritten { get; } = [];
+
     internal IrCallInstruction CallSnapshot(
         IrBlockId block,
         OperationId operation,
@@ -197,6 +203,7 @@ internal sealed class IrProgramBuilder(IrFactory factory)
         RepositoryParameterGuard.ThrowIfInvalid(member.IsDefault, nameof(member));
         RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
+        HasCall = true;
         return Append(
             block,
             new IrCallInstruction(
