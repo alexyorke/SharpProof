@@ -1075,6 +1075,10 @@ A `+` chain lowered only when every operand was a `string`, so `"``" + index` an
 
 `Text += value` on anything but a local or a parameter was refused as a compound assignment. The paths that model the other compound operators now take it: a field or an auto-property, a struct field, a property or an indexer with accessors (body under verification only), and an array element. Each holds the receiver, the indices and the old value while the right-hand side runs. Still refused: a branching right-hand side over anything but a field of `this`, a nested receiver such as `a.B.Text`, and a span element.
 
+## String ranges and from-end indexes
+
+`s[..n]`, `s[i..]`, `s[a..b]` and `s[^n]` over a string lower in the body being verified. The bounds and their faults are exact; the sliced string is unknown apart from being non-null. Its length is not stated, because the artifact keeps assumptions for the user's own contracts. Ranges over spans and arrays, `Index` and `Range` values held in variables, and slices in callees are still refused.
+
 ## Audit tool work
 
 Done:
