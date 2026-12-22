@@ -748,7 +748,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 _context.Compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation { Options.OptimizationLevel: OptimizationLevel.Release })
             {
                 const string boundary = "null-test-boxing";
-                var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType, "opaque-call:" + boundary, _factory.BooleanType, true);
+                var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType, IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
                 _builder!.Call(tested.Continuation, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, boundary), null, member, null);
             }
             // A frame that specializes T to a scalar or a struct holds a value,
@@ -1539,7 +1539,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         display = CompilerIdentityBridge.CreateSymbolDisplay(method);
         return _factory.GetOrCreateMemberSnapshot(
             CompilerIdentityBridge.InternSymbol(_factory, method), _context.Type(method.ContainingType),
-            s_opaqueCallNames.GetValue(method, static called => "opaque-call:" + CompilerIdentityBridge.CreateSymbolDisplay(called)),
+            s_opaqueCallNames.GetValue(method, static called => IrOpaqueCallSite.MemberName(CompilerIdentityBridge.CreateSymbolDisplay(called))),
             resultType ?? _context.Type(method.ReturnType), true,
             [.. arguments.Select(value => value.Type)]);
     }
@@ -2482,7 +2482,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (size.ConstantValue is { HasValue: true, Value: <= SmallestMaximumArrayLength })
         { return block; }
         return MayFault(operation, _factory.Binary(IrBinaryOperator.GreaterThan, length,
-            _factory.Integer(SmallestMaximumArrayLength)), "array:beyond-maximum-length", block);
+            _factory.Integer(SmallestMaximumArrayLength)), IrOpaqueCallSite.BeyondMaximumArrayLength, block);
     }
 
     // Where `beyond` holds, the runtime may throw an exception with no modeled

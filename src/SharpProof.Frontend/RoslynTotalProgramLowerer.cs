@@ -330,7 +330,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             emission == null ? null : operation => emission.IsElided(operation), _cancellationToken, SpendRegion, includeAnonymous) is not { } function)
         { return; }
         var member = _context.Factory.GetOrCreateMember(_context.Factory.CreateIdentity(), _context.Factory.ObjectType,
-            "opaque-call:closure-frame", _context.Factory.BooleanType, true);
+            IrOpaqueCallSite.MemberName("closure-frame"), _context.Factory.BooleanType, true);
         _builder.Call(entry, _context.OpaqueCallSite(function, IrOpaqueCallEffects.Allocates, "closure-frame"), null, member, null);
     }
 

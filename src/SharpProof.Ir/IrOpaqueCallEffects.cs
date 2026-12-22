@@ -82,7 +82,7 @@ internal static class IrOpaqueCallSite
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var description = factory.GetOperationInfo(site).Description is { } text ? factory.GetString(text) : "";
+        var description = IrOperationSites.Describe(factory, site);
         if (!description.StartsWith(DefaultComparerReplayPrefix, StringComparison.Ordinal))
         { return null; }
         var primitive = description.Substring(DefaultComparerReplayPrefix.Length);
@@ -107,7 +107,7 @@ internal static class IrOpaqueCallSite
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var description = factory.GetOperationInfo(site).Description is { } text ? factory.GetString(text) : "";
+        var description = IrOperationSites.Describe(factory, site);
         return description == ScalarExceptionInitializationPrefix + "MathAbsInt32" ? "MathAbsInt32" : null;
     }
 
@@ -123,7 +123,7 @@ internal static class IrOpaqueCallSite
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var description = factory.GetOperationInfo(site).Description is { } text ? factory.GetString(text) : "";
+        var description = IrOperationSites.Describe(factory, site);
         if (!description.StartsWith(ExceptionResourceLockPrefix, StringComparison.Ordinal))
         { return null; }
         var kind = description.Substring(ExceptionResourceLockPrefix.Length);
@@ -150,7 +150,7 @@ internal static class IrOpaqueCallSite
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var description = factory.GetOperationInfo(site).Description is { } text ? factory.GetString(text) : "";
+        var description = IrOperationSites.Describe(factory, site);
         if (!description.StartsWith(ExceptionInitializationPrefix, StringComparison.Ordinal))
         { return null; }
         var kind = description.Substring(ExceptionInitializationPrefix.Length);
@@ -169,7 +169,7 @@ internal static class IrOpaqueCallSite
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var description = factory.GetOperationInfo(site).Description is { } text ? factory.GetString(text) : "";
+        var description = IrOperationSites.Describe(factory, site);
         if (!description.StartsWith(DictionaryInitializationPrefix, StringComparison.Ordinal))
         { return null; }
         var primitive = description.Substring(DictionaryInitializationPrefix.Length);
@@ -190,7 +190,7 @@ internal static class IrOpaqueCallSite
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var description = factory.GetOperationInfo(site).Description is { } text ? factory.GetString(text) : "";
+        var description = IrOperationSites.Describe(factory, site);
         if (!description.StartsWith(IntegralConvertInitializationPrefix, StringComparison.Ordinal))
         { return null; }
         var primitive = description.Substring(IntegralConvertInitializationPrefix.Length);
@@ -228,6 +228,20 @@ internal static class IrOpaqueCallSite
             ? ((int)effects >> CapabilityShift) & CapabilityMask : null;
     }
 
+    // What the site of an array allocation past the largest supported length may do.
+    internal const string BeyondMaximumArrayLength = "array:beyond-maximum-length";
+
+    // The name of the member an opaque call calls, which is not a site's text.
+    internal static string MemberName(string member)
+    { member = RepositoryParameterGuard.NotNull(member, nameof(member)); return Prefix + member; }
+
+    internal static bool IsOpaqueCall(IrFactory factory, OperationId site)
+    {
+        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
+        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
+        return IrOperationSites.Describe(factory, site).StartsWith(Prefix, StringComparison.Ordinal);
+    }
+
     internal static string Describe(IrOpaqueCallEffects effects, string member)
     { member = RepositoryParameterGuard.NotNull(member, nameof(member)); return Prefix + ((int)effects).ToString(CultureInfo.InvariantCulture) + ":" + member; }
 
@@ -246,7 +260,7 @@ internal static class IrOpaqueCallSite
     {
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         ArgumentNullGuard.NotNull(factory, nameof(factory));
-        var description = factory.GetOperationInfo(site).Description is { } id ? factory.GetString(id) : "";
+        var description = IrOperationSites.Describe(factory, site);
         return description.StartsWith(Prefix + ((int)IrOpaqueCallEffects.All).ToString(CultureInfo.InvariantCulture) + ":" + InductiveRootMember,
             StringComparison.Ordinal);
     }
@@ -256,7 +270,7 @@ internal static class IrOpaqueCallSite
     {
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         ArgumentNullGuard.NotNull(factory, nameof(factory));
-        var description = factory.GetOperationInfo(site).Description is { } id ? factory.GetString(id) : "";
+        var description = IrOperationSites.Describe(factory, site);
         if (!description.StartsWith(Prefix, StringComparison.Ordinal))
         { return IrOpaqueCallEffects.All; }
         var end = description.IndexOf(':', Prefix.Length);
