@@ -206,10 +206,7 @@ internal sealed class ContractBinder
         if (!resolution.HasValidDirectClause &&
             target.MethodKind == MethodKind.Ordinary)
         {
-            var directFailure = ValidateIntrinsics(
-                resolution.DirectInventory.Callable,
-                resolution.DirectInventory.ImplementationBody,
-                requiresOnly);
+            var directFailure = resolution.DirectInventory.IntrinsicFailure(_intrinsics, requiresOnly);
             if (directFailure != ContractBindingFailure.None)
             {
                 return ContractBindingResult.Fail(directFailure);
@@ -272,7 +269,7 @@ internal sealed class ContractBinder
         }
         var failure = intrinsicsAlreadyValidated
             ? ContractBindingFailure.None
-            : ValidateIntrinsics(inventory.Callable, body, requiresOnly);
+            : inventory.IntrinsicFailure(_intrinsics, requiresOnly);
         var selected = inventory.Clauses.Where(occurrence => occurrence is { IsValid: true } &&
             (!requiresOnly || occurrence.Kind == BoundContractKind.Requires)).ToImmutableArray();
         // The intrinsic these resolved as takes one Boolean, so any other shape is not that intrinsic.
@@ -292,22 +289,6 @@ internal sealed class ContractBinder
                 usesCompanion ? BoundContractEvidence.Companion : BoundContractEvidence.CompilerBoundInvocation,
                 ContractStructuralKey.Create(condition)));
         }
-        return ContractBindingFailure.None;
-    }
-
-    internal ContractBindingFailure ValidateIntrinsics(
-        IMethodSymbol source,
-        IOperation? body,
-        bool requiresOnly)
-    {
-        foreach (var violation in _intrinsics.Validate(source, body))
-        {
-            if (!requiresOnly || violation.EnclosingClauseKind == BoundContractKind.Requires)
-            {
-                return violation.Failure;
-            }
-        }
-
         return ContractBindingFailure.None;
     }
 

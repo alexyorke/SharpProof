@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using SharpProof.Frontend.Host;
 
 namespace SharpProof.Compiler.Semantics;
@@ -31,6 +32,15 @@ internal static class TotalBodyLowering
         // unknown writes at their own reach, rather than erasing earlier reads.
         return LowerOnce(compilation, graph, context, resolveIl, resolveScalarModel,
             initializationFree, prepareMetadata, opaqueCalls, approximateElementReads: false, pinElementReads: true, stopAtFirstAbstention, prepareMetadataCallee, cancellationToken);
+    }
+
+    // Whether each source callee without clauses has a body of at most MaximumWork operations.
+    private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<SyntaxNode, bool>> s_boundedDeclarations = new();
+
+    private static bool IsBoundedDeclaration(Compilation compilation, SyntaxNode syntax, CancellationToken cancellationToken)
+    {
+        return CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree).GetOperation(syntax, cancellationToken) is { } operation &&
+            operation.DescendantsAndSelf().Take(MaximumWork + 1).Count() <= MaximumWork;
     }
 
     private static FrontendProgramLoweringResult LowerOnce(CSharpCompilation compilation, ControlFlowGraph graph,
@@ -73,6 +83,15 @@ internal static class TotalBodyLowering
             if (frame.Target.IsExtern)
             { return true; }
             var syntax = frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+            if (!frame.HasSpecificationCalls)
+            {
+                // Without a clause there is no call to look for, only the
+                // body's size, which every call of the callee asks again.
+                if (!s_boundedDeclarations.GetValue(compilation, static _ => new()).GetOrAdd(syntax, declaration => IsBoundedDeclaration(compilation, declaration, cancellationToken)))
+                { return false; }
+                frame.DiscardSpecificationAssumptions();
+                return true;
+            }
             var operation = CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree)
                 .GetOperation(syntax, cancellationToken);
             if (operation == null)

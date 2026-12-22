@@ -36,9 +36,9 @@ internal static partial class CSharpOperationSemantics
 
 internal sealed partial class TotalLoweringContext
 {
-    private readonly ImmutableHashSet<ISymbol>.Builder _defaultDictionaries = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+    private readonly ImmutableHashSet<ISymbol>.Builder _defaultDictionaries = EmptySymbolSet.Default.ToBuilder();
     private readonly ImmutableHashSet<CaptureId>.Builder _defaultDictionaryCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
-    private readonly ImmutableHashSet<ISymbol>.Builder _defaultDictionaryOrigins = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+    private readonly ImmutableHashSet<ISymbol>.Builder _defaultDictionaryOrigins = EmptySymbolSet.Default.ToBuilder();
     private readonly ImmutableHashSet<CaptureId>.Builder _defaultDictionaryOriginCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
 
     // The comparer is a constructor-established invariant. A dictionary-typed
