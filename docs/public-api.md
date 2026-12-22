@@ -80,12 +80,13 @@ A postcondition names an out parameter's final value with
 `Contract.ValueAtReturn(out name)`, because C# does not allow a prologue clause
 to read an out parameter before the body assigns it. It is valid only inside
 `Contract.Ensures`, outside `Contract.Old`, and only for an out parameter of
-the enclosing callable (SP0024 otherwise). A method verifies postconditions
-with one out parameter of a `bool`, character, integer or enum type and no
-other `ref`, `in` or `out` parameter. The caller may pass a field or array
-element as that argument, so a write to it may change memory: the body is
-verified only when it reads and writes no field, array or object and makes no
-call. Effect claims on a method with `ref` or `out` parameters treat each store
+the enclosing callable (SP0024 otherwise). A method with out parameters can
+have its postconditions verified. The caller may pass a field or array element
+as an out argument, so a write to it may change memory: when the method has
+clauses, the body is verified only when it reads and writes no field, array or
+object and makes no call, and each clause reads only parameters and the result.
+Two out parameters may be one variable in the caller, so a store to one forgets
+what was known about the others. Effect claims on a method with `ref` or `out` parameters treat each store
 to one as a write to argument state, so `EnforcePure` is refuted by it.
 
 Instance target members use a static companion member with an explicit first
