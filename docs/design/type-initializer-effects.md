@@ -1,6 +1,6 @@
 # Type-initializer effects
 
-**Status:** design and measurement record. The counts and code references date from the measurement; several initializer admissions have landed since (see [SEMANTICS.md](../../SEMANTICS.md) and the [changelog](../../CHANGELOG.md)). Owner: analyzer audit (took over from the other session on the owner's confirmation, per `tests/SharpProof.Gates/Corpus/coverage-gaps.md`).
+**Status:** design and measurement record. The counts and code references date from the measurement; several initializer admissions have landed since; [SEMANTICS.md](../../SEMANTICS.md) and the [changelog](../../CHANGELOG.md) describe them. Owner: analyzer audit (took over from the other session on the owner's confirmation, per `tests/SharpProof.Gates/Corpus/coverage-gaps.md`).
 
 ## Problem
 
