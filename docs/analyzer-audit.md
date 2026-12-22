@@ -1057,6 +1057,10 @@ The first audit of this change lost two methods, both ABP `SolutionModuleAdder.A
 
 The census labels `CollectionExpression of interface [elements]`, `of class [empty]`, `of class [elements]`, `of array [elements]` and the `[spread]` groups were expressions whose result the model has no contents for: a `List<T>` or a type the compiler picks for an interface, a framework class that needs `Add` calls, a spread, or an array handed to a call. The body being verified now lowers them as their elements in order plus unknown steps (`RoslynTotalExpressionLowerer.UnknownCollections.cs`), so a claim can be decided about the rest of the body and nothing is claimed about the collection. It stays out of callees, because the worker cannot replay a counterexample about some array views, so no retry flag is needed and no callee changes. Classes and builders declared in the compilation stay refused, since an unknown call would not check their contracts. An element after a spread must be free of effects and faults, because the compiler may evaluate it before it enumerates the spread.
 
+## Field-like event reads and event subscriptions
+
+`Changed?.Invoke(this, args)` stopped with `EventReference of delegate`, and `x.Changed += handler` with `EventAssignment of System_Void`. A field-like event read is now an unconstrained, possibly null delegate (the hidden field has no symbol the model could track, and any code may change it), and a subscription is an unknown call to the add or remove accessor with the handler, with all effects. A source accessor with a body that is not dispatched stays refused, as do an assignment to the event, a by-reference use, a struct's event read and a static event of a type whose initializer is not admitted. A handler that is an instance method group still stops with `MethodReference`, which the census did not show while the subscription hid it. Callees admit these shapes only in the first lowering (`CalleeExtension.Events`). Worker tests (`EventOperationTests`) check that no claim about the delegate, or about state a subscriber or accessor could change, is proved.
+
 ## Audit tool work
 
 Done:
