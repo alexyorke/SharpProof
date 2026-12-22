@@ -14,10 +14,11 @@ public sealed class RootReferenceParameterTests
     private const string Types = """
         using SharpProof.Attributes;
         public struct Opaque<T> { public int Field; }
-        public struct Cell { public int Number; public readonly int Peek(System.Action a) { a(); return Number; } }
+        public struct Cell { public int Number; public Cell(int number) { Number = number; } public readonly int Peek(System.Action a) { a(); return Number; } }
         public static class S
         {
             public static int F;
+            public static bool TryCell(int x, out Cell cell) { if (x > 0) { cell = new Cell(x); return true; } cell = default; return false; }
             public static void Bump(ref int x) { x = x + 1; }
             public static int Split(ref int a, ref int b) { a = 0; b = 1; return 1 / (a - 1); }
             public static bool TryHalf(int x, out int half) { half = x / 2; return x % 2 == 0; }
@@ -64,6 +65,12 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(ref Cell x) { return x.Number; }")]
     [TestCase("[DoesNotThrow] public static int M(ref Cell x, Cell y) { x = y; return x.Number; }")]
     [TestCase("[DoesNotThrow] public static int M(ref Cell x) { x = default; return 1 / (x.Number + 1); }")]
+    // An out modeled struct is the same storage, assigned before any read.
+    [TestCase("[DoesNotThrow] public static void M(out Cell x) { x = default; }")]
+    [TestCase("[DoesNotThrow] public static void M(out Cell x, Cell y) { x = y; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x) { x = default; return 1 / (x.Number + 1); }")]
+    [TestCase("[DoesNotThrow] public static int M(int v, out Cell x) { x = new Cell(v); return v; }")]
+    [TestCase("[DoesNotThrow] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
     public async Task ReferenceParametersAreModeled(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -84,6 +91,39 @@ public sealed class RootReferenceParameterTests
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member);
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // The same for an out struct, on either exit. These bodies lower: the
+    // solver finds a candidate failure that replay cannot confirm or does.
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, ref int n) { n = 1; x = default; return 1 / n; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, out Cell y) { x = new Cell(1); y = default; return 1 / x.Number; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, ref Cell y) { x = new Cell(1); y = default; return 1 / x.Number; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, Cell[] a) { x = new Cell(1); if (a != null && a.Length > 0) { a[0] = default; } return 1 / x.Number; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, System.Action a) { x = new Cell(1); a(); return 1 / x.Number; }")]
+    [TestCase("[EnforcePure] public static void M(out Cell x) { x = default; }")]
+    [TestCase("[EnforcePure] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
+    public async Task ModeledOutStoresAreNotProven(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedCallable), "the member must lower");
+    }
+
+    // A store into one field, or a member called on the storage, is not
+    // modeled. No postcondition of a method with an out struct is checked.
+    [TestCase("[DoesNotThrow] public static void M(out Cell x) { x = default; x.Number = 1; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x) { x = default; x.Number = -1; return 1 / (x.Number + 1); }")]
+    [TestCase("[DoesNotThrow] public static void M(out Cell x) { x.Number = 1; }")]
+    [TestCase("[DoesNotThrow] public static int M(out Cell x, System.Action a) { x = new Cell(1); return 1 / x.Peek(a); }")]
+    [TestCase("public static void M(out Cell x) { Contract.Ensures(Contract.ValueAtReturn(out x).Number == 1); x = new Cell(1); }")]
+    [TestCase("public static void M(out Cell x) { Contract.Ensures(Contract.ValueAtReturn(out x).Number == 2); x = new Cell(1); }")]
+    [TestCase("public static int M(out Cell x) { Contract.Ensures(Contract.Result<int>() == 0); x = default; return 1; }")]
+    public async Task UnmodeledOutStructUsesAreNotProven(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
     // M(ref v, ref v, a) makes x five; M(ref S.F, a) does the same through a
@@ -127,6 +167,8 @@ public sealed class RootReferenceParameterTests
 
     [TestCase("[DoesNotThrow] public static int M(int a, out int q) { q = 10 / a; return q; }")]
     [TestCase("[DoesNotThrow] public static void M(ref int[] a) { a = new int[1]; a[1] = 0; }")]
+    // The callee writes a zero cell under one branch.
+    [TestCase("[DoesNotThrow] public static int M(int v, out Cell x) { S.TryCell(v, out x); return 10 / x.Number; }")]
     public async Task FaultsAfterReferenceStoresAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
