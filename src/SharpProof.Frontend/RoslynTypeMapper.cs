@@ -1,15 +1,36 @@
 namespace SharpProof.Frontend;
 
 // Type mapping has no dependency on operation visitors or variable bindings.
-internal sealed class RoslynTypeMapper(IrFactory factory)
+internal sealed class RoslynTypeMapper(IrFactory factory, RoslynTypeMapper? caller = null)
 {
     private readonly IrFactory _factory =
         ArgumentNullGuard.NotNull(factory, nameof(factory));
-    internal Func<ITypeSymbol?, ITypeSymbol?> TypeSpecializer = static type => type;
-    private readonly ImmutableHashSet<ITypeSymbol>.Builder _classTypesChecked = ImmutableHashSet.CreateBuilder<ITypeSymbol>(SymbolEqualityComparer.Default);
+    private Func<ITypeSymbol?, ITypeSymbol?> _typeSpecializer = static type => type;
+    // The mappings every frame of one lowering shares, until a frame gives its
+    // type parameters their own meaning. Frames share their caller's factory,
+    // so mapping a type again would register the same facts again.
+    private Dictionary<ITypeSymbol, IrTypeId>? _shared = caller?._shared ?? new(SymbolEqualityComparer.Default);
+    private readonly HashSet<ITypeSymbol> _classTypesChecked = new(SymbolEqualityComparer.Default);
     // A type maps to the same IR type every time, and the factory keeps what
     // the first mapping registered. Equal symbols intern to one identity.
     private readonly Dictionary<ITypeSymbol, IrTypeId> _mapped = new(SymbolEqualityComparer.Default);
+
+    internal Func<ITypeSymbol?, ITypeSymbol?> TypeSpecializer
+    {
+        get => _typeSpecializer;
+        set
+        {
+            if (_shared != null)
+            {
+                // An array keeps the element it was mapped with, so this frame
+                // first maps for itself what it has used.
+                _shared = null;
+                foreach (var type in _mapped.Keys.ToImmutableArray())
+                { Map(type); }
+            }
+            _typeSpecializer = value;
+        }
+    }
 
     internal IrTypeId GetTypeId(ITypeSymbol? type)
     {
@@ -27,7 +48,12 @@ internal sealed class RoslynTypeMapper(IrFactory factory)
         }
         if (!_mapped.TryGetValue(type, out var mapped))
         {
-            mapped = Map(type);
+            if (_shared == null || !_shared.TryGetValue(type, out mapped))
+            {
+                mapped = Map(type);
+                if (_shared != null)
+                { _shared[type] = mapped; }
+            }
             _mapped[type] = mapped;
         }
         return mapped;

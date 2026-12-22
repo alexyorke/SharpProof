@@ -42,7 +42,7 @@ internal static partial class CSharpOperationSemantics
 
 internal sealed partial class TotalLoweringContext
 {
-    private readonly ImmutableHashSet<ISymbol>.Builder _exactLists = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+    private readonly ImmutableHashSet<ISymbol>.Builder _exactLists = EmptySymbolSet.Default.ToBuilder();
     private readonly ImmutableHashSet<CaptureId>.Builder _exactListCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
 
     internal void TrackFreshLists(ControlFlowGraph graph)

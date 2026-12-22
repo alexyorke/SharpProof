@@ -2,8 +2,8 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class TotalLoweringContext
 {
-    private readonly ImmutableHashSet<ISymbol>.Builder _entryNullableDefaultComparers = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
-    private readonly ImmutableHashSet<ISymbol>.Builder _nullableDefaultComparers = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+    private readonly ImmutableHashSet<ISymbol>.Builder _entryNullableDefaultComparers = EmptySymbolSet.Default.ToBuilder();
+    private readonly ImmutableHashSet<ISymbol>.Builder _nullableDefaultComparers = EmptySymbolSet.Default.ToBuilder();
     private readonly ImmutableHashSet<CaptureId>.Builder _nullableDefaultComparerCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
 
     private readonly ImmutableDictionary<ISymbol, IArrayTypeSymbol>.Builder _arrayReceivers = ImmutableDictionary.CreateBuilder<ISymbol, IArrayTypeSymbol>(SymbolEqualityComparer.Default);
@@ -29,7 +29,7 @@ internal sealed partial class TotalLoweringContext
         var definitionOrder = ImmutableArray.CreateBuilder<ISymbol>();
         var captures = ImmutableDictionary.CreateBuilder<CaptureId, ImmutableArray<IOperation>.Builder>();
         var captureOrder = ImmutableArray.CreateBuilder<CaptureId>();
-        var excluded = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+        var excluded = EmptySymbolSet.Default.ToBuilder();
         foreach (var operation in facts.Original)
         {
             // Source writes also guard assignments whose CFG target is captured.
@@ -129,7 +129,7 @@ internal sealed partial class TotalLoweringContext
         }
     }
 
-    private readonly ImmutableHashSet<ISymbol>.Builder _defaultComparers = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+    private readonly ImmutableHashSet<ISymbol>.Builder _defaultComparers = EmptySymbolSet.Default.ToBuilder();
     private readonly ImmutableHashSet<CaptureId>.Builder _defaultComparerCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
 
     // Default comparer identity is immutable. All definitions must prove it;
@@ -147,7 +147,7 @@ internal sealed partial class TotalLoweringContext
         var definitionOrder = ImmutableArray.CreateBuilder<ISymbol>();
         var captures = ImmutableDictionary.CreateBuilder<CaptureId, ImmutableArray<IOperation>.Builder>();
         var captureOrder = ImmutableArray.CreateBuilder<CaptureId>();
-        var excluded = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+        var excluded = EmptySymbolSet.Default.ToBuilder();
         foreach (var operation in facts.Original)
         {
             // Source writes also guard assignments whose CFG target is captured.
@@ -207,7 +207,7 @@ internal sealed partial class TotalLoweringContext
         // A known null/default entry and every write must preserve the same
         // domain. Mutable parameters require this invariant, not a claim that
         // their entry value is their value at every use.
-        var resolvingNullable = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+        var resolvingNullable = EmptySymbolSet.Default.ToBuilder();
         foreach (var parameter in _entryNullableDefaultComparerOrder)
         {
             if (ResolveNullableSymbol(parameter, 0))

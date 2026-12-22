@@ -6,6 +6,9 @@ internal sealed partial class TotalLoweringContext
     // at a body, reads again. What the tracking passes ask of it depends on the graph alone.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ControlFlowGraph, GraphFacts> s_graphFacts = new();
 
+    // Kept apart from the facts below, which an iterator's graph never needs.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ControlFlowGraph, System.Runtime.CompilerServices.StrongBox<bool>> s_iterators = new();
+
     private sealed class GraphFacts
     {
         internal GraphFacts(ControlFlowGraph graph)
@@ -17,7 +20,12 @@ internal sealed partial class TotalLoweringContext
             All = Original.AddRange(Flow);
             Bases = BasesOf(All);
             StoreTargets = StoreTargetCapturesOf(graph);
+            BlockOrder = BlockOrderOf(graph);
         }
+
+        // The blocks an ordinary body runs, in order, or default when one needs
+        // the region route, and the region steps finding this costs each frame.
+        internal (ImmutableArray<BasicBlock> Selected, int Steps) BlockOrder { get; }
 
         // The operations of the original tree.
         internal ImmutableArray<IOperation> Original { get; }
@@ -36,6 +44,75 @@ internal sealed partial class TotalLoweringContext
     private static GraphFacts FactsOf(ControlFlowGraph graph)
     {
         return s_graphFacts.GetValue(graph, static created => new GraphFacts(created));
+    }
+
+    // Whether the body itself, and not a function nested in it, yields.
+    internal static bool IsIteratorGraph(ControlFlowGraph graph)
+    {
+        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+        return s_iterators.GetValue(graph, static created => new(OwnBodyYields(created.OriginalOperation))).Value;
+    }
+
+    private static bool OwnBodyYields(IOperation root)
+    {
+        var pending = new Stack<IOperation>();
+        pending.Push(root);
+        while (pending.Count != 0)
+        {
+            var operation = pending.Pop();
+            if (operation != root &&
+                (operation is ILocalFunctionOperation or IAnonymousFunctionOperation))
+            { continue; }
+            if (operation.Kind is OperationKind.YieldBreak or OperationKind.YieldReturn)
+            { return true; }
+            foreach (var child in operation.ChildOperations)
+            {
+                pending.Push(child);
+            }
+        }
+        return false;
+    }
+
+    internal static (ImmutableArray<BasicBlock> Selected, int Steps) OrdinaryBlockOrder(ControlFlowGraph graph)
+    {
+        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+        return FactsOf(graph).BlockOrder;
+    }
+
+    private static (ImmutableArray<BasicBlock> Selected, int Steps) BlockOrderOf(ControlFlowGraph graph)
+    {
+        var visited = new HashSet<BasicBlock>();
+        var order = new List<BasicBlock>();
+        var pending = new Stack<(BasicBlock Block, bool Exit)>();
+        pending.Push((graph.Blocks[0], false));
+        var steps = 0;
+        while (pending.Count != 0)
+        {
+            steps++;
+            var (block, exit) = pending.Pop();
+            if (exit)
+            {
+                order.Add(block);
+                continue;
+            }
+            // Ordinary scalar cycles remain owned original IR. The worker
+            // derives loop proof/search encodings; region cycles stay closed.
+            if (!visited.Add(block))
+            { continue; }
+            pending.Push((block, true));
+            // LIFO reproduces the old fall-through-then-conditional DFS order.
+            foreach (var branch in ImmutableArray.Create(block.ConditionalSuccessor, block.FallThroughSuccessor))
+            {
+                if (branch == null)
+                { continue; }
+                if (!branch.FinallyRegions.IsEmpty || branch.Semantics is not (ControlFlowBranchSemantics.Regular or ControlFlowBranchSemantics.Return))
+                { return (default, steps); }
+                if (branch.Destination is { } destination)
+                { pending.Push((destination, false)); }
+            }
+        }
+        order.Reverse();
+        return ([.. order], steps);
     }
 
     // Only the presence of possible inputs depends on the graph alone.
@@ -72,13 +149,13 @@ internal sealed partial class TotalLoweringContext
         // caller already proved. Without either, the pass would track nothing.
         var bases = TrackingBases(graph);
         if (!(hashSetOrigins ? bases.HashSets : lists ? bases.Lists : bases.Dictionaries) &&
-            !(identityOnly && tracked.Any(static symbol => symbol is IParameterSymbol)))
+            !(identityOnly && tracked.Count != 0 && tracked.Any(static symbol => symbol is IParameterSymbol)))
         { return; }
         var definitions = ImmutableDictionary.CreateBuilder<ISymbol, ImmutableArray<IOperation>.Builder>(SymbolEqualityComparer.Default);
         var captures = ImmutableDictionary.CreateBuilder<CaptureId, ImmutableArray<IOperation>.Builder>();
         var definitionOrder = ImmutableArray.CreateBuilder<ISymbol>();
         var captureOrder = ImmutableArray.CreateBuilder<CaptureId>();
-        var excluded = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+        var excluded = EmptySymbolSet.Default.ToBuilder();
         var excludedCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
         var escapedSymbols = ImmutableQueue<ISymbol>.Empty;
         var escapedCaptures = ImmutableQueue<CaptureId>.Empty;
