@@ -5,7 +5,7 @@ namespace SharpProof.Worker.Test;
 
 // The object identity of a string concatenated at run time is not modeled. A
 // candidate violation whose replay needs it stays unknown: it neither refutes
-// the claim nor fails the run.
+// the claim nor fails the run, and nothing is proved without it.
 [TestFixture]
 public sealed class StringIdentityReplayTests
 {
@@ -16,17 +16,18 @@ public sealed class StringIdentityReplayTests
         "public static string[] Argument(string s) { var t = s + \"x\"; return new string[1]; } " +
         "public static string[] Field(Box b) { var t = b.F + b.F; return new string[1]; } " +
         "public static string[] Store(Box b) { b.F = b.F + \"x\"; return new string[1]; } " +
-        "public static string[] Pick(bool n, Box b) { if (n) { return null; } b.F = b.F + \"x\"; return new string[1]; } }\n";
+        "public static string[] Pick(bool n, Box b) { if (n) { return null; } b.F = b.F + \"x\"; return new string[1]; } public static string Text() { string s = null; return s + \"x\"; } }\n";
 
-    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return Names.Null() != null; }", "Proven")]
-    [TestCase("public static bool M(string s) { Contract.Ensures(Contract.Result<bool>()); return Names.Argument(s) != null; }", "Proven")]
-    [TestCase("public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); return Names.Field(b) != null; }", "Proven")]
-    [TestCase("public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); return Names.Store(b) != null; }", "Proven")]
-    [TestCase("public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); return Names.Store(b).Length; }", "Proven")]
-    [TestCase("public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); return Names.Pick(false, b) != null; }", "Proven")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return Names.Null() != null; }", "Unknown")]
+    [TestCase("public static bool M(string s) { Contract.Ensures(Contract.Result<bool>()); return Names.Argument(s) != null; }", "Unknown")]
+    [TestCase("public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); return Names.Field(b) != null; }", "Unknown")]
+    [TestCase("public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); return Names.Store(b) != null; }", "Unknown")]
+    [TestCase("public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); return Names.Store(b).Length; }", "Unknown")]
+    [TestCase("public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); return Names.Pick(false, b) != null; }", "Unknown")]
     [TestCase("[DoesNotThrow] public static void M(Box b) { Contract.Requires(b != null); var v = b.P + \"x\"; b.P = v; }", "Unknown")]
     [TestCase("[DoesNotThrow] public static void M(Box b) { Contract.Requires(b != null); b.P += \"x\"; }", "Unknown")]
     // A false claim over such a callee is never proved.
+    [TestCase("public static bool M() { object first = Names.Text(); object second = Names.Text(); Contract.Ensures(Contract.Result<bool>()); return first == second; }", "Unknown")]
     [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); return Names.Null() != null; }", "Unknown")]
     [TestCase("public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(!Contract.Result<bool>()); return Names.Field(b) != null; }", "Unknown")]
     [TestCase("public static void M(string s) { Contract.Ensures(false); var made = Names.Argument(s); }", "Unknown")]

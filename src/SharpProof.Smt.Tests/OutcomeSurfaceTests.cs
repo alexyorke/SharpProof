@@ -19,6 +19,7 @@ public sealed class OutcomeSurfaceTests
         expected.Add(nameof(AbstentionReason.InternalConsistencyMayBeUndefined), 11);
         expected.Add(nameof(AbstentionReason.SolverIncomplete), 12);
         expected.Add(nameof(AbstentionReason.CounterexampleNotReplayable), 13);
+        expected.Add(nameof(AbstentionReason.UnrepresentedIdentity), 14);
         var actual = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
         foreach (var value in Enum.GetValues<AbstentionReason>())
         {

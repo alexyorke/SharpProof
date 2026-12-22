@@ -4,7 +4,7 @@ internal sealed record PassiveCallableCheckResult(ProofOutcome? Outcome, WorkerC
     ImmutableDictionary<IrVarId, IrValue> EntryModel, ImmutableArray<string> Core,
     ImmutableArray<OperationId> BodyAssumptions, bool QueryCompleted = false, IrExceptionInfo? ExceptionWitness = null,
     OperationId? AllocationWitness = null, bool HasFeasibleEntryWitness = false, OperationId? WriteWitness = null,
-    OperationId? LockWitness = null, OperationId? CallPreconditionWitness = null, bool ReceiverWriteWitness = false)
+    OperationId? LockWitness = null, OperationId? CallPreconditionWitness = null, bool ReceiverWriteWitness = false, bool UnrepresentedIdentity = false)
 {
     public ImmutableDictionary<IrVarId, IrValue> EntryModel { get; init; } = EntryModel ?? throw new System.ArgumentNullException(nameof(EntryModel));
     public ImmutableArray<string> Core { get; init; } = Core.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Core)) : Core;
@@ -560,7 +560,7 @@ internal sealed class PassiveCallableSolver : IDisposable
         { return new(PassiveCallableFeasibilityKind.Unknown, entry, entry); }
         _entryFeasible = true;
         var normal = await VerifyNormalCompletionAsync(cancellationToken).ConfigureAwait(false);
-        _approximateNormalReturn = normal.Reason == WorkerClaimReason.CounterexampleNotReplayable;
+        _approximateNormalReturn = normal.Reason == WorkerClaimReason.CounterexampleNotReplayable && !normal.UnrepresentedIdentity;
         return new(normal.Outcome switch
         {
             RefutedOutcome => PassiveCallableFeasibilityKind.Feasible,
@@ -584,7 +584,8 @@ internal sealed class PassiveCallableSolver : IDisposable
         return new(outcome, outcome is UnknownOutcome unknown ? WorkerProjections.MapAbstention(unknown.Reason) : WorkerClaimReason.None,
             outcome is RefutedOutcome refuted ? encoding.ProjectModel(refuted) : ImmutableDictionary<IrVarId, IrValue>.Empty,
             outcome is ProvenOutcome proven ? encoding.CoreLabels(proven) : [],
-            outcome is ProvenOutcome conditional ? encoding.UsedBodyAssumptions(conditional) : []);
+            outcome is ProvenOutcome conditional ? encoding.UsedBodyAssumptions(conditional) : [],
+            UnrepresentedIdentity: outcome is UnknownOutcome { Reason: AbstentionReason.UnrepresentedIdentity });
     }
 
     public void Dispose()

@@ -78,9 +78,10 @@ internal static class CallableReplayValidator
             heap = execution.Heap;
             if (execution.Status != IrProgramExecutionStatus.Returned)
             {
+                if (execution.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
+                { return AbstentionReason.UnrepresentedIdentity; }
                 return execution.Status == IrProgramExecutionStatus.Unsupported &&
-                    (execution.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity ||
-                        execution.Instruction is IrLockInstruction ||
+                    (execution.Instruction is IrLockInstruction ||
                         execution.Instruction is IrCallInstruction call && context.RegisteredCalls.Contains(call.Id))
                     ? AbstentionReason.CounterexampleNotReplayable
                     : AbstentionReason.CounterexampleReplayFailed;
@@ -154,10 +155,13 @@ internal static class CallableReplayValidator
             return AbstentionReason.CounterexampleNotReplayable;
         }
         var defined = interpreter.Evaluate(guard, final, ObserveRead, heap, cancellationToken, snapshots, context.ReplayOptions?.ConcreteOpaqueValueProvider);
-        if (consumedApproximation || heap?.ConsumedApproximation == true ||
-            defined.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
+        if (consumedApproximation || heap?.ConsumedApproximation == true)
         {
             return AbstentionReason.CounterexampleNotReplayable;
+        }
+        if (defined.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
+        {
+            return AbstentionReason.UnrepresentedIdentity;
         }
         if (defined.Status != IrEvaluationStatus.Value || defined.Value is not { Kind: IrValueKind.Boolean })
         {
@@ -168,10 +172,13 @@ internal static class CallableReplayValidator
             return AbstentionReason.PostconditionMayBeUndefined;
         }
         var evaluated = interpreter.Evaluate(context.Postcondition, final, ObserveRead, heap, cancellationToken, snapshots, context.ReplayOptions?.ConcreteOpaqueValueProvider);
-        if (consumedApproximation || heap?.ConsumedApproximation == true ||
-            evaluated.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
+        if (consumedApproximation || heap?.ConsumedApproximation == true)
         {
             return AbstentionReason.CounterexampleNotReplayable;
+        }
+        if (evaluated.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
+        {
+            return AbstentionReason.UnrepresentedIdentity;
         }
         if (evaluated.Status == IrEvaluationStatus.Exception)
         {

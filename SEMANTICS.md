@@ -10,7 +10,7 @@ This document defines how to interpret the current verifier's results. The imple
 | `Refuted` | A violating execution or effect site has been validated by concrete replay |
 | `Unknown` | The claim could not be established or refuted within the supported model and limits |
 
-An SMT satisfiable result alone is not a refutation. A solver failure, unsupported operation, invalid result, or failed replay cannot be promoted to success. The object identity of a string computed at run time is not modeled: a candidate violation whose replay needs it is `Unknown` (`CounterexampleNotReplayable`), and when only the witness of a normal return needs it, a claim the solver proves stays proven. Proofs are about the modeled executions and claim, not arbitrary program behavior.
+An SMT satisfiable result alone is not a refutation. A solver failure, unsupported operation, invalid result, or failed replay cannot be promoted to success. The object identity of a string computed at run time is not modeled: a candidate violation whose replay needs it is `Unknown` (`CounterexampleNotReplayable`). When the witness of a normal return needs it, the claims that depend on that witness are `Unknown` too, since the solver takes such an identity from the contents. Proofs are about the modeled executions and claim, not arbitrary program behavior.
 
 Worker run status, callable coverage, and claim outcome are distinct. A complete run may contain Unknown claims. Every selected callable and claim must be accounted for by the manifest and response; missing results are protocol failures. Diagnostic silence, suppression, and a successful ordinary C# build are not proof evidence.
 

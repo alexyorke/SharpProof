@@ -210,7 +210,7 @@ internal sealed class CallableTotalReplayTests
     [TestCase("program")]
     [TestCase("guard")]
     [TestCase("postcondition")]
-    public async Task AComputedStringIdentityIsNotReplayableRatherThanAFailedReplay(string use)
+    public async Task AComputedStringIdentityIsUnrepresentedRatherThanAFailedReplay(string use)
     {
         var factory = new IrFactory();
         var input = factory.CreateVariable("s", factory.StringType);
@@ -234,7 +234,7 @@ internal sealed class CallableTotalReplayTests
         var outcome = await new ProofKernel(new StubBackend(model))
             .VerifyCallableAsync(query, context, TestContext.CurrentContext.CancellationToken);
         Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
-        Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.CounterexampleNotReplayable));
+        Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.UnrepresentedIdentity));
     }
 
     private static VerificationQuery Query(IrFactory factory, ImmutableArray<IrVarId> variables)
