@@ -46,7 +46,10 @@ The `loop` service uses a separate named workspace with read-only host source in
 
 | Command | Purpose |
 | --- | --- |
-| `docs` | Check local Markdown links and anchors |
+| `docs` | Check local Markdown links and anchors, and that the audit status page matches its inputs |
+| `layout` | Check the source inventory, pinned `eng/common` files, project references and output paths |
+| `lint` | Repository quality checks; run it through the `lint` service or the host wrapper; see [quality gates](../eng/lint/README.md) |
+| `doctor` | Inspect a consumer project's configuration and restore assets without restoring or building |
 | `restore` | Locked restore of `-Target` |
 | `format-check` | Check C# formatting, PowerShell parsing/lint/format, ShellCheck and shfmt for all tracked scripts, never write source changes |
 | `build` | Locked restore and build of `-Target` |
@@ -66,11 +69,16 @@ The `loop` service uses a separate named workspace with read-only host source in
 | `pack-tool` | Optional Tool, CodeFixes, and Templates packages |
 | `corpus` | Canonical corpus and support-ratchet checks |
 | `corpus-update` | Intentional corpus observation update |
+| `oss-census` | Blocker and effect census over the pinned corpus and census-only sources |
+| `oss-audit` | Classify what lowers exactly in the extracted [corpus repositories](../tests/oss-corpus/README.md); `-OssSource` selects some |
 | `effect-oracles` | The five native effect oracles over the selected open-source methods, then over every method of each pinned source |
 | `coverage` | Release Cobertura line coverage of the C# sources with a merged summary |
 | `coverage-changed` | Pre-push check that selected tests run the changed `src/` lines |
 | `dependency-audit` | Locked restore and dependency vulnerability audit |
 | `security` | Dependency audit and full Release build with banned-API enforcement |
+| `perf-baseline` | Solver work over the pinned corpus against the reviewed reference |
+| `perf-self` | Verification cost of SharpProof's own `src/` projects; advisory |
+| `library-build` | Build the pinned NodaTime source as a user of the packed package |
 | `fuzz-nightly` | Clean exact-commit fuzz campaign |
 | `nightly` | Dependency audit, corpus, then fuzz campaign |
 

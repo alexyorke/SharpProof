@@ -1,7 +1,7 @@
 # NuGet debugging and reproducibility
 
 `SharpProof` is the consumer entrypoint. Its package is a metadata-only facade
-depending on `SharpProof.Verifier`, which carries the analyzer, generator,
+depending on `SharpProof.Verifier`, which carries the analyzer, compiler collector,
 MSBuild tasks, worker, and native payloads. `SharpProof.Attributes` supplies the
 public runtime contract API. The core product set has three `.nupkg` files and two
 `.snupkg` files: Attributes and Verifier. The facade has no assembly or PDB to
