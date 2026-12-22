@@ -133,12 +133,12 @@ public sealed class RuntimeTypeLoweringTests
     // The tested object is one whose own lowering is not exact: the test, the pattern and the
     // try-cast keep the operand's abstention instead of lowering around it, and so does an
     // Equals whose argument is such an object.
-    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is string ? 1 : 0; }")]
-    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is not string ? 1 : 0; }")]
-    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is string s ? s.Length : 0; }")]
-    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) is string or int ? 1 : 0; }")]
-    [TestCase("int Target(int x) { return ((object)(int)(decimal)x) as string == null ? 1 : 0; }")]
-    [TestCase("int Target(int x) { return x.Equals((object)(int)(decimal)x) ? 1 : 0; }")]
+    [TestCase("int Target(nint x) { return ((object)(int)x) is string ? 1 : 0; }")]
+    [TestCase("int Target(nint x) { return ((object)(int)x) is not string ? 1 : 0; }")]
+    [TestCase("int Target(nint x) { return ((object)(int)x) is string s ? s.Length : 0; }")]
+    [TestCase("int Target(nint x) { return ((object)(int)x) is string or int ? 1 : 0; }")]
+    [TestCase("int Target(nint x) { return ((object)(int)x) as string == null ? 1 : 0; }")]
+    [TestCase("int Target(nint x) { return 1.Equals((object)(int)x) ? 1 : 0; }")]
     public void ANonExactOperandKeepsItsAbstention(string members)
     {
         using var subject = TypedProgramSubject.Create(members + Types);

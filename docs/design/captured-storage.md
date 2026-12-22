@@ -1,6 +1,6 @@
 # Captured storage for delegates
 
-**Status:** design only. No implementation is proposed in this note. It sets the invariants and the regression cases that any lambda or method-group admission must satisfy first. [Anonymous-function delegates](anonymous-function-delegates.md) and [method-group delegates](method-group-delegates.md) each cover one shape. This note covers what they share.
+**Status:** design note. Parts have since been applied to anonymous functions, in [captured-storage admission](anonymous-function-delegates.md#captured-storage-admission); lambdas that change captured variables are not admitted yet. No implementation is proposed in this note. It sets the invariants and the regression cases that any lambda or method-group admission must satisfy first. [Anonymous-function delegates](anonymous-function-delegates.md) and [method-group delegates](method-group-delegates.md) each cover one shape. This note covers what they share.
 
 ## What exists on master
 

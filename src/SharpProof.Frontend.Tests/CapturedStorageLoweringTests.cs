@@ -38,11 +38,40 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(forgotten, Is.EquivalentTo(expected.Split(',')));
     }
 
-    // Writes inside a lambda are not admitted yet.
-    [Test]
-    public void AWriteInsideTheLambdaIsRefused()
+    // A write in a lambda happens only when a delegate is invoked, so it
+    // changes nothing by itself and is forgotten with the cell after a call.
+    [TestCase("int x = n; System.Func<int> f = () => x++; return x;", "")]
+    [TestCase("int x = n; System.Func<int> f = () => x++; sink(f); return x;", "x")]
+    [TestCase("int x = n; System.Func<int> f = () => x = 1; sink(f); return x;", "x")]
+    [TestCase("int x = n; System.Func<int> f = () => x += 2; sink(f); return x;", "x")]
+    [TestCase("int x = n; int y = 0; System.Func<int> f = () => { (x, (y, _)) = (1, (2, 3)); return y; }; sink(f); return x;", "x,y")]
+    [TestCase("int x = n; System.Func<int> f = () => { int.TryParse(\"1\", out x); return 0; }; sink(f); return x;", "x")]
+    [TestCase("System.Func<int> f = () => --n; sink(f); return n;", "n")]
+    public void ALambdaMayWriteACapturedScalar(string body, string expected)
     {
-        Assert.That(Lower("int x = n; System.Func<int> f = () => x++; return x;").Lowered, Is.False);
+        System.ArgumentNullException.ThrowIfNull(body);
+        System.ArgumentNullException.ThrowIfNull(expected);
+        var (lowered, forgotten) = Lower(body);
+        Assert.That(lowered, Is.True);
+        Assert.That(forgotten, Is.EquivalentTo(expected.Split(',', StringSplitOptions.RemoveEmptyEntries)));
+    }
+
+    // A local function runs by direct call, an async lambda keeps running after
+    // its invocation, a ref-returning one hands out the cell, and a ref local
+    // or a dynamic call is not a direct write.
+    [TestCase("int x = n; void Bump() { x++; } System.Func<int> f = () => x; Bump(); return x;")]
+    [TestCase("int x = n; System.Func<int> f = () => x; System.Action g = () => { void Bump() { x++; } Bump(); }; return x;")]
+    [TestCase("int x = n; System.Func<System.Threading.Tasks.Task<int>> f = async () => { await System.Threading.Tasks.Task.Yield(); return x++; }; return x;")]
+    [TestCase("int x = n; var f = ref int (ref int r) => { x++; return ref r; }; return x;")]
+    [TestCase("int x = n; System.Func<int> f = () => { ref int r = ref x; return r; }; return x;")]
+    [TestCase("int x = n; object d = 1; System.Action f = () => ((dynamic)d).Bump(ref x); return x;")]
+    // A write beside a capture that is not a scalar.
+    [TestCase("int x = n; int[] a = { 1 }; System.Func<int> f = () => x++ + a[0]; return x;")]
+    [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1++; return p.Item2;")]
+    public void OtherWritesAreRefused(string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        Assert.That(Lower(body).Lowered, Is.False);
     }
 
     // The names of the variables that receive an unknown value after a call.
