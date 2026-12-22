@@ -57,6 +57,9 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly System.Collections.Concurrent.ConcurrentQueue<Era> Pool = new();")]
     [TestCase("private static readonly System.Collections.Generic.Dictionary<System.Type, int> Codes = new() { { typeof(int), 1 }, { typeof(Era), 2 } };")]
     [TestCase("private static readonly System.Collections.Generic.HashSet<System.Type> Scalars = new() { typeof(bool), typeof(string) };")]
+    [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8;")]
+    [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new();")]
+    [TestCase("private static readonly System.Threading.Lock Guard = new();")]
     public async Task FreshValuesProvePurityAndCapabilities(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
@@ -224,6 +227,8 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly int[] Cache = new int[3]; private static int Helper(int x) { return x; } " +
         "private static class Nested { internal static int Twice(int x) { return Helper(x); } }",
         "public static int Target(int x) { return Nested.Twice(x); }")]
+    [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8; private static class Nested { internal static int Helper(int x) { return x; } }",
+        "public static int Target(int x) { return Nested.Helper(x); }")]
     public async Task CalleeOutsideTheCallerTypeIsInlinedUnderFreshValueInitializers(string members, string body)
     {
         System.ArgumentNullException.ThrowIfNull(members);
