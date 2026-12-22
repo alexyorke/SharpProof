@@ -78,6 +78,8 @@ internal static class CallableReplayValidator
             heap = execution.Heap;
             if (execution.Status != IrProgramExecutionStatus.Returned)
             {
+                if (execution.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
+                { return AbstentionReason.UnrepresentedIdentity; }
                 return execution.Status == IrProgramExecutionStatus.Unsupported &&
                     (execution.Instruction is IrLockInstruction ||
                         execution.Instruction is IrCallInstruction call && context.RegisteredCalls.Contains(call.Id))
@@ -157,6 +159,10 @@ internal static class CallableReplayValidator
         {
             return AbstentionReason.CounterexampleNotReplayable;
         }
+        if (defined.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
+        {
+            return AbstentionReason.UnrepresentedIdentity;
+        }
         if (defined.Status != IrEvaluationStatus.Value || defined.Value is not { Kind: IrValueKind.Boolean })
         {
             return AbstentionReason.CounterexampleReplayFailed;
@@ -169,6 +175,10 @@ internal static class CallableReplayValidator
         if (consumedApproximation || heap?.ConsumedApproximation == true)
         {
             return AbstentionReason.CounterexampleNotReplayable;
+        }
+        if (evaluated.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
+        {
+            return AbstentionReason.UnrepresentedIdentity;
         }
         if (evaluated.Status == IrEvaluationStatus.Exception)
         {

@@ -205,6 +205,38 @@ internal sealed class CallableTotalReplayTests
             .VerifyCallableAsync(Query(factory, [parameter, flag]), context, TestContext.CurrentContext.CancellationToken);
     }
 
+    [TestCase("assumption")]
+    [TestCase("goal")]
+    [TestCase("program")]
+    [TestCase("guard")]
+    [TestCase("postcondition")]
+    public async Task AComputedStringIdentityIsUnrepresentedRatherThanAFailedReplay(string use)
+    {
+        var factory = new IrFactory();
+        var input = factory.CreateVariable("s", factory.StringType);
+        var text = factory.Binary(IrBinaryOperator.StringConcat, factory.Variable(input), factory.String("x"));
+        var boxed = factory.Cast(factory.ObjectType, text);
+        var holds = factory.Binary(IrBinaryOperator.Equal, boxed, boxed);
+        var query = new VerificationQuery(factory, use == "assumption" ? [new Assumption(factory, holds, new LoweredJustification(factory.CreateOperation()))] : [],
+            new Goal(factory, use == "goal" ? factory.Unary(IrUnaryOperator.Not, holds) : factory.Boolean(false),
+                ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), [input]);
+        var builder = new IrProgramBuilder(factory);
+        var block = builder.CreateBlock();
+        if (use == "program")
+        { builder.Assign(block, factory.CreateOperation(), factory.CreateVariable("o", factory.ObjectType), boxed); }
+        builder.Return(block, factory.CreateOperation(), null);
+        var context = new CallableReplayContext(builder.Build(), false,
+            ImmutableDictionary<IrVarId, IrVarId>.Empty.Add(input, input), ImmutableDictionary<IrVarId, IrVarId?>.Empty, [],
+            use == "postcondition" ? factory.Unary(IrUnaryOperator.Not, holds) : factory.Boolean(false),
+            ImmutableDictionary<IrVarId, (BigInteger, BigInteger)>.Empty, 100, [],
+            postconditionGuard: use == "guard" ? holds : factory.Boolean(true), replayOptions: null);
+        var model = new BackendModel([KeyValuePair.Create(input, factory.CreateStringValue("a"))]);
+        var outcome = await new ProofKernel(new StubBackend(model))
+            .VerifyCallableAsync(query, context, TestContext.CurrentContext.CancellationToken);
+        Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
+        Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.UnrepresentedIdentity));
+    }
+
     private static VerificationQuery Query(IrFactory factory, ImmutableArray<IrVarId> variables)
     {
         if (variables.IsDefault)

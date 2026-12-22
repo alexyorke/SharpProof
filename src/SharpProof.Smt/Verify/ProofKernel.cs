@@ -146,6 +146,8 @@ internal sealed class ProofKernel(ISmtBackend backend)
                 model.Assignments, null, null, cancellationToken, concreteOpaqueValueProvider: Observe);
             // An object's unknown runtime type is an approximation of the
             // model, like an unobserved opaque value.
+            if (evaluated.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
+            { return Unknown(AbstentionReason.UnrepresentedIdentity); }
             unavailable |= evaluated.Unsupported?.Reason == IrUnsupportedReason.UnknownRuntimeType;
             if (!IsBoolean(evaluated, expected: true))
             {
@@ -154,6 +156,8 @@ internal sealed class ProofKernel(ISmtBackend backend)
         }
         cancellationToken.ThrowIfCancellationRequested();
         var goal = interpreter.Evaluate(query.Goal.Predicate, model.Assignments, null, null, cancellationToken, concreteOpaqueValueProvider: Observe);
+        if (goal.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
+        { return Unknown(AbstentionReason.UnrepresentedIdentity); }
         unavailable |= goal.Unsupported?.Reason == IrUnsupportedReason.UnknownRuntimeType;
         if (goal.Status == IrEvaluationStatus.Exception)
         {
