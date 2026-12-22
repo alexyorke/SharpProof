@@ -1373,6 +1373,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _builder!.Havoc(continued, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, stored);
             var mutation = _builder.Assign(continued, _context.Site(operation), target, _factory.Variable(stored));
             _builder.Write(continued, mutation.Operation, IrWriteRegion.Local);
+            _builder.CallWritten.Add(target);
         }
     }
 

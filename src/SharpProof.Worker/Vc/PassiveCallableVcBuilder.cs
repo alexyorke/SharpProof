@@ -1083,6 +1083,7 @@ internal sealed class PassiveCallableVcBuilder
         return description.StartsWith("FieldReference@", StringComparison.Ordinal) ||
             description.StartsWith(StaticReadPrefix, StringComparison.Ordinal) ||
             description.StartsWith("PropertyReference@", StringComparison.Ordinal) ||
+            description.StartsWith("StateReference@", StringComparison.Ordinal) ||
             description.StartsWith("ArrayElementReference@", StringComparison.Ordinal) ||
             description.StartsWith("Increment@", StringComparison.Ordinal) ||
             description.StartsWith("Decrement@", StringComparison.Ordinal) ||
