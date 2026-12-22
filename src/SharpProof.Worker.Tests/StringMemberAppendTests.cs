@@ -47,8 +47,11 @@ public sealed class StringMemberAppendTests
     }
 
     // A source callee appends to a field or an element under a branch. The branch that returns null is refuted by what the
-    // callee does without the append.
+    // callee does without the append. Where the normal return needs the identity of the appended
+    // text, which replay does not model, the claim stays unknown.
     [TestCase("public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); return Names.Field(true, b) != null; }", "Refuted")]
+    [TestCase("public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<bool>()); return Names.Field(false, b) != null; }", "Unknown")]
+    [TestCase("public static bool M(Box b) { Contract.Requires(b != null); Contract.Ensures(!Contract.Result<bool>()); return Names.Field(false, b) == null; }", "Unknown")]
     [TestCase("public static bool M(string s) { Contract.Ensures(Contract.Result<bool>()); return Names.Element(true, s) != null; }", "Refuted")]
     [TestCase("public static bool M(string s) { Contract.Ensures(Contract.Result<bool>()); return Names.Element(false, s) != null; }", "Proven")]
     public async Task ACalleeAppendingUnderABranch(string member, string outcome)

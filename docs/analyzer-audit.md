@@ -1075,8 +1075,6 @@ A `+` chain lowered only when every operand was a `string`, so `"``" + index` an
 
 `Text += value` on anything but a local or a parameter was refused as a compound assignment. The paths that model the other compound operators now take it: a field or an auto-property, a struct field, a property or an indexer with accessors (body under verification only), and an array element. Each holds the receiver, the indices and the old value while the right-hand side runs. Still refused: a branching right-hand side over anything but a field of `this`, a nested receiver such as `a.B.Text`, and a span element.
 
-Worker tests found a defect that this change does not touch and that plain `+` also has: a claim over a source callee that concatenates strings at run time can fail the whole run with `CounterexampleReplayFailed` instead of returning an unknown claim. Member appends let more callees be expanded, so it can be reached from more code.
-
 ## Audit tool work
 
 Done:
