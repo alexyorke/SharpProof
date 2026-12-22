@@ -733,6 +733,14 @@ internal sealed partial class IrHavocInstruction
             }
             return null;
         }
+        // As for an unknown call that writes: forget current contents until an
+        // exact store supplies a demanded cell.
+        if (state.ReplayOptions != null && this.HavocKind == IrHavocKind.Memory &&
+            this.Origin == IrHavocOrigin.Approximation)
+        {
+            state.Values.Heap.Invalidate();
+            return null;
+        }
         if (this.HavocKind is IrHavocKind.Variables or IrHavocKind.VariablesAndMemory)
         {
             foreach (var variable in this.Variables)

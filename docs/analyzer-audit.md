@@ -1079,6 +1079,9 @@ A `+` chain lowered only when every operand was a `string`, so `"``" + index` an
 
 `s[..n]`, `s[i..]`, `s[a..b]` and `s[^n]` over a string lower in the body being verified. The bounds and their faults are exact; the sliced string is unknown apart from being non-null. Its length is not stated, because the artifact keeps assumptions for the user's own contracts. Ranges over spans and arrays, `Index` and `Range` values held in variables, and slices in callees are still refused.
 
+## `out` parameters of modeled structs
+
+A claimed method's own `out` parameter of a modeled struct is now a writable root reference, as its `ref` form already was. A store replaces the whole value and counts as an argument write on both exits; a field store, a member call or a `ref` local through the parameter still does not lower. See [By-reference struct parameters](design/by-ref-struct-parameters.md).
 ## Conversions to and from a type parameter
 
 `(T)value`, a type-parameter value used as `object`, an interface or a constraint type, and `value as T` were refused unless the frame knew what `T` stood for. They now lower in the body being verified. A value that is not known to be a reference is boxed, which may allocate. An explicit conversion may throw `InvalidCastException`, and unboxing null may throw `NullReferenceException`; a class constraint removes the second and a struct constraint decides it. Between reference types the object is kept; otherwise nothing is known of the result. So does the null test of `??`, `?.` and `using` on such a value, which `is null` already had. A callee holding any of these binds it only in the first lowering of a body (`CalleeExtension.TypeParameterValue`). A `T?` of a struct type parameter, `ref struct` type arguments, arrays on either side and type patterns over a type parameter are unchanged.

@@ -105,11 +105,17 @@ public sealed class OpaqueStructReferenceTests
     }
 
     // A non-generic source struct of scalar fields is a modeled struct.
-    private const string ModeledCell = "public struct Cell { public int Number; public readonly int Get() => Number; public void Bump() { Number++; } }";
+    private const string ModeledCell = "public struct Cell { public int Number; public Cell(int number) { Number = number; } public readonly int Get() => Number; public void Bump() { Number++; } }";
 
     [TestCase("int Target(ref Cell value) => value.Number;")]
     [TestCase("void Target(ref Cell value, Cell replacement) { value = replacement; }")]
     [TestCase("int Target(ref Cell value, Cell replacement) { value = replacement; return value.Number; }")]
+    [TestCase("void Target(out Cell value) { value = default; }")]
+    [TestCase("void Target(out Cell value, Cell replacement) { value = replacement; }")]
+    [TestCase("bool Target(int x, out Cell value) { if (x < 0) { value = default; return false; } value = new Cell(x); return true; }")]
+    [TestCase("int Target(out Cell value, Cell replacement) { value = replacement; return value.Number; }")]
+    [TestCase("void Target(out Cell value) { Make(out value); } static void Make(out Cell value) { value = default; }")]
+    [TestCase("int Target(bool b, out Cell value, Cell x, Cell y) { value = b ? x : y; return value.Number; }")]
     public void ModeledStructReferencesAreAdmittedAndLowerExactly(string member)
     {
         using var subject = TypedProgramSubject.Create(member, ModeledCell);
@@ -146,6 +152,13 @@ public sealed class OpaqueStructReferenceTests
     [TestCase("void Target(ref Cell value) { value.Number = 1; }")]
     // A ref local is another name for the caller's storage; it is not lowered.
     [TestCase("int Target(ref Cell value) { ref Cell alias = ref value; return alias.Get(); }")]
+    // An `out` struct assigned one field at a time, or used after it is
+    // assigned, is the same caller storage.
+    [TestCase("void Target(out Cell value) { value.Number = 1; }")]
+    [TestCase("void Target(out Cell value) { value = default; value.Number++; }")]
+    [TestCase("int Target(out Cell value) { value = default; return value.Get(); }")]
+    [TestCase("void Target(out Cell value) { value = default; value.Bump(); }")]
+    [TestCase("void Target(out Cell value) { value = default; Set(ref value.Number); } static void Set(ref int n) { n = 1; }")]
     public void MembersAndStoresThroughAModeledReferenceAbstain(string member)
     {
         using var subject = TypedProgramSubject.Create(member, ModeledCell);
@@ -197,14 +210,13 @@ public sealed class OpaqueStructReferenceTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // Modeled `out` parameters, modeled nullable values and reference returns
-    // stay refused: each needs an argument this change does not make.
-    [TestCase("void Target(out Cell value) { value = default; }", ModeledCell)]
+    // Modeled nullable values and reference returns stay refused: each needs
+    // an argument this admission does not make.
     [TestCase("ref Cell Target(ref Cell value) => ref value;", ModeledCell)]
     [TestCase("int Target(ref int? value) => value.GetValueOrDefault();", "")]
     [TestCase("int Target(in int? value) => value.GetValueOrDefault();", "")]
     [TestCase("ref Cell<int> Target(ref Cell<int> value) => ref value;", OpaqueCell)]
-    public void ModeledOutAndNullableReferencesAndReferenceReturnsStayRefused(string member, string type)
+    public void NullableReferencesAndReferenceReturnsStayRefused(string member, string type)
     {
         using var subject = TypedProgramSubject.Create(member, type);
         subject.Context.AdmitsReferenceParameters = true;

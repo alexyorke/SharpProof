@@ -29,7 +29,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 CSharpOperationSemantics.IsScalar(parameter.Type)))
         { return null; }
         var value = _context.Temporary(_context.Type(parameter.Type));
-        _builder!.Havoc(block, _context.Site(read), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        _builder!.Havoc(block, _context.StateReadSite(read), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }
 
