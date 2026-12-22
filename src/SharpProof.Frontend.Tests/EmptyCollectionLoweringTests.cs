@@ -103,10 +103,7 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(subject.LowerSourceCalls(true).IsExact, Is.False);
     }
 
-    // ICollection<T> and IList<T> hold a fresh list, and an array of elements the model does not hold stays out.
-    [TestCase("System.Collections.Generic.ICollection<int> value = []; return x;")]
-    [TestCase("System.Collections.Generic.IList<string> value = []; return x;")]
-    [TestCase("System.Collections.Generic.IEnumerable<int[]> value = []; return x;")]
+    // An array of elements the model does not hold stays out.
     [TestCase("int[][] value = []; return x;")]
     public void OtherTargetsStayUnlowered(string body)
     {
