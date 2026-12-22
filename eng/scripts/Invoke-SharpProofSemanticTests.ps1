@@ -214,6 +214,8 @@ $workerPrefixGroupBuilder.Add([Collections.Immutable.ImmutableArray]::Create[str
 $workerPrefixGroupBuilder.Add([Collections.Immutable.ImmutableArray]::Create[string]('NativeS', 'C'))
 $workerPrefixGroupBuilder.Add([Collections.Immutable.ImmutableArray]::Create[string]('W', 'T', 'G', 'F'))
 $workerPrefixGroupBuilder.Add([Collections.Immutable.ImmutableArray]::Create[string]('NativeR', 'NativeW', 'NativeT', 'NativeP', 'NativeE', 'NativeM'))
+# About half of what would otherwise be the complement's time, for WorkerA1.
+$workerPrefixGroupBuilder.Add([Collections.Immutable.ImmutableArray]::Create[string]('A', 'E', 'I', 'R'))
 $workerRemainderShardPrefixes = $workerPrefixGroupBuilder.ToImmutable()
 $workerShardFilterBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
 $workerComplementFilterBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
@@ -267,11 +269,17 @@ $gatesCorpusFilterBuilder.Add('TestCategory=Corpus')
 $gatesRemainderFilterBuilder.Add('TestCategory!=Corpus')
 $gatesCorpusFilter = $gatesCorpusFilterBuilder.ToImmutable() -join '|'
 $unpartitionedCorpusFilter = "($gatesCorpusFilter)&($semanticFilter)"
+# The corpus tests run one after another, so their two halves are split by
+# measured time: the snapshot workflows and one of the two full corpus commands,
+# then everything else.
+$gatesCorpusFirstHalf = 'FullyQualifiedName~SharpProof.Gates.Test.CorpusSnapshotWorkflowTests.|' +
+'FullyQualifiedName~SharpProof.Gates.Test.GatesCommandWorkflowTests.DefaultCorpusCommandVerifiesTheReviewedCorpus'
+$gatesCorpusSecondHalf = $gatesCorpusFirstHalf.Replace('~', '!~').Replace('|', '&')
 if ($TaskGroup -eq 'GatesCorpusA') {
-    $gatesCorpusFilter = "($gatesCorpusFilter)&(FullyQualifiedName~SharpProof.Gates.Test.CorpusSnapshotWorkflowTests.)"
+    $gatesCorpusFilter = "($gatesCorpusFilter)&($gatesCorpusFirstHalf)"
 }
 elseif ($TaskGroup -eq 'GatesCorpusB') {
-    $gatesCorpusFilter = "($gatesCorpusFilter)&(FullyQualifiedName!~SharpProof.Gates.Test.CorpusSnapshotWorkflowTests.)"
+    $gatesCorpusFilter = "($gatesCorpusFilter)&($gatesCorpusSecondHalf)"
 }
 $gatesRemainderFilter = $gatesRemainderFilterBuilder.ToImmutable() -join '&'
 $gatesPrefixGroupBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
@@ -339,10 +347,10 @@ if (-not $ArchitectureOnly) {
     # idle, so a coverage run there overlaps the two halves CI runs as separate
     # jobs, each on half of the slots.
     if ($coverageEnabled -and $TaskGroup -eq 'All' -and $parallelism -ge 16) {
-        foreach ($half in @(@('gates-corpus', '~'), @('gates-corpus-rest', '!~'))) {
+        foreach ($half in @(@('gates-corpus', $gatesCorpusFirstHalf), @('gates-corpus-rest', $gatesCorpusSecondHalf))) {
             $gatesDescriptorBuilder.Add(([ordered]@{
                         Name                         = $half[0]
-                        Filter                       = "($gatesCorpusFilter)&(FullyQualifiedName$($half[1])SharpProof.Gates.Test.CorpusSnapshotWorkflowTests.)&($semanticFilter)"
+                        Filter                       = "($gatesCorpusFilter)&($($half[1]))&($semanticFilter)"
                         Slots                        = [int][Math]::Floor($parallelism / 2)
                         DefaultEstimatedMilliseconds = 250000L
                     }).AsReadOnly())
@@ -356,11 +364,16 @@ if (-not $ArchitectureOnly) {
                     DefaultEstimatedMilliseconds = 250000L
                 }).AsReadOnly())
     }
+    # CI runs the remainder shards alone on four slots. Two slots each would
+    # leave the third shard to run by itself after the other two, so there they
+    # start together and keep their two-slot process parallelism.
+    $gatesShardSlots = if (-not $coverageEnabled -or $TaskGroup -eq 'GatesShards') { 1 } else { [Math]::Min($parallelism, 2) }
     for ($index = 0; $index -lt $gatesRemainderShardFilters.Length; $index++) {
         $gatesDescriptorBuilder.Add(([ordered]@{
                     Name                         = $gatesRemainderTaskNames[$index]
                     Filter                       = "($gatesRemainderFilter)&($semanticFilter)&$($gatesRemainderShardFilters[$index])"
-                    Slots                        = $(if ($coverageEnabled) { [Math]::Min($parallelism, 2) } else { 1 })
+                    Slots                        = $gatesShardSlots
+                    ProcessSlots                 = $(if ($coverageEnabled) { [Math]::Min($parallelism, 2) } else { 1 })
                     DefaultEstimatedMilliseconds = 100000L
                 }).AsReadOnly())
     }
@@ -374,6 +387,7 @@ if (-not $ArchitectureOnly) {
                         ProjectParallelism           = 0
                         IsolateOutput                = $true
                         Slots                        = $descriptor.Slots
+                        ProcessSlots                 = $(if ($descriptor.Keys -contains 'ProcessSlots') { $descriptor.ProcessSlots } else { $descriptor.Slots })
                         DefaultEstimatedMilliseconds = $descriptor.DefaultEstimatedMilliseconds
                     }).AsReadOnly())
         }
@@ -409,7 +423,7 @@ if (-not $ArchitectureOnly) {
                     DefaultEstimatedMilliseconds = 10000L
                 }).AsReadOnly())
     }
-    # Retain the upstream four-shard policy and memory-aware slot reservation.
+    # Retain the upstream shard policy and memory-aware slot reservation.
     for ($index = 0; $index -lt $workerRemainderShardFilters.Length; $index++) {
         $workerShardFilter = "($workerRemainderTaskFilter)&$($workerRemainderShardFilters[$index])"
         $workerDescriptorBuilder.Add(([ordered]@{
@@ -460,7 +474,7 @@ if ($TaskGroup -ne 'All') {
     # WorkerA4 takes the Native classes that worker-remainder-4 selects and the
     # complement shard, which run side by side.
     $workerA4TaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
-        'worker-remainder-4', 'worker-remainder-5')
+        'worker-remainder-4', 'worker-remainder-6')
     # ProjectsA takes the four slowest suites outside Worker and Gates;
     # ProjectsB takes the rest of Projects, so a new suite runs exactly once.
     $projectsATaskNames = [Collections.Immutable.ImmutableArray]::Create[string](

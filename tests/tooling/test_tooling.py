@@ -406,6 +406,45 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual("src/Subject/Subject.cs:200\n",
             (self.repo / "artifacts/coverage/uncovered-lines.txt").read_text())
 
+    def test_changed_coverage_fails_only_on_a_changed_line_the_tests_missed(self):
+        self.powershell_fixture()
+        self.copy("eng/scripts/Invoke-SharpProofCoverage.ps1")
+        self.copy("eng/scripts/Resolve-SharpProofContainedPath.ps1")
+        self.write("eng/coverage/SharpProof.Managed.runsettings", "<RunSettings />")
+        self.write("eng/scripts/Export-SharpProofEmbeddedSymbols.ps1", "param($RepositoryRoot, $Configuration)")
+        # The mocked dotnet writes the report the collector would: line 2 ran,
+        # line 3 did not, and line 4 has no code.
+        self.write("eng/scripts/dotnet.ps1", '''
+            # A simple script, so that $args keeps -c and -p: as they are.
+            if ($args -contains 'test') {
+                $directory = $args[[Array]::IndexOf($args, '--results-directory') + 1]
+                [void][IO.Directory]::CreateDirectory($directory)
+                $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+                '<coverage><sources><source>' + $root + '</source></sources><packages><package><classes>' +
+                    '<class filename="src/Subject/Subject.cs"><lines><line number="2" hits="1"/>' +
+                    '<line number="3" hits="0"/></lines></class></classes></package></packages></coverage>' |
+                    Set-Content (Join-Path $directory 'mock.cobertura.xml')
+            }
+            $global:LASTEXITCODE = 0
+        ''')
+        module = self.repo / "eng/scripts/SharpProof.ContainerExecution.psm1"
+        module.write_text(module.read_text().replace("'/unused'", "(Join-Path $PSScriptRoot 'dotnet.ps1')"))
+        self.write("src/Subject.Tests/Subject.Tests.csproj", "<Project />")
+        source = self.write("src/Subject/Subject.cs", "1\n2\n3\n4\n")
+        self.initialize_git()
+
+        def check():
+            return self.pwsh("Invoke-SharpProofCoverage.ps1", "-Part", "Changed", "-ComparisonRef", "HEAD")
+
+        source.write_text("1\ntwo\n3\nfour\n")
+        result = check()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Every measured changed line was run.", result.stdout)
+        source.write_text("1\n2\nthree\n4\n")
+        result = check()
+        self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Not run: src/Subject/Subject.cs:3", result.stdout)
+
     def changed_fixture(self):
         self.powershell_fixture()
         self.copy("eng/scripts/Invoke-SharpProofChangedTests.ps1")

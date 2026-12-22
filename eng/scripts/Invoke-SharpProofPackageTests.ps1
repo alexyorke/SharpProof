@@ -821,8 +821,11 @@ try {
                         # PackageLayoutSmokeTests enables NUnit child parallelism up
                         # to four workers. Charge that nested pool to the outer
                         # scheduler so the package-layout host does not oversubscribe
-                        # the integration-test wave alongside worker shards.
-                        Slots                 = [Math]::Min(4, $parallelism)
+                        # the integration-test wave alongside worker shards. A
+                        # partition holds about two dozen layout cases and ends on
+                        # its longest one alone, so there it leaves one lane to the
+                        # other shards.
+                        Slots                 = [Math]::Min($(if ($PackagePartitionCount -gt 1) { 3 } else { 4 }), $parallelism)
                         ChildPool             = $true
                     }).AsReadOnly())
         }

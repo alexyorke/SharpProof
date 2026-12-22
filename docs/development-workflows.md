@@ -107,6 +107,15 @@ docker compose run --rm tooling coverage
 
 The only enforced floor is on that merge: `./ci.sh coverage` passes `-MinimumLinePercent 100`, so the lane fails when the merged total is below 100%. The floor is on the total over all projects; per-project percentages are reported but not gated, and a single shard is never checked. A run below the floor prints the 25 files with the most uncovered lines and writes every uncovered line to `artifacts/coverage/uncovered-lines.txt`. Because the merge covers whatever shards are present, a local merge of only some lanes can fall below the floor. `tooling coverage` passes no floor and only reports.
 
+### Changed lines before a push
+
+```text
+docker compose run --rm tooling coverage-changed
+docker compose run --rm tooling coverage-changed -Target src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj -TestFilter FullyQualifiedName~ReplayTests
+```
+
+`coverage-changed` compares the worktree with the merge base of `HEAD` and the origin's `master` (fetched, or `origin/master` when offline; `-ComparisonRef <commit>` overrides it). It runs the test project named after each changed `src/` project, or `-Target`, under the collector and lists every added or edited line that was instrumented and not run. It also names changed files those tests did not load, which it cannot judge. The result is feedback, not the gate: another test project may cover a listed line, and only the merged `./ci.sh coverage` enforces the floor. `SharpProof.Attributes` is collected separately and is not judged here.
+
 ## Tooling image
 
 `./ci.sh image` builds the tooling image with the default docker driver. The `windows-native` stage, which compiles Z3 for win-x64 and win-arm64, takes about 14 of an uncached build's 15 minutes. With `SHARPPROOF_WINDOWS_NATIVE_CACHE` set to a directory, `ci.sh` reuses that stage's 53 MB `/payload` output from it through `--build-context windows-native=<payload>`, or saves a freshly built payload there. [setup-tooling](../.github/actions/setup-tooling/action.yml) keeps that directory in the Actions cache under `./ci.sh image-key`, which hashes the stage text, its base image, the [cross-build recipe](../eng/container/windows-native/README.md), and the `z3` section of `toolchain.json` (the only part the stage reads). `Prepare-NativePayload.ps1` still checks both DLLs against the pinned byte lengths, SHA-256 digests, and receipt provenance, so a cached payload must match what a fresh compile produces. Default-branch entries are readable by every pull request, and pull-request entries stay scoped to their own branch. Release tags and the weekly scheduled `build` lane skip the cache and compile from source, so the recipe keeps proving it reproduces the pins and releases never ship a cached payload; other scheduled lanes restore the cache. Base-image pulls and the rest of the image take under a minute, so no buildx layer cache is used.
