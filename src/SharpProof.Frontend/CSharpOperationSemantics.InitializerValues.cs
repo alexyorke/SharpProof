@@ -182,7 +182,7 @@ internal static partial class CSharpOperationSemantics
     // the object's constructed type; delegates receives the delegates it
     // stores, which the caller must still admit. Every other argument is a
     // constant that this checks against what the constructor accepts.
-    internal static bool IsFrameworkValueCreation(IObjectCreationOperation creation, bool patterns, out INamedTypeSymbol? type,
+    internal static bool IsFrameworkValueCreation(IObjectCreationOperation creation, out INamedTypeSymbol? type,
         out ImmutableArray<IOperation> delegates)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
@@ -192,7 +192,7 @@ internal static partial class CSharpOperationSemantics
             constructor.OriginalDefinition.GetDocumentationCommentId() is not { } id || !InitializerValueConstructors.Contains(id))
         { return false; }
         if (id.StartsWith("M:System.Text.RegularExpressions.Regex.", StringComparison.Ordinal))
-        { return patterns && IsBoundRegex(type, creation.SemanticModel?.Compilation) && IsConstantRegex(creation); }
+        { return IsBoundRegex(type, creation.SemanticModel?.Compilation) && IsConstantRegex(creation); }
         if (!IsBoundFrameworkType(type, MetadataFullName(type.OriginalDefinition), creation.SemanticModel?.Compilation) ||
             !creation.Arguments.All(static argument => argument is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None }))
         { return false; }

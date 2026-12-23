@@ -18,7 +18,7 @@ internal sealed class TotalScalarCallModel(int parameterCount, Func<ImmutableArr
 // One compiler-owned expansion session covers the caller and every fresh frame.
 // It supplies source bodies and approved scalar models, never relational
 // summaries or contract premises.
-internal sealed class TotalSourceCallSession(Compilation compilation,
+internal sealed partial class TotalSourceCallSession(Compilation compilation,
     Func<TotalLoweringContext, bool>? prepareCallee, ResolveTotalIlBody? resolveIl, CancellationToken cancellationToken,
     Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel = null,
     Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata = null,
@@ -36,14 +36,11 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     private int _remaining = RoslynTotalProgramLowerer.MaximumRegionSteps;
     private int _scale = 1;
 
-    // How many times the usual budget this session starts with, and the allowance
-    // a fallback may give back, which grows with it. A lowering that ran out of
-    // work is repeated once with a larger session, and kept only if it is exact
-    // (RoslynProgramLowering.LowerCandidate), so the larger budget can only add.
+    // How many times the usual budget this session starts with.
     internal int BudgetScale
     {
         get { return _scale; }
-        init { _scale = value; _remaining = checked(RoslynTotalProgramLowerer.MaximumRegionSteps * value); }
+        init { _scale = value; _remaining = _calleeRemaining = checked(RoslynTotalProgramLowerer.MaximumRegionSteps * value); }
     }
 
     internal bool SourceInitializationEffectsComplete { get; private set; } = true;
@@ -51,31 +48,6 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // values: an effect only claims that count allocation see.
     internal bool SourceInitializationAllocates { get; private set; }
     internal bool ConstructionLimitExceeded { get; private set; }
-    // Whether any step failed, even one whose work was later given back.
-    // Until then a lowering does what it would do with a larger budget.
-    internal bool EverRanOut { get; private set; }
-
-    // What this lowering admits beyond what it admitted before the audit's first
-    // gaps were closed binds in a callee's body only when the lowering is not a
-    // retry (RoslynProgramLowering.LowerCandidate): a value the IR does not
-    // model (a handler's exception variable, a primary constructor's parameter),
-    // and a lock statement found through the reference assemblies. The root's
-    // own always bind; a callee that has one that does not bind runs as an
-    // unknown call, as it did before.
-    internal CalleeExtension RefusedExtensions { get; init; }
-
-    // The features a callee consulted, whether or not the read or statement
-    // that asked then bound, so a lowering that ran out of work knows which
-    // retries may recover it. A callee that only asked still changed what the
-    // lowering did, and lowering again without the features gives back the
-    // outcome from before they were admitted.
-    internal CalleeExtension BoundExtensions { get; private set; }
-
-    internal bool CalleeExtensionBound
-    {
-        get { return BoundExtensions != CalleeExtension.None; }
-    }
-
     // Whether `method` is the body being verified, not a callee expanded in it.
     internal bool IsRoot(IMethodSymbol method)
     {
@@ -83,65 +55,15 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         return SymbolEqualityComparer.Default.Equals(method, Root);
     }
 
-    internal bool AdmitExtension(IMethodSymbol method, CalleeExtension extension)
-    {
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        // Keep the advisory analyzer's existing classification. Only
-        // the verifier checks a witness by replaying the reference casts.
-        if (extension == CalleeExtension.ArrayWidening && !UnknownInitializerCalls)
-        { return false; }
-        if (SymbolEqualityComparer.Default.Equals(method, Root))
-        { return true; }
-        if ((RefusedExtensions & extension) != CalleeExtension.None)
-        { return false; }
-        BoundExtensions |= extension;
-        return true;
-    }
-
-    // Whether an initializer that is admitted with every framework value binds:
-    // one that needs some of them is an extension, so that a lowering that
-    // fails can refuse it.
-    private bool AdmitInitializer(CSharpCompilation compilation, INamedTypeSymbol type)
-    {
-        if (TypeInitialization.Classify(compilation, type, InitializerValues.Constants, cancellationToken) != InitializationEffect.Effectful)
-        { return true; }
-        var needed = TypeInitialization.Classify(compilation, type, InitializerValues.Framework, cancellationToken) != InitializationEffect.Effectful
-            ? CalleeExtension.FrameworkInitializer
-            : TypeInitialization.Classify(compilation, type, InitializerValues.Patterns, cancellationToken) != InitializationEffect.Effectful
-            ? CalleeExtension.FrameworkInitializer | CalleeExtension.PatternInitializer
-            : CalleeExtension.EncodingInitializer;
-        if ((RefusedExtensions & needed) != CalleeExtension.None)
-        { return false; }
-        BoundExtensions |= needed;
-        return true;
-    }
-
     // Whether to try a call into a type with an explicit static constructor as
     // an unknown call. Such a constructor runs exactly at the type's first use
     // (it has no beforefieldinit), so its effects belong at the call and not
-    // earlier. The extension is bound before that attempt, so that a lowering
-    // that refuses it spends none of the attempt's work.
+    // earlier.
     internal bool MayRunUnknownInitializer(INamedTypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        if (!OpaqueCalls || !UnknownInitializerCalls ||
-            (RefusedExtensions & CalleeExtension.UnknownInitializer) != CalleeExtension.None ||
-            !type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared))
-        { return false; }
-        BoundExtensions |= CalleeExtension.UnknownInitializer;
-        return true;
-    }
-
-    // Whether a `field` getter that computes is run as an unknown call, after
-    // its preconditions are checked, instead of by its body.
-    internal bool RunsFieldGetterUnexpanded(IMethodSymbol getter)
-    {
-        getter = RepositoryParameterGuard.NotNull(getter, nameof(getter));
-        if (!OpaqueCalls || !CSharpOperationSemantics.IsComputingFieldGetter(getter))
-        { return false; }
-        var refused = (RefusedExtensions & CalleeExtension.FieldGetterBody) != CalleeExtension.None;
-        BoundExtensions |= refused ? CalleeExtension.None : CalleeExtension.FieldGetterBody;
-        return refused;
+        return OpaqueCalls && UnknownInitializerCalls &&
+            type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared);
     }
 
     // Without a model for the receiver there is no value to write back.
@@ -208,7 +130,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // violations without replay, so they skip this retry. A lambda is
     // checked only for effects and the unknown call has all effects.
     internal bool RunsUnexpanded(IMethodSymbol method, IOperation operation, TotalLoweringContext caller, IOperation? instance,
-        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences, bool awaited = false)
+        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -232,10 +154,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
                     p.Type is ITypeParameterSymbol { AllowsRefLikeType: true }))
             { return false; }
-            if ((RefusedExtensions & CalleeExtension.ExpandedLocalFunction) != CalleeExtension.None)
-            { return true; }
-            BoundExtensions |= CalleeExtension.ExpandedLocalFunction;
-            return false;
+            BoundExpansion |= !RefusesExpansion;
+            return RefusesExpansion && !RefusesOnlyPlainCalls;
         }
         // A ref-like result can carry a reference back into the caller.
         // Only accept it here when the call has no way to receive a local
@@ -264,10 +184,6 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface)) ||
             method.DeclaringSyntaxReferences.IsEmpty || method.Parameters.Any(static p => p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
-        var feature = awaited ? CalleeExtension.ExpandedAwaitedCallee :
-            method.IsAsync && method.ReturnType.TypeKind == TypeKind.Struct ? CalleeExtension.ExpandedValueTaskCallee :
-            readsReferences ? CalleeExtension.ExpandedReadOnlyCallee :
-            writesReferences ? CalleeExtension.ExpandedReferenceCallee : CalleeExtension.ExpandedCallee;
         if (method.Parameters.Any(static parameter => parameter.Type.IsRefLikeType))
         {
             // An unscoped ref-like input of the root has caller lifetime. It
@@ -281,11 +197,12 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                 arguments.Any(argument => argument.Parameter is { Type.IsRefLikeType: true } parameter &&
                     !HasCallerLifetime(argument.Value, parameter.RefKind)))
             { return false; }
-            feature = CalleeExtension.ExpandedRefLikeCallee;
         }
-        if ((RefusedExtensions & feature) != CalleeExtension.None)
+        if (RefusesExpansion && (!RefusesOnlyPlainCalls ||
+            !readsReferences && !(method.IsAsync && method.ReturnType.IsValueType && !method.ReturnsVoid) &&
+            !method.Parameters.Any(static parameter => parameter.Type.IsRefLikeType)))
         { return true; }
-        BoundExtensions |= feature;
+        BoundExpansion = true;
         return false;
     }
 
@@ -398,18 +315,19 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata = null,
     bool opaqueCalls = false, Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null,
     bool approximateElementReads = false, bool pinElementReads = false, bool captureResourceLoopEntries = false,
-    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, CalleeExtension refuseCalleeExtensions = CalleeExtension.None,
-    int budgetScale = 1, bool unknownInitializerCalls = false, bool recoverFallbacks = false)
+    Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, bool refusesExpansion = false,
+    int budgetScale = 1, bool unknownInitializerCalls = false,
+        bool refusesOnlyPlainCalls = false)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         return new(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
             opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
         {
-            RefusedExtensions = refuseCalleeExtensions,
+            RefusesExpansion = refusesExpansion,
+            RefusesOnlyPlainCalls = refusesOnlyPlainCalls,
             BudgetScale = budgetScale,
-            UnknownInitializerCalls = unknownInitializerCalls,
-            RecoverFallbacks = recoverFallbacks
+            UnknownInitializerCalls = unknownInitializerCalls
         };
     }
 
@@ -455,7 +373,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // Claim lowering admits unmodeled metadata calls as opaque calls. Shadow
     // and metadata-Requires lowering keep rejecting them.
     internal bool OpaqueCalls { get; } = opaqueCalls;
-    private bool UnknownInitializerCalls { get; init; }
+    internal bool UnknownInitializerCalls { get; private init; }
     internal Func<IMethodSymbol, IrOpaqueCallEffects?>? OpaqueEffects { get; } = opaqueEffects;
     internal bool ApproximateElementReads { get; } = approximateElementReads;
     // Element reads are assigned where they occur, so later stores cannot
@@ -489,8 +407,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     internal bool Spend(int amount = 1)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (amount < 0 || amount > _remaining)
-        { _remaining = 0; ConstructionLimitExceeded = true; EverRanOut = true; return false; }
+        if (amount < 0 || amount > _remaining || !SpendTotal(amount))
+        { _remaining = 0; ConstructionLimitExceeded = true; return false; }
         _remaining -= amount;
         return true;
     }
@@ -508,13 +426,6 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         return captures;
     }
 
-    // The work a source callee's expansion may give back when it runs out
-    // and the call becomes an unknown call instead. Work given back is never
-    // given back again, so a lowering does at most this much more work than
-    // its budget, however many of its calls fall back.
-    internal const int MaximumRecoveredSteps = 3 * RoslynTotalProgramLowerer.MaximumRegionSteps;
-    private int _recovered;
-
     internal readonly struct BudgetMark(int remaining, bool exceeded)
     {
         internal int Remaining { get; } = remaining;
@@ -523,36 +434,6 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
 
     internal BudgetMark Mark()
     { return new(_remaining, ConstructionLimitExceeded); }
-
-    // Ordinary sessions refund only expansions that hit a limit. Remember
-    // when a discarded expansion kept work that a final retry could reclaim.
-    private bool RecoverFallbacks { get; init; }
-    internal bool KeptFallbackWork { get; private set; }
-
-    // Gives back the work spent since the mark, when the expansion it paid
-    // for produced nothing the caller keeps. False, leaving the budget as it
-    // is, once that work would exceed what is left of the allowance. A frame
-    // below the root keeps one budget of the allowance in reserve, so a deep
-    // chain that keeps running out still falls back where the root calls it.
-    internal bool TryRecover(BudgetMark mark, bool exceeded = true)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var spent = mark.Remaining - _remaining;
-        if (!exceeded && !RecoverFallbacks)
-        {
-            KeptFallbackWork |= spent > 0;
-            return false;
-        }
-        var reserve = _active.Count > 1 ? RoslynTotalProgramLowerer.MaximumRegionSteps * _scale : 0;
-        if (spent < 0 || spent > MaximumRecoveredSteps * _scale - _recovered - reserve)
-        { return false; }
-        _recovered += spent;
-        _remaining = mark.Remaining;
-        ConstructionLimitExceeded = mark.Exceeded;
-        // An abandoned callee's inventory may have been paid after this mark.
-        _capturedStorage.Clear();
-        return true;
-    }
 
     internal bool Enter(IMethodSymbol method)
     {
@@ -615,17 +496,16 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         array = RepositoryParameterGuard.NotNull(array, nameof(array));
         if (!OpaqueCalls || !UnknownInitializerCalls && (Root?.MethodKind != MethodKind.AnonymousFunction || method.IsAsync) ||
-            method.MethodKind != MethodKind.Ordinary ||
+            method.MethodKind is not (MethodKind.Ordinary or MethodKind.Constructor) ||
             method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
             method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None || parameter.Type.IsRefLikeType ||
                 parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             CSharpOperationSemantics.IsSupportedArrayCreation(array) ||
             CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(array))
         { return false; }
-        if ((RefusedExtensions & CalleeExtension.ExpandedParamsCallee) != CalleeExtension.None)
-        { return true; }
-        BoundExtensions |= CalleeExtension.ExpandedParamsCallee;
-        return false;
+        // Expanding would need the array's contents, which the lines above
+        // found unsupported.
+        return true;
     }
 
     internal static bool IsEmptyParamsArray(IArgumentOperation argument)
@@ -808,7 +688,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             method.IsExtern && !nativeImport ||
             method.ReducedFrom != null || !referenceCopy && (method.ReturnsByRef || method.ReturnsByRefReadonly) ||
             method.PartialDefinitionPart != null || method.PartialImplementationPart is { } implementation &&
-                !(contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary && !implementation.IsAsync &&
+                !(contractOnly && unexpanded && !implementation.IsAsync &&
+                    method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
                     (!implementation.IsExtern || nativeImplementation) && !implementation.IsVararg && implementation.DeclaringSyntaxReferences.Length == 1 &&
                     SymbolEqualityComparer.Default.Equals(implementation.ContainingType, method.ContainingType) &&
                     SymbolEqualityComparer.Default.Equals(implementation.ReturnType, method.ReturnType) &&
@@ -960,9 +841,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                     caller.Target.MethodKind == MethodKind.Ordinary && caller.Target.ContainingType.TypeKind == TypeKind.Class &&
                     ReadsOnlyOwner(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken, allowReceiver: true))
                 {
-                    capturesReceiver = (RefusedExtensions & CalleeExtension.LocalFunctionReceiver) != CalleeExtension.None;
-                    if (!capturesReceiver)
-                    { BoundExtensions |= CalleeExtension.LocalFunctionReceiver; }
+                    capturesReceiver = true;
                 }
                 if (readsOwner || capturesReceiver)
                 { localGraph = CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken, readOnlyCaptures: true); }
@@ -1425,8 +1304,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
         // Framework values that only store their arguments are admitted as an
         // extension, so that a lowering that runs out of work can refuse them.
         if (!eligible && _compilation is CSharpCompilation compilation &&
-            TypeInitialization.Classify(compilation, type, cancellationToken) is var effect && effect != InitializationEffect.Effectful &&
-            AdmitInitializer(compilation, type))
+            TypeInitialization.Classify(compilation, type, cancellationToken) is var effect && effect != InitializationEffect.Effectful)
         {
             eligible = true;
             if (effect == InitializationEffect.FreshValues)

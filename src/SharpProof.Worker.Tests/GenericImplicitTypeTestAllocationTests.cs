@@ -89,7 +89,9 @@ public sealed class GenericImplicitTypeTestAllocationTests
             { Assert.That(AllocatedBytes(source, optimization, input), Is.Zero, optimization + " x=" + input); }
         }
         var native = await NativeEffectSiteVerifier.VerifyAsync(Prepare(source, OptimizationLevel.Debug), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(native.Outcome, Is.TypeOf<ProvenOutcome>(), native.Reason.ToString());
+        // A T whose class implements IDynamicInterfaceCastable runs its own
+        // code for the interface test (index 1), so that one is not proven.
+        Assert.That(native.Outcome, index == 1 ? Is.Not.TypeOf<ProvenOutcome>() : Is.TypeOf<ProvenOutcome>(), native.Reason.ToString());
     }
 
     private static string Source(string members)

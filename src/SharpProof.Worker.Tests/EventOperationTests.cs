@@ -52,7 +52,7 @@ public sealed class EventOperationTests
     }
 
     // A read whose receiver does not lower (an instance method group), and a read of a struct's event, keep their refusal.
-    [TestCase("public sealed class Box { public event System.Action E; public Box Self() { return this; } ", "public bool Has() { return ((System.Func<Box>)Self)().E != null; }")]
+    [TestCase("public class Box { public event System.Action E; public virtual Box Self() { return this; } ", "public bool Has() { return ((System.Func<Box>)Self)().E != null; }")]
     [TestCase("public struct Box { public event System.Action E; ", "public bool Has() { return E != null; }")]
     public async Task AnEventReadThatDoesNotLowerStaysUnknown(string type, string member)
     {

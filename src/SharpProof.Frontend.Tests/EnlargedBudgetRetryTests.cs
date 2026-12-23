@@ -2,8 +2,8 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// A body that ran out of work is lowered once more with a larger budget, and
-// the larger lowering is kept only when it is exact.
+// A body is lowered with several times the region budget, and a second time
+// with fewer expansions when that is not enough.
 public sealed class EnlargedBudgetRetryTests
 {
     // Target calls A `calls` times, and A runs `statements` additions, so the
@@ -29,7 +29,7 @@ public sealed class EnlargedBudgetRetryTests
 
     [TestCase(10, 60)]
     [TestCase(12, 40)]
-    public void ABodyThatRunsOutOfWorkLowersExactlyWithALargerBudget(int calls, int statements)
+    public void ABodyThatNeedsMoreThanOneBudgetLowersExactly(int calls, int statements)
     {
         using var subject = TypedProgramSubject.Create(Members(calls, statements));
         var usual = Direct(subject, 1);
@@ -44,48 +44,11 @@ public sealed class EnlargedBudgetRetryTests
         }
     }
 
-    // A body that does not fit even the larger budget stays as the first lowering left it.
     [Test]
-    public void ABodyThatRunsOutOfTheLargerBudgetToo()
-    {
-        using var subject = TypedProgramSubject.Create(Members(300, 200));
-        var enlarged = Direct(subject, 8);
-        var lowering = subject.LowerSourceCalls();
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(enlarged.Exact, Is.False);
-            Assert.That(enlarged.Exceeded, Is.True);
-            Assert.That(lowering.IsExact, Is.False);
-            Assert.That(lowering.ConstructionLimitExceeded, Is.True);
-        }
-    }
-
-    [Test]
-    public void ABodyThatFitsTheUsualBudgetIsLoweredOnce()
+    public void ABodyThatFitsOneBudgetLowers()
     {
         using var subject = TypedProgramSubject.Create(Members(3, 10));
         Assert.That(Direct(subject, 1).Exact, Is.True);
         Assert.That(subject.LowerSourceCalls().IsExact, Is.True);
-    }
-
-    // Each A fits, but fails on its last expression. At the normal refund
-    // policy even the larger session runs out of work spent on those bodies.
-    [TestCase(100, true)]
-    [TestCase(400, false)]
-    public void OnlyDiscardedExpansionsWithinTheAllowanceCanBeRecovered(int calls, bool fits)
-    {
-        using var subject = TypedProgramSubject.Create(Members(calls, 120, unsupported: true));
-        var token = TestContext.CurrentContext.CancellationToken;
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null, token,
-            opaqueCalls: true, budgetScale: 8);
-        var previous = new RoslynTotalProgramLowerer(subject.Context, token, session).Lower(subject.Graph);
-        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(previous.ConstructionLimitExceeded, Is.True);
-            Assert.That(session.KeptFallbackWork, Is.True);
-            Assert.That(lowering.IsExact, Is.EqualTo(fits));
-            Assert.That(lowering.ConstructionLimitExceeded, Is.EqualTo(!fits));
-        }
     }
 }

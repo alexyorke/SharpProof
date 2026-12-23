@@ -1,0 +1,80 @@
+namespace SharpProof.Frontend;
+
+// Expansion of one isolated call (docs/design/lowering-core.md).
+internal sealed partial class RoslynTotalProgramLowerer
+{
+    // Callees may copy into a program what MaximumRegionSteps leaves after the
+    // body's own instructions, which are estimated by its calls: each may run
+    // as an unknown call.
+    private const int OwnInstructions = MaximumRegionSteps / 4;
+    private const int InstructionsPerCall = 6;
+    private int _inlinedInstructions;
+    private int _inlinedLimit = MaximumRegionSteps - OwnInstructions;
+    // What a second pass may copy, after the first overflowed: a copy can grow
+    // past its callee's size, by the caller's dispatch at each throw.
+    internal const int SecondPassCopyRoom = MaximumRegionSteps / 4;
+    // A third pass copies only what cannot run unexpanded: a body's own
+    // instructions can leave less room than the estimate.
+    internal int CopyRoom { get; init; } = MaximumRegionSteps;
+
+    private void ReserveOwnInstructions(ControlFlowGraph graph)
+    {
+        if (_calls == null)
+        { return; }
+        var calls = graph.Blocks.SelectMany(static block => block.BranchValue is { } value ? block.Operations.Add(value) : block.Operations)
+            .SelectMany(static operation => operation.DescendantsAndSelf()).OfType<IInvocationOperation>().Count();
+        _inlinedLimit = Math.Min(CopyRoom, MaximumRegionSteps - OwnInstructions - InstructionsPerCall * calls);
+    }
+
+    // A call whose expansion cannot be bound or does not lower is bound once
+    // more as an unknown call.
+    private TotalBodyValue? InlineSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
+        ImmutableArray<IArgumentOperation> callArguments, IrBlockId block, int depth, IOperation? assigned = null,
+        Func<IrBlockId, IrBlockId>? prelude = null, Func<IrTerm?>? constructedReceiver = null, ImmutableArray<IOperation> operands = default,
+        bool exactTarget = false, bool opaqueConstructor = false, bool awaited = false)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var poolMark = _calls?.ExpansionMark() ?? 0;
+        if (_calls != null)
+        { _calls.CalleeRanOut = false; }
+        var bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
+            constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: false);
+        if (bound != null || _calls == null)
+        { return bound; }
+        var ranOut = _calls.CalleeRanOut;
+        _calls.DiscardExpansion(poolMark);
+        bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
+            constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true);
+        // A call that found no work to expand and cannot run unexpanded ends
+        // the lowering as one out of work does.
+        if (bound != null || !ranOut)
+        { return bound; }
+        _constructionLimitExceeded = true;
+        throw new RegionIncompleteException();
+    }
+
+    // Lowers a callee into its own builder, which the caller may discard.
+    private (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result) Expand(TotalLoweringContext callee,
+        ControlFlowGraph graph, bool externalFilterSearch, ImmutableArray<TotalShadowCallHop> callAncestry)
+    {
+        var lowerer = new RoslynTotalProgramLowerer(callee, _cancellationToken, _calls, externalFilterSearch,
+            shadowAncestry: callAncestry, captureShadowCallAncestry: _captureShadowCallAncestry)
+        {
+            // An inexact callee is discarded whole.
+            StopAtFirstAbstention = true
+        };
+        using var charge = _calls!.ChargeCallee();
+        return (lowerer, lowerer.Lower(graph));
+    }
+
+    private bool HasRoomFor(IrProgram program)
+    {
+        return program.Blocks.Sum(static block => block.Instructions.Length) <= _inlinedLimit - _inlinedInstructions;
+    }
+
+    private bool SpendOnCallee(int amount)
+    {
+        using var charge = _calls!.ChargeCallee();
+        return _calls.Spend(amount);
+    }
+}

@@ -62,29 +62,25 @@ public sealed class CapturedStoreReceiverLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
-    // A callee's store through an explicit receiver binds only as the lowering admits it: a retry that
-    // refuses the expansions the audit's gaps admitted leaves the callee an unknown call.
-    [TestCase(false, true)]
-    [TestCase(true, false)]
-    public void ACalleesStoreBindsUnlessTheRetryRefusesIt(bool refuse, bool bound)
+    // A callee's store through an explicit receiver is expanded.
+    [Test]
+    public void ACalleesStoreBinds()
     {
         const string member = "int Target(Box box, K k, bool b) { box.Run(k, b); return 0; }";
         const string types = "public sealed class K { public int Q { get; set; } } " +
             "public sealed class Box { public void Run(K k, bool b) { k.Q = b ? 1 : 2; } }";
         using var subject = TypedProgramSubject.Create(member, types);
         var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
-            refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
             .Lower(subject.Graph);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That(session.CalleeExtensionBound, Is.EqualTo(bound));
     }
 
-    // Callees whose stores bind can together need more work than the body has, which they did not when each
-    // was an unknown call. Lowering again without them gives back the exact lowering.
+    // Callees whose stores bind can together need more work than there is: the
+    // rest then run as unknown calls.
     [Test]
-    public void ARetryRecoversABodyWhoseCalleesStoresExhaustedTheWork()
+    public void ABodyWhoseCalleesStoresExceedTheWorkStillLowers()
     {
         var statements = string.Concat(Enumerable.Repeat("x++; ", 150));
         var calls = string.Join(" + ", Enumerable.Repeat("box.Run(k, b, x)", 40));
@@ -92,26 +88,15 @@ public sealed class CapturedStoreReceiverLoweringTests
         var types = "public sealed class K { public int Q { get; set; } } " +
             "public sealed class Box { public int Run(K k, bool b, int x) { k.Q = b ? 1 : 2; " + statements + "return x; } }";
         using var subject = TypedProgramSubject.Create(member, types);
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var first = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
-        Assert.That(first.IsExact, Is.False, "the callees' expansions exceed the work");
-        Assert.That(first.ConstructionLimitExceeded, Is.True);
-        Assert.That(session.BoundExtensions & CalleeExtension.StoreReceiver, Is.EqualTo(CalleeExtension.StoreReceiver));
-
         using var retried = TypedProgramSubject.Create(member, types);
         var lowering = RoslynProgramLowering.LowerCandidate(retried.Graph, retried.Context, static _ => true, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
-    // A callee that still expands when ordinary callees run as unknown calls (an awaited one) can hold a
-    // store through a receiver. Expanded, it spends more work than the attempt has, so only the first
-    // lowering admits it: every later stage of the ladder runs the callee as it did before the store was
-    // admitted, and an attempt that expands ordinary callees is not the only one that can succeed.
+    // The same for callees that are awaited.
     [Test]
-    public void OnlyTheFirstLoweringAdmitsAStoreInACallee()
+    public void AwaitedCalleesHoldingStoresStillLowerWhenTheyExceedTheWork()
     {
         var statements = string.Concat(Enumerable.Repeat("x++; ", 600));
         var plain = string.Concat(Enumerable.Repeat("x = box.Plain(x); ", 20));
@@ -127,15 +112,6 @@ public sealed class CapturedStoreReceiverLoweringTests
             return new(subject.Factory, subject.Context.Target)
             { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true, AdmitsAsync = true };
         }
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refuseCalleeExtensions: CalleeExtension.ExpandedCallee,
-            budgetScale: 8, unknownInitializerCalls: true);
-        var unexpanded = new RoslynTotalProgramLowerer(Retrying(), TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
-        Assert.That(unexpanded.IsExact, Is.False, "the awaited callees' stores exceed the work");
-        Assert.That(unexpanded.ConstructionLimitExceeded, Is.True);
-        Assert.That(session.BoundExtensions & CalleeExtension.StoreReceiver, Is.EqualTo(CalleeExtension.StoreReceiver));
-
         var lowering = RoslynProgramLowering.LowerCandidate(subject.Graph, Retrying(), static _ => true, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());

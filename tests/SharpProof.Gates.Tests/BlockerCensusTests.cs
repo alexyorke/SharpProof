@@ -254,11 +254,23 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M() => [];", "UnsupportedOperationKind: CollectionExpression of class [empty]")]
     [TestCase("public static System.Collections.Generic.ICollection<int> M() => [];", "(lowers exactly)")]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int[] a) => [..a, 1];", "(lowers exactly)")]
-    // An expression tree that captures nothing is an unknown call; one that
-    // captures a variable or the receiver is still refused.
+    // An expression tree is an unknown call, admitted under the capture rules
+    // of a delegate: a scalar capture is, a reference read afterwards is not.
     [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M() => Use(x => x > 0);", "(lowers exactly)")]
-    [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(int y) => Use(x => x > y);", "UnsupportedOperationKind: AnonymousFunction")]
+    [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(int y) => Use(x => x > y);", "(lowers exactly)")]
     [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M() => Use(x => System.Linq.Enumerable.Any(new[] { 1 }, z => z > x));", "(lowers exactly)")]
+    [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(int[] a) { Use(x => x > a[0]); return a.Length; }", "UnsupportedOperationKind: AnonymousFunction")]
+    // A captured object in an async method, under the same condition as elsewhere: never read once captured.
+    [TestCase("public static void Use(System.Func<int> f) { } public static async System.Threading.Tasks.Task M(int[] a) { Use(() => a[0]); await System.Threading.Tasks.Task.Yield(); }", "(lowers exactly)")]
+    [TestCase("public static void Use(System.Func<int> f) { } public static async System.Threading.Tasks.Task<int> M(int[] a) { Use(() => a[0]); await System.Threading.Tasks.Task.Yield(); return a.Length; }", "UnsupportedOperationKind: AnonymousFunction")]
+    // A partial property is an unknown call to its implementing accessor, like a partial method.
+    [TestCase("public sealed partial class C { public partial int V { get; } public partial int V => 1; public static int T(C c) => c.V; }", "(lowers exactly)")]
+    [TestCase("public sealed partial class C { int _v; public partial int V { get; set; } public partial int V { get => _v; set => _v = value; } public static void T(C c) => c.V = 2; }", "(lowers exactly)")]
+    // A plain value read from a ref struct is unknown, as from any struct the IR does not model.
+    [TestCase("public ref struct R { public int V { get; } public int M() => V; }", "(lowers exactly)")]
+    [TestCase("public ref struct R { public System.Span<int> S; public int V { get; } public static int M(R r) => r.V; }", "(lowers exactly)")]
+    // A constructor taking `params` of values the IR cannot store runs as an unknown call.
+    [TestCase("public class C { public C(params string[] names) { } public static C M(string s) => new C(s, s); }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -445,17 +457,20 @@ public sealed class BlockerCensusTests
     [TestCase("public static class C { static int F(int x) => x; public static int T(int[] a) { return System.Linq.Enumerable.Count(System.Linq.Enumerable.Select(a, F)); } }", "(lowers exactly)")]
     [TestCase("public static class C { static int F(int x) => x; public static int T() { System.Func<int,int> f = F; return f == null ? 0 : 1; } }", "(lowers exactly)")]
     [TestCase("public static class C { static readonly object O = new object(); static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "(lowers exactly)")]
-    [TestCase("public sealed class C { int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(F); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public sealed class C { int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(F); }", "(lowers exactly)")]
+    [TestCase("public sealed class C { int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(this.F); }", "(lowers exactly)")]
+    [TestCase("public class C { public virtual int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(F); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public struct C { int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(F); }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public sealed class C { public int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T(C c) => G(c.F); }", "UnsupportedOperationKind: MethodReference")]
-    [TestCase("public static class C { static int F<T>(T x) => 1; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "UnsupportedOperationKind: MethodReference")]
-    [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() => G(System.Math.Abs); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { static int F<T>(T x) => 1; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "(lowers exactly)")]
+    [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() => G(System.Math.Abs); }", "(lowers exactly)")]
     [TestCase("public class C<T> { static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int M() => G(F); }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() { int Local(int y) => y; return G(Local); } }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public static class C { static int X = Init(); static int Init() { System.Console.WriteLine(); return 1; } static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public static class C { static int Len(object o) => 1; static int G<U>(System.Func<U,int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public static class C { static int Len(object[] o) => 1; static int G<U>(System.Func<U[],int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<int> f) => f(); public static int T(string s) => G(s.Ext); }", "UnsupportedOperationKind: MethodReference")]
-    [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<string,int> f) => f(null); public static int T() => G(Ext); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<string,int> f) => f(null); public static int T() => G(Ext); }", "(lowers exactly)")]
     public void AStaticMethodGroupConvertsToAnUnknownDelegateReference(string source, string label)
     {
         ArgumentNullException.ThrowIfNull(source);

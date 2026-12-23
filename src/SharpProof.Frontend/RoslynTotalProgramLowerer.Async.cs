@@ -25,7 +25,7 @@ namespace SharpProof.Frontend;
 //   An awaited callee's exception is observed by the await, which rethrows
 //   it to the caller as a synchronous call would.
 // - `await foreach` and `await using` call the enumerator's and resource's
-//   async members, which are not lowered: such a body abstains.
+//   async members; their control-flow graph awaits those explicitly.
 internal sealed partial class RoslynTotalProgramLowerer
 {
     private const string AsyncTaskMember = "async-task";
@@ -86,15 +86,6 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         EmitAsyncCall(block, site, IrOpaqueCallEffects.All & ~IrOpaqueCallEffects.Throws, AsyncResumeMember);
-    }
-
-    // `await foreach` and `await using` in an async body's own code. Their
-    // control-flow graph awaits MoveNextAsync and DisposeAsync explicitly.
-    private bool HasAsyncDisposal(IOperation body)
-    {
-        body = RepositoryParameterGuard.NotNull(body, nameof(body));
-        return IsAsyncBody && OwnNodes(body.Syntax).Any(static node => node is CommonForEachStatementSyntax { AwaitKeyword.RawKind: not 0 } or
-            UsingStatementSyntax { AwaitKeyword.RawKind: not 0 } or LocalDeclarationStatementSyntax { AwaitKeyword.RawKind: not 0 });
     }
 
     // Whether a body may suspend: it has an await of its own. A nested lambda

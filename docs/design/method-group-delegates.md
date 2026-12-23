@@ -8,13 +8,13 @@ The census label `MethodReference` describes an unsupported operation, not a cou
 
 ## Proposed first increment
 
-The first increment admits a direct conversion of an ordinary **static** source method without type parameters to a delegate without type parameters when neither type is nested in a generic type and the existing source-binding and type-initialization checks succeed. It models the compiler's possible reuse of a cached delegate without asserting that each conversion produces a fresh object or that two evaluations have equal identity. The model preserves a possible allocation and uses an unknown delegate reference. The method body does not run when the delegate is created. Invocation continues through the existing unknown-call path unless a separate proof establishes its target and effects.
+The first increment admits a direct conversion of an ordinary **static** source method, generic or not, to a delegate without type parameters when neither type is nested in a generic type and the existing source-binding and type-initialization checks succeed. It models the compiler's possible reuse of a cached delegate without asserting that each conversion produces a fresh object or that two evaluations have equal identity. The model preserves a possible allocation and uses an unknown delegate reference. The method body does not run when the delegate is created. Invocation continues through the existing unknown-call path unless a separate proof establishes its target and effects.
 
 The static method's type initializer and the compiler-generated cache are distinct. The binding check admits only initializers already classified as harmless or fresh-value initialization, and reports the latter's possible allocation. Tests execute emitted debug and release conversions and verify that the target body runs only when the delegate is invoked. Effectful or unclassified target initialization remains refused.
 
 ## Instance and other method groups
 
-An instance conversion evaluates its receiver exactly once and in source order, may fail on a null receiver, and retains that receiver. For virtual methods, the binding must preserve runtime dispatch. A struct receiver may require boxing or copying; a reduced extension method can capture an argument. These cases need their own admission proof and must not be treated as static methods. Generic or open targets, dynamic binding, local functions, expression trees, and multicast construction remain refused until their respective binding and storage semantics are modeled.
+An instance conversion evaluates its receiver exactly once and in source order, may fail on a null receiver, and retains that receiver. For virtual methods, the binding must preserve runtime dispatch. A struct receiver may require boxing or copying; a reduced extension method can capture an argument. These cases need their own admission proof and must not be treated as static methods. Generic delegate types and generic containing types, dynamic binding, local functions, expression trees, and multicast construction remain refused until their respective binding and storage semantics are modeled.
 
 For a certified reference receiver, any fresh delegate carrying a target must use the existing target-edge protocol: the allocation and its immediately following target store are one certified pair. If compiler optimization can erase a discarded conversion or reuse a value, the model must include those possibilities without incorrectly erasing receiver evaluation or exception behavior. Delegate equality, escape, invocation, and identity comparisons must not infer a target or freshness the creation site did not establish.
 
@@ -28,3 +28,7 @@ For a certified reference receiver, any fresh delegate carrying a target must us
 ## Initial measurement
 
 On the existing Polly dump, the same 8,300 method entries produced 3,111 exact entries in the baseline and 3,115 with this increment. Four target-framework entries for `CircuitBreaker`, which passes the static `EmptyCallback` method group, became exact; no previously exact entry was lost. The baseline included the pre-existing conditional-attribute experiment and the new run used the original validator. Both runs had zero audit compile errors. This is one repository, not a full-corpus measurement.
+
+## Groups bound to `this`
+
+`M` and `this.M` lower as `new D(this.M)` does: a new delegate over `this` on each evaluation. This covers an ordinary, non-generic method of the compilation that is not virtual, abstract or an override, in a class with no type parameters, converted to a delegate type that mentions none. Running the delegate is an unknown call.

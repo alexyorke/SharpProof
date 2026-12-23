@@ -1101,6 +1101,22 @@ A claimed method's own `out` parameter of a modeled struct is now a writable roo
 
 `(T)value`, a type-parameter value used as `object`, an interface or a constraint type, and `value as T` were refused unless the frame knew what `T` stood for. They now lower in the body being verified. A value that is not known to be a reference is boxed, which may allocate. An explicit conversion may throw `InvalidCastException`, and unboxing null may throw `NullReferenceException`; a class constraint removes the second and a struct constraint decides it. Between reference types the object is kept; otherwise nothing is known of the result. So does the null test of `??`, `?.` and `using` on such a value, which `is null` already had. A callee holding any of these binds it only in the first lowering of a body (`CalleeExtension.TypeParameterValue`). A `T?` of a struct type parameter, `ref struct` type arguments, arrays on either side and type patterns over a type parameter are unchanged.
 
+## One lowering with a per-call fallback
+
+The verifier used to lower a whole body again, with fewer callee admissions or a larger budget, whenever it was not exact. It now lowers a body once: a callee whose expansion cannot be bound, is not exact or does not fit runs as an unknown call at that site, and the body and its callees have separate work budgets. A second lowering, without those expansions, remains for a body that overflows or stays inexact, and a third, without copies of callees, for one that overflowed. The retry ladder, its recovery allowance and the per-admission flags (`CalleeExtension`) are gone, so the sections above that mention them describe earlier versions. A callee with no unknown-call form, such as one with a `ref` argument outside the eligibility rules, can use work that the old ladder kept for its caller. See [lowering with a per-call fallback](design/lowering-core.md).
+
+## Objects that answer for interfaces at run time
+
+A cast, type test or array store that asks an `IDynamicInterfaceCastable` object
+for an interface runs that object's code. It was modeled as a predicate of the
+object, so `[EnforcePure]`, `[DoesNotThrow]`, `[ZeroAllocations]` and
+postconditions could be proven over code that writes, throws or answers
+differently the second time, and a `new` of such a class was told it lacked
+every interface its C# type lacks. Those checks are now unknown calls with
+unknown answers (SEMANTICS.md). A generic method that stores a `T` into a list, stack or queue
+makes such a call unless `T` cannot be an interface, and, as after any unknown
+call, nothing is then known of the contents.
+
 ## Audit tool work
 
 Done:

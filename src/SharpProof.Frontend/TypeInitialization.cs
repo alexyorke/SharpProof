@@ -35,20 +35,6 @@ internal enum InitializationEffect
     Effectful
 }
 
-// The framework values an initializer classification admits. Each level gives
-// what the classification was before the next one's values were admitted.
-internal enum InitializerValues
-{
-    // None of the framework values that only store their arguments.
-    Constants,
-    // All of them but a constant Regex.
-    Framework,
-    // Those and a constant Regex.
-    Patterns,
-    // All of them, and the framework encodings and lock.
-    Encodings
-}
-
 // Classifies the initialization the runtime may run on entry to a type's
 // members. Shared by the frontend, which inlines source callees, and by
 // the compiler collector and analyzer, which decide entry completeness.
@@ -59,9 +45,6 @@ internal static class TypeInitialization
     private sealed class Results
     {
         internal ConcurrentDictionary<INamedTypeSymbol, InitializationEffect> Types { get; } = new(SymbolEqualityComparer.Default);
-        internal ConcurrentDictionary<INamedTypeSymbol, InitializationEffect> TypesWithoutEncodingValues { get; } = new(SymbolEqualityComparer.Default);
-        internal ConcurrentDictionary<INamedTypeSymbol, InitializationEffect> TypesWithoutPatternValues { get; } = new(SymbolEqualityComparer.Default);
-        internal ConcurrentDictionary<INamedTypeSymbol, InitializationEffect> TypesWithoutFrameworkValues { get; } = new(SymbolEqualityComparer.Default);
         internal ConcurrentDictionary<IFieldSymbol, InitializedStatic?> Statics { get; } = new(SymbolEqualityComparer.Default);
         internal ConcurrentDictionary<IFieldSymbol, bool> ImmutableStatics { get; } = new(SymbolEqualityComparer.Default);
     }
@@ -78,28 +61,10 @@ internal static class TypeInitialization
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        return Classify(compilation, type, InitializerValues.Encodings, cancellationToken);
-    }
-
-    // Below InitializerValues.Encodings, each level refuses the framework values
-    // of the levels above it (CSharpOperationSemantics.EncodingOrLockValue,
-    // IsFrameworkValueCreation and ExtendedFrameworkValue).
-    internal static InitializationEffect Classify(CSharpCompilation compilation, INamedTypeSymbol type, InitializerValues values,
-        CancellationToken cancellationToken)
-    {
-        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
-        type = RepositoryParameterGuard.NotNull(type, nameof(type));
-        var cache = Cache.GetValue(compilation, static _ => new());
-        var results = values switch
-        {
-            InitializerValues.Encodings => cache.Types,
-            InitializerValues.Patterns => cache.TypesWithoutEncodingValues,
-            InitializerValues.Framework => cache.TypesWithoutPatternValues,
-            _ => cache.TypesWithoutFrameworkValues
-        };
+        var results = Cache.GetValue(compilation, static _ => new()).Types;
         if (results.TryGetValue(type, out var known))
         { return known; }
-        var classifier = new TypeInitializerClassifier(compilation, cancellationToken, values);
+        var classifier = new TypeInitializerClassifier(compilation, cancellationToken);
         var effect = InitializationEffect.None;
         for (var current = type; current != null && effect != InitializationEffect.Effectful; current = current.ContainingType)
         { effect = Max(effect, classifier.Classify(current)); }
@@ -243,8 +208,7 @@ internal static class TypeInitialization
     // own initializer is being classified is a cycle, and so is Effectful:
     // the second initializer would observe the first one's statics before
     // they are set.
-    private sealed class TypeInitializerClassifier(CSharpCompilation compilation, CancellationToken cancellationToken,
-        InitializerValues values = InitializerValues.Encodings)
+    private sealed class TypeInitializerClassifier(CSharpCompilation compilation, CancellationToken cancellationToken)
     {
         // An array larger than this is not a fresh value here: a large
         // enough constant length fails with OutOfMemoryException.
@@ -536,9 +500,9 @@ internal static class TypeInitialization
             if (CSharpOperationSemantics.FrameworkInitializerValue(value) is { } framework &&
                 (framework == InitializationEffect.None || !immutableValues))
             { return framework; }
-            if (values != InitializerValues.Constants && !immutableValues && CSharpOperationSemantics.ExtendedFrameworkValue(value) is { } extended)
+            if (!immutableValues && CSharpOperationSemantics.ExtendedFrameworkValue(value) is { } extended)
             { return extended; }
-            if (values >= InitializerValues.Encodings && !immutableValues && CSharpOperationSemantics.EncodingOrLockValue(value) is { } encoding)
+            if (!immutableValues && CSharpOperationSemantics.EncodingOrLockValue(value) is { } encoding)
             { return encoding; }
             switch (value)
             {
@@ -588,7 +552,7 @@ internal static class TypeInitialization
                 case IPropertyReferenceOperation
                 {
                     Instance: ITypeOfOperation named, Arguments.IsEmpty: true, Property: { IsStatic: false } nameProperty
-                } when values != InitializerValues.Constants && !immutableValues &&
+                } when !immutableValues &&
                     CSharpOperationSemantics.IsTypeNameProperty(nameProperty, _compilation) &&
                     (IsOwnTypeParameter(named, owner, constructor) || IsLoadedTypeOf(named)):
                     return InitializationEffect.FreshValues;
@@ -927,8 +891,7 @@ internal static class TypeInitialization
             { return Stored(stored, owner, constructor); }
             // A framework object that only stores its arguments. Its type
             // arguments must load, as a `typeof` must.
-            if (values != InitializerValues.Constants && CSharpOperationSemantics.IsFrameworkValueCreation(creation,
-                values >= InitializerValues.Patterns, out var framework, out var delegates))
+            if (CSharpOperationSemantics.IsFrameworkValueCreation(creation, out var framework, out var delegates))
             {
                 return framework!.TypeArguments.All(argument => IsLoadedType(argument)) ? Stored(delegates, owner, constructor)
                     : InitializationEffect.Effectful;

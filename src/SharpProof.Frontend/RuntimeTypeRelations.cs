@@ -138,6 +138,11 @@ internal static class RuntimeTypeRelations
                     { return null; }
                 }
                 var conversion = csharp.ClassifyConversion(runtime, target);
+                // Such an object's own code says which other interfaces it has.
+                // The runtime ignores the interface on a box.
+                if (!box && target.TypeKind == TypeKind.Interface && !(conversion.Exists && conversion.IsImplicit) &&
+                    CSharpOperationSemantics.ImplementsDynamicCasting(runtime))
+                { return null; }
                 return conversion.Exists && (conversion.IsIdentity || conversion.IsImplicit && (conversion.IsReference || conversion.IsBoxing));
         }
     }

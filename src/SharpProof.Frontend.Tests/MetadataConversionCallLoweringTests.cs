@@ -101,31 +101,27 @@ public sealed class MetadataConversionCallLoweringTests
         Assert.That(OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Equality", StringComparison.Ordinal)), Is.Empty);
     }
 
-    // A callee's conversion binds only as the lowering admits it: a retry that refuses the extension leaves the callee an
-    // unknown call, which is what it was before the conversion was lowered.
-    [TestCase(false, true)]
-    [TestCase(true, false)]
-    public void ACalleesConversionBindsUnlessTheRetryRefusesIt(bool refuse, bool bound)
+    // A callee holding the conversion is expanded.
+    [Test]
+    public void ACalleesConversionBinds()
     {
         const string member = "object Target(Box box, string s) { return box.Run(s); }";
         const string types = "public sealed class Box { public object Run(string s) { System.Xml.Linq.XName name = s; return name; } }";
         using var subject = TypedProgramSubject.Create(member, types);
         var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
-            refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
             .Lower(subject.Graph);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That((session.BoundExtensions & CalleeExtension.MetadataConversion) != CalleeExtension.None, Is.EqualTo(bound));
     }
 
-    // The body being verified always admits it, whatever the retry refuses.
+    // The body being verified admits it as one unknown call.
     [Test]
-    public void TheVerifiedBodyAdmitsAConversionWhateverTheRetryRefuses()
+    public void TheVerifiedBodyAdmitsAConversion()
     {
         using var subject = TypedProgramSubject.Create("object Target(string s) { System.Xml.Linq.XName name = s; return name; }");
         var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refuseCalleeExtensions: CalleeExtension.All);
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
             .Lower(subject.Graph);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());

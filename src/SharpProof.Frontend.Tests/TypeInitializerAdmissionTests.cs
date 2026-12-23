@@ -250,15 +250,13 @@ internal sealed class TypeInitializerAdmissionTests
             Is.EqualTo(expected));
     }
 
-    // A callee of a type whose initializer holds only framework values is expanded where it used to be an
-    // unknown call, and the expansions can leave a later call without the work it needs. The session records
-    // that it bound them, and refuses them when the lowering is repeated, so the body is as it was before
-    // they were admitted.
+    // An initializer of framework values that only store their arguments is
+    // admitted.
     [TestCase("System.TimeSpan Wait = System.TimeSpan.FromSeconds(30);")]
     [TestCase("System.Threading.AsyncLocal<int> Current = new();")]
     [TestCase("System.Lazy<int> Size = new(() => 4);")]
     [TestCase("System.Threading.SemaphoreSlim Gate = new(1, 2);")]
-    public void AnAdmittedTypeIsBoundOrRefusedAsAnExtension(string field)
+    public void ATypeWithFrameworkValuesIsAdmitted(string field)
     {
         var members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { private static readonly " + field +
             " public int A(int n) { return n; } }";
@@ -266,39 +264,13 @@ internal sealed class TypeInitializerAdmissionTests
         var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
         var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
         Assert.That(box, Is.Not.Null);
-        var admitting = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var refusing = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
-            refuseCalleeExtensions: CalleeExtension.FrameworkInitializer);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(admitting.HasNoTypeInitialization(box!), Is.True);
-            Assert.That(admitting.BoundExtensions, Is.EqualTo(CalleeExtension.FrameworkInitializer));
-            Assert.That(refusing.HasNoTypeInitialization(box!), Is.False);
-            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
-        }
+        var session = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(session.HasNoTypeInitialization(box!), Is.True);
     }
 
-    // A type whose initializer was already admitted is not an extension: refusing them changes nothing.
+    // So is one with a constant Regex.
     [Test]
-    public void AnInitializerAdmittedBeforeIsNotAnExtension()
-    {
-        const string members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { private static readonly int[] Table = new int[2]; " +
-            "public int A(int n) { return n; } }";
-        using var subject = TypedProgramSubject.Create(members);
-        var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
-        var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
-        var refusing = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
-            refuseCalleeExtensions: CalleeExtension.All);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(refusing.HasNoTypeInitialization(box!), Is.True);
-            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
-        }
-    }
-
-    // A constant Regex is the newest admission, so it can be refused while the older ones still bind.
-    [Test]
-    public void ARegexTypeIsBoundAsTheNewestExtension()
+    public void ATypeWithAConstantRegexIsAdmitted()
     {
         const string members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { " +
             "private static readonly System.Text.RegularExpressions.Regex Pattern = new(\"a+\"); public int A(int n) { return n; } }";
@@ -306,24 +278,11 @@ internal sealed class TypeInitializerAdmissionTests
         var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
         var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
         Assert.That(box, Is.Not.Null);
-        var admitting = Session(CalleeExtension.None);
-        var refusing = Session(CalleeExtension.PatternInitializer);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(admitting.HasNoTypeInitialization(box!), Is.True);
-            Assert.That(admitting.BoundExtensions, Is.EqualTo(CalleeExtension.FrameworkInitializer | CalleeExtension.PatternInitializer));
-            Assert.That(refusing.HasNoTypeInitialization(box!), Is.False);
-            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
-        }
-
-        TotalSourceCallSession Session(CalleeExtension refused)
-        {
-            return TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken,
-                opaqueCalls: true, refuseCalleeExtensions: refused);
-        }
+        var session = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(session.HasNoTypeInitialization(box!), Is.True);
     }
 
-    // The encodings and the lock are the newest values: every earlier level refuses them.
+    // The framework encodings only make fresh objects.
     [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8;")]
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.ASCII;")]
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Unicode;")]
@@ -332,29 +291,25 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Latin1;")]
     [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new();")]
     [TestCase("private static readonly System.Text.Encoding Utf8 = new System.Text.UTF8Encoding();")]
-    public void EncodingsAndTheLockAreFreshOnlyAtTheNewestLevel(string members)
+    public void TheFrameworkEncodingsAreFresh(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         var source = "public static class C { " + members + " }";
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(Classify(source, "C"), Is.EqualTo(InitializationEffect.FreshValues));
-            Assert.That(Classify(source, "C", values: InitializerValues.Patterns), Is.EqualTo(InitializationEffect.Effectful));
-        }
+        Assert.That(Classify(source, "C"), Is.EqualTo(InitializationEffect.FreshValues));
     }
 
     // This project's runtime has no System.Threading.Lock, so it is bound against a later one's reference assemblies.
-    [TestCase("private static readonly System.Threading.Lock Gate = new();", InitializerValues.Encodings, InitializationEffect.FreshValues)]
-    [TestCase("private static readonly System.Threading.Lock Gate = new();", InitializerValues.Patterns, InitializationEffect.Effectful)]
-    public void TheFrameworkLockIsFreshOnlyAtTheNewestLevel(string members, InitializerValues values, InitializationEffect expected)
+    [Test]
+    public void TheFrameworkLockIsFresh()
     {
+        const string members = "private static readonly System.Threading.Lock Gate = new();";
         var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "9.*").Order(StringComparer.Ordinal).Last();
         var references = Directory.GetFiles(Path.Combine(directory, "ref", "net9.0"), "*.dll")
             .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path));
         var token = TestContext.CurrentContext.CancellationToken;
         var compilation = CSharpCompilation.Create("LockAdmission", [CSharpSyntaxTree.ParseText("public static class C { " + members + " }", cancellationToken: token)],
             references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, values, token), Is.EqualTo(expected));
+        Assert.That(TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, token), Is.EqualTo(InitializationEffect.FreshValues));
     }
 
     // An ambient encoding, a call on an admitted one and an encoding that is not listed stay effects.
@@ -370,8 +325,9 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify("public static class C { " + members + " }", "C"), Is.EqualTo(InitializationEffect.Effectful));
     }
 
+    // And one with a framework encoding.
     [Test]
-    public void AnEncodingTypeIsBoundAsAFirstLoweringExtension()
+    public void ATypeWithAFrameworkEncodingIsAdmitted()
     {
         const string members = "int Target(Box b, int n) { return b.A(n); } public sealed class Box { " +
             "private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8; public int A(int n) { return n; } }";
@@ -379,30 +335,16 @@ internal sealed class TypeInitializerAdmissionTests
         var compilation = subject.Graph.OriginalOperation.SemanticModel!.Compilation;
         var box = compilation.GetTypeByMetadataName("Subject+Box") ?? compilation.GetTypeByMetadataName("C+Box");
         Assert.That(box, Is.Not.Null);
-        var admitting = Session(CalleeExtension.None);
-        var refusing = Session(CalleeExtension.FirstLoweringOnly);
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(admitting.HasNoTypeInitialization(box!), Is.True);
-            Assert.That(admitting.BoundExtensions, Is.EqualTo(CalleeExtension.EncodingInitializer));
-            Assert.That(refusing.HasNoTypeInitialization(box!), Is.False);
-            Assert.That(refusing.BoundExtensions, Is.EqualTo(CalleeExtension.None));
-        }
-
-        TotalSourceCallSession Session(CalleeExtension refused)
-        {
-            return TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken,
-                opaqueCalls: true, refuseCalleeExtensions: refused);
-        }
+        var session = TotalSourceCallSession.CreatePrepared(compilation, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(session.HasNoTypeInitialization(box!), Is.True);
     }
 
-    // Helper.Deep cannot call into Box while Box's Regex is refused, so it is an unknown call. Expanding it
-    // runs out of work inside Read, which takes a reference and so has no unknown call to fall back to. Refusing
-    // every framework value would lose Clock.Out, which only lowers when its type is admitted.
+    // Read takes a reference, so it has no unknown call to run as. It is expanded, and what it calls runs
+    // unexpanded where there is no room.
     [Test]
-    public void ABodyTheRegexAdmissionWouldLoseLowersAsBefore()
+    public void ALargeAdmittedCalleeUnderAReferenceCalleeStillLowers()
     {
-        var members = "int Target(int n) { Clock.Out(out var x); " + string.Concat(Enumerable.Repeat("Read(ref n); ", 4)) + "return x + n; } " +
+        var members = "int Target(int n) { Clock.Out(out var x); " + "Read(ref n); return x + n; } " +
             "static void Read(ref int value) { value = Helper.Deep(value); } " +
             "public static class Clock { private static readonly System.TimeSpan Wait = System.TimeSpan.FromSeconds(1); " +
             "public static void Out(out int value) { value = 1; } } " +
@@ -551,8 +493,7 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify("extern alias Fake;\n" + source, "C", reference), Is.EqualTo(InitializationEffect.Effectful));
     }
 
-    private static InitializationEffect Classify(string source, string typeName, MetadataReference? extra = null,
-        InitializerValues values = InitializerValues.Encodings)
+    private static InitializationEffect Classify(string source, string typeName, MetadataReference? extra = null)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(source.StartsWith("extern alias", StringComparison.Ordinal) ? source + "\n" + Shared : Shared + "\n" + source,
@@ -562,6 +503,6 @@ internal sealed class TypeInitializerAdmissionTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var type = compilation.GetTypeByMetadataName(typeName);
         Assert.That(type, Is.Not.Null);
-        return TypeInitialization.Classify(compilation, type!, values, token);
+        return TypeInitialization.Classify(compilation, type!, token);
     }
 }

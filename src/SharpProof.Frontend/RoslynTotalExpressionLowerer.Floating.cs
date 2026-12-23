@@ -6,14 +6,12 @@ namespace SharpProof.Frontend;
 // everywhere; the others are admitted like any newer extension.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private bool IsAdmittedFloatingOperator(IOperation operation)
+    private static bool IsAdmittedFloatingOperator(IOperation operation)
     {
         return operation switch
         {
-            IBinaryOperation binary => CSharpOperationSemantics.IsFloatingBinary(binary) &&
-                (binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals ||
-                    AdmitExtension(CalleeExtension.FloatingAndSpan)),
-            IUnaryOperation unary => CSharpOperationSemantics.IsFloatingUnary(unary) && AdmitExtension(CalleeExtension.FloatingAndSpan),
+            IBinaryOperation binary => CSharpOperationSemantics.IsFloatingBinary(binary),
+            IUnaryOperation unary => CSharpOperationSemantics.IsFloatingUnary(unary),
             _ => false
         };
     }
@@ -31,7 +29,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalScalarRule IncrementRule(IIncrementOrDecrementOperation operation, IrTerm old, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return CSharpOperationSemantics.IsFloatingIncrement(operation) && AdmitExtension(CalleeExtension.FloatingAndSpan)
+        return CSharpOperationSemantics.IsFloatingIncrement(operation)
             ? new(Unknown(operation, block, old.Type), [], FrontendSubsetClassification.Exact)
             : CSharpOperationSemantics.Increment(_factory, operation, old);
     }
@@ -39,7 +37,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalScalarRule CompoundRule(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return CSharpOperationSemantics.IsFloatingCompound(operation) && AdmitExtension(CalleeExtension.FloatingAndSpan)
+        return CSharpOperationSemantics.IsFloatingCompound(operation)
             ? new(Unknown(operation, block, old.Type), [], FrontendSubsetClassification.Exact)
             : CSharpOperationSemantics.Compound(_factory, operation, old, right, _context.Compilation?.Options.CheckOverflow);
     }
@@ -49,7 +47,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!CSharpOperationSemantics.IsIeeeFloatingPoint(operation.Value.Type) ||
-            !CSharpOperationSemantics.IsFloatingValuePattern(operation.Pattern, 0) || !AdmitExtension(CalleeExtension.FloatingAndSpan))
+            !CSharpOperationSemantics.IsFloatingValuePattern(operation.Pattern, 0))
         { return null; }
         var input = LowerBodyValue(operation.Value, block, depth + 1);
         return input.Classification.IsExact

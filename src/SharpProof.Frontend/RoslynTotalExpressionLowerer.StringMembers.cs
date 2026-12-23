@@ -13,10 +13,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // Whether `operation` is a string `+=` this lowering admits. A callee that
     // holds one stays an unknown call when a retry refuses the extension, so
     // ask only where the answer is used.
-    private bool AdmitStringAppend(IOperation operation)
+    private static bool AdmitStringAppend(IOperation operation)
     {
-        return operation is ICompoundAssignmentOperation compound && CSharpOperationSemantics.IsStringAppend(compound) &&
-            AdmitExtension(CalleeExtension.StringBuilding);
+        return operation is ICompoundAssignmentOperation compound && CSharpOperationSemantics.IsStringAppend(compound);
     }
 
     // `old` must be a value the right-hand side cannot change.

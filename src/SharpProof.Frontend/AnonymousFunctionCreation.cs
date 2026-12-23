@@ -137,14 +137,16 @@ internal static partial class AnonymousFunctionCreation
     // replace a frame field. Without loops, jumps, inlined local functions,
     // implicit cleanup or ref aliases, every owner read whose text ends
     // before the first function executes before it, and the facts the
-    // frontend derived for that storage are then still current. Scalar
+    // frontend derived for that storage are then still current. An await
+    // does not reorder the method's own statements, so this holds in an
+    // async method too. Scalar
     // cells are forgotten after writes instead; see InvalidateReferenceInputs.
     internal static bool ReferenceStorageUnreadAfterExposure(IMethodSymbol owner, ImmutableArray<ISymbol> storage, Compilation? compilation,
         Action spend, CancellationToken cancellationToken)
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
-        if (storage.IsDefault || compilation == null || owner.IsAsync || !IsAdmittedOwner(owner) ||
+        if (storage.IsDefault || compilation == null || !IsAdmittedOwner(owner) ||
             owner.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
             owner.DeclaringSyntaxReferences.Length != 1 ||
             !compilation.ContainsSyntaxTree(owner.DeclaringSyntaxReferences[0].SyntaxTree))
@@ -179,7 +181,7 @@ internal static partial class AnonymousFunctionCreation
             spend();
             if (--remaining < 0 ||
                 node is LocalFunctionStatementSyntax local && !local.Modifiers.Any(SyntaxKind.StaticKeyword) ||
-                node is GotoStatementSyntax or LabeledStatementSyntax or YieldStatementSyntax or AwaitExpressionSyntax or
+                node is GotoStatementSyntax or LabeledStatementSyntax or YieldStatementSyntax or
                     UsingStatementSyntax or LockStatementSyntax or FixedStatementSyntax or UnsafeStatementSyntax or
                     RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or RefValueExpressionSyntax or
                     PointerTypeSyntax or FunctionPointerTypeSyntax ||
@@ -272,28 +274,6 @@ internal static partial class AnonymousFunctionCreation
         }
     }
 
-    // A lambda converted to an expression tree that captures nothing: no
-    // local, parameter or receiver of an enclosing member. Building the tree
-    // calls the framework's factory methods, which can reach no variable of
-    // the method, and runs none of the lambda's body.
-    internal static bool IsCaptureFreeExpressionTree(IConversionOperation conversion, Compilation? compilation)
-    {
-        conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
-        var (symbol, syntax) = conversion.Operand switch
-        {
-            IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
-            IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
-            _ => default((IMethodSymbol?, SyntaxNode?))
-        };
-        if (symbol == null || syntax is not AnonymousFunctionExpressionSyntax expression || conversion.OperatorMethod != null ||
-            !TotalSourceCallSession.IsExpressionType(conversion.Type) ||
-            compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
-        { return false; }
-        var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
-        return RegionDataFlow.Analyze(model, expression) is { Succeeded: true } flow &&
-            flow.CapturedInside.All(capture => DeclaredWithin(capture, symbol));
-    }
-
     // Null when the creation is not admitted; otherwise whether the delegate
     // captures (a fresh delegate each time) or not (a compiler-cached one).
     internal static bool? Captures(IDelegateCreationOperation creation, Compilation? compilation, CancellationToken cancellationToken)
@@ -316,8 +296,39 @@ internal static partial class AnonymousFunctionCreation
             IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
             _ => default((IMethodSymbol?, SyntaxNode?))
         };
-        // An expression tree is not a delegate: building one runs library code.
-        if (symbol == null || syntax is not AnonymousFunctionExpressionSyntax expression || creation.Type?.TypeKind != TypeKind.Delegate ||
+        return creation.Type is { TypeKind: TypeKind.Delegate } delegateType
+            ? Captures(symbol, syntax, delegateType, compilation, cancellationToken, ref newShape, ref writesCaptures)
+            : null;
+    }
+
+    // The same answer for a lambda converted to an expression tree. The tree
+    // holds the captured storage as a delegate's target does: later code can
+    // read it, and reflection can write it. So the rules for a delegate's
+    // captures apply to it.
+    internal static bool? Captures(IConversionOperation tree, Compilation? compilation, CancellationToken cancellationToken)
+    {
+        tree = RepositoryParameterGuard.NotNull(tree, nameof(tree));
+        var (symbol, syntax) = tree.Operand switch
+        {
+            IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
+            IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
+            _ => default((IMethodSymbol?, SyntaxNode?))
+        };
+        if (tree.OperatorMethod != null || !TotalSourceCallSession.IsExpressionType(tree.Type))
+        { return null; }
+        var newShape = false;
+        var writesCaptures = false;
+        var captures = Captures(symbol, syntax, delegateType: null, compilation, cancellationToken, ref newShape, ref writesCaptures);
+        // An expression tree cannot assign, and a write by other code of the
+        // method to a capture is not one the tree makes.
+        return writesCaptures ? null : captures;
+    }
+
+    // delegateType is null for an expression tree.
+    private static bool? Captures(IMethodSymbol? symbol, SyntaxNode? syntax, ITypeSymbol? delegateType, Compilation? compilation,
+        CancellationToken cancellationToken, ref bool newShape, ref bool writesCaptures)
+    {
+        if (symbol == null || syntax is not AnonymousFunctionExpressionSyntax expression ||
             compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree) ||
             symbol.ContainingSymbol is not IMethodSymbol owner || !IsAdmittedOwner(owner) ||
             owner.DeclaringSyntaxReferences.Length != 1)
@@ -357,7 +368,7 @@ internal static partial class AnonymousFunctionCreation
             { usesThis = true; continue; }
             if (capture is IParameterSymbol parameter && IsPrimaryConstructorCapture(parameter, owner, symbol, cancellationToken))
             {
-                primaryDelegateSafe ??= creation.Type is INamedTypeSymbol type && DelegateConstructionPolicy.HasSafeConstruction(type, cancellationToken);
+                primaryDelegateSafe ??= delegateType is INamedTypeSymbol type && DelegateConstructionPolicy.HasSafeConstruction(type, cancellationToken);
                 if (primaryDelegateSafe != true)
                 { return null; }
                 newShape = true;

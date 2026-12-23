@@ -13,7 +13,7 @@ public sealed class StringAllocationIdentityTests
     private const string Inputs = "public static bool M(string a, string b, int n, object o, Box box) { Contract.Requires(a != null && b != null && box != null); ";
     private const string Claim = "Contract.Ensures(Contract.Result<bool>()); ";
     private const string Pair = "object first = a + b; object second = a + b; ";
-    private const string Abstracted = "var t = o is System.IDisposable; ";
+    private const string Abstracted = "var t = o is System.Exception; ";
 
     [TestCase(Claim + Pair + "for (var i = 0; i < n; i++) { } return first == second;")]
     [TestCase("Contract.Ensures(!Contract.Result<bool>()); " + Pair + "for (var i = 0; i < n; i++) { } return first == second;")]

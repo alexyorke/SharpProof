@@ -34,13 +34,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     // inexact whatever the rest of the body lowers to; stop there.
     internal bool StopAtFirstAbstention { get; init; }
 
-    // Whether a feature admitted since the audit's first gaps binds in the body
-    // being lowered; a retry refuses it in a callee (TotalSourceCallSession).
-    private bool AdmitExtension(CalleeExtension extension)
-    {
-        return _calls?.AdmitExtension(_context.Target, extension) != false;
-    }
-
     private bool IsRootBody()
     {
         return _calls?.IsRoot(_context.Target) != false;
@@ -55,16 +48,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return _constructionInitializers != 0;
     }
 
-    // What the lowering had used when it first abstained. A retry that does
-    // nothing differently up to there abstains there too.
-    internal (CalleeExtension Bound, bool RanOut)? FirstAbstention { get; private set; }
+    // Whether the first abstention came before any limit was reached.
+    internal bool FirstAbstentionWithinBudget { get; private set; }
 
     private void Abstain(FrontendProgramAbstention abstention)
     {
         if (_abstentions.Count == 0)
         {
-            FirstAbstention = (_calls?.BoundExtensions ?? CalleeExtension.None,
-                _constructionLimitExceeded || _regionWork.ConstructionLimitExceeded || _calls?.EverRanOut == true);
+            FirstAbstentionWithinBudget = !_constructionLimitExceeded && !_regionWork.ConstructionLimitExceeded &&
+                _calls?.ConstructionLimitExceeded != true;
         }
         _abstentions.Add(abstention);
     }
@@ -72,7 +64,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private void StopIfAbstained()
     {
         if (StopAtFirstAbstention && _abstentions.Count != 0)
-        { throw new RegionIncompleteException(); }
+        { throw new RegionIncompleteException(_abstentions[0].Reason); }
     }
 
     internal FrontendProgramLoweringResult Lower(ControlFlowGraph graph)
@@ -103,8 +95,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         { throw new RegionIncompleteException(); }
         if (TotalLoweringContext.IsIteratorGraph(graph))
         { LowerIteratorCall(graph.OriginalOperation, createFrame); return; }
-        if (HasAsyncDisposal(graph.OriginalOperation) && !AdmitExtension(CalleeExtension.AsyncDisposal))
-        { throw new RegionIncompleteException(FrontendAbstention.UnsupportedStatement); }
         _emissionCompilation = _context.Compilation ??= graph.OriginalOperation.SemanticModel?.Compilation;
         _emission = _emissionCompilation == null ? null : new(_emissionCompilation);
         _compilerElision = new(graph, _context, _emission, _regionWork, _emissionCompilation);
@@ -115,6 +105,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _context.TrackFreshLists(graph);
         _context.TrackManagedValueReceivers(graph);
         _context.TrackStoreTargetCaptures(graph);
+        ReserveOwnInstructions(graph);
         var freshReceiver = _context.Target.MethodKind == MethodKind.Constructor &&
             KeepsConstructedReceiver(graph.OriginalOperation, _context.Compilation, 0, _cancellationToken);
         // Roslyn captures a local or parameter that a branching right-hand
@@ -216,7 +207,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
-            ExtensionAdmitted = AdmitExtension,
+            AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
             SourceGetter = InlineSourceGetter,
@@ -521,7 +512,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IExpressionStatementOperation expression:
                 return Value(expression.Operation, block).Continuation;
-            case IInvocationOperation invocation when CSharpOperationSemantics.IsMonitorAttempt(invocation, () => AdmitExtension(CalleeExtension.Lock)):
+            case IInvocationOperation invocation when CSharpOperationSemantics.IsMonitorAttempt(invocation):
                 return Value(invocation, block).Continuation;
             // A compiler-generated call statement, such as the Dispose a
             // foreach or using runs in its finally, is a value discarded.
@@ -561,8 +552,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             {
                 Value: IPropertyReferenceOperation { Arguments.Length: 0, Property.IsStatic: false, Instance: { } propertyReceiver } otherProperty
             } otherPropertyCapture
-                when _context.IsStoreTargetCapture(otherPropertyCapture.Id) && IsPinnableStoreReceiver(propertyReceiver) &&
-                    AdmitExtension(CalleeExtension.StoreReceiver):
+                when _context.IsStoreTargetCapture(otherPropertyCapture.Id) && IsPinnableStoreReceiver(propertyReceiver):
                 {
                     var pinned = _expressions.PinStoreReceiver(propertyReceiver, block);
                     if (!pinned.Classification.IsExact)
@@ -574,8 +564,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             {
                 Value: IFieldReferenceOperation { Field.IsStatic: false, Instance: { } fieldReceiver } otherField
             } otherFieldCapture
-                when _context.IsStoreTargetCapture(otherFieldCapture.Id) && IsPinnableStoreReceiver(fieldReceiver) &&
-                    AdmitExtension(CalleeExtension.StoreReceiver):
+                when _context.IsStoreTargetCapture(otherFieldCapture.Id) && IsPinnableStoreReceiver(fieldReceiver):
                 {
                     var pinned = _expressions.PinStoreReceiver(fieldReceiver, block);
                     if (!pinned.Classification.IsExact)

@@ -20,7 +20,7 @@ public sealed class FrameworkTypeIdentityTests
         var creation = (IObjectCreationOperation)compilation.GetSemanticModel(tree)
             .GetOperation(tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Single())!;
 
-        Assert.That(CSharpOperationSemantics.IsFrameworkValueCreation(creation, patterns: false, out _, out _), Is.False);
+        Assert.That(CSharpOperationSemantics.IsFrameworkValueCreation(creation, out _, out _), Is.False);
     }
 
     // The .NET Framework signs mscorlib with the ECMA key.

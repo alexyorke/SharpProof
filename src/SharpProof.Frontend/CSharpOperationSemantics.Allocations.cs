@@ -577,13 +577,47 @@ internal static partial class CSharpOperationSemantics
                 target is { Instance.Type.IsReferenceType: true, Method: { IsStatic: false, IsVirtual: false, IsOverride: false, IsAbstract: false } });
     }
 
-    // A direct conversion of a static method group to a delegate. The target is an ordinary, non-generic, concrete
-    // method of the compilation in a type with no type parameters in its chain, the conversion names no receiver,
-    // and the delegate type mentions no type parameter. An extension method is excluded: `value.Method` closes the
+    // A conversion of `M` or `this.M` to a delegate, for an ordinary method of
+    // the compilation that dispatch cannot replace. The compiler builds a new
+    // delegate over `this` each time, as it does for `new D(this.M)`.
+    internal static bool IsThisMethodGroupConversion(IDelegateCreationOperation creation, IAssemblySymbol sourceAssembly)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
+        return !IsExplicitDelegateCreation(creation) && creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType &&
+            !MentionsTypeParameter(delegateType) &&
+            creation.Target is IMethodReferenceOperation
+            {
+                Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true },
+                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsExtern: false, IsAbstract: false, IsVirtual: false, IsOverride: false, Arity: 0 } method
+            } &&
+            IsUngenericSourceMember(method, sourceAssembly);
+    }
+
+    private static bool IsUngenericSourceMember(IMethodSymbol method, IAssemblySymbol sourceAssembly)
+    {
+        if (method.DeclaringSyntaxReferences.IsEmpty || !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, sourceAssembly))
+        { return false; }
+        return IsInUngenericType(method);
+    }
+
+    private static bool IsInUngenericType(IMethodSymbol method)
+    {
+        for (var owner = method.ContainingType; owner != null; owner = owner.ContainingType)
+        {
+            if (owner.Arity != 0)
+            { return false; }
+        }
+        return true;
+    }
+
+    // A direct conversion of a static method group to a delegate. The target is an ordinary, concrete method of the
+    // compilation or of another assembly, generic or not, in a type with no type parameters in its chain, the conversion names no receiver,
+    // and the delegate type mentions no type parameter. An extension method is admitted only unbound: `value.Method` closes the
     // delegate over the value, and the control flow graph's method reference no longer shows it. The compiler may
     // reuse a delegate that an earlier evaluation cached, so the conversion's value is an unknown reference that
     // this evaluation may have allocated. The method's body runs only when the delegate is invoked.
-    internal static bool IsStaticSourceMethodGroupConversion(IDelegateCreationOperation creation, IAssemblySymbol sourceAssembly)
+    internal static bool IsStaticMethodGroupConversion(IDelegateCreationOperation creation, IAssemblySymbol sourceAssembly)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
@@ -592,16 +626,14 @@ internal static partial class CSharpOperationSemantics
             creation.Target is not IMethodReferenceOperation
             {
                 Instance: null,
-                Method: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsExtensionMethod: false, IsAbstract: false, IsVirtual: false, Arity: 0, ReducedFrom: null } method
+                Method: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAbstract: false, IsVirtual: false, ReducedFrom: null } method
             } ||
-            method.DeclaringSyntaxReferences.IsEmpty || !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, sourceAssembly))
+            // `value.Method` closes the delegate over the value, so it takes one parameter fewer than the method.
+            method.IsExtensionMethod && delegateType.DelegateInvokeMethod?.Parameters.Length != method.Parameters.Length)
         { return false; }
-        for (var owner = method.ContainingType; owner != null; owner = owner.ContainingType)
-        {
-            if (owner.Arity != 0)
-            { return false; }
-        }
-        return true;
+        return IsUngenericSourceMember(method, sourceAssembly) ||
+            method.DeclaringSyntaxReferences.IsEmpty && !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, sourceAssembly) &&
+            IsInUngenericType(method);
     }
 
     private static bool MentionsTypeParameter(ITypeSymbol type)
