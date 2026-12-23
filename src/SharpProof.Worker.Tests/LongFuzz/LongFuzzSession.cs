@@ -37,6 +37,7 @@ internal sealed class LongFuzzSession
     private readonly ImmutableDictionary<string, int>.Builder _hitKinds = ImmutableDictionary.CreateBuilder<string, int>(StringComparer.Ordinal);
     private readonly Stopwatch _elapsed = Stopwatch.StartNew();
     private readonly DateTime _deadline;
+    private const int SourcesLoggedPerKind = 3;
     private int _cases;
     private int _lastSeed;
 
@@ -153,6 +154,12 @@ internal sealed class LongFuzzSession
         Progress("::" + hit.Severity + "::" + Escape("LongFuzz " + Harness + " seed " + hit.Seed + " " + hit.Kind + " [" +
             hit.Claim + "] worker=" + hit.WorkerOutcome + " " + hit.WorkerReason + " runtime=" + OneLine(hit.Runtime) +
             " :: " + OneLine(hit.Details) + " -> " + sourceFile));
+        // The log alone is enough to reproduce a failure. One source per
+        // harness and kind is enough there; every hit keeps its own file.
+        if (hit.Severity == "error" && _hitKinds[hit.Kind] <= SourcesLoggedPerKind)
+        {
+            Progress("::group::" + Escape("Source of " + sourceFile) + "\n" + header + hit.Source.TrimEnd() + "\n::endgroup::");
+        }
     }
 
     internal void WriteStats()
