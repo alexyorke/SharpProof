@@ -137,14 +137,16 @@ internal static partial class AnonymousFunctionCreation
     // replace a frame field. Without loops, jumps, inlined local functions,
     // implicit cleanup or ref aliases, every owner read whose text ends
     // before the first function executes before it, and the facts the
-    // frontend derived for that storage are then still current. Scalar
+    // frontend derived for that storage are then still current. An await
+    // does not reorder the method's own statements, so this holds in an
+    // async method too. Scalar
     // cells are forgotten after writes instead; see InvalidateReferenceInputs.
     internal static bool ReferenceStorageUnreadAfterExposure(IMethodSymbol owner, ImmutableArray<ISymbol> storage, Compilation? compilation,
         Action spend, CancellationToken cancellationToken)
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
-        if (storage.IsDefault || compilation == null || owner.IsAsync || !IsAdmittedOwner(owner) ||
+        if (storage.IsDefault || compilation == null || !IsAdmittedOwner(owner) ||
             owner.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
             owner.DeclaringSyntaxReferences.Length != 1 ||
             !compilation.ContainsSyntaxTree(owner.DeclaringSyntaxReferences[0].SyntaxTree))
@@ -179,7 +181,7 @@ internal static partial class AnonymousFunctionCreation
             spend();
             if (--remaining < 0 ||
                 node is LocalFunctionStatementSyntax local && !local.Modifiers.Any(SyntaxKind.StaticKeyword) ||
-                node is GotoStatementSyntax or LabeledStatementSyntax or YieldStatementSyntax or AwaitExpressionSyntax or
+                node is GotoStatementSyntax or LabeledStatementSyntax or YieldStatementSyntax or
                     UsingStatementSyntax or LockStatementSyntax or FixedStatementSyntax or UnsafeStatementSyntax or
                     RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or RefValueExpressionSyntax or
                     PointerTypeSyntax or FunctionPointerTypeSyntax ||
