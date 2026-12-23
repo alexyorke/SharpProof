@@ -260,6 +260,9 @@ public sealed class BlockerCensusTests
     [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(int y) => Use(x => x > y);", "(lowers exactly)")]
     [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M() => Use(x => System.Linq.Enumerable.Any(new[] { 1 }, z => z > x));", "(lowers exactly)")]
     [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(int[] a) { Use(x => x > a[0]); return a.Length; }", "UnsupportedOperationKind: AnonymousFunction")]
+    // A captured object in an async method, under the same condition as elsewhere: never read once captured.
+    [TestCase("public static void Use(System.Func<int> f) { } public static async System.Threading.Tasks.Task M(int[] a) { Use(() => a[0]); await System.Threading.Tasks.Task.Yield(); }", "(lowers exactly)")]
+    [TestCase("public static void Use(System.Func<int> f) { } public static async System.Threading.Tasks.Task<int> M(int[] a) { Use(() => a[0]); await System.Threading.Tasks.Task.Yield(); return a.Length; }", "UnsupportedOperationKind: AnonymousFunction")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
