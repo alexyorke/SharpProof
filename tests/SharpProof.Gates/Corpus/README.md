@@ -207,6 +207,8 @@ The contract on `PrimesList.IsPrime` (below) is now Proven. An even candidate re
 
 Once a built-in conversion from a reference to a type parameter lowered as a possible unbox (SEMANTICS.md, "Typed execution model"), one selected method began to lower: Humanizer's `EnumDehumanizeExtensions.DehumanizeTo` (OSS0421), which unboxes the object its helper returns to its `struct` type argument. The helper humanizes each value of the enum through a lambda, and its effects do not prove observable purity, so it stops at SP0002 instead of SP0047 and stays Unknown. The SP0047 ceiling fell by one (108 to 107) and the SP0002 ceiling rose by one (290 to 291); the total-Unknown ceiling is unchanged.
 
+Once `lock` on a `System.Threading.Lock` lowered in nullable code (SEMANTICS.md), MoreLINQ `MemoizedEnumerable.Dispose` (OSS0229) stopped abstaining with SP0047 `Advisory:Lowering:InvalidOperation`. It stays Unknown, now with SP0002: it writes its own fields and disposes its enumerator, so it is not observably pure. The SP0047 ceiling fell by one and the SP0002 ceiling rose by one.
+
 ## Contracts on real code
 
 The corpus above checks one purity claim per method. [oss-contracts.json](oss-contracts.json) adds hand-written postconditions and preconditions for 15 of those methods, so contracts are also tested on real code. Each entry is a `[ContractFor]` companion class, compiled beside the unchanged pinned source with no effect attribute (`OpenSourceCorpusRunner.PrepareContracts`). A type has at most one companion, so a second method of the same type names the first entry in `sharedWith`. Each expected verdict was checked against the method's body, and its `review` says why it holds or why it is not decided. Two contracts are deliberately false.
