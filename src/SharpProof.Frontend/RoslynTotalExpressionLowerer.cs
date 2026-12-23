@@ -408,6 +408,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block);
         }
+        if (depth < 256 && (AllowOpaqueCalls || ShadowCallSkeleton) && operation is IConversionOperation tree &&
+            AnonymousFunctionCreation.IsCaptureFreeExpressionTree(tree, _context.Compilation))
+        { return LowerExpressionTree(tree, block); }
         if (depth < 256 && operation is IDelegateCreationOperation delegateCreation &&
             CSharpOperationSemantics.IsExplicitDelegateCreation(delegateCreation))
         { return LowerExplicitDelegateCreation(operation, delegateCreation, block, depth); }
