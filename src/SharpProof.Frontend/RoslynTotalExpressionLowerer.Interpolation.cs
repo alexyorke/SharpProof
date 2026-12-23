@@ -73,18 +73,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var calls = parts.Any(static part => IsFormatting(part));
         if (calls && !AllowOpaqueCalls && !ShadowCallSkeleton)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
-        // A struct, type-parameter or nullable hole, and any hole with an alignment or a
-        // format clause, bind in a callee only as a callee extension: a retry that refuses
-        // it leaves the interpolation as unsupported, as it was before they were admitted.
-        for (var index = 0; index < parts.Length; index++)
-        {
-            if (IsExtendedHole(parts[index], operation.Parts[index]))
-            {
-                if (!AdmitExtension(CalleeExtension.Interpolation))
-                { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-                break;
-            }
-        }
         var compilation = _context.Compilation ?? operation.SemanticModel?.Compilation;
         var objectFormat = compilation == null ? null : ParameterlessToString(compilation.GetSpecialType(SpecialType.System_Object));
         var lengths = ImmutableArray.CreateBuilder<IrTerm>();
@@ -199,14 +187,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return Capture(operation, new(_factory.Conditional(
             _factory.Binary(IrBinaryOperator.Equal, result, _factory.Null(_factory.StringType)), _factory.String(""), result),
             block, FrontendSubsetClassification.Exact));
-    }
-
-    // A hole that was refused before struct, type-parameter and nullable holes, and format and
-    // alignment clauses, were admitted.
-    private static bool IsExtendedHole(InterpolationPart part, IInterpolatedStringContentOperation source)
-    {
-        return part is InterpolationPart.OptionalFormatted or InterpolationPart.Value ||
-            source is IInterpolationOperation hole && (hole.Alignment != null || hole.FormatString != null);
     }
 
     private static bool IsFormatting(InterpolationPart part)

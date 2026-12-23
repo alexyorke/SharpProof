@@ -723,14 +723,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                     CSharpOperationSemantics.UnmodeledStructReadReceiver(fieldReceiver) != null &&
                     _context.Target.MethodKind == MethodKind.Ordinary && SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root)));
         // An awaited ValueTask callee runs its body, and runs as an unknown call whose task is awaited as an unknown call only
-        // when the caller is lowered again with ExpandedAwaitedCallee refused (RoslynProgramLowering.LowerCandidate).
+        // when that fails.
         var unexpanded = writeBack == null && _expressions.AllowOpaqueCalls && _calls != null &&
             (!protectedInputs || references == null && !method.IsExtern) &&
             (expansionFailed
-                ? _calls.RunsUnexpandedAfterFailure(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences, awaited) ||
+                ? _calls.RunsUnexpandedAfterFailure(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences) ||
                     readOnly == null && method.MethodKind == MethodKind.PropertyGet && CSharpOperationSemantics.IsComputingFieldGetter(method)
-                : _calls.RunsUnexpanded(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences, awaited) ||
-                    readOnly == null && method.MethodKind == MethodKind.PropertyGet && _calls.RunsFieldGetterUnexpanded(method));
+                : _calls.RunsUnexpanded(method, invocation, _context, instance, callArguments, references != null, readOnly != null, dispatchedReferences));
         if (expansionFailed && !unexpanded)
         { return null; }
         // Both resolved and dispatched opaque calls forget outputs
@@ -829,7 +828,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // anything is emitted for it: if that fails, the call is bound again as
         // an unknown call, which needs another frame.
         (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result)? trial = null;
-        if (_calls.IsolatesCalls && !expansionFailed && graph != null && writeBack == null &&
+        if (!expansionFailed && graph != null && writeBack == null &&
             _expressions.AllowOpaqueCalls && !(externalFilterSearch && awaited) &&
             !(detached && MaySuspend(callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken))))
         {
@@ -1127,7 +1126,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!lowering.IsExact || fallback && !HasRoomFor(lowering.Program))
         {
             if (fallback)
-            { _ = _calls.TryRecover(mark, lowering.ConstructionLimitExceeded); }
+            { _calls.Refund(mark); }
             return fallback ? Opaque() : new(marker, block, lowering.Classification);
         }
         var program = lowering.Program;
@@ -1141,8 +1140,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         _inlinedInstructions += instructionCount;
         if (!SpendOnCallee(2 * program.Blocks.Length + instructionCount + callee.Parameters.Length + 2))
         {
-            if (fallback && _calls.TryRecover(mark))
-            { return Opaque(); }
+            if (fallback)
+            {
+                _calls.Refund(mark);
+                return Opaque();
+            }
             throw new RegionIncompleteException();
         }
         ImportExplicitThrowTypes(expanded);

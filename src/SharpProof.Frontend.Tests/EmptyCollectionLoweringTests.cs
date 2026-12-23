@@ -142,32 +142,15 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(Lower(scalar, verified: true).IsExact, Is.True);
     }
 
-    // A callee's collection binds only as the lowering admits it: a retry that refuses the extension leaves the callee
-    // an unknown call.
-    [TestCase(false, true)]
-    [TestCase(true, false)]
-    public void ACalleesCollectionBindsUnlessTheRetryRefusesIt(bool refuse, bool bound)
+    // A callee holding the collection is expanded.
+    [Test]
+    public void ACalleesCollectionBinds()
     {
         const string member = "int Target(Box box, int x) { return box.Run(x); }";
         const string types = "public sealed class Box { public int Run(int x) { int[] value = []; return x; } }";
         using var subject = TypedProgramSubject.Create(member, types);
         var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, resolveScalarModel: ArrayEmpty(subject),
-            refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
-        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That((session.BoundExtensions & CalleeExtension.EmptyCollection) != CalleeExtension.None, Is.EqualTo(bound));
-    }
-
-    // The body being verified always admits it, whatever the retry refuses.
-    [Test]
-    public void TheVerifiedBodyAdmitsACollectionWhateverTheRetryRefuses()
-    {
-        using var subject = TypedProgramSubject.Create("int Target(int x) { int[] value = []; return x; }");
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, resolveScalarModel: ArrayEmpty(subject),
-            refuseCalleeExtensions: CalleeExtension.All);
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, resolveScalarModel: ArrayEmpty(subject));
         var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
             .Lower(subject.Graph);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());

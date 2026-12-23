@@ -76,20 +76,13 @@ public sealed class CaughtExceptionLoweringTests
     // work they need. The lowering is then repeated without those expansions,
     // so the body is exact, as it was when the variable did not bind.
     [Test]
-    public void CalleeHandlerVariableThatExhaustsTheWorkBudgetIsRetriedWithoutIt()
+    public void CalleeHandlerVariablesThatExceedTheWorkBudgetStillLower()
     {
         var padding = string.Concat(Enumerable.Repeat("n = n + 1; ", 100));
         var calls = string.Concat(Enumerable.Repeat("b.C(n); ", 40));
         var members = "void Target(Box b, int n) { b.A(n); " + calls + " } public sealed class Box { " +
             "public void A(int n) { try { " + padding + " } catch (System.Exception e) { throw new System.ArgumentException(\"m\", e); } } " +
             "public void C(int n) { n = n + 1; } }";
-        using var expanding = TypedProgramSubject.Create(members);
-        var session = TotalSourceCallSession.CreatePrepared(expanding.Graph.OriginalOperation.SemanticModel!.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var expanded = new RoslynTotalProgramLowerer(expanding.Context, TestContext.CurrentContext.CancellationToken, session).Lower(expanding.Graph);
-        Assert.That(expanded.IsExact, Is.False);
-        Assert.That(session.ConstructionLimitExceeded, Is.True);
-        Assert.That(session.CalleeExtensionBound, Is.True);
         using var retried = TypedProgramSubject.Create(members);
         Assert.That(retried.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
     }

@@ -6,18 +6,17 @@ namespace SharpProof.Frontend;
 internal sealed partial class TotalSourceCallSession
 {
     private const int CalleeSteps = 8 * RoslynTotalProgramLowerer.MaximumRegionSteps;
-    // The features that refusing runs a call as an unknown one.
-    internal const CalleeExtension EveryExpansion = CalleeExtension.ExpandedCallee | CalleeExtension.ExpandedReferenceCallee |
-        CalleeExtension.ExpandedReadOnlyCallee | CalleeExtension.ExpandedRefLikeCallee | CalleeExtension.ExpandedValueTaskCallee |
-        CalleeExtension.ExpandedAwaitedCallee | CalleeExtension.ExpandedLocalFunction | CalleeExtension.ExpandedParamsCallee;
+    // Whether a call that can run as an unknown one does, in place of its body.
+    internal bool RefusesExpansion { get; private set; }
+
+    // Whether any call that could have run as an unknown one was expanded.
+    internal bool BoundExpansion { get; private set; }
 
     // All callee work, given back or not. It bounds the time one lowering can take.
     private const int TotalSteps = 4 * CalleeSteps;
     private int _calleeRemaining = CalleeSteps;
     private int _total;
     private bool _chargingCallee;
-
-    internal bool IsolatesCalls { get; private init; }
 
     // Whether work charged to the callees has run out since this was cleared.
     internal bool CalleeRanOut { get; set; }
@@ -32,20 +31,23 @@ internal sealed partial class TotalSourceCallSession
         return true;
     }
 
-    private bool Refund(BudgetMark mark)
+    // Gives back the work spent since the mark, when the expansion it paid
+    // for produced nothing the caller keeps.
+    internal void Refund(BudgetMark mark)
     {
+        RepositoryParameterGuard.ThrowIfInvalid(mark.Remaining < 0, nameof(mark));
+        cancellationToken.ThrowIfCancellationRequested();
         _remaining = mark.Remaining;
         ConstructionLimitExceeded = mark.Exceeded;
         // An abandoned callee's inventory may have been paid after this mark.
         _capturedStorage.Clear();
-        return true;
     }
 
     // Until disposed, work is charged to the callees' pool. Only a call the
     // body itself makes switches pools: a callee's own calls are within it.
     internal CalleeCharge ChargeCallee()
     {
-        if (!IsolatesCalls || _active.Count != 1 || _chargingCallee)
+        if (_active.Count != 1 || _chargingCallee)
         { return default; }
         _chargingCallee = true;
         var charge = new CalleeCharge(this, _remaining, ConstructionLimitExceeded);
@@ -70,12 +72,10 @@ internal sealed partial class TotalSourceCallSession
 
     // What is left for callees, to give back after a discarded expansion.
     internal int ExpansionMark()
-    { return IsolatesCalls && _active.Count == 1 && !_chargingCallee ? _calleeRemaining : _remaining; }
+    { return _active.Count == 1 && !_chargingCallee ? _calleeRemaining : _remaining; }
 
     internal void DiscardExpansion(int mark)
     {
-        if (!IsolatesCalls)
-        { return; }
         if (_active.Count == 1 && !_chargingCallee)
         { _calleeRemaining = mark; }
         else
@@ -88,19 +88,19 @@ internal sealed partial class TotalSourceCallSession
 
     // RunsUnexpanded with expansion refused for this one call.
     internal bool RunsUnexpandedAfterFailure(IMethodSymbol method, IOperation operation, TotalLoweringContext caller, IOperation? instance,
-        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences, bool awaited)
+        ImmutableArray<IArgumentOperation> arguments, bool writesReferences, bool readsReferences, bool dispatchedReferences)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
-        var refused = RefusedExtensions;
-        RefusedExtensions = refused | EveryExpansion;
+        var refused = RefusesExpansion;
+        RefusesExpansion = true;
         try
         {
-            return RunsUnexpanded(method, operation, caller, instance, arguments, writesReferences, readsReferences, dispatchedReferences, awaited);
+            return RunsUnexpanded(method, operation, caller, instance, arguments, writesReferences, readsReferences, dispatchedReferences);
         }
         finally
-        { RefusedExtensions = refused; }
+        { RefusesExpansion = refused; }
     }
 }

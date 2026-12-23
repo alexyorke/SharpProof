@@ -12,12 +12,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? EmptyCollection(ICollectionExpressionOperation collection, IrBlockId block)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AdmitExtension(CalleeExtension.EmptyCollection) || CSharpOperationSemantics.EmptyCollectionElement(collection) is not { } element)
+        if (CSharpOperationSemantics.EmptyCollectionElement(collection) is not { } element)
         { return null; }
         var widened = collection.Type is not IArrayTypeSymbol;
         // Only the body being verified holds an array as an interface: a callee that returns one under a branch gives the
         // worker a model it cannot replay for a counterexample (the run fails), as it does for an array of elements.
-        if (widened && (!(AllowObjectWidening || AllowOpaqueCalls) || !AdmitExtension(CalleeExtension.ArrayWidening) ||
+        if (widened && (!(AllowObjectWidening || AllowOpaqueCalls) || !AdmitsArrayWidening ||
             RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true))
         { return null; }
         if (PrepareEmptyArray?.Invoke(element) is not { } prepared || prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)

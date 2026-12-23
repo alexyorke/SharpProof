@@ -31,15 +31,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? SourceCall { get; init; }
     // Whether a type's initializer can run with no effect a body can observe.
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
-    // Whether a feature admitted since the audit's first gaps (a handler's
-    // exception variable, a primary constructor's parameter, a lock statement
-    // found through the reference assemblies) binds in the body being lowered.
-    internal Func<CalleeExtension, bool>? ExtensionAdmitted { get; init; }
-
-    private bool AdmitExtension(CalleeExtension extension)
-    {
-        return ExtensionAdmitted?.Invoke(extension) != false;
-    }
+    // Only the verifier checks a witness by replaying the reference casts of a
+    // sequence widened to an interface or array base class.
+    internal bool AdmitsArrayWidening { get; init; } = true;
 
     // Whether the body being lowered is the one being verified, rather than a
     // callee expanded into it. A shape admitted only there leaves every callee
@@ -399,8 +393,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return RootClosureFrame is { } frame ? AllocateCapturedDelegate(operation, frame, block) : AllocateValue(operation, block);
         }
         if (depth < 256 && operation is IDelegateCreationOperation lambdaCreation &&
-            AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default, out var newShape, out var writesCaptures) is { } captures &&
-            (!writesCaptures || AdmitExtension(CalleeExtension.CapturedWrite)))
+            AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default, out var newShape, out var writesCaptures) is { } captures)
         {
             var storage = _context.OwnerCapturedStorage(Spend, Calls);
             // A delegate that captures nothing has no closure frame, so the
@@ -446,7 +439,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (upcast.Operand.Type is not IArrayTypeSymbol ||
                 (_context.AdmitsUnknownInitializerCalls ||
                     upcast.Parent is not IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" }) &&
-                AdmitExtension(CalleeExtension.ArrayWidening)))
+                AdmitsArrayWidening))
         {
             var operand = LowerBodyValue(upcast.Operand, block, depth + 1);
             if (!operand.Classification.IsExact)
@@ -498,7 +491,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return new(_factory.Variable(loaded), block, FrontendSubsetClassification.Exact);
         }
         if (depth < 256 && operation is IInvocationOperation synchronization &&
-            CSharpOperationSemantics.IsMonitorAttempt(synchronization, () => AdmitExtension(CalleeExtension.Lock)))
+            CSharpOperationSemantics.IsMonitorAttempt(synchronization))
         {
             var receiver = LowerBodyValue(synchronization.Arguments[0].Value, block, depth + 1);
             if (receiver.Classification.IsExact)
@@ -590,8 +583,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (TypeInitializationFree?.Invoke(initializedBacking.ContainingType) == true ||
                 SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, initializedBacking.ContainingType)))
         { return FieldRead(operation, initializedBacking, null, block, depth); }
-        if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.UnmodeledStructReadReceiver(operation) is { } structValue &&
-            AdmitExtension(CalleeExtension.UnmodeledStructRead))
+        if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.UnmodeledStructReadReceiver(operation) is { } structValue)
         { return UnmodeledStructRead(operation, structValue, block, depth); }
         if (depth < 256 && operation is IPropertyReferenceOperation sourceProperty &&
             BodyGetterField(sourceProperty) == null &&
@@ -619,8 +611,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             return read;
         }
-        if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.FrameworkTupleLiteral(operation) is { } tuple &&
-            AdmitExtension(CalleeExtension.TupleLiteral))
+        if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.FrameworkTupleLiteral(operation) is { } tuple)
         {
             // Roslyn includes each element's conversion. Keep its effects and
             // faults in source order even though the fields are unmodeled.
@@ -635,8 +626,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _builder!.Havoc(block, _context.Site(tuple), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
             return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
         }
-        if (depth < 256 && AllowOpaqueCalls && operation is IDeconstructionAssignmentOperation deconstruction &&
-            AdmitExtension(CalleeExtension.Deconstruction) && Deconstruction(deconstruction, block, depth) is { } deconstructed)
+        if (depth < 256 && AllowOpaqueCalls && operation is IDeconstructionAssignmentOperation deconstruction && Deconstruction(deconstruction, block, depth) is { } deconstructed)
         { return deconstructed; }
         // `default` is the value `default(T)` is, inside a conversion.
         var isDefault = operation is IDefaultValueOperation ||
@@ -741,8 +731,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IIsPatternOperation { Value: { Type: ITypeParameterSymbol typeParameter } nullTested } nullPattern &&
             NullPatternPolarity(nullPattern.Pattern) is { } nullWhenTrue)
         { return TypeParameterNullTest(operation, nullTested, typeParameter, nullWhenTrue, block, depth); }
-        if (depth < 256 && AllowOpaqueCalls && operation is IIsNullOperation { Operand: { Type: ITypeParameterSymbol { AllowsRefLikeType: false } testedType } testedValue } &&
-            AdmitExtension(CalleeExtension.TypeParameterValue))
+        if (depth < 256 && AllowOpaqueCalls && operation is IIsNullOperation { Operand: { Type: ITypeParameterSymbol { AllowsRefLikeType: false } testedType } testedValue })
         { return TypeParameterNullTest(operation, testedValue, testedType, nullWhenTrue: true, block, depth); }
         if (depth < 256 && operation is IIsPatternOperation floatingPattern && FloatingPattern(floatingPattern, block, depth) is { } floatingMatch)
         { return floatingMatch; }
@@ -872,12 +861,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 return Conditional(operation, conditional.Condition, conditional.WhenTrue, whenFalse, block, depth);
             case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } binary:
                 return Lazy(binary, block, depth);
-            // A target-typed creation with an initializer is a conversion of the captured creation. A callee
-            // that holds one expands where it was an unknown call, so a retry that refuses the extension
-            // gives back the lowering from before.
-            case IConversionOperation { Operand: IFlowCaptureReferenceOperation } capturedCreation
-                when CSharpOperationSemantics.IsTargetTypedCreation(capturedCreation) && !AdmitExtension(CalleeExtension.TargetTypedInitializer):
-                return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
             case IConversionOperation conversion:
                 return ApplyBody(operation, [LowerBodyValue(conversion.Operand, block, depth + 1)]);
             case IPropertyReferenceOperation { Instance: { } receiver }:
@@ -898,7 +881,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     var right = LowerBodyValue(operands.Right, left.Continuation, depth + 1);
                     return ApplyBody(operation, [left, right]);
                 }
-            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class } caught when AdmitExtension(CalleeExtension.CaughtException):
+            case ICaughtExceptionOperation { Type.TypeKind: TypeKind.Class } caught:
                 return CaughtException(caught, block);
             default:
                 return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
@@ -1069,11 +1052,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // cannot tell that the prefix used a handler.
         if (operands.Count > MaximumConcatenationOperands || operands.Count == 0 || deferred && handled)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-        // In a callee the long form is an extension: a retry that refuses it
-        // leaves the chain unsupported, as it was before it was admitted.
         var buffered = handled || operands.Count > 4;
-        if (buffered && !AdmitExtension(CalleeExtension.LongConcatenation))
-        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         // A deferred prefix only carries its operands to the root.
         if (buffered && !deferred)
         { return BufferedConcatenation(operation, operands.ToImmutable(), block); }
@@ -1249,7 +1228,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // A clause over a `params` parameter could read the elements, which
         // are not stored.
         if (arguments.Any(IsExpandedArray) &&
-            (IsForkJoinJoin(method) || !AdmitExtension(CalleeExtension.ExpandedParams) ||
+            (IsForkJoinJoin(method) ||
                 !dispatched && MetadataCallee?.Invoke(method) != null))
         { return null; }
         // The dispatch retry already checked every reference argument, including
@@ -1450,10 +1429,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // prepares no conversion: its clauses stay unchecked. A
     // source conversion, a lifted one, one whose operand or result needs a
     // standard conversion around the call, a static abstract (generic math)
-    // conversion and one over a by-reference struct stay closed. A callee
-    // holding one is expanded only in the first lowering of a body: it was an
-    // unknown call, and its expansion can leave a later call without the work
-    // it needs (CalleeExtension.MetadataConversion).
+    // conversion and one over a by-reference struct stay closed.
     private TotalBodyValue? MetadataConversionCall(IConversionOperation operation, IMethodSymbol method, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -1465,8 +1441,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.ReturnType.IsRefLikeType ||
             !CSharpOperationSemantics.IsValueDomain(parameterType) || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             !SymbolEqualityComparer.Default.Equals(operation.Operand.Type, parameterType) ||
-            !SymbolEqualityComparer.Default.Equals(operation.Type, method.ReturnType) ||
-            !AdmitExtension(CalleeExtension.MetadataConversion))
+            !SymbolEqualityComparer.Default.Equals(operation.Type, method.ReturnType))
         { return null; }
         var lowered = LowerBodyValue(operation.Operand, block, depth + 1);
         if (!lowered.Classification.IsExact)

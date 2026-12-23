@@ -17,7 +17,7 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private void ReserveOwnInstructions(ControlFlowGraph graph)
     {
-        if (_calls is not { IsolatesCalls: true })
+        if (_calls == null)
         { return; }
         var calls = graph.Blocks.SelectMany(static block => block.BranchValue is { } value ? block.Operations.Add(value) : block.Operations)
             .SelectMany(static operation => operation.DescendantsAndSelf()).OfType<IInvocationOperation>().Count();
@@ -37,7 +37,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         { _calls.CalleeRanOut = false; }
         var bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
             constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: false);
-        if (bound != null || _calls is not { IsolatesCalls: true })
+        if (bound != null || _calls == null)
         { return bound; }
         var ranOut = _calls.CalleeRanOut;
         _calls.DiscardExpansion(poolMark);
@@ -59,16 +59,15 @@ internal sealed partial class RoslynTotalProgramLowerer
             shadowAncestry: callAncestry, captureShadowCallAncestry: _captureShadowCallAncestry)
         {
             // An inexact callee is discarded whole.
-            StopAtFirstAbstention = _calls!.IsolatesCalls
+            StopAtFirstAbstention = true
         };
-        using var charge = _calls.ChargeCallee();
+        using var charge = _calls!.ChargeCallee();
         return (lowerer, lowerer.Lower(graph));
     }
 
     private bool HasRoomFor(IrProgram program)
     {
-        return !_calls!.IsolatesCalls ||
-            program.Blocks.Sum(static block => block.Instructions.Length) <= _inlinedLimit - _inlinedInstructions;
+        return program.Blocks.Sum(static block => block.Instructions.Length) <= _inlinedLimit - _inlinedInstructions;
     }
 
     private bool SpendOnCallee(int amount)

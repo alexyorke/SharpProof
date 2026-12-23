@@ -17,7 +17,7 @@ public sealed class PerCallFallbackLoweringTests
     public void AFailedReferenceCalleeBecomesAnUnknownCall()
     {
         using var subject = TypedProgramSubject.Create("int Target(int a) { Fill(ref a); return a; } " + Fill,
-            perCallFallback: true, admitsUnknownCalls: true);
+            admitsUnknownCalls: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
@@ -30,7 +30,7 @@ public sealed class PerCallFallbackLoweringTests
     {
         using var subject = TypedProgramSubject.Create(
             "int Target(int a) { Spin(a); " + string.Concat(Enumerable.Repeat("a++; ", 300)) + "return a; } " +
-            Spin, perCallFallback: true, admitsUnknownCalls: true);
+            Spin, admitsUnknownCalls: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
@@ -39,7 +39,7 @@ public sealed class PerCallFallbackLoweringTests
     public void AnExpandedCalleeStillRunsItsBody()
     {
         using var subject = TypedProgramSubject.Create("int Target(int a) { Twice(ref a); return a; } static void Twice(ref int x) { x = x * 2; }",
-            perCallFallback: true, admitsUnknownCalls: true);
+            admitsUnknownCalls: true);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var execution = subject.Execute(lowering, [21]);

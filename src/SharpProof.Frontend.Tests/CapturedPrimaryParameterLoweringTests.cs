@@ -110,23 +110,15 @@ public sealed class CapturedPrimaryParameterLoweringTests
         Assert.That(subject.LowerSourceCalls().IsExact, Is.False);
     }
 
-    // A callee that reads a captured parameter is expanded where it used to be an unknown call, and its expansion can leave the calls after
-    // it without the work they need. The lowering is then repeated with such reads refused in callees, so the body is exact, as it was
-    // before the parameter could be read.
+    // Callees can together need more work than there is: the rest then run as
+    // unknown calls.
     [TestCase(150)]
-    public void CalleeReadThatExhaustsTheWorkBudgetIsRetriedWithoutIt(int increments)
+    public void CalleeReadsThatExceedTheWorkBudgetStillLower(int increments)
     {
         var padding = string.Concat(Enumerable.Repeat("n = n + 1; ", increments));
         var calls = string.Concat(Enumerable.Repeat("b.C(n); ", 40));
         var members = "void Target(Box b, int n) { b.A(n); " + calls + " } public sealed class Box(Dep dep) { " +
             "public void A(int n) { var d = dep; " + padding + " } public void C(int n) { n = n + 1; } }" + Dependencies;
-        using var expanding = TypedProgramSubject.Create(members);
-        var session = TotalSourceCallSession.CreatePrepared(expanding.Graph.OriginalOperation.SemanticModel!.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var expanded = new RoslynTotalProgramLowerer(expanding.Context, TestContext.CurrentContext.CancellationToken, session).Lower(expanding.Graph);
-        Assert.That(expanded.IsExact, Is.False);
-        Assert.That(session.ConstructionLimitExceeded, Is.True);
-        Assert.That(session.CalleeExtensionBound, Is.True);
         using var retried = TypedProgramSubject.Create(members);
         Assert.That(retried.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
     }
