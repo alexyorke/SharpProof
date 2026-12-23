@@ -8,6 +8,11 @@ internal sealed partial class TotalSourceCallSession
     // Whether a call that can run as an unknown one does, in place of its body.
     internal bool RefusesExpansion { get; private set; }
 
+    // Whether a refusal spares the calls that pass or return what an unknown
+    // call describes less well: `in` arguments, ref-like inputs, value tasks
+    // and local functions.
+    internal bool RefusesOnlyPlainCalls { get; init; }
+
     // Whether any call that could have run as an unknown one was expanded.
     internal bool BoundExpansion { get; private set; }
 

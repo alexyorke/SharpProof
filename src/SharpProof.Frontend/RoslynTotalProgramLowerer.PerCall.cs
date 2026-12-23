@@ -13,6 +13,8 @@ internal sealed partial class RoslynTotalProgramLowerer
     // What a second pass may copy, after the first overflowed: a copy can grow
     // past its callee's size, by the caller's dispatch at each throw.
     internal const int SecondPassCopyRoom = MaximumRegionSteps / 4;
+    // A third pass copies only what cannot run unexpanded: a body's own
+    // instructions can leave less room than the estimate.
     internal int CopyRoom { get; init; } = MaximumRegionSteps;
 
     private void ReserveOwnInstructions(ControlFlowGraph graph)

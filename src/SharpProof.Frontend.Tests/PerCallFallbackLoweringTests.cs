@@ -75,4 +75,39 @@ public sealed class PerCallFallbackLoweringTests
             captureShadowCallAncestry: true).Lower(subject.Graph);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
+
+    // The body's own instructions can leave less room than the estimate keeps
+    // for them. The call whose copy would then overflow runs unexpanded.
+    [Test]
+    public void ABodyNearTheInstructionLimitCopiesNoCallee()
+    {
+        var callee = "static int Step(int x) { " + string.Concat(Enumerable.Repeat("x++; ", 600)) + "return x; }";
+        bool Exact(int own, string call)
+        {
+            using var subject = TypedProgramSubject.Create("int Target(int a) { " + call +
+                string.Concat(Enumerable.Repeat("a++; ", own)) + "return a; } " + callee, admitsUnknownCalls: true);
+            return subject.LowerSourceCalls(false, opaqueCalls: true).IsExact;
+        }
+        var most = 4000;
+        while (!Exact(most, string.Empty))
+        { most -= 100; }
+        Assert.That(Exact(most - 100, "a = Step(a); "), Is.True, most.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    // A refusing session runs an eligible callee as an unknown call. One that
+    // spares the other kinds still refuses a by-value call.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ARefusingSessionDoesNotExpandAByValueCallee(bool onlyPlainCalls)
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int a) { return Twice(a); } static int Twice(int x) => x * 2;",
+            admitsUnknownCalls: true);
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refusesExpansion: true,
+            unknownInitializerCalls: true, refusesOnlyPlainCalls: onlyPlainCalls);
+        var lowering = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
+            .Lower(subject.Graph);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
+    }
 }

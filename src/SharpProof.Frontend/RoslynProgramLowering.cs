@@ -100,7 +100,7 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         // Roslyn retains the original semantic-model operation, including nested CFGs.
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
-        var calls = CreateCalls(refusesExpansion: false);
+        var calls = CreateCalls(refusesExpansion: false, onlyPlainCalls: false);
         var lowerer = new RoslynTotalProgramLowerer(context, cancellationToken, calls)
         { StopAtFirstAbstention = stopAtFirstAbstention };
         var result = lowerer.Lower(graph);
@@ -109,21 +109,33 @@ internal static class RoslynProgramLowering
         // What an expanded callee leaves in the body can stop it later, or
         // leave it without room under the instruction limit, which no single
         // call can foresee. One more pass then expands no source callee that
-        // can run unexpanded, and copies only small ones.
+        // can run unexpanded, and copies only small ones. A body that
+        // overflowed gets a last pass that copies none and still expands the
+        // calls an unknown call describes less well.
         if (result.IsExact || !result.ConstructionLimitExceeded && !calls.BoundExpansion)
         { return result; }
-        var unexpanded = new RoslynTotalProgramLowerer(context, cancellationToken, CreateCalls(refusesExpansion: true))
-        { StopAtFirstAbstention = true, CopyRoom = RoslynTotalProgramLowerer.SecondPassCopyRoom }.Lower(graph);
-        return unexpanded.IsExact ? unexpanded : result;
+        var unexpanded = LowerUnexpanded(onlyPlainCalls: false, RoslynTotalProgramLowerer.SecondPassCopyRoom);
+        if (unexpanded.IsExact)
+        { return unexpanded; }
+        if (!result.ConstructionLimitExceeded)
+        { return result; }
+        var plain = LowerUnexpanded(onlyPlainCalls: true, copyRoom: 0);
+        return plain.IsExact ? plain : result;
 
-        TotalSourceCallSession CreateCalls(bool refusesExpansion)
+        FrontendProgramLoweringResult LowerUnexpanded(bool onlyPlainCalls, int copyRoom)
+        {
+            return new RoslynTotalProgramLowerer(context, cancellationToken, CreateCalls(refusesExpansion: true, onlyPlainCalls))
+            { StopAtFirstAbstention = true, CopyRoom = copyRoom }.Lower(graph);
+        }
+
+        TotalSourceCallSession CreateCalls(bool refusesExpansion, bool onlyPlainCalls)
         {
             return TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
                 captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
                 refusesExpansion: refusesExpansion, budgetScale: BudgetScale,
-                unknownInitializerCalls: context.AdmitsUnknownInitializerCalls);
+                unknownInitializerCalls: context.AdmitsUnknownInitializerCalls, refusesOnlyPlainCalls: onlyPlainCalls);
         }
     }
 }

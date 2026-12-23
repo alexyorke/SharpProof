@@ -33,6 +33,11 @@ inexact after expanding a callee, the body is lowered once more with no expansio
 quarter of the instruction limit for copies. An estimate by callee size is not enough: copied into a `try`, a callee
 grows by the caller's dispatch at each throw, to about twice its size in the measured case.
 
+A body that overflowed and is still not exact gets a third pass. It refuses only by-value and writable-reference calls,
+so calls with `in` arguments or ref-like inputs, value-task callees and local functions are expanded, and it copies no
+callee that can run unexpanded. The full audit needed it for two methods: one whose own instructions left less room than
+a quarter of the limit, and one that was not exact with every expansion refused.
+
 ## Not handled
 
 - A callee under a caller's catch filter shares the caller's builder, so a trial decides and the callee is then lowered

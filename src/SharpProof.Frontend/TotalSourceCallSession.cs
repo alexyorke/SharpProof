@@ -155,7 +155,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     p.Type is ITypeParameterSymbol { AllowsRefLikeType: true }))
             { return false; }
             BoundExpansion |= !RefusesExpansion;
-            return RefusesExpansion;
+            return RefusesExpansion && !RefusesOnlyPlainCalls;
         }
         // A ref-like result can carry a reference back into the caller.
         // Only accept it here when the call has no way to receive a local
@@ -198,7 +198,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     !HasCallerLifetime(argument.Value, parameter.RefKind)))
             { return false; }
         }
-        if (RefusesExpansion)
+        if (RefusesExpansion && (!RefusesOnlyPlainCalls ||
+            !readsReferences && !(method.IsAsync && method.ReturnType.IsValueType && !method.ReturnsVoid) &&
+            !method.Parameters.Any(static parameter => parameter.Type.IsRefLikeType)))
         { return true; }
         BoundExpansion = true;
         return false;
@@ -314,7 +316,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     bool opaqueCalls = false, Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null,
     bool approximateElementReads = false, bool pinElementReads = false, bool captureResourceLoopEntries = false,
     Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, bool refusesExpansion = false,
-    int budgetScale = 1, bool unknownInitializerCalls = false)
+    int budgetScale = 1, bool unknownInitializerCalls = false,
+        bool refusesOnlyPlainCalls = false)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
@@ -322,6 +325,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
         {
             RefusesExpansion = refusesExpansion,
+            RefusesOnlyPlainCalls = refusesOnlyPlainCalls,
             BudgetScale = budgetScale,
             UnknownInitializerCalls = unknownInitializerCalls
         };
