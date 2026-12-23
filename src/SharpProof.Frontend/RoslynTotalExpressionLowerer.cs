@@ -496,6 +496,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             opaqueBoxing.Parent is IArgumentOperation &&
             CSharpOperationSemantics.IsImplicitOpaqueBoxing(opaqueBoxing, _context.Compilation))
         { return LowerOpaqueBoxing(operation, opaqueBoxing, block, depth); }
+        if (depth < 256 && operation is IConversionOperation spanned && StringSpanArgument(spanned, block, depth) is { } span)
+        { return span; }
         if (depth < 256 && operation is IConversionOperation generic && TypeParameterConversion(generic, block, depth) is { } genericValue)
         { return genericValue; }
         // `typeof(X)` loads the runtime's Type object for X. It has no effect,

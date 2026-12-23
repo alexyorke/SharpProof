@@ -1117,6 +1117,18 @@ unknown answers (SEMANTICS.md). A generic method that stores a `T` into a list, 
 makes such a call unless `T` cannot be an interface, and, as after any unknown
 call, nothing is then known of the contents.
 
+## Locks on `System.Threading.Lock`
+
+A method with `lock` on a `System.Threading.Lock` did not lower in a nullable
+project. Roslyn (4.14 and 5.12) builds the statement as
+`using (value.EnterScope())` only if the type that declares `Lock.Scope` equals
+the locked value's type with nullability compared. Nullable analysis annotates
+the value, the comparison fails, and the control flow graph holds an invalid
+operation instead of the statement. The graph of a member with such a lock now
+comes from a semantic model without nullable analysis
+(`CompilationModelProvider.GetGraphModel`). No other member changes. Both calls
+are ordinary calls (SEMANTICS.md).
+
 ## Method groups bound to another receiver
 
 `value.M` used as a delegate stopped with `MethodReference` although `new D(value.M)` was already lowered. The implicit conversion compiles to the same delegate constructor over the receiver, so it now takes the same lowering, for an ordinary non-virtual method of the compilation on a class without type parameters. The receiver is evaluated once, a null receiver throws `ArgumentException`, and the delegate keeps the receiver reachable. Virtual, interface, struct and generic receivers remain refused. Worker tests (`InstanceMethodGroupTests`) check that no claim about state the target changes, the identity of two conversions, or a null receiver's exception type is proved wrongly.
@@ -1128,6 +1140,10 @@ A read of a volatile field stopped as an unsupported field reference. A claim bo
 ## Decimal operators
 
 `price * quantity` over `decimal` was refused: unlike `float` and `double`, a decimal operator can throw. Built-in comparisons, unary `+` and `-` and constant or relational patterns now lower as unknown values after their operands. `+`, `-`, `*`, `/`, `%`, `++`, `--` and compound assignment lower as an unknown value that may instead throw `OverflowException`, whatever the checked context, and `/` and `%` may also throw `DivideByZeroException` unless the divisor is a nonzero constant. Lifted operators stay refused, and so does a compound assignment to a property with an explicit, virtual or framework accessor. Worker tests (`DecimalOperatorTests`) check that no claim about a result, a possible exception or a written field is proved wrongly.
+
+## Strings given to span parameters
+
+A string literal or value passed where a `ReadOnlySpan<char>` is expected did not lower; the census labelled it `Literal of System_String`, because the implicit conversion shares its operand's span. In the body being verified, a by-value argument now lowers as its operand followed by an unknown span, with no allocation or fault. When the callee runs as an unknown call, this span needs no lifetime check: it refers to characters that nothing can write, so it does not matter what the call reaches through it or keeps. Other by-value ref-like arguments keep their rules. Spans held in variables, `in` arguments, operator operands and ref struct receivers remain refused. Worker tests (`StringSpanTests`) check that no claim about the span's length, a callee precondition on it, the call's writes or its exceptions is proved.
 
 ## Audit tool work
 

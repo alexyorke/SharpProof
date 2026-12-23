@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SharpProof.Frontend;
 
 namespace SharpProof.Frontend.Host;
@@ -19,6 +20,9 @@ internal static class CompilationModelProvider
         Compilation,
         ConditionalWeakTable<SyntaxTree, SemanticModel>> ModelCache = new();
 
+    // The models without nullable analysis, by the model they stand in for.
+    private static readonly ConditionalWeakTable<SemanticModel, SemanticModel> UnannotatedModels = new();
+
     // A callee's graph is immutable compiler input. Its binding depends on
     // the semantic model, even when two compilations share the syntax tree.
     // Root bodies that are never called need no entry here.
@@ -31,7 +35,7 @@ internal static class CompilationModelProvider
         compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         declaration = ArgumentNullGuard.NotNull(declaration, nameof(declaration));
         cancellationToken.ThrowIfCancellationRequested();
-        var model = GetSemanticModel(compilation, declaration.SyntaxTree);
+        var model = GetGraphModel(GetSemanticModel(compilation, declaration.SyntaxTree), declaration, cancellationToken);
         var graphs = CalleeGraphs.GetValue(model, static _ => new());
         if (graphs.TryGetValue(declaration, out var known))
         { return known; }
@@ -39,6 +43,30 @@ internal static class CompilationModelProvider
         // leave another request free to try with its own token.
         var graph = ControlFlowGraph.Create(declaration, model, cancellationToken);
         return graph == null ? null : graphs.GetValue(declaration, _ => graph);
+    }
+
+    // Roslyn's ControlFlowGraph builds `lock` on a System.Threading.Lock as `using (value.EnterScope())` only if
+    // the type that declares Lock.Scope equals the locked value's type with nullability compared. Nullable analysis
+    // annotates the value, so the graph then holds an invalid operation in place of the whole statement. A model
+    // without nullable analysis binds the same symbols and operations; it only leaves out flow annotations. The
+    // whole member is checked: the graph of a nested function is part of the graph around it.
+    internal static SemanticModel GetGraphModel(SemanticModel model, SyntaxNode declaration,
+        CancellationToken cancellationToken)
+    {
+        model = ArgumentNullGuard.NotNull(model, nameof(model));
+        declaration = ArgumentNullGuard.NotNull(declaration, nameof(declaration));
+        var member = declaration.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault() ?? declaration;
+        if (!member.DescendantNodes().OfType<LockStatementSyntax>().Any(statement =>
+                model.GetTypeInfo(statement.Expression, cancellationToken).Type is
+                {
+                    Name: "Lock",
+                    ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                }))
+        { return model; }
+#pragma warning disable RS0030, RSEXPERIMENTAL001 // Audited compiler-host boundary; the option only turns an analysis off.
+        return UnannotatedModels.GetValue(model, static annotated =>
+            annotated.Compilation.GetSemanticModel(annotated.SyntaxTree, SemanticModelOptions.DisableNullableAnalysis));
+#pragma warning restore RS0030, RSEXPERIMENTAL001
     }
 
     /// <summary>

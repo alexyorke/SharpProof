@@ -293,6 +293,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         if (kind == RefKind.None && value is IPropertyReferenceOperation { Property.GetMethod: { } getter } read &&
             ReturnsCallerSpan(getter, read.Instance))
         { return true; }
+        // A span over a string refers to characters nothing can write, so it
+        // does not matter what the callee reaches through it or keeps.
+        if (kind == RefKind.None && CSharpOperationSemantics.IsStringSpan(value, _compilation))
+        { return true; }
         // A slice of the caller's span still refers to caller storage.
         // Evaluate the call and its indices normally, including faults.
         if (kind == RefKind.None && value is IInvocationOperation
@@ -1088,6 +1092,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         model = RepositoryParameterGuard.NotNull(model, nameof(model));
+        model = CompilationModelProvider.GetGraphModel(model, declaration, cancellationToken);
         try
         {
             switch (declaration)
