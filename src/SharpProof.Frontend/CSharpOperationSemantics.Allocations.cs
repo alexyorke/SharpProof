@@ -606,8 +606,8 @@ internal static partial class CSharpOperationSemantics
         return true;
     }
 
-    // A direct conversion of a static method group to a delegate. The target is an ordinary, non-generic, concrete
-    // method of the compilation in a type with no type parameters in its chain, the conversion names no receiver,
+    // A direct conversion of a static method group to a delegate. The target is an ordinary, concrete method of the
+    // compilation, generic or not, in a type with no type parameters in its chain, the conversion names no receiver,
     // and the delegate type mentions no type parameter. An extension method is excluded: `value.Method` closes the
     // delegate over the value, and the control flow graph's method reference no longer shows it. The compiler may
     // reuse a delegate that an earlier evaluation cached, so the conversion's value is an unknown reference that
@@ -621,7 +621,7 @@ internal static partial class CSharpOperationSemantics
             creation.Target is not IMethodReferenceOperation
             {
                 Instance: null,
-                Method: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsExtensionMethod: false, IsAbstract: false, IsVirtual: false, Arity: 0, ReducedFrom: null } method
+                Method: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsExtensionMethod: false, IsAbstract: false, IsVirtual: false, ReducedFrom: null } method
             })
         { return false; }
         return IsUngenericSourceMember(method, sourceAssembly);
