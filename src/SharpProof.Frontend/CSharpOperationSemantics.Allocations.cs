@@ -577,10 +577,12 @@ internal static partial class CSharpOperationSemantics
                 target is { Instance.Type.IsReferenceType: true, Method: { IsStatic: false, IsVirtual: false, IsOverride: false, IsAbstract: false } });
     }
 
-    // A conversion of `M` or `this.M` to a delegate, for an ordinary method of
-    // the compilation that dispatch cannot replace. The compiler builds a new
-    // delegate over `this` each time, as it does for `new D(this.M)`.
-    internal static bool IsThisMethodGroupConversion(IDelegateCreationOperation creation, IAssemblySymbol sourceAssembly)
+    // A conversion of `M`, `this.M` or `value.M` to a delegate, for an ordinary
+    // method of the compilation that dispatch cannot replace. The compiler
+    // builds a new delegate over the receiver each time, as it does for
+    // `new D(value.M)`, and the delegate constructor rejects a null receiver.
+    // A receiver other than `this` is of a class with no type parameters in its chain.
+    internal static bool IsInstanceMethodGroupConversion(IDelegateCreationOperation creation, IAssemblySymbol sourceAssembly)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
@@ -588,9 +590,11 @@ internal static partial class CSharpOperationSemantics
             !MentionsTypeParameter(delegateType) &&
             creation.Target is IMethodReferenceOperation
             {
-                Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance, Type.IsReferenceType: true },
+                Instance: { Type: INamedTypeSymbol { IsReferenceType: true } receiverType } receiver,
                 Method: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsExtern: false, IsAbstract: false, IsVirtual: false, IsOverride: false, Arity: 0 } method
             } &&
+            (receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
+                receiverType.TypeKind == TypeKind.Class && IsInUngenericType(receiverType)) &&
             IsUngenericSourceMember(method, sourceAssembly);
     }
 
@@ -598,12 +602,12 @@ internal static partial class CSharpOperationSemantics
     {
         if (method.DeclaringSyntaxReferences.IsEmpty || !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, sourceAssembly))
         { return false; }
-        return IsInUngenericType(method);
+        return IsInUngenericType(method.ContainingType);
     }
 
-    private static bool IsInUngenericType(IMethodSymbol method)
+    private static bool IsInUngenericType(INamedTypeSymbol type)
     {
-        for (var owner = method.ContainingType; owner != null; owner = owner.ContainingType)
+        for (var owner = type; owner != null; owner = owner.ContainingType)
         {
             if (owner.Arity != 0)
             { return false; }
@@ -633,7 +637,7 @@ internal static partial class CSharpOperationSemantics
         { return false; }
         return IsUngenericSourceMember(method, sourceAssembly) ||
             method.DeclaringSyntaxReferences.IsEmpty && !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, sourceAssembly) &&
-            IsInUngenericType(method);
+            IsInUngenericType(method.ContainingType);
     }
 
     private static bool MentionsTypeParameter(ITypeSymbol type)
