@@ -688,7 +688,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.IsExtern && !nativeImport ||
             method.ReducedFrom != null || !referenceCopy && (method.ReturnsByRef || method.ReturnsByRefReadonly) ||
             method.PartialDefinitionPart != null || method.PartialImplementationPart is { } implementation &&
-                !(contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary && !implementation.IsAsync &&
+                !(contractOnly && unexpanded && !implementation.IsAsync &&
+                    method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
                     (!implementation.IsExtern || nativeImplementation) && !implementation.IsVararg && implementation.DeclaringSyntaxReferences.Length == 1 &&
                     SymbolEqualityComparer.Default.Equals(implementation.ContainingType, method.ContainingType) &&
                     SymbolEqualityComparer.Default.Equals(implementation.ReturnType, method.ReturnType) &&
