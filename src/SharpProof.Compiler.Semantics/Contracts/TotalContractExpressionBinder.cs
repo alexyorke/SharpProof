@@ -195,8 +195,7 @@ internal sealed class TotalContractBinder
         var resolution = _classifier.ContractSources.Resolve(context.Target, implementationBody, cancellationToken);
         if (!resolution.HasValidDirectClause && context.Target.MethodKind == MethodKind.Ordinary)
         {
-            var directFailure = _classifier.ValidateIntrinsics(resolution.DirectInventory.Callable,
-                resolution.DirectInventory.ImplementationBody, requiresOnly);
+            var directFailure = resolution.DirectInventory.IntrinsicFailure(_classifier.Intrinsics, requiresOnly);
             if (directFailure != ContractBindingFailure.None)
             { return Fail(directFailure); }
         }
