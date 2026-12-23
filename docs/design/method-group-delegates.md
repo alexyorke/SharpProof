@@ -28,3 +28,7 @@ For a certified reference receiver, any fresh delegate carrying a target must us
 ## Initial measurement
 
 On the existing Polly dump, the same 8,300 method entries produced 3,111 exact entries in the baseline and 3,115 with this increment. Four target-framework entries for `CircuitBreaker`, which passes the static `EmptyCallback` method group, became exact; no previously exact entry was lost. The baseline included the pre-existing conditional-attribute experiment and the new run used the original validator. Both runs had zero audit compile errors. This is one repository, not a full-corpus measurement.
+
+## Groups bound to `this`
+
+`M` and `this.M` lower as `new D(this.M)` does: a new delegate over `this` on each evaluation. This covers an ordinary, non-generic method of the compilation that is not virtual, abstract or an override, in a class with no type parameters, converted to a delegate type that mentions none. Running the delegate is an unknown call.
