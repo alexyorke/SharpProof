@@ -112,6 +112,11 @@ even when it catches it (building the message takes a resource lock). Do not rel
 **Also since:** #780 (static framework method groups). The nightly `RefutedNotObserved` warnings were test-harness
 gaps, not false refutations; fix in #781.
 
+**Span preconditions (checked 2026-12-23, not a soundness bug):** when a callee's `Requires` reads a span
+(`t.Length > 0`), none of that callee's preconditions gets a claim, not even an unrelated `n > 0`; the call is
+counted in `UncheckedCallSites`, and the caller's postcondition came out Unknown in the probes. Possible follow-up:
+bind span `Length` in preconditions. String `+=` on properties and elements is done (#749).
+
 **Owner decisions open:** whether delegate conversions of methods with `Requires` count as unchecked calls
 (recommended); refactor items 3-4 (recommended: skip). Type-initialization policy unchanged.
 
