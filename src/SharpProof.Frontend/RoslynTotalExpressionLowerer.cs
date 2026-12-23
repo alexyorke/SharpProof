@@ -424,7 +424,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // A static method group of the compilation. Its type's initializer, if any, must be one that the caller admits
         // for a static read: creating the delegate may run it.
         if (depth < 256 && operation is IDelegateCreationOperation methodGroup &&
-            CSharpOperationSemantics.IsStaticSourceMethodGroupConversion(methodGroup, _context.Target.ContainingAssembly) &&
+            CSharpOperationSemantics.IsStaticMethodGroupConversion(methodGroup, _context.Target.ContainingAssembly) &&
             ((IMethodReferenceOperation)methodGroup.Target).Method.ContainingType is var groupOwner &&
             (groupOwner.StaticConstructors.Length == 0 || !ShadowCallSkeleton && TypeInitializationFree?.Invoke(groupOwner) == true))
         { return LowerAnonymousFunctionCreation(operation, methodGroup, captures: false, block, "method-group"); }

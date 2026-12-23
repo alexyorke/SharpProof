@@ -598,6 +598,11 @@ internal static partial class CSharpOperationSemantics
     {
         if (method.DeclaringSyntaxReferences.IsEmpty || !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, sourceAssembly))
         { return false; }
+        return IsInUngenericType(method);
+    }
+
+    private static bool IsInUngenericType(IMethodSymbol method)
+    {
         for (var owner = method.ContainingType; owner != null; owner = owner.ContainingType)
         {
             if (owner.Arity != 0)
@@ -607,12 +612,12 @@ internal static partial class CSharpOperationSemantics
     }
 
     // A direct conversion of a static method group to a delegate. The target is an ordinary, concrete method of the
-    // compilation, generic or not, in a type with no type parameters in its chain, the conversion names no receiver,
+    // compilation or of another assembly, generic or not, in a type with no type parameters in its chain, the conversion names no receiver,
     // and the delegate type mentions no type parameter. An extension method is admitted only unbound: `value.Method` closes the
     // delegate over the value, and the control flow graph's method reference no longer shows it. The compiler may
     // reuse a delegate that an earlier evaluation cached, so the conversion's value is an unknown reference that
     // this evaluation may have allocated. The method's body runs only when the delegate is invoked.
-    internal static bool IsStaticSourceMethodGroupConversion(IDelegateCreationOperation creation, IAssemblySymbol sourceAssembly)
+    internal static bool IsStaticMethodGroupConversion(IDelegateCreationOperation creation, IAssemblySymbol sourceAssembly)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
@@ -626,7 +631,9 @@ internal static partial class CSharpOperationSemantics
             // `value.Method` closes the delegate over the value, so it takes one parameter fewer than the method.
             method.IsExtensionMethod && delegateType.DelegateInvokeMethod?.Parameters.Length != method.Parameters.Length)
         { return false; }
-        return IsUngenericSourceMember(method, sourceAssembly);
+        return IsUngenericSourceMember(method, sourceAssembly) ||
+            method.DeclaringSyntaxReferences.IsEmpty && !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, sourceAssembly) &&
+            IsInUngenericType(method);
     }
 
     private static bool MentionsTypeParameter(ITypeSymbol type)
