@@ -81,8 +81,8 @@ do not.
 
 **In progress: the lowering prototype.** `codex/lowering-core-prototype` (`D:/w/sp-core`), off by default, drops the
 whole-body retries. Sample of three repositories: allocation -38%, processor time -22%, 7 methods gained, 1 lost.
-The lost method must be explained and fixed before implementing it for real; then a full audit and a PR that the
-owner sees before it merges. Lowering backlog work waits for this to avoid redoing it.
+The lost method must be explained and fixed before implementing it for real; then a full audit and a PR, which
+the owner said may merge without review if the audit loses no exact method and CI is green. Lowering backlog work waits for this to avoid redoing it.
 
 **Approved refactor plan:** item 1 is done. Items 2-4 (retry table, splitting `TotalSourceCallSession`) only if the
 owner asks; the prototype may make item 2 moot.
