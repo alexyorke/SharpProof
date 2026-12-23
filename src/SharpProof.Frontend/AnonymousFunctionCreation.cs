@@ -272,6 +272,28 @@ internal static partial class AnonymousFunctionCreation
         }
     }
 
+    // A lambda converted to an expression tree that captures nothing: no
+    // local, parameter or receiver of an enclosing member. Building the tree
+    // calls the framework's factory methods, which can reach no variable of
+    // the method, and runs none of the lambda's body.
+    internal static bool IsCaptureFreeExpressionTree(IConversionOperation conversion, Compilation? compilation)
+    {
+        conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
+        var (symbol, syntax) = conversion.Operand switch
+        {
+            IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
+            IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
+            _ => default((IMethodSymbol?, SyntaxNode?))
+        };
+        if (symbol == null || syntax is not AnonymousFunctionExpressionSyntax expression || conversion.OperatorMethod != null ||
+            !TotalSourceCallSession.IsExpressionType(conversion.Type) ||
+            compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree))
+        { return false; }
+        var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
+        return RegionDataFlow.Analyze(model, expression) is { Succeeded: true } flow &&
+            flow.CapturedInside.All(capture => DeclaredWithin(capture, symbol));
+    }
+
     // Null when the creation is not admitted; otherwise whether the delegate
     // captures (a fresh delegate each time) or not (a compiler-cached one).
     internal static bool? Captures(IDelegateCreationOperation creation, Compilation? compilation, CancellationToken cancellationToken)

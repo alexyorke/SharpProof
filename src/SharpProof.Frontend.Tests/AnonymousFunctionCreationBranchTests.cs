@@ -14,6 +14,19 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class AnonymousFunctionCreationBranchTests
 {
+    // Outside a control flow graph the operand is the lambda itself.
+    [TestCase("x => x > 0", true)]
+    [TestCase("x => x > n", false)]
+    public void ExpressionTreeIsAdmittedOnlyWhenItCapturesNothing(string lambda, bool captureFree)
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(int n) { " +
+            "System.Linq.Expressions.Expression<System.Func<int, bool>> e = " + lambda + "; } }");
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var conversion = (IConversionOperation)model.GetOperation(syntax, Token)!.Parent!;
+        Assert.That(AnonymousFunctionCreation.IsCaptureFreeExpressionTree(conversion, compilation), Is.EqualTo(captureFree));
+    }
+
     [Test]
     public void OwnerWithoutAFunctionHasEmptyCapturedStorage()
     {
