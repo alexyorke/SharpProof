@@ -496,7 +496,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         array = RepositoryParameterGuard.NotNull(array, nameof(array));
         if (!OpaqueCalls || !UnknownInitializerCalls && (Root?.MethodKind != MethodKind.AnonymousFunction || method.IsAsync) ||
-            method.MethodKind != MethodKind.Ordinary ||
+            method.MethodKind is not (MethodKind.Ordinary or MethodKind.Constructor) ||
             method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
             method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None || parameter.Type.IsRefLikeType ||
                 parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||

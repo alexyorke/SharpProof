@@ -269,6 +269,8 @@ public sealed class BlockerCensusTests
     // A plain value read from a ref struct is unknown, as from any struct the IR does not model.
     [TestCase("public ref struct R { public int V { get; } public int M() => V; }", "(lowers exactly)")]
     [TestCase("public ref struct R { public System.Span<int> S; public int V { get; } public static int M(R r) => r.V; }", "(lowers exactly)")]
+    // A constructor taking `params` of values the IR cannot store runs as an unknown call.
+    [TestCase("public class C { public C(params string[] names) { } public static C M(string s) => new C(s, s); }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
