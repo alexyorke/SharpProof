@@ -62,6 +62,29 @@ public sealed class IrSequenceReadFlowTests
         Assert.That(IrSequenceReads.Readers(builder.Build(), TestContext.CurrentContext.CancellationToken), Is.EquivalentTo(new[] { read.Id }));
     }
 
+    [Test]
+    public void ASequenceExpressionIsAnInputReadOnlyWhenAPartOfItIsAnInput()
+    {
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var input = factory.CreateVariable("input", type);
+        var text = factory.CreateVariable("text", factory.IntegerType);
+        var size = factory.CreateVariable("size", factory.IntegerType);
+        var flag = factory.CreateVariable("flag", factory.BooleanType);
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var name = factory.CreateVariable("name", factory.StringType);
+        var joined = builder.Assign(entry, factory.CreateOperation(), text,
+            factory.Length(factory.Binary(IrBinaryOperator.StringConcat, factory.String("a"), factory.Variable(name))));
+        builder.Assign(entry, factory.CreateOperation(), size,
+            factory.Length(factory.Conditional(factory.Variable(flag), factory.EmptyArray(type), factory.EmptyArray(type))));
+        builder.Assign(entry, factory.CreateOperation(), size,
+            factory.Length(factory.Cast(type, factory.Cast(factory.ObjectType, factory.EmptyArray(type)))));
+        var read = builder.Return(entry, factory.CreateOperation(),
+            factory.Length(factory.Conditional(factory.Variable(flag), factory.EmptyArray(type), factory.Variable(input))));
+        Assert.That(IrSequenceReads.Readers(builder.Build(), TestContext.CurrentContext.CancellationToken), Is.EquivalentTo(new[] { joined.Id, read.Id }));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void ALoopBackedgeCannotMakeTheFirstIterationInputFresh(bool allocatedOnEntry)
