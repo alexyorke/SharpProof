@@ -80,20 +80,13 @@ public sealed class InterpolatedStringLoweringTests
     [TestCase("", "int? p", "$\"{p}{H(n)}\"")]
     [TestCase("", "int p", "$\"{p:D4}{H(n)}\"")]
     [TestCase("", "double p", "$\"{p,8}{H(n)}\"")]
-    public void CalleeHoleThatExhaustsTheWorkBudgetIsRetriedWithoutIt(string declarations, string parameter, string hole)
+    public void CalleeHolesThatExceedTheWorkBudgetStillLower(string declarations, string parameter, string hole)
     {
         var padding = string.Concat(Enumerable.Repeat("n = n + 1; ", 60));
         var calls = string.Concat(Enumerable.Repeat("b.A(n, p); ", 40));
         var members = "void Target(Box b, int n, " + parameter + ") { " + calls + " } " + declarations +
             " public sealed class Box { public string A(int n, " + parameter + ") => " + hole + "; " +
             "public int H(int n) { " + padding + " return n; } }";
-        using var expanding = TypedProgramSubject.Create(members);
-        var session = TotalSourceCallSession.CreatePrepared(expanding.Graph.OriginalOperation.SemanticModel!.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var expanded = new RoslynTotalProgramLowerer(expanding.Context, TestContext.CurrentContext.CancellationToken, session).Lower(expanding.Graph);
-        Assert.That(expanded.IsExact, Is.False);
-        Assert.That(session.ConstructionLimitExceeded, Is.True);
-        Assert.That(session.BoundExtensions & CalleeExtension.Interpolation, Is.EqualTo(CalleeExtension.Interpolation));
         using var retried = TypedProgramSubject.Create(members);
         var lowering = retried.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));

@@ -38,7 +38,7 @@ public sealed class AnonymousFunctionCaptureInventoryTests
     }
 
     [Test]
-    public void SessionReusesPaidInventoryAndDiscardsItWhenWorkIsRecovered()
+    public void SessionReusesPaidInventoryAndDiscardsItWhenWorkIsGivenBack()
     {
         var (compilation, owner) = Subject("public static class C { public static void Target(int n) { System.Action a = () => System.GC.KeepAlive(n); } }");
         var session = new TotalSourceCallSession(compilation, null, null, TestContext.CurrentContext.CancellationToken);
@@ -53,7 +53,7 @@ public sealed class AnonymousFunctionCaptureInventoryTests
         Assert.That(second, Is.EqualTo(first));
         Assert.That(paid, Is.GreaterThan(0));
         Assert.That(spent, Is.EqualTo(paid));
-        Assert.That(session.TryRecover(mark), Is.True);
+        session.Refund(mark);
         Assert.That(session.CapturedStorage(owner, Charge), Is.EqualTo(first));
         Assert.That(spent, Is.EqualTo(2 * paid));
     }

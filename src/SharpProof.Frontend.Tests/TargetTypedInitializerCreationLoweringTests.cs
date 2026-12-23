@@ -72,42 +72,25 @@ public sealed class TargetTypedInitializerCreationLoweringTests
             .OfType<IrAllocationInstruction>().Count(), Is.EqualTo(1));
     }
 
-    // A callee's target-typed creation binds only as the lowering admits it: a retry that refuses the extensions
-    // leaves the callee an unknown call.
-    [TestCase(false, true)]
-    [TestCase(true, false)]
-    public void ACalleesTargetTypedCreationBindsUnlessTheRetryRefusesIt(bool refuse, bool bound)
+    // A callee holding the target-typed creation is expanded.
+    [Test]
+    public void ACalleesTargetTypedCreationBinds()
     {
         const string member = "int Target(Box box, int x) { return box.Run(x); }";
         const string types = "public sealed class P { public int A; } " +
             "public sealed class Box { public int Run(int x) { P q = new() { A = x }; return q.A; } }";
         using var subject = TypedProgramSubject.Create(member, types);
         var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
-            refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
-        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
-        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-        Assert.That((session.BoundExtensions & CalleeExtension.TargetTypedInitializer) != CalleeExtension.None, Is.EqualTo(bound));
-    }
-
-    // The body being verified always admits it, whatever the retry refuses.
-    [Test]
-    public void TheVerifiedBodyAdmitsATargetTypedCreationWhateverTheRetryRefuses()
-    {
-        using var subject = TypedProgramSubject.Create("int Target(int x) { P q = new() { A = x }; return q.A; }",
-            "public sealed class P { public int A; }");
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refuseCalleeExtensions: CalleeExtension.All);
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
             .Lower(subject.Graph);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // Callees whose creations bind can together need more work than the body has, which they did not when each
-    // was an unknown call. Lowering again without them gives back the exact lowering.
+    // Callees whose creations bind can together need more work than there is:
+    // the rest then run as unknown calls.
     [Test]
-    public void ARetryRecoversABodyWhoseCalleesCreationsExhaustedTheWork()
+    public void ABodyWhoseCalleesCreationsExceedTheWorkStillLowers()
     {
         var statements = string.Concat(Enumerable.Repeat("x++; ", 400));
         var calls = string.Join(" + ", Enumerable.Repeat("box.Run(x)", 40));
@@ -115,14 +98,6 @@ public sealed class TargetTypedInitializerCreationLoweringTests
         var types = "public sealed class P { public int A; } " +
             "public sealed class Box { public int Run(int x) { P q = new() { A = x }; " + statements + "return q.A + x; } }";
         using var subject = TypedProgramSubject.Create(member, types);
-        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
-        var first = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-            .Lower(subject.Graph);
-        Assert.That(first.IsExact, Is.False, "the callees' expansions exceed the work");
-        Assert.That(first.ConstructionLimitExceeded, Is.True);
-        Assert.That(session.BoundExtensions & CalleeExtension.TargetTypedInitializer, Is.EqualTo(CalleeExtension.TargetTypedInitializer));
-
         using var retried = TypedProgramSubject.Create(member, types);
         var lowering = RoslynProgramLowering.LowerCandidate(retried.Graph, retried.Context, static _ => true, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: true);

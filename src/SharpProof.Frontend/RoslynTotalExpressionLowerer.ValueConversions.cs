@@ -9,8 +9,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!CSharpOperationSemantics.IsValueChangingConversion(conversion) ||
-            CSharpOperationSemantics.CheckedContext(conversion, _context.Compilation?.Options.CheckOverflow) is not { } isChecked ||
-            !AdmitExtension(CalleeExtension.ValueChangingConversion))
+            CSharpOperationSemantics.CheckedContext(conversion, _context.Compilation?.Options.CheckOverflow) is not { } isChecked)
         { return null; }
         var value = Unknown(conversion, block, _context.Type(conversion.Type));
         ImmutableArray<TotalThrow> throws = CSharpOperationSemantics.ConversionMayOverflow(conversion.Operand.Type!, conversion.Type!, isChecked)

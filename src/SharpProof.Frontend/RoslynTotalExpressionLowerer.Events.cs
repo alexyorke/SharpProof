@@ -15,8 +15,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var @event = read.Event;
         var owner = @event.ContainingType;
         if (!AllowOpaqueCalls || !IsValueUse(read) ||
-            (@event.IsStatic ? !MayUseStaticEvent(owner) : owner.TypeKind != TypeKind.Class) ||
-            !AdmitExtension(CalleeExtension.Events))
+            (@event.IsStatic ? !MayUseStaticEvent(owner) : owner.TypeKind != TypeKind.Class))
         { return null; }
         IrTerm? receiver = null;
         if (read.Instance != null && !IsImplicitThis(read.Instance))
@@ -47,8 +46,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var accessor = (assignment.Adds ? @event.AddMethod : @event.RemoveMethod)!;
         var compilerAccessor = !@event.DeclaringSyntaxReferences.IsEmpty && accessor.IsImplicitlyDeclared &&
             @event.PartialImplementationPart == null;
-        if (@event.IsStatic && !@event.DeclaringSyntaxReferences.IsEmpty && !MayUseStaticEvent(@event.ContainingType) ||
-            !AdmitExtension(CalleeExtension.Events))
+        if (@event.IsStatic && !@event.DeclaringSyntaxReferences.IsEmpty && !MayUseStaticEvent(@event.ContainingType))
         { return null; }
         return OpaqueCall(assignment, accessor, reference.Instance, [], block, depth, assignment.HandlerValue,
             compilerAccessor: compilerAccessor);

@@ -17,8 +17,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             target is not ITypeParameterSymbol && source is not ITypeParameterSymbol ||
             !IsConvertibleSide(target) || !IsConvertibleSide(source) ||
             // A frame that knows what a type parameter stands for keeps the paths that use it.
-            IsSpecialized(target) || IsSpecialized(source) ||
-            !AdmitExtension(CalleeExtension.TypeParameterValue))
+            IsSpecialized(target) || IsSpecialized(source))
         { return null; }
         var operand = LowerBodyValue(conversion.Operand, block, depth + 1);
         if (!operand.Classification.IsExact)

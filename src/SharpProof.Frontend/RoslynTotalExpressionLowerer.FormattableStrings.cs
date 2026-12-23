@@ -16,8 +16,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         text = RepositoryParameterGuard.NotNull(text, nameof(text));
         var factory = (_context.Compilation ?? operation.SemanticModel?.Compilation)!
             .GetTypeByMetadataName("System.Runtime.CompilerServices.FormattableStringFactory");
-        if (!AllowOpaqueCalls || ShadowCallSkeleton || factory == null ||
-            !AdmitExtension(CalleeExtension.StringBuilding))
+        if (!AllowOpaqueCalls || ShadowCallSkeleton || factory == null)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var values = ImmutableArray.CreateBuilder<IrTerm>();
         foreach (var hole in text.Parts.OfType<IInterpolationOperation>())

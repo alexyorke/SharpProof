@@ -128,7 +128,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
-            ExtensionAdmitted = AdmitExtension,
+            AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
             SourceGetter = InlineSourceGetter,
@@ -196,14 +196,14 @@ internal sealed partial class RoslynTotalProgramLowerer
         }, out _);
     }
 
-    private bool IsSynchronizationLocal(ControlFlowGraph graph, ILocalSymbol local)
+    private static bool IsSynchronizationLocal(ControlFlowGraph graph, ILocalSymbol local)
     {
         // Admit only the compiler's lockTaken flag used by implicit Monitor.Enter.
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         return local.IsImplicitlyDeclared && local.Type.SpecialType == SpecialType.System_Boolean &&
             graph.Blocks.Any(block => block.Operations.Any(operation =>
                 operation is null ? throw new System.ArgumentNullException(nameof(operation)) : ((operation is IExpressionStatementOperation statement ? statement.Operation : operation) is IInvocationOperation invocation &&
-                invocation.IsImplicit && CSharpOperationSemantics.IsMonitorAttempt(invocation, () => AdmitExtension(CalleeExtension.Lock)) && invocation.Arguments.Length == 2 &&
+                invocation.IsImplicit && CSharpOperationSemantics.IsMonitorAttempt(invocation) && invocation.Arguments.Length == 2 &&
                 invocation.Arguments[1].Value is ILocalReferenceOperation reference &&
                 SymbolEqualityComparer.Default.Equals(reference.Local, local))));
     }

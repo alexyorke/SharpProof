@@ -51,23 +51,17 @@ public sealed class StringMemberAppendLoweringTests
             string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    // A callee's `+=` on a field or an element binds only as the lowering admits it: a retry that refuses the extension
-    // leaves the callee an unknown call, which is what it was before.
+    // A callee that appends to a member or an element is expanded.
     [TestCase("public string F; public void Run(string s) { F += s; }")]
     [TestCase("public void Run(string s) { var a = new string[1]; a[0] += s; }")]
-    public void ACalleesMemberAppendBindsUnlessTheRetryRefusesIt(string callee)
+    public void ACalleesMemberAppendBinds(string callee)
     {
         const string member = "void Target(Runner runner, string s) { runner.Run(s); }";
         using var subject = TypedProgramSubject.Create(member, "public sealed class Runner { " + callee + " }");
-        foreach (var refuse in new[] { false, true })
-        {
-            var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
-                TestContext.CurrentContext.CancellationToken, opaqueCalls: true,
-                refuseCalleeExtensions: refuse ? CalleeExtension.All : CalleeExtension.None);
-            var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
-                .Lower(subject.Graph);
-            Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
-            Assert.That(session.BoundExtensions.HasFlag(CalleeExtension.StringBuilding), Is.EqualTo(!refuse));
-        }
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        var lowered = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
+            .Lower(subject.Graph);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 }

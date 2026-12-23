@@ -16,8 +16,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             element.Property.Parameters[0].Type.SpecialType == SpecialType.System_Int32 &&
             CSharpOperationSemantics.IsValueDomain(element.Type) &&
             (CSharpOperationSemantics.IsBoundFrameworkType(element.Property.ContainingType, "System.Span`1", compilation) ||
-                CSharpOperationSemantics.IsBoundFrameworkType(element.Property.ContainingType, "System.ReadOnlySpan`1", compilation)) &&
-            AdmitExtension(CalleeExtension.FloatingAndSpan);
+                CSharpOperationSemantics.IsBoundFrameworkType(element.Property.ContainingType, "System.ReadOnlySpan`1", compilation));
     }
 
     // Whether the read takes the element's value rather than the reference to
