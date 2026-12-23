@@ -534,9 +534,11 @@ internal static class OssAudit
         var slowestMethod = string.Empty;
         // The files of a project are classified side by side, and their results are then
         // added in the order of the files, so the report does not depend on which finished first.
+        // The longest files start first, so a project does not end waiting for one of them.
         var trees = compilation.SyntaxTrees;
         var files = new FileResult?[trees.Length];
-        Parallel.ForEach(Partitioner.Create(Enumerable.Range(0, trees.Length), EnumerablePartitionerOptions.NoBuffering), options,
+        Parallel.ForEach(Partitioner.Create(Enumerable.Range(0, trees.Length).OrderByDescending(index => trees[index].Length),
+                EnumerablePartitionerOptions.NoBuffering), options,
             index => files[index] = AuditFile(id, dump, compilation, trees[index], cancellationToken));
         foreach (var file in files)
         {
@@ -634,23 +636,25 @@ internal static class OssAudit
 
         var file = new FileResult();
         var treeRoot = tree.GetRoot(cancellationToken);
+        var entries = new List<(SyntaxNode Node, string Kind)>();
+        var declarations = new List<MethodDeclarationSyntax>();
         foreach (var node in treeRoot.DescendantNodes())
         {
             if (BlockerCensus.NonCallableKind(node) is { } kind)
             {
                 file.NonCallable[kind] = file.NonCallable.GetValueOrDefault(kind) + 1;
+                entries.Add((node, kind));
+            }
+            else if (node is MethodDeclarationSyntax declaration)
+            {
+                declarations.Add(declaration);
             }
         }
 
         // Non-method callables go through the same classifier, but their
         // results stay apart from the method totals and labels.
-        foreach (var node in treeRoot.DescendantNodes())
+        foreach (var (node, kind) in entries)
         {
-            if (BlockerCensus.NonCallableKind(node) is not { } kind)
-            {
-                continue;
-            }
-
             cancellationToken.ThrowIfCancellationRequested();
             var entryClock = Stopwatch.StartNew();
             var entryFound = Classify(compilation, node, cancellationToken, out var entryDetail);
@@ -669,7 +673,7 @@ internal static class OssAudit
             }, entryMs));
         }
 
-        foreach (var declaration in treeRoot.DescendantNodes().OfType<MethodDeclarationSyntax>())
+        foreach (var declaration in declarations)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var classifyClock = Stopwatch.StartNew();

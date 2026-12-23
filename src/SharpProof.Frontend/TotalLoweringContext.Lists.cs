@@ -6,7 +6,7 @@ internal static partial class CSharpOperationSemantics
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var method = symbol as IMethodSymbol ?? (symbol as IPropertySymbol)?.GetMethod;
-        return method != null && IsFrameworkCollectionMember(method) && symbol.OriginalDefinition.GetDocumentationCommentId() is
+        return method is { ContainingType.Name: "List" or "IList" or "ICollection" } && IsFrameworkCollectionMember(method) && symbol.OriginalDefinition.GetDocumentationCommentId() is
             "M:System.Collections.Generic.List`1.#ctor" or "M:System.Collections.Generic.List`1.Add(`0)" or
             "M:System.Collections.Generic.List`1.Insert(System.Int32,`0)" or "M:System.Collections.Generic.IList`1.Insert(System.Int32,`0)" or
             "M:System.Collections.Generic.List`1.GetRange(System.Int32,System.Int32)" or
