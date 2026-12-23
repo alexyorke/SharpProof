@@ -74,7 +74,12 @@ Leads left open: string `+=` on property, field or element; string ranges and fr
 catalog), #764 (type-parameter values: 2,922 methods and 514 non-methods newly exact, 0 lost), #765 (structured
 labels) and #766 (large objects). #765 and #766 were audited together on current master: rows identical, 589 s.
 
-**Baseline** `artifacts/oss-audit-baseline` in the struct-field-stores checkout is the #764 report (still current).
+**#767 (expression trees that capture nothing)** merged after a clean audit: 1,556 method rows and 36 other rows
+newly exact, 0 lost. Its report is now `artifacts/oss-audit-baseline` in the struct-field-stores checkout.
+
+**Lambdas, next.** In a six-repository sample of 4,202 lambda-only blocked methods: about 1,800 capture objects in
+`async` methods (needs a soundness argument), about 800 are expression trees that capture something, the rest are
+reads after exposure, loops, changed captures and local functions.
 
 **Open question for the owner:** interface casts do not model `IDynamicInterfaceCastable`, as existing downcasts
 do not.
