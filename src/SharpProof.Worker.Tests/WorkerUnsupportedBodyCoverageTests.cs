@@ -14,7 +14,7 @@ internal sealed partial class WorkerTests
         var annotation = effectSummary
             ? "[EffectContract(SharpProofEffect.None, Complete = true)]"
             : "[AllowedCapabilities(SharpProofCapability.None)]";
-        var body = decimalBody ? "(int)((decimal)value * 2m)" : "unchecked(value * 2)";
+        var body = decimalBody ? "(int)((decimal?)value * 2m)" : "unchecked(value * 2)";
         using var project = TestProject.Create($$"""
             using SharpProof.Attributes;
             public static class Subject {

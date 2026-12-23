@@ -27,7 +27,7 @@ public sealed class ValueChangingConversionLoweringTests
     [TestCase("int Target(double? x) => (int)x;")]
     [TestCase("int? Target(double x) => (int?)x;")]
     [TestCase("int Target(nint x) => (int)x;")]
-    [TestCase("int Target(decimal x) => (int)(x * x);")]
+    [TestCase("int Target(decimal? x) => (int)(x * x);")]
     public void OtherConversionsStayUnsupported(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
