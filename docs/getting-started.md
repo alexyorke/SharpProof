@@ -10,6 +10,16 @@ Full verification requires .NET SDK 10.0.100+ with the .NET 10 runtime and a hos
 
 Targeting an older application framework does not require running the verifier on an old OS or SDK. [Legacy compatibility](legacy-compatibility.md) covers SDK-style Framework 4.6.1+, Standard/Core and modern .NET targets, the Windows MSBuild 18+ task-host path, and the limits of Visual Studio and old-Windows qualification.
 
+## Packages
+
+| Package | Purpose |
+| --- | --- |
+| `SharpProof.Attributes` | Application contract API and IntelliSense XML; targets netstandard2.0 |
+| `SharpProof` | Standard complete entrypoint: automatically restores the API, analyzer, build tasks, worker and pinned native solver |
+| `SharpProof.Verifier` | Compatibility entrypoint and implementation payload for analysis and verification |
+
+For setup diagnostics, run `dotnet sharpproof doctor --project path/to/Consumer.csproj --format json` with the optional [SharpProof.Tool](../src/SharpProof.Tool/README.md); it evaluates a trusted project without restore/build and identifies missing assets or configuration. A doctor pass does not execute a proof.
+
 ## First use in three steps
 
 1. Get the packages. Until `1.0.0-preview.2` is on nuget.org, see [obtaining packages](#obtain-this-checkouts-packages).
