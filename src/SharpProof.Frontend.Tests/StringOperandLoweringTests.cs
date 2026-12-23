@@ -52,7 +52,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(C c, object o) => \"a\" + c + o.ToString();")]
     [TestCase("string Target(object o, object p) => \"a\" + o + (string)p;")]
     [TestCase("string Target(string s, P? p) { s += p; return s; }")]
-    [TestCase("string Target(string s, decimal m) => s + m * 2m;")]
+    [TestCase("string Target(string s, decimal? m) => s + m * 2m;")]
     public void UnsafeOrUnmodeledShapesStayRefused(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -90,7 +90,7 @@ public sealed class StringOperandLoweringTests
     }
 
     [TestCase("System.FormattableString Target(P? p) => $\"{p}\";")]
-    [TestCase("System.FormattableString Target(string s) => $\"{s.ToCharArray().LongLength * 2.5m}\";")]
+    [TestCase("System.FormattableString Target(string s) => $\"{(decimal?)s.ToCharArray().LongLength * 2.5m}\";")]
     public void FormattableStringsWithAnUnmodeledHoleStayRefused(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

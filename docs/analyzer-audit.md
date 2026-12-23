@@ -1125,6 +1125,10 @@ call, nothing is then known of the contents.
 
 A read of a volatile field stopped as an unsupported field reference. A claim body now lowers it as the receiver's null check, a synchronization site, a heap havoc and a fresh value (SEMANTICS.md), the same things a `Volatile.Read` call records apart from a write effect. Stores, increments and references to volatile fields remain refused. Worker tests (`VolatileFieldReadTests`) check that two reads, a read and an earlier store, a heap fact from before a read, and purity are not proved over one.
 
+## Decimal operators
+
+`price * quantity` over `decimal` was refused: unlike `float` and `double`, a decimal operator can throw. Built-in comparisons, unary `+` and `-` and constant or relational patterns now lower as unknown values after their operands. `+`, `-`, `*`, `/`, `%`, `++`, `--` and compound assignment lower as an unknown value that may instead throw `OverflowException`, whatever the checked context, and `/` and `%` may also throw `DivideByZeroException` unless the divisor is a nonzero constant. Lifted operators stay refused, and so does a compound assignment to a property with an explicit, virtual or framework accessor. Worker tests (`DecimalOperatorTests`) check that no claim about a result, a possible exception or a written field is proved wrongly.
+
 ## Audit tool work
 
 Done:

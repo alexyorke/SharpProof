@@ -36,12 +36,12 @@ public sealed class StringMemberAppendLoweringTests
     [TestCase("void Target(Box b, string s) { b.Inner.F += s; }", false)]
     [TestCase("void Target(System.Span<string> a, string s) { a[0] += s; }", false)]
     [TestCase("void Target(Box b, string s) { b[s, s] += s; }", false)]
-    [TestCase("void Target(Box b, decimal m) { b.F += m * 2m; }", false)]
-    [TestCase("void Target(Box b, decimal m) { b.P += m * 2m; }", false)]
-    [TestCase("void Target(string[] a, decimal m) { a[0] += m * 2m; }", false)]
-    [TestCase("void Target(Box b, decimal m, string s) { b[(int)(m * 2m)] += s; }", false)]
-    [TestCase("void Target(V v, decimal m) { v.F += m * 2m; }", false)]
-    [TestCase("void Target(V v, decimal m) { v.N = (int)(m * 2m); }", false)]
+    [TestCase("void Target(Box b, decimal? m) { b.F += m * 2m; }", false)]
+    [TestCase("void Target(Box b, decimal? m) { b.P += m * 2m; }", false)]
+    [TestCase("void Target(string[] a, decimal? m) { a[0] += m * 2m; }", false)]
+    [TestCase("void Target(Box b, decimal? m, string s) { b[(int)(m * 2m)] += s; }", false)]
+    [TestCase("void Target(V v, decimal? m) { v.F += m * 2m; }", false)]
+    [TestCase("void Target(V v, decimal? m) { v.N = (int)(m * 2m); }", false)]
     public void MemberAppendsLowerOrStayRefused(string member, bool exact = true)
     {
         System.ArgumentNullException.ThrowIfNull(member);
