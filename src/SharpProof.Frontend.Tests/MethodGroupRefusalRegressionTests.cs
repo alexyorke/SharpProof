@@ -24,7 +24,7 @@ public sealed class MethodGroupRefusalRegressionTests
     }
 
     // A static method group of the compilation converts to an unknown delegate reference that may have been allocated.
-    // Invoking it is an unknown call; an instance or extension method group over a value keeps its label.
+    // Invoking it is an unknown call.
     [TestCase("int Target(int x) { System.Func<int, int> f = Twice; return x; } static int Twice(int y) { return y + y; }")]
     [TestCase("int Target(int x) { System.Func<int, int> f = Twice; return f(x); } static int Twice(int y) { return y + y; }")]
     [TestCase("int Target(int x) { return Apply(Twice, x); } static int Apply(System.Func<int, int> f, int v) { return f(v); } static int Twice(int y) { return y + y; }")]
@@ -42,12 +42,36 @@ public sealed class MethodGroupRefusalRegressionTests
     }
 
     [TestCase("int Target(Box box) { System.Func<int, int> f = box.Twice; return x(f); } static int x(System.Func<int, int> f) { return 1; }")]
+    [TestCase("int Target(Box box) { System.Func<int, int> f = box.Self.Self.Twice; return 1; }")]
+    [TestCase("int Target(int x) { return Apply(new Box().Twice); } static int Apply(System.Func<int, int> f) { return 1; }")]
+    [TestCase("int Target(Box box) { System.Func<int, int> f; f = box.Self.Twice; return 1; }")]
+    [TestCase("int Target(Derived d) { System.Func<int, int> f = d.Twice; return 1; } public sealed class Derived : Base { }")]
+    public void InstanceMethodGroupConversionLowers(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members, InstanceTargets);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + " :: " + members);
+    }
+
     [TestCase("int Target(string s) { return Apply(s.Ext); } static int Apply(System.Func<int> f) { return 1; } static int Ext(this string s) { return 1; }")]
+    [TestCase("int Target(Base b) { System.Func<int, int> f = b.Virtual; return 1; }")]
+    [TestCase("int Target(IShape s) { System.Func<int, int> f = s.Area; return 1; }")]
+    [TestCase("int Target(Shape s) { System.Func<int, int> f = s.Twice; return 1; }")]
+    [TestCase("int Target(Generic<int> g) { System.Func<int, int> f = g.Twice; return 1; }")]
+    [TestCase("int Target(GenericDerived<int> g) { System.Func<int, int> f = g.Twice; return 1; }")]
+    [TestCase("int Target(Box box) { System.Func<int, int> f = box.Identity<int>; return 1; }")]
+    [TestCase("int Target(string s) { System.Func<string, bool> f = s.Contains; return 1; }")]
     public void OtherMethodGroupsStillStop(string members)
     {
-        using var subject = TypedProgramSubject.Create(members, " public sealed class Box { public int Twice(int y) { return y; } }");
+        using var subject = TypedProgramSubject.Create(members, InstanceTargets);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False, members);
     }
+
+    private const string InstanceTargets =
+        " public class Base { public int Twice(int y) { return y; } public virtual int Virtual(int y) { return y; } }" +
+        " public sealed class Box { public Box Self = null; public int Twice(int y) { return y; } public T Identity<T>(T y) { return y; } }" +
+        " public interface IShape { int Area(int y); } public struct Shape { public int Twice(int y) { return y; } }" +
+        " public sealed class Generic<T> { public int Twice(int y) { return y; } } public sealed class GenericDerived<T> : Base { }";
 
     // Controls: the same mutation through a direct call lowers exactly, so the refusals above come from the
     // method-group conversion and not from the mutated state itself.
