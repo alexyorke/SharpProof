@@ -175,7 +175,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!ShadowCallSkeleton)
         {
             var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-                "opaque-call:" + boundary, _factory.BooleanType, true);
+                IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
             _builder!.Call(block, site, null, member, null);
         }
         var value = _context.Temporary(_context.Type(creation.Type));
@@ -198,7 +198,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!ShadowCallSkeleton)
         {
             var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-                "opaque-call:boxing", _factory.BooleanType, true);
+                IrOpaqueCallSite.MemberName("boxing"), _factory.BooleanType, true);
             _builder!.Call(operand.Continuation, site, null, member, null);
         }
         var boxed = _context.Temporary(_context.Type(opaqueBoxing.Type));
@@ -230,7 +230,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 // Keep it independent of the unknown Boolean test result.
                 var member = _factory.GetOrCreateMember(
                     _factory.CreateIdentity(),
-                    _factory.ObjectType, "opaque-call:" + boundary, _factory.BooleanType, true);
+                    _factory.ObjectType, IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
                 _builder!.Call(tested.Continuation, allocationSite, null, member, null);
             }
         }

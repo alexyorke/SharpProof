@@ -49,7 +49,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     private void EmitAsyncCall(IrBlockId block, IOperation site, IrOpaqueCallEffects effects, string name)
     {
         var member = _context.Factory.GetOrCreateMember(_context.Factory.CreateIdentity(), _context.Factory.ObjectType,
-            "opaque-call:" + name, _context.Factory.BooleanType, true);
+            IrOpaqueCallSite.MemberName(name), _context.Factory.BooleanType, true);
         _builder.Call(block, _context.OpaqueCallSite(site, effects, name), null, member, null);
     }
 

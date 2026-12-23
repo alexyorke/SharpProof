@@ -53,8 +53,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 var mayWrite = instruction is IrWriteInstruction { Region: not IrWriteRegion.Local } ||
                     instruction is IrHavocInstruction { HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
                     instruction is IrHavocInstruction effect &&
-                    _context.Factory.GetOperationInfo(effect.Operation).Description is { } description &&
-                    _context.Factory.GetString(description).StartsWith("opaque-call:", StringComparison.Ordinal) &&
+                    IrOpaqueCallSite.IsOpaqueCall(_context.Factory, effect.Operation) &&
                     (IrOpaqueCallSite.Effects(_context.Factory, effect.Operation) & IrOpaqueCallEffects.Writes) != 0 ||
                     instruction is IrCallInstruction call &&
                     (IrOpaqueCallSite.Effects(_context.Factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0;
