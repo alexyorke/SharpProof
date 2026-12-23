@@ -17,37 +17,37 @@ block: b2 cfg:1
   i9 op6 Assign v7:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::T:Buffer`1:`0[width=0,signed=False] = v1 source=total-generic-buffer-insert.cs:tokens["value"]#2
   i10 op7 Branch (v4 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null)) ? b10 : b11 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]"]#1
 block: b3 cfg:2
-  i42 op31 Havoc Variables/Approximation [v25:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_start"]#4
-  i43 op32 Assign v26:int[width=32,signed=True] = v25 source=total-generic-buffer-insert.cs:tokens["_start"]#4
-  i44 op33 Assign v27:int[width=32,signed=True] = 1 source=total-generic-buffer-insert.cs:tokens["1"]#3
-  i45 op34 Assign v28:int[width=32,signed=True] = (v26 + v27) source=total-generic-buffer-insert.cs:tokens["_start","+","1"]#1
-  i46 op35 Havoc Variables/Approximation [v29:<no-assembly>::T:Buffer`1:`0[][width=0,signed=False]] source=total-generic-buffer-insert.cs:tokens["_items"]#5
-  i47 op36 Assign v30:<no-assembly>::T:Buffer`1:`0[][width=0,signed=False] = v29 source=total-generic-buffer-insert.cs:tokens["_items"]#5
-  i48 op37 Branch (v30 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null)) ? b22 : b23 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#3
+  i50 op37 Havoc Variables/Approximation [v28:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_start"]#4
+  i51 op38 Assign v29:int[width=32,signed=True] = v28 source=total-generic-buffer-insert.cs:tokens["_start"]#4
+  i52 op39 Assign v30:int[width=32,signed=True] = 1 source=total-generic-buffer-insert.cs:tokens["1"]#3
+  i53 op40 Assign v31:int[width=32,signed=True] = (v29 + v30) source=total-generic-buffer-insert.cs:tokens["_start","+","1"]#1
+  i54 op41 Havoc Variables/Approximation [v32:<no-assembly>::T:Buffer`1:`0[][width=0,signed=False]] source=total-generic-buffer-insert.cs:tokens["_items"]#5
+  i55 op42 Assign v33:<no-assembly>::T:Buffer`1:`0[][width=0,signed=False] = v32 source=total-generic-buffer-insert.cs:tokens["_items"]#5
+  i56 op43 Branch (v33 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null)) ? b26 : b27 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#3
 block: b4 cfg:3
-  i59 op45 Havoc Variables/Approximation [v34:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_count"]#3
-  i60 op46 Assign v35:int[width=32,signed=True] = v34 source=total-generic-buffer-insert.cs:tokens["_count"]#3
-  i61 op47 Havoc Variables/Approximation [v37:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Buffer`1[width=0,signed=False]] source=total-generic-buffer-insert.cs:tokens["Length"]#5
-  i62 op47 Assign v40:int[width=32,signed=True] = 0 source=total-generic-buffer-insert.cs:tokens["Length"]#5
-  i63 op47 Goto b29 source=total-generic-buffer-insert.cs:tokens["Length"]#5
+  i67 op51 Havoc Variables/Approximation [v37:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_count"]#3
+  i68 op52 Assign v38:int[width=32,signed=True] = v37 source=total-generic-buffer-insert.cs:tokens["_count"]#3
+  i69 op53 Havoc Variables/Approximation [v40:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Buffer`1[width=0,signed=False]] source=total-generic-buffer-insert.cs:tokens["Length"]#5
+  i70 op53 Assign v43:int[width=32,signed=True] = 0 source=total-generic-buffer-insert.cs:tokens["Length"]#5
+  i71 op53 Goto b33 source=total-generic-buffer-insert.cs:tokens["Length"]#5
 block: b5 cfg:5
-  i81 op0 Goto b7 source=none
+  i89 op0 Goto b7 source=none
 block: b6 cfg:4
-  i82 op56 Havoc Variables/Approximation [v46:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_count"]#4
-  i83 op57 Assign v47:int[width=32,signed=True] = v46 source=total-generic-buffer-insert.cs:tokens["_count"]#4
-  i84 op58 Assign v48:int[width=32,signed=True] = (v47 + 1) source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
-  i85 op59 Assign v49:int[width=32,signed=True] = v48 source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
-  i86 op60 Write Field source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
-  i87 op61 Assign v50:int[width=32,signed=True] = v48 source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
-  i88 op0 Goto b7 source=none
+  i90 op62 Havoc Variables/Approximation [v49:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_count"]#4
+  i91 op63 Assign v50:int[width=32,signed=True] = v49 source=total-generic-buffer-insert.cs:tokens["_count"]#4
+  i92 op64 Assign v51:int[width=32,signed=True] = (v50 + 1) source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
+  i93 op65 Assign v52:int[width=32,signed=True] = v51 source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
+  i94 op66 Write Field source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
+  i95 op67 Assign v53:int[width=32,signed=True] = v51 source=total-generic-buffer-insert.cs:tokens["++","_count"]#1
+  i96 op0 Goto b7 source=none
 block: b7 cfg:6
-  i89 op62 Havoc Variables/Approximation [v51:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_count","<","Length","?","++","_count",":","_count"]#1
-  i90 op63 Assign v52:int[width=32,signed=True] = v51 source=total-generic-buffer-insert.cs:tokens["_count","<","Length","?","++","_count",":","_count"]#1
-  i91 op64 Assign v53:int[width=32,signed=True] = v52 source=total-generic-buffer-insert.cs:tokens["_count","=","_count","<","Length","?","++","_count",":","_count"]#1
-  i92 op65 Write Field source=total-generic-buffer-insert.cs:tokens["_count","=","_count","<","Length","?","++","_count",":","_count"]#1
-  i93 op0 Goto b8 source=none
+  i97 op68 Havoc Variables/Approximation [v54:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_count","<","Length","?","++","_count",":","_count"]#1
+  i98 op69 Assign v55:int[width=32,signed=True] = v54 source=total-generic-buffer-insert.cs:tokens["_count","<","Length","?","++","_count",":","_count"]#1
+  i99 op70 Assign v56:int[width=32,signed=True] = v55 source=total-generic-buffer-insert.cs:tokens["_count","=","_count","<","Length","?","++","_count",":","_count"]#1
+  i100 op71 Write Field source=total-generic-buffer-insert.cs:tokens["_count","=","_count","<","Length","?","++","_count",":","_count"]#1
+  i101 op0 Goto b8 source=none
 block: b8 cfg:7
-  i94 op0 Return void source=none
+  i102 op0 Return void source=none
 block: b9 exceptional:exit
   i2 op0 ExceptionalExit source=none
 block: b10 throw
@@ -58,88 +58,101 @@ block: b12 throw
   i13 op8 Throw IndexOutOfRange -> b9 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]"]#1
 block: b13 normal
   i14 op9 Assign v8:bool[width=0,signed=False] = true source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]"]#1
-  i15 op5 Havoc Variables/Approximation [v9:bool[width=0,signed=False]] source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
-  i16 op10 Branch v9 ? b14 : b15 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]"]#1
-block: b14 throw
-  i17 op10 Throw Unknown -> b9 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]"]#1
-block: b15 normal
-  i18 op11 Assign v10:bool[width=0,signed=False] = true source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]"]#1
-  i19 op5 Write Element v4 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
-  i20 op12 Havoc Variables/Approximation [v11:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_end"]#4
-  i21 op13 Assign v12:int[width=32,signed=True] = v11 source=total-generic-buffer-insert.cs:tokens["_end"]#4
-  i22 op14 Assign v13:int[width=32,signed=True] = 1 source=total-generic-buffer-insert.cs:tokens["1"]#2
-  i23 op15 Assign v14:int[width=32,signed=True] = (v12 + v13) source=total-generic-buffer-insert.cs:tokens["_end","+","1"]#1
-  i24 op16 Havoc Variables/Approximation [v15:<no-assembly>::T:Buffer`1:`0[][width=0,signed=False]] source=total-generic-buffer-insert.cs:tokens["_items"]#4
-  i25 op17 Assign v16:<no-assembly>::T:Buffer`1:`0[][width=0,signed=False] = v15 source=total-generic-buffer-insert.cs:tokens["_items"]#4
-  i26 op18 Branch (v16 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null)) ? b16 : b17 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#2
+  i15 op11 Havoc Variables/Approximation [v9:bool[width=0,signed=False]] source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
+  i16 op10 Branch ((v7 != (("GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::T:Buffer`1:`0"#t4)null)) && v9) ? b14 : b15 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
+block: b14 interface-cast:ask
+  i17 op13 Call void member=m0 receiver=none args=[v7] source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
+  i18 op12 Havoc Variables/Approximation [v10:bool[width=0,signed=False]] source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
+  i19 op14 Branch v10 ? b16 : b17 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
+block: b15 interface-cast:continued
+  i23 op5 Havoc Variables/Approximation [v12:bool[width=0,signed=False]] source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
+  i24 op16 Branch v12 ? b18 : b19 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]"]#1
 block: b16 throw
-  i27 op18 Throw NullReference -> b9 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#2
+  i20 op14 Throw Unknown -> b9 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
 block: b17 normal
-  i28 op19 Assign v17:int[width=32,signed=True] = len(v16) source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#2
-  i29 op20 Branch (v17 == 0) ? b18 : b19 source=total-generic-buffer-insert.cs:tokens["(","_end","+","1",")","%","_items",".","Length"]#1
+  i21 op15 Assign v11:bool[width=0,signed=False] = false source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
+  i22 op10 Goto b15 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
 block: b18 throw
-  i30 op20 Throw DivideByZero -> b9 source=total-generic-buffer-insert.cs:tokens["(","_end","+","1",")","%","_items",".","Length"]#1
+  i25 op16 Throw Unknown -> b9 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]"]#1
 block: b19 normal
-  i31 op21 Branch ((v14 == -2147483648) && (v17 == -1)) ? b20 : b21 source=total-generic-buffer-insert.cs:tokens["(","_end","+","1",")","%","_items",".","Length"]#1
+  i26 op17 Assign v13:bool[width=0,signed=False] = true source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]"]#1
+  i27 op5 Write Element v4 source=total-generic-buffer-insert.cs:tokens["_items","[","_end","]","=","value"]#1
+  i28 op18 Havoc Variables/Approximation [v14:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_end"]#4
+  i29 op19 Assign v15:int[width=32,signed=True] = v14 source=total-generic-buffer-insert.cs:tokens["_end"]#4
+  i30 op20 Assign v16:int[width=32,signed=True] = 1 source=total-generic-buffer-insert.cs:tokens["1"]#2
+  i31 op21 Assign v17:int[width=32,signed=True] = (v15 + v16) source=total-generic-buffer-insert.cs:tokens["_end","+","1"]#1
+  i32 op22 Havoc Variables/Approximation [v18:<no-assembly>::T:Buffer`1:`0[][width=0,signed=False]] source=total-generic-buffer-insert.cs:tokens["_items"]#4
+  i33 op23 Assign v19:<no-assembly>::T:Buffer`1:`0[][width=0,signed=False] = v18 source=total-generic-buffer-insert.cs:tokens["_items"]#4
+  i34 op24 Branch (v19 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null)) ? b20 : b21 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#2
 block: b20 throw
-  i32 op21 Throw Overflow -> b9 source=total-generic-buffer-insert.cs:tokens["(","_end","+","1",")","%","_items",".","Length"]#1
+  i35 op24 Throw NullReference -> b9 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#2
 block: b21 normal
-  i33 op22 Assign v18:int[width=32,signed=True] = (v14 % v17) source=total-generic-buffer-insert.cs:tokens["(","_end","+","1",")","%","_items",".","Length"]#1
-  i34 op23 Assign v19:int[width=32,signed=True] = v18 source=total-generic-buffer-insert.cs:tokens["_end","=","(","_end","+","1",")","%","_items",".","Length"]#1
-  i35 op24 Write Field source=total-generic-buffer-insert.cs:tokens["_end","=","(","_end","+","1",")","%","_items",".","Length"]#1
-  i36 op26 Havoc Variables/Approximation [v20:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_end"]#5
-  i37 op27 Assign v21:int[width=32,signed=True] = v20 source=total-generic-buffer-insert.cs:tokens["_end"]#5
-  i38 op28 Havoc Variables/Approximation [v22:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_start"]#2
-  i39 op29 Assign v23:int[width=32,signed=True] = v22 source=total-generic-buffer-insert.cs:tokens["_start"]#2
-  i40 op30 Assign v24:bool[width=0,signed=False] = (v21 == v23) source=total-generic-buffer-insert.cs:tokens["_end","==","_start"]#1
-  i41 op25 Branch v24 ? b3 : b4 source=total-generic-buffer-insert.cs:tokens["_end","==","_start"]#1
+  i36 op25 Assign v20:int[width=32,signed=True] = len(v19) source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#2
+  i37 op26 Branch (v20 == 0) ? b22 : b23 source=total-generic-buffer-insert.cs:tokens["(","_end","+","1",")","%","_items",".","Length"]#1
 block: b22 throw
-  i49 op37 Throw NullReference -> b9 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#3
+  i38 op26 Throw DivideByZero -> b9 source=total-generic-buffer-insert.cs:tokens["(","_end","+","1",")","%","_items",".","Length"]#1
 block: b23 normal
-  i50 op38 Assign v31:int[width=32,signed=True] = len(v30) source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#3
-  i51 op39 Branch (v31 == 0) ? b24 : b25 source=total-generic-buffer-insert.cs:tokens["(","_start","+","1",")","%","_items",".","Length"]#1
+  i39 op27 Branch ((v17 == -2147483648) && (v20 == -1)) ? b24 : b25 source=total-generic-buffer-insert.cs:tokens["(","_end","+","1",")","%","_items",".","Length"]#1
 block: b24 throw
-  i52 op39 Throw DivideByZero -> b9 source=total-generic-buffer-insert.cs:tokens["(","_start","+","1",")","%","_items",".","Length"]#1
+  i40 op27 Throw Overflow -> b9 source=total-generic-buffer-insert.cs:tokens["(","_end","+","1",")","%","_items",".","Length"]#1
 block: b25 normal
-  i53 op40 Branch ((v28 == -2147483648) && (v31 == -1)) ? b26 : b27 source=total-generic-buffer-insert.cs:tokens["(","_start","+","1",")","%","_items",".","Length"]#1
+  i41 op28 Assign v21:int[width=32,signed=True] = (v17 % v20) source=total-generic-buffer-insert.cs:tokens["(","_end","+","1",")","%","_items",".","Length"]#1
+  i42 op29 Assign v22:int[width=32,signed=True] = v21 source=total-generic-buffer-insert.cs:tokens["_end","=","(","_end","+","1",")","%","_items",".","Length"]#1
+  i43 op30 Write Field source=total-generic-buffer-insert.cs:tokens["_end","=","(","_end","+","1",")","%","_items",".","Length"]#1
+  i44 op32 Havoc Variables/Approximation [v23:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_end"]#5
+  i45 op33 Assign v24:int[width=32,signed=True] = v23 source=total-generic-buffer-insert.cs:tokens["_end"]#5
+  i46 op34 Havoc Variables/Approximation [v25:int[width=32,signed=True]] source=total-generic-buffer-insert.cs:tokens["_start"]#2
+  i47 op35 Assign v26:int[width=32,signed=True] = v25 source=total-generic-buffer-insert.cs:tokens["_start"]#2
+  i48 op36 Assign v27:bool[width=0,signed=False] = (v24 == v26) source=total-generic-buffer-insert.cs:tokens["_end","==","_start"]#1
+  i49 op31 Branch v27 ? b3 : b4 source=total-generic-buffer-insert.cs:tokens["_end","==","_start"]#1
 block: b26 throw
-  i54 op40 Throw Overflow -> b9 source=total-generic-buffer-insert.cs:tokens["(","_start","+","1",")","%","_items",".","Length"]#1
+  i57 op43 Throw NullReference -> b9 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#3
 block: b27 normal
-  i55 op41 Assign v32:int[width=32,signed=True] = (v28 % v31) source=total-generic-buffer-insert.cs:tokens["(","_start","+","1",")","%","_items",".","Length"]#1
-  i56 op42 Assign v33:int[width=32,signed=True] = v32 source=total-generic-buffer-insert.cs:tokens["_start","=","(","_start","+","1",")","%","_items",".","Length"]#1
-  i57 op43 Write Field source=total-generic-buffer-insert.cs:tokens["_start","=","(","_start","+","1",")","%","_items",".","Length"]#1
-  i58 op0 Goto b4 source=none
-block: b28 call:continued
-  i79 op55 Assign v45:bool[width=0,signed=False] = (v35 < v40) source=total-generic-buffer-insert.cs:tokens["_count","<","Length"]#1
-  i80 op44 Branch v45 ? b6 : b5 source=total-generic-buffer-insert.cs:tokens["_count","<","Length"]#1
-block: b29 call:body
-  i64 op48 Assign v38:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Buffer`1[width=0,signed=False] = v37 source=none
-  i65 op48 Assign v39:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Buffer`1[width=0,signed=False] = v37 source=none
-  i66 op48 Goto b30 source=none
-block: b30 call:body
-  i67 op48 Goto b31 source=none
-block: b31 call:body
-  i68 op50 Assign v41:<no-assembly>::T:Buffer`1:`0[][width=0,signed=False] = pure:m0((("object"#t3)v38)) source=total-generic-buffer-insert.cs:tokens["_items"]#2
-  i69 op51 Branch (v41 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null)) ? b34 : b35 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#1
-block: b32 call:body
-  i70 op48 Goto b28 source=none
+  i58 op44 Assign v34:int[width=32,signed=True] = len(v33) source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#3
+  i59 op45 Branch (v34 == 0) ? b28 : b29 source=total-generic-buffer-insert.cs:tokens["(","_start","+","1",")","%","_items",".","Length"]#1
+block: b28 throw
+  i60 op45 Throw DivideByZero -> b9 source=total-generic-buffer-insert.cs:tokens["(","_start","+","1",")","%","_items",".","Length"]#1
+block: b29 normal
+  i61 op46 Branch ((v31 == -2147483648) && (v34 == -1)) ? b30 : b31 source=total-generic-buffer-insert.cs:tokens["(","_start","+","1",")","%","_items",".","Length"]#1
+block: b30 throw
+  i62 op46 Throw Overflow -> b9 source=total-generic-buffer-insert.cs:tokens["(","_start","+","1",")","%","_items",".","Length"]#1
+block: b31 normal
+  i63 op47 Assign v35:int[width=32,signed=True] = (v31 % v34) source=total-generic-buffer-insert.cs:tokens["(","_start","+","1",")","%","_items",".","Length"]#1
+  i64 op48 Assign v36:int[width=32,signed=True] = v35 source=total-generic-buffer-insert.cs:tokens["_start","=","(","_start","+","1",")","%","_items",".","Length"]#1
+  i65 op49 Write Field source=total-generic-buffer-insert.cs:tokens["_start","=","(","_start","+","1",")","%","_items",".","Length"]#1
+  i66 op0 Goto b4 source=none
+block: b32 call:continued
+  i87 op61 Assign v48:bool[width=0,signed=False] = (v38 < v43) source=total-generic-buffer-insert.cs:tokens["_count","<","Length"]#1
+  i88 op50 Branch v48 ? b6 : b5 source=total-generic-buffer-insert.cs:tokens["_count","<","Length"]#1
 block: b33 call:body
-  i71 op48 ExceptionalExit source=none
+  i72 op54 Assign v41:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Buffer`1[width=0,signed=False] = v40 source=none
+  i73 op54 Assign v42:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Buffer`1[width=0,signed=False] = v40 source=none
+  i74 op54 Goto b34 source=none
 block: b34 call:body
-  i72 op51 Throw NullReference -> b9 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#1
+  i75 op54 Goto b35 source=none
 block: b35 call:body
-  i73 op52 Assign v42:int[width=32,signed=True] = len(v41) source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#1
-  i74 op53 Assign v43:int[width=32,signed=True] = 1 source=total-generic-buffer-insert.cs:tokens["1"]#1
-  i75 op54 Assign v44:int[width=32,signed=True] = (v42 - v43) source=total-generic-buffer-insert.cs:tokens["_items",".","Length","-","1"]#1
-  i76 op49 Assign v36:int[width=32,signed=True] = v44 source=total-generic-buffer-insert.cs:tokens["_items",".","Length","-","1"]#1
-  i77 op49 Assign v40:int[width=32,signed=True] = v36 source=total-generic-buffer-insert.cs:tokens["_items",".","Length","-","1"]#1
-  i78 op49 Goto b28 source=total-generic-buffer-insert.cs:tokens["_items",".","Length","-","1"]#1
+  i76 op56 Assign v44:<no-assembly>::T:Buffer`1:`0[][width=0,signed=False] = pure:m1((("object"#t3)v41)) source=total-generic-buffer-insert.cs:tokens["_items"]#2
+  i77 op57 Branch (v44 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null)) ? b38 : b39 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#1
+block: b36 call:body
+  i78 op54 Goto b32 source=none
+block: b37 call:body
+  i79 op54 ExceptionalExit source=none
+block: b38 call:body
+  i80 op57 Throw NullReference -> b9 source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#1
+block: b39 call:body
+  i81 op58 Assign v45:int[width=32,signed=True] = len(v44) source=total-generic-buffer-insert.cs:tokens["_items",".","Length"]#1
+  i82 op59 Assign v46:int[width=32,signed=True] = 1 source=total-generic-buffer-insert.cs:tokens["1"]#1
+  i83 op60 Assign v47:int[width=32,signed=True] = (v45 - v46) source=total-generic-buffer-insert.cs:tokens["_items",".","Length","-","1"]#1
+  i84 op55 Assign v39:int[width=32,signed=True] = v47 source=total-generic-buffer-insert.cs:tokens["_items",".","Length","-","1"]#1
+  i85 op55 Assign v43:int[width=32,signed=True] = v39 source=total-generic-buffer-insert.cs:tokens["_items",".","Length","-","1"]#1
+  i86 op55 Goto b32 source=total-generic-buffer-insert.cs:tokens["_items",".","Length","-","1"]#1
 term: ir0 Variable type=t4:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::T:Buffer`1:`0 width=0 signed=False value=v0
 term: ir1 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v3
 term: ir2 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v4
 term: ir3 Variable type=t1:int width=32 signed=True value=v5
 term: ir4 Variable type=t1:int width=32 signed=True value=v6
 term: ir5 Variable type=t4:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::T:Buffer`1:`0 width=0 signed=False value=v1
+term: ir6 Variable type=t4:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::T:Buffer`1:`0 width=0 signed=False value=v7
 term: ir7 Null type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=(("<no-assembly>::T:Buffer`1:`0[]"#t5)null)
 term: ir8 Binary type=t0:bool width=0 signed=False value=(v4 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null))
 term: ir9 Length type=t1:int width=32 signed=True value=len(v4)
@@ -149,67 +162,73 @@ term: ir12 Binary type=t0:bool width=0 signed=False value=(v6 < 0)
 term: ir13 Binary type=t0:bool width=0 signed=False value=((v6 < 0) || (v6 >= len(v4)))
 term: ir14 Boolean type=t0:bool width=0 signed=False value=true
 term: ir16 Variable type=t0:bool width=0 signed=False value=v9
-term: ir18 Variable type=t1:int width=32 signed=True value=v11
-term: ir19 Variable type=t1:int width=32 signed=True value=v12
-term: ir20 Integer type=t1:int width=32 signed=True bits=1 value=1
-term: ir21 Variable type=t1:int width=32 signed=True value=v13
-term: ir22 Binary type=t1:int width=32 signed=True value=(v12 + v13)
-term: ir23 Variable type=t1:int width=32 signed=True value=v14
-term: ir24 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v15
-term: ir25 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v16
-term: ir26 Length type=t1:int width=32 signed=True value=len(v16)
-term: ir27 Binary type=t0:bool width=0 signed=False value=(v16 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null))
-term: ir28 Variable type=t1:int width=32 signed=True value=v17
-term: ir29 Binary type=t0:bool width=0 signed=False value=(v17 == 0)
-term: ir30 Integer type=t1:int width=32 signed=True bits=2147483648 value=-2147483648
-term: ir31 Binary type=t0:bool width=0 signed=False value=(v14 == -2147483648)
-term: ir32 Integer type=t1:int width=32 signed=True bits=4294967295 value=-1
-term: ir33 Binary type=t0:bool width=0 signed=False value=(v17 == -1)
-term: ir34 Binary type=t0:bool width=0 signed=False value=((v14 == -2147483648) && (v17 == -1))
-term: ir35 Binary type=t1:int width=32 signed=True value=(v14 % v17)
-term: ir36 Variable type=t1:int width=32 signed=True value=v18
-term: ir38 Variable type=t1:int width=32 signed=True value=v20
-term: ir39 Variable type=t1:int width=32 signed=True value=v21
-term: ir40 Variable type=t1:int width=32 signed=True value=v22
-term: ir41 Variable type=t1:int width=32 signed=True value=v23
-term: ir42 Binary type=t0:bool width=0 signed=False value=(v21 == v23)
-term: ir43 Variable type=t0:bool width=0 signed=False value=v24
-term: ir44 Variable type=t1:int width=32 signed=True value=v25
-term: ir45 Variable type=t1:int width=32 signed=True value=v26
-term: ir46 Variable type=t1:int width=32 signed=True value=v27
-term: ir47 Binary type=t1:int width=32 signed=True value=(v26 + v27)
-term: ir48 Variable type=t1:int width=32 signed=True value=v28
-term: ir49 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v29
-term: ir50 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v30
-term: ir51 Length type=t1:int width=32 signed=True value=len(v30)
-term: ir52 Binary type=t0:bool width=0 signed=False value=(v30 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null))
-term: ir53 Variable type=t1:int width=32 signed=True value=v31
-term: ir54 Binary type=t0:bool width=0 signed=False value=(v31 == 0)
-term: ir55 Binary type=t0:bool width=0 signed=False value=(v28 == -2147483648)
-term: ir56 Binary type=t0:bool width=0 signed=False value=(v31 == -1)
-term: ir57 Binary type=t0:bool width=0 signed=False value=((v28 == -2147483648) && (v31 == -1))
-term: ir58 Binary type=t1:int width=32 signed=True value=(v28 % v31)
-term: ir59 Variable type=t1:int width=32 signed=True value=v32
-term: ir61 Variable type=t1:int width=32 signed=True value=v34
-term: ir62 Variable type=t1:int width=32 signed=True value=v35
-term: ir63 Variable type=t1:int width=32 signed=True value=v40
-term: ir64 Variable type=t6:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Buffer`1 width=0 signed=False value=v37
-term: ir65 Variable type=t6:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Buffer`1 width=0 signed=False value=v38
-term: ir66 Cast type=t3:object width=0 signed=False value=(("object"#t3)v38)
-term: ir67 Opaque type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=pure:m0((("object"#t3)v38))
-term: ir68 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v41
-term: ir69 Length type=t1:int width=32 signed=True value=len(v41)
-term: ir70 Binary type=t0:bool width=0 signed=False value=(v41 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null))
-term: ir71 Variable type=t1:int width=32 signed=True value=v42
-term: ir72 Variable type=t1:int width=32 signed=True value=v43
-term: ir73 Binary type=t1:int width=32 signed=True value=(v42 - v43)
-term: ir74 Variable type=t1:int width=32 signed=True value=v44
-term: ir75 Variable type=t1:int width=32 signed=True value=v36
-term: ir76 Binary type=t0:bool width=0 signed=False value=(v35 < v40)
-term: ir77 Variable type=t0:bool width=0 signed=False value=v45
-term: ir78 Variable type=t1:int width=32 signed=True value=v46
-term: ir79 Variable type=t1:int width=32 signed=True value=v47
-term: ir80 Binary type=t1:int width=32 signed=True value=(v47 + 1)
-term: ir81 Variable type=t1:int width=32 signed=True value=v48
-term: ir83 Variable type=t1:int width=32 signed=True value=v51
-term: ir84 Variable type=t1:int width=32 signed=True value=v52
+term: ir17 Null type=t4:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::T:Buffer`1:`0 width=0 signed=False value=(("GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::T:Buffer`1:`0"#t4)null)
+term: ir18 Binary type=t0:bool width=0 signed=False value=(v7 != (("GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::T:Buffer`1:`0"#t4)null))
+term: ir19 Binary type=t0:bool width=0 signed=False value=((v7 != (("GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::T:Buffer`1:`0"#t4)null)) && v9)
+term: ir20 Boolean type=t0:bool width=0 signed=False value=false
+term: ir21 Variable type=t0:bool width=0 signed=False value=v10
+term: ir23 Variable type=t0:bool width=0 signed=False value=v12
+term: ir25 Variable type=t1:int width=32 signed=True value=v14
+term: ir26 Variable type=t1:int width=32 signed=True value=v15
+term: ir27 Integer type=t1:int width=32 signed=True bits=1 value=1
+term: ir28 Variable type=t1:int width=32 signed=True value=v16
+term: ir29 Binary type=t1:int width=32 signed=True value=(v15 + v16)
+term: ir30 Variable type=t1:int width=32 signed=True value=v17
+term: ir31 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v18
+term: ir32 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v19
+term: ir33 Length type=t1:int width=32 signed=True value=len(v19)
+term: ir34 Binary type=t0:bool width=0 signed=False value=(v19 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null))
+term: ir35 Variable type=t1:int width=32 signed=True value=v20
+term: ir36 Binary type=t0:bool width=0 signed=False value=(v20 == 0)
+term: ir37 Integer type=t1:int width=32 signed=True bits=2147483648 value=-2147483648
+term: ir38 Binary type=t0:bool width=0 signed=False value=(v17 == -2147483648)
+term: ir39 Integer type=t1:int width=32 signed=True bits=4294967295 value=-1
+term: ir40 Binary type=t0:bool width=0 signed=False value=(v20 == -1)
+term: ir41 Binary type=t0:bool width=0 signed=False value=((v17 == -2147483648) && (v20 == -1))
+term: ir42 Binary type=t1:int width=32 signed=True value=(v17 % v20)
+term: ir43 Variable type=t1:int width=32 signed=True value=v21
+term: ir45 Variable type=t1:int width=32 signed=True value=v23
+term: ir46 Variable type=t1:int width=32 signed=True value=v24
+term: ir47 Variable type=t1:int width=32 signed=True value=v25
+term: ir48 Variable type=t1:int width=32 signed=True value=v26
+term: ir49 Binary type=t0:bool width=0 signed=False value=(v24 == v26)
+term: ir50 Variable type=t0:bool width=0 signed=False value=v27
+term: ir51 Variable type=t1:int width=32 signed=True value=v28
+term: ir52 Variable type=t1:int width=32 signed=True value=v29
+term: ir53 Variable type=t1:int width=32 signed=True value=v30
+term: ir54 Binary type=t1:int width=32 signed=True value=(v29 + v30)
+term: ir55 Variable type=t1:int width=32 signed=True value=v31
+term: ir56 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v32
+term: ir57 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v33
+term: ir58 Length type=t1:int width=32 signed=True value=len(v33)
+term: ir59 Binary type=t0:bool width=0 signed=False value=(v33 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null))
+term: ir60 Variable type=t1:int width=32 signed=True value=v34
+term: ir61 Binary type=t0:bool width=0 signed=False value=(v34 == 0)
+term: ir62 Binary type=t0:bool width=0 signed=False value=(v31 == -2147483648)
+term: ir63 Binary type=t0:bool width=0 signed=False value=(v34 == -1)
+term: ir64 Binary type=t0:bool width=0 signed=False value=((v31 == -2147483648) && (v34 == -1))
+term: ir65 Binary type=t1:int width=32 signed=True value=(v31 % v34)
+term: ir66 Variable type=t1:int width=32 signed=True value=v35
+term: ir68 Variable type=t1:int width=32 signed=True value=v37
+term: ir69 Variable type=t1:int width=32 signed=True value=v38
+term: ir70 Variable type=t1:int width=32 signed=True value=v43
+term: ir71 Variable type=t6:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Buffer`1 width=0 signed=False value=v40
+term: ir72 Variable type=t6:GoldenLowering, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null::Buffer`1 width=0 signed=False value=v41
+term: ir73 Cast type=t3:object width=0 signed=False value=(("object"#t3)v41)
+term: ir74 Opaque type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=pure:m1((("object"#t3)v41))
+term: ir75 Variable type=t5:<no-assembly>::T:Buffer`1:`0[] width=0 signed=False value=v44
+term: ir76 Length type=t1:int width=32 signed=True value=len(v44)
+term: ir77 Binary type=t0:bool width=0 signed=False value=(v44 == (("<no-assembly>::T:Buffer`1:`0[]"#t5)null))
+term: ir78 Variable type=t1:int width=32 signed=True value=v45
+term: ir79 Variable type=t1:int width=32 signed=True value=v46
+term: ir80 Binary type=t1:int width=32 signed=True value=(v45 - v46)
+term: ir81 Variable type=t1:int width=32 signed=True value=v47
+term: ir82 Variable type=t1:int width=32 signed=True value=v39
+term: ir83 Binary type=t0:bool width=0 signed=False value=(v38 < v43)
+term: ir84 Variable type=t0:bool width=0 signed=False value=v48
+term: ir85 Variable type=t1:int width=32 signed=True value=v49
+term: ir86 Variable type=t1:int width=32 signed=True value=v50
+term: ir87 Binary type=t1:int width=32 signed=True value=(v50 + 1)
+term: ir88 Variable type=t1:int width=32 signed=True value=v51
+term: ir90 Variable type=t1:int width=32 signed=True value=v54
+term: ir91 Variable type=t1:int width=32 signed=True value=v55

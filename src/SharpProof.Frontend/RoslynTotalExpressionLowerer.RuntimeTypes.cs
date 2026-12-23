@@ -142,9 +142,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     var value = LowerBodyValue(tested, block, depth + 1);
                     if (!value.Classification.IsExact)
                     { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-                    if (RuntimeTypeIs(value.Value, typeOperand) is not { } test)
-                    { return Approximate(operation, value.Continuation, FrontendAbstention.UnsupportedOperationKind); }
-                    return Capture(operation, new(isType.IsNegated ? Not(test) : test, value.Continuation, FrontendSubsetClassification.Exact));
+                    var current = value.Continuation;
+                    var asks = AsksObject(tested, tested.Type, typeOperand);
+                    if (asks && !AllowOpaqueCalls)
+                    { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
+                    if ((asks ? AskedTest(operation, value.Value, ref current) : RuntimeTypeIs(value.Value, typeOperand)) is not { } test)
+                    { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
+                    return Capture(operation, new(isType.IsNegated ? Not(test) : test, current, FrontendSubsetClassification.Exact));
                 }
             case IIsPatternOperation { Value: var input } pattern when IsReferenceInput(input.Type) && TypePatternCore(pattern.Pattern).Core != null:
                 return TypePattern(operation, pattern, input, block, depth);
@@ -215,9 +219,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 present => new(BoxRead(source.Value, underlying, fits), present, FrontendSubsetClassification.Exact), source.Continuation);
         }
         var type = _context.Type(tryCast.Type);
-        var test = RuntimeTest(source.Value, tryCast.Type!, RuntimeTypeRelations.TestKind.Reference);
+        var current = source.Continuation;
+        var asks = AsksObject(tryCast.Operand, tryCast.Operand.Type, tryCast.Type);
+        if (asks && !AllowOpaqueCalls)
+        { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
+        var test = asks ? AskedTest(operation, source.Value, ref current)
+            : RuntimeTest(source.Value, tryCast.Type!, RuntimeTypeRelations.TestKind.Reference);
         return Capture(operation, new(_factory.Conditional(test, _context.BridgeValue(source.Value, type), _factory.Null(type)),
-            source.Continuation, FrontendSubsetClassification.Exact));
+            current, FrontendSubsetClassification.Exact));
     }
 
     // A declaration, type or empty property pattern (`{ }`, which tests for
@@ -261,8 +270,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var value = LowerBodyValue(input, block, depth + 1);
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-        var test = TypeTest(value.Value, input.Type, matched);
         var current = value.Continuation;
+        var asks = AsksObject(input, input.Type, matched);
+        if (asks && !AllowOpaqueCalls)
+        { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
+        var test = asks ? AskedTest(operation, value.Value, ref current) : TypeTest(value.Value, input.Type, matched);
         if (declared != null)
         {
             // C# lets the variable be read only where the test passed, so
@@ -329,21 +341,37 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var value = LowerBodyValue(input, block, depth + 1);
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
-        return Capture(operation, new(TypeTestPattern(pattern.Pattern, input.Type, value.Value), value.Continuation, FrontendSubsetClassification.Exact));
+        if (!AllowOpaqueCalls && PatternAsksObject(pattern.Pattern, input.Type))
+        { return Approximate(operation, value.Continuation, FrontendAbstention.UnsupportedOperationKind); }
+        var current = value.Continuation;
+        var test = TypeTestPattern(operation, pattern.Pattern, input.Type, value.Value, ref current);
+        return Capture(operation, new(test, current, FrontendSubsetClassification.Exact));
     }
 
-    private IrTerm TypeTestPattern(IPatternOperation pattern, ITypeSymbol? inputType, IrTerm value)
+    private bool PatternAsksObject(IPatternOperation pattern, ITypeSymbol? inputType)
+    {
+        return pattern switch
+        {
+            INegatedPatternOperation negated => PatternAsksObject(negated.Pattern, inputType),
+            IBinaryPatternOperation binary => PatternAsksObject(binary.LeftPattern, inputType) || PatternAsksObject(binary.RightPattern, inputType),
+            ITypePatternOperation type => AsksObject(null, inputType, type.MatchedType),
+            _ => false
+        };
+    }
+
+    private IrTerm TypeTestPattern(IOperation operation, IPatternOperation pattern, ITypeSymbol? inputType, IrTerm value, ref IrBlockId block)
     {
         switch (pattern)
         {
             case INegatedPatternOperation negated:
-                return Not(TypeTestPattern(negated.Pattern, inputType, value));
+                return Not(TypeTestPattern(operation, negated.Pattern, inputType, value, ref block));
             case IBinaryPatternOperation binary:
-                var left = TypeTestPattern(binary.LeftPattern, inputType, value);
-                var right = TypeTestPattern(binary.RightPattern, inputType, value);
+                var left = TypeTestPattern(operation, binary.LeftPattern, inputType, value, ref block);
+                var right = TypeTestPattern(operation, binary.RightPattern, inputType, value, ref block);
                 return binary.OperatorKind == BinaryOperatorKind.And ? And(left, right) : Or(left, right);
             case ITypePatternOperation type:
-                return TypeTest(value, inputType, type.MatchedType);
+                return AsksObject(null, inputType, type.MatchedType)
+                    ? AskedTest(operation, value, ref block) : TypeTest(value, inputType, type.MatchedType);
             default:
                 return _factory.Binary(IrBinaryOperator.Equal, value, _factory.Null(value.Type));
         }

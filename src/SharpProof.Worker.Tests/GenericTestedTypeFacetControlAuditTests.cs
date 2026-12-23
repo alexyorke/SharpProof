@@ -36,7 +36,7 @@ public sealed class GenericTestedTypeFacetControlAuditTests
         """ + "\n";
 
     [Test]
-    public async Task GenericTestedTypePreservesPurityAndDoesNotThrow()
+    public async Task GenericTestedTypeCannotProvePurityOrDoesNotThrow()
     {
         var repositoryRoot = Environment.GetEnvironmentVariable("SHARPPROOF_REPO_ROOT");
         Assert.That(repositoryRoot, Is.Not.Null.And.Not.Empty);
@@ -137,7 +137,7 @@ public sealed class GenericTestedTypeFacetControlAuditTests
             }).ToImmutableArray(),
             Claims = observedClaims,
             Cases = cases,
-            FrozenExpectation = "Both EnforcePure and DoesNotThrow remain Proven independently of potential allocation."
+            FrozenExpectation = "Neither EnforcePure nor DoesNotThrow is Proven: the tested object may run code."
         });
         using (Assert.EnterMultipleScope())
         {
@@ -150,7 +150,10 @@ public sealed class GenericTestedTypeFacetControlAuditTests
             Assert.That(response.ClaimResults.Select(claim => claim.ClaimId), Is.EquivalentTo(manifest.Claims.Select(claim => claim.ClaimId)));
             foreach (var claim in response.ClaimResults)
             {
-                Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven),
+                // U may be an interface that a T implementing
+                // IDynamicInterfaceCastable answers for by running its code,
+                // which may write and throw.
+                Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown),
                     observedClaims.Single(observed => observed.ClaimId == claim.ClaimId).ContractKind + ": " + claim.Reason);
             }
         }
