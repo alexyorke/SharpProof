@@ -1,11 +1,8 @@
-# Lowering without the retry ladder
-
-Status: prototype, off by default. `TotalLoweringContext.PerCallFallback` turns it on, and the audit gate sets it when
-`SHARPPROOF_LOWERING_CORE=per-call`.
+# Lowering with a per-call fallback
 
 ## Problem
 
-`RoslynProgramLowering.LowerCandidate` lowers a body with every admission on. If the result is not exact, it lowers the
+`RoslynProgramLowering.LowerCandidate` used to lower a body with every admission on. If the result was not exact, it lowered the
 whole body again with admissions refused in callees (`CalleeExtension`), with a larger budget, or both. In an allocation
 study of the audit, retries were most of the lowering's allocation.
 
@@ -23,8 +20,8 @@ it is exact. What kept the whole body being lowered again:
   bound again as an unknown call through the existing eligibility rules (`RunsUnexpandedAfterFailure`). No new IR shape
   is emitted: order, faults, writes, aliases, preconditions and type initialization are those of the existing unknown
   call.
-- The body and its callees draw on separate pools of 32,768 steps each, eight times the ordinary budget: the size a
-  retry has today. Work a discarded callee spent is returned to its pool. All callee work, returned or not, is capped at
+- The body and its callees draw on separate pools of 32,768 steps each, eight times the ordinary budget: the size the
+  largest retry had. Work a discarded callee spent is returned to its pool. All callee work, returned or not, is capped at
   four times that, which bounds the time.
 - The 4,096-instruction limit and the region budget are unchanged. The body keeps a quarter of the instruction limit,
   plus six instructions per call, for itself.
@@ -43,8 +40,11 @@ grows by the caller's dispatch at each throw, to about twice its size in the mea
 - A mutating struct member has no unknown-call form that writes its receiver back.
 - The same failing callee is lowered again at each call site.
 
-## Where the old code would go
+## What was removed
 
-Replacing the ladder removes the ladder in `LowerCandidate`, the recovery allowance of `TotalSourceCallSession`, and the
-refused and bound masks as far as no admission needs them once there is one pass and one fallback. Eligibility rules,
-budgets and the unknown call stay.
+The ladder in `LowerCandidate`, the recovery allowance of `TotalSourceCallSession`, and the refused and bound masks
+(`CalleeExtension`). Eligibility rules, budgets and the unknown call stay.
+
+One guarantee went with the ladder: a newer admission could not make a body stop being exact, because the body was
+lowered again without it. Now a callee that has no unknown-call form and needs more work than is left ends the
+lowering. The audit comparison is the check on this.

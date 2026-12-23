@@ -61,11 +61,9 @@ The compiler manifest (`compiler-manifest.json`) has its own 32 MiB cap (`Maximu
 
 The typed frontend's `MaximumRegionSteps` is 4096, enforced for region traversal, CFG/instruction work, and related construction. The passive VC builder also limits steps to 4096 and bounds construction work. These are internal bounds, not user-configurable proof budgets. Raising `MaximumRegionSteps` was measured across all 50 corpus repositories at 16384 and 32768 and not adopted: each gains more exact methods than 4096, but loses more methods that lower exactly on `origin/master` (115 and 51, against 11 at 4096), and more methods run into the 10-second audit limit. See [analyzer-audit.md](analyzer-audit.md) for the measurements.
 
-In the original cap sweep, some methods that lowered exactly at 4096 exhausted the larger budget. All four losses at 32768 and above were in ILSpy. Ordinary sessions share an allowance across calls and refund only limit hits from a recovery pool of three times the cap. An expansion that fails for another reason keeps its spent steps, so a larger initial budget can leave the caller with less work. Refunding every fallback on the first pass gained 1,931 entries and lost 44 at 32768. A recovery pool at 100 times the cap gained 71 and lost 13 on two repositories. Both changes together gained 1,990 and lost 48 across the full corpus, including 29 timeouts. The default policy stays in place. `SourceCallBudgetRecoveryTests` checks the per-session bound. See [analyzer-audit.md](analyzer-audit.md).
+In the original cap sweep, some methods that lowered exactly at 4096 exhausted the larger budget. All four losses at 32768 and above were in ILSpy. See [analyzer-audit.md](analyzer-audit.md).
 
-After the retries that refuse the newer callee extensions, a lowering that still ran out of work can retry with eight times the work and eight times the recovery allowance (`RoslynProgramLowering.EnlargedBudget`). The larger lowering replaces the first only when it is exact. The per-body instruction and block limits stay at 4096. Eight times is where the gain flattened in the original eight-repository experiment. Among 214,335 methods it made 2,922 more exact, none fewer, and the slowest method took 2.7 seconds. Thirty-two times made 153 more exact and one method took 9.5 seconds. See [the measurements](analyzer-audit.md).
-
-When all earlier attempts fail, one final retry can reclaim work spent expanding a source call whose body failed to lower and was discarded. It requires an enlarged session that exhausted its shared budget after retaining such work. It prefers the attempt with ordinary calls unexpanded if that attempt also qualifies. The retry uses the same eightfold budget, three-budget recovery allowance and one-budget reserve for the root. Only the expansion after the call's preconditions can be refunded. The call must already qualify for opaque fallback, and all its unknown effects remain. Only an exact result replaces the original failure.
+A body is lowered once, with eight times the work for itself and eight times for the callees expanded in it, drawn from separate pools. A callee whose expansion fails or does not fit gives its work back and runs as an unknown call where the eligibility rules allow one. All callee work, given back or not, is capped at four times the callees' pool. If the body overflows, or is inexact after an expansion that could have been an unknown call, it is lowered once more without those expansions. The per-body instruction and block limits stay at 4096. See [lowering with a per-call fallback](design/lowering-core.md).
 
 The portable analysis surface has its own bounded CFG and expression work. Its admission is separate from native worker admission; a bound in one pipeline does not define the other pipeline's supported language surface.
 
@@ -85,9 +83,7 @@ This rests on one assumption about the host. `Regex`'s own type initializer read
 
 Matching is not modeled. `IsMatch`, `Match`, `Replace` and the rest stay opaque calls, so no claim is proven from what a pattern matches.
 
-Admitting such a type expands calls that were unknown before. A body that
-used this admission and is not exact is lowered again without it, so the
-admission does not make a body stop being exact.
+Admitting such a type expands calls that were unknown before. An expansion that fails runs as an unknown call where the rules allow one, but a callee with no unknown-call form can now use work that its caller needed.
 
 ## Output paths and concurrency
 
