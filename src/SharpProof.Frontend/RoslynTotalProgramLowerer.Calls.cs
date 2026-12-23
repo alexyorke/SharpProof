@@ -1325,7 +1325,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         var references = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>();
-        var variables = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+        var variables = EmptySymbolSet.Default.ToBuilder();
         foreach (var argument in arguments)
         {
             // A read-only reference is taken as a writable one: the unknown

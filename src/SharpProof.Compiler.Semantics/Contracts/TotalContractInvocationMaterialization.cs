@@ -59,7 +59,7 @@ internal static class TotalContractInvocationMaterialization
             }
         }
         var replacements = replacementsBuilder.ToImmutable();
-        var intrinsicFailure = ValidateIntrinsics(intrinsics, resolution.Source, resolution.Inventory.ImplementationBody, requiresOnly);
+        var intrinsicFailure = resolution.Inventory.IntrinsicFailure(intrinsics, requiresOnly);
         if (intrinsicFailure != ContractBindingFailure.None)
         { return Fail(intrinsicFailure); }
         // Even a body without clauses can misuse an intrinsic. Only the
@@ -117,20 +117,6 @@ internal static class TotalContractInvocationMaterialization
         {
             return new([], failure);
         }
-    }
-
-    private static ContractBindingFailure ValidateIntrinsics(
-        ContractIntrinsicValidator intrinsics, IMethodSymbol source,
-        IOperation? body, bool requiresOnly)
-    {
-        foreach (var violation in intrinsics.Validate(source, body))
-        {
-            if (!requiresOnly || violation.EnclosingClauseKind == BoundContractKind.Requires)
-            {
-                return violation.Failure;
-            }
-        }
-        return ContractBindingFailure.None;
     }
 }
 

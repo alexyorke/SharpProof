@@ -111,13 +111,13 @@ internal sealed partial class TotalLoweringContext
     }
 
     private TotalLoweringContext(IrFactory factory, IMethodSymbol target, Func<SyntaxTree, string> document, int leadingParameters,
-        bool allowGenericContainer = false)
+        bool allowGenericContainer = false, RoslynTypeMapper? callerTypes = null)
     {
         Factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
         Target = ArgumentNullGuard.NotNull(target, nameof(target));
         _document = ArgumentNullGuard.NotNull(document, nameof(document));
         _allowGenericContainer = allowGenericContainer;
-        _types = new RoslynTypeMapper(factory);
+        _types = new RoslynTypeMapper(factory, callerTypes);
         Parameters = [.. target.Parameters.Skip(leadingParameters).Select(parameter =>
         {
             parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
@@ -238,12 +238,12 @@ internal sealed partial class TotalLoweringContext
     internal TotalLoweringContext CreateFrame(IMethodSymbol target)
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
-        return new(Factory, target, _document, 0, allowGenericContainer: true) { _sourceTypeCompilation = Compilation ?? _sourceTypeCompilation, CaptureCallFrames = CaptureCallFrames };
+        return new(Factory, target, _document, 0, allowGenericContainer: true, callerTypes: _types) { _sourceTypeCompilation = Compilation ?? _sourceTypeCompilation, CaptureCallFrames = CaptureCallFrames };
     }
     internal TotalLoweringContext CreateContractFrame(IMethodSymbol target, bool omitReceiver)
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
-        return new(Factory, target, _document, omitReceiver ? 1 : 0, _allowGenericContainer) { AdmitsOutParameters = AdmitsOutParameters };
+        return new(Factory, target, _document, omitReceiver ? 1 : 0, _allowGenericContainer, _types) { AdmitsOutParameters = AdmitsOutParameters };
     }
     public ImmutableArray<TotalParameterBinding> Parameters { get; private set; }
 
@@ -512,11 +512,16 @@ internal sealed partial class TotalLoweringContext
         // can also be the expression body of the method around it.
         if (body is IAnonymousFunctionOperation anonymous && SymbolEqualityComparer.Default.Equals(Target, anonymous.Symbol))
         { return true; }
-        var model = body.SemanticModel;
-        var method = model?.GetDeclaredSymbol(body.Syntax) as IMethodSymbol ??
-            model?.GetEnclosingSymbol(body.Syntax.SpanStart) as IMethodSymbol;
-        return SymbolEqualityComparer.Default.Equals(Target, method);
+        return SymbolEqualityComparer.Default.Equals(Target, s_bodyMethods.GetValue(body, static owned =>
+        {
+            var model = owned.SemanticModel;
+            return new(model?.GetDeclaredSymbol(owned.Syntax) as IMethodSymbol ??
+                model?.GetEnclosingSymbol(owned.Syntax.SpanStart) as IMethodSymbol);
+        }).Value);
     }
+
+    // The method each body belongs to, which every frame of it asks several times.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IOperation, System.Runtime.CompilerServices.StrongBox<IMethodSymbol?>> s_bodyMethods = new();
 
     internal IrTypeId Type(ITypeSymbol? type)
     {
@@ -782,8 +787,9 @@ internal sealed partial class TotalLoweringContext
 
     private IrSourceSpan Span(SyntaxNode syntax)
     {
-        var position = syntax.SyntaxTree.GetLineSpan(syntax.Span).StartLinePosition;
-        return new(_document(syntax.SyntaxTree), syntax.SpanStart, syntax.Span.Length,
+        var span = syntax.Span;
+        var position = syntax.SyntaxTree.GetLineSpan(span).StartLinePosition;
+        return new(_document(syntax.SyntaxTree), span.Start, span.Length,
             position.Line + 1, position.Character + 1);
     }
 
@@ -852,6 +858,8 @@ internal sealed partial class TotalLoweringContext
 
     internal ImmutableArray<(IrTerm Condition, OperationId Site)> EntrySpecificationAssumptions => _entryAssumptions.ToImmutable();
 
+    internal bool HasSpecificationCalls => _specificationCalls.Count != 0;
+
     // Whether the target has any bound contract clause or assumption: a
     // Requires, Ensures or Assume prologue call, or a companion or closed
     // attribute fact.
@@ -911,7 +919,8 @@ internal sealed partial class TotalLoweringContext
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var syntax = operation.Syntax;
-        return _specificationCalls.Any(call => call.Tree == syntax.SyntaxTree &&
+        // Every operation of every body asks this, and few bodies have clauses.
+        return _specificationCalls.Count != 0 && _specificationCalls.Any(call => call.Tree == syntax.SyntaxTree &&
             call.Start <= syntax.SpanStart && syntax.Span.End <= call.Start + call.Length);
     }
 

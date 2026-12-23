@@ -101,7 +101,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _cancellationToken.ThrowIfCancellationRequested();
         if (CSharpOperationSemantics.HasSynchronizedEntry(_context.Target))
         { throw new RegionIncompleteException(); }
-        if (HasOwnIteratorBody(graph.OriginalOperation))
+        if (TotalLoweringContext.IsIteratorGraph(graph))
         { LowerIteratorCall(graph.OriginalOperation, createFrame); return; }
         if (HasAsyncDisposal(graph.OriginalOperation) && !AdmitExtension(CalleeExtension.AsyncDisposal))
         { throw new RegionIncompleteException(FrontendAbstention.UnsupportedStatement); }
@@ -149,7 +149,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 block.FallThroughSuccessor?.Semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow)))
         { _regionStructural = structural; LowerRegions(graph, entry, structural, freshReceiver); return; }
         if (!_context.HasScalarSignature || !_context.OwnsBody(graph.OriginalOperation) ||
-            HasUnsupportedRegion(graph.Root) || !TrySelect(graph.Blocks[0], out var selected))
+            HasUnsupportedRegion(graph.Root) || !TrySelect(graph, out var selected))
         {
             Abstain(new(structural, _context.HasScalarSignature ? FrontendAbstention.UnsupportedControlFlow : FrontendAbstention.UnsupportedType));
             Return(entry, structural);
@@ -346,7 +346,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         var bindings = _context.Variables.Where(binding => binding.Symbol is ILocalSymbol).ToImmutableArray();
         if (bindings.Length == 0)
         { return; }
-        var owned = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+        var owned = EmptySymbolSet.Default.ToBuilder();
         var pending = ImmutableStack<ControlFlowRegion>.Empty;
         pending = pending.Push(graph.Root);
         while (!pending.IsEmpty)
@@ -403,27 +403,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         var site = _context.Site(root);
         _builder.Allocate(entry, site, _context.Factory.GetVariableInfo(result).Type, result);
         Return(entry, site, _context.Factory.Variable(result));
-    }
-
-    private bool HasOwnIteratorBody(IOperation root)
-    {
-        var pending = new Stack<IOperation>();
-        pending.Push(root);
-        while (pending.Count != 0)
-        {
-            var operation = pending.Pop();
-            _cancellationToken.ThrowIfCancellationRequested();
-            if (operation != root &&
-                (operation is ILocalFunctionOperation or IAnonymousFunctionOperation))
-            { continue; }
-            if (operation.Kind is OperationKind.YieldBreak or OperationKind.YieldReturn)
-            { return true; }
-            foreach (var child in operation.ChildOperations)
-            {
-                pending.Push(child);
-            }
-        }
-        return false;
     }
 
     private void Return(IrBlockId block, OperationId site, IrTerm? value = null)
@@ -706,45 +685,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         return false;
     }
 
-    private bool TrySelect(BasicBlock entry, out ImmutableArray<BasicBlock> selected)
+    private bool TrySelect(ControlFlowGraph graph, out ImmutableArray<BasicBlock> selected)
     {
-        var visited = ImmutableHashSet.CreateBuilder<BasicBlock>();
-        var active = ImmutableHashSet.CreateBuilder<BasicBlock>();
-        var order = ImmutableArray.CreateBuilder<BasicBlock>();
-        var pending = ImmutableStack<(BasicBlock Block, bool Exit)>.Empty;
-        pending = pending.Push((entry, false));
-        selected = default;
-        while (!pending.IsEmpty)
-        {
-            SpendRegion();
-            var (block, exit) = pending.Peek();
-            pending = pending.Pop();
-            if (exit)
-            {
-                active.Remove(block);
-                order.Add(block);
-                continue;
-            }
-            // Ordinary scalar cycles remain owned original IR. The worker
-            // derives loop proof/search encodings; region cycles stay closed.
-            if (active.Contains(block))
-            { continue; }
-            if (!visited.Add(block))
-            { continue; }
-            active.Add(block);
-            pending = pending.Push((block, true));
-            // LIFO reproduces the old fall-through-then-conditional DFS order.
-            foreach (var branch in ImmutableArray.Create(block.ConditionalSuccessor, block.FallThroughSuccessor))
-            {
-                if (branch == null)
-                { continue; }
-                if (!branch.FinallyRegions.IsEmpty || branch.Semantics is not (ControlFlowBranchSemantics.Regular or ControlFlowBranchSemantics.Return))
-                { return false; }
-                if (branch.Destination is { } destination)
-                { pending = pending.Push((destination, false)); }
-            }
-        }
-        selected = order.ToImmutable().Reverse().ToImmutableArray();
-        return true;
+        (selected, var steps) = TotalLoweringContext.OrdinaryBlockOrder(graph);
+        for (var step = 0; step < steps; step++)
+        { SpendRegion(); }
+        return !selected.IsDefault;
     }
 }

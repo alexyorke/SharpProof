@@ -1358,7 +1358,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { return false; }
         var visited = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
         visited.Add(method);
-        var captured = ImmutableHashSet.CreateBuilder<ISymbol>(SymbolEqualityComparer.Default);
+        var captured = EmptySymbolSet.Default.ToBuilder();
         var receiver = false;
         var owned = true;
         foreach (var operation in body.Descendants())
