@@ -91,19 +91,21 @@ that. Its report (`full-2` in the session scratchpad) becomes the baseline once 
 baseline is the #767 report.
 
 **Merged:** #768 (one lowering per body), #769 (failing fuzz sources in the run log), #771 (expression trees that
-capture), #772 (IDynamicInterfaceCastable false proofs). Open with auto-merge: #773 (method groups on `this`) and
-the async captured-object PR. Each lowering change had a full audit with no exact entry lost.
+capture), #772 (IDynamicInterfaceCastable false proofs), #773 (method groups on `this`), #774 (async captured
+objects). Open with auto-merge: #775 (partial properties). Each lowering change had a full audit with no exact
+entry lost; master after #774 has 3,914 more distinct exact methods than the #768 report.
 
 **Next, no decision needed** (design on `codex/method-group-design`, label study on `codex/label-reasons`):
-wider method-group shapes; partial properties; ref-struct auto-property reads; params to source constructors.
-`lock` on System.Threading.Lock needs a workaround: Roslyn's graph is Invalid when nullable annotations are on.
+wider method-group shapes (static generic and extension first); ref-struct auto-property reads; params to source
+constructors. `lock` on System.Threading.Lock needs a workaround: Roslyn's graph is Invalid when nullable
+annotations are on.
 
 **Owner decisions open:** whether delegate conversions of methods with `Requires` count as unchecked calls
 (recommended); refactor items 3-4 (recommended: skip). Type-initialization policy unchanged.
 
 **Nightly:** the runs through 2026-12-22 had FalseProven hits from before #759; one replayed seed is now Unknown.
 
-**Audit baseline** (`artifacts/oss-audit-baseline`) is the #768 report; rotate it after #773 and the async PR merge.
+**Audit baseline** (`artifacts/oss-audit-baseline`) is the report of master at #773.
 
 **Approved refactor plan:** item 1 is done. Items 2-4 (retry table, splitting `TotalSourceCallSession`) only if the
 owner asks; the prototype may make item 2 moot.
