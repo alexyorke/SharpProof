@@ -90,6 +90,17 @@ The ladder guaranteed that a newer admission could not make a body stop being ex
 that. Its report (`full-2` in the session scratchpad) becomes the baseline once #768 is on master; until then the
 baseline is the #767 report.
 
+**#768 failed CI after its clean audit:** every corpus-running test timed out in `gates-corpus-a`/`-b`
+("The worker did not complete the corpus artifact"), though local gate tests passed on 28 cores. Auto-merge is off.
+The cause is being traced; no timeout may be raised.
+
+**Expression trees that capture** are on `codex/expression-tree-captures` (local, `D:/w/sp-lambda-census`, stacked on
+#768). The owner decided they follow the delegate capture rules. Audit: 746 method rows newly exact, 0 lost, against
+the #768 report. Open its PR once #768 lands.
+
+**Other owner decisions still open:** `IDynamicInterfaceCastable` casts (recommended: measure the cost of treating
+them as able to run code); type-initialization policy (unchanged); refactor items 3-4 (recommended: skip for now).
+
 **Approved refactor plan:** item 1 is done. Items 2-4 (retry table, splitting `TotalSourceCallSession`) only if the
 owner asks; the prototype may make item 2 moot.
 
