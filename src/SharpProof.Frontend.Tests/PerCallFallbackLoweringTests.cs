@@ -3,7 +3,7 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
-// The opt-in lowering without whole-body retries (docs/design/lowering-core.md).
+// One lowering with a per-call fallback (docs/design/lowering-core.md).
 [TestFixture]
 public sealed class PerCallFallbackLoweringTests
 {
@@ -44,5 +44,35 @@ public sealed class PerCallFallbackLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         var execution = subject.Execute(lowering, [21]);
         Assert.That(execution.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(42)));
+    }
+
+    // Callees lower and are copied from one pool, which runs out at either step.
+    // A call that cannot be copied runs unexpanded; one that cannot even be prepared ends the
+    // lowering out of work.
+    [Test]
+    public void CalleesThatExhaustTheirPoolNeverLeaveAnotherKindOfFailure()
+    {
+        for (var statements = 20; statements <= 200; statements += 3)
+        {
+            using var subject = TypedProgramSubject.Create("int Target(int a) { " + string.Concat(Enumerable.Repeat("a = Step(a); ", 8)) +
+                "return a; } static int Step(int x) { " + string.Concat(Enumerable.Repeat("x++; ", statements)) + "return x; }",
+                admitsUnknownCalls: true);
+            var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+                TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+            var lowering = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session)
+                .Lower(subject.Graph);
+            Assert.That(lowering.IsExact || lowering.ConstructionLimitExceeded, Is.True, statements + ": " + lowering.Classification.Abstention);
+        }
+    }
+
+    [Test]
+    public void AnExpandedReferenceCalleeKeepsItsCallSite()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int a) { Twice(ref a); return a; } static void Twice(ref int x) { x = x * 2; }");
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken);
+        var lowering = new RoslynTotalProgramLowerer(subject.Context, TestContext.CurrentContext.CancellationToken, session,
+            captureShadowCallAncestry: true).Lower(subject.Graph);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 }
