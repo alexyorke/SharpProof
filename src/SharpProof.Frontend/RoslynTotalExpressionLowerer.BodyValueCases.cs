@@ -56,6 +56,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 if (!reference.Classification.IsExact)
                 { return Approximate(operation, reference.Continuation, reference.Classification.Abstention); }
                 block = reference.Continuation;
+                if (operation.Type is IArrayTypeSymbol created && StoreAsksObject(created.ElementType, element, exactArray: true))
+                {
+                    if (!AllowOpaqueCalls)
+                    { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+                    block = AskObject(element, reference.Value, block);
+                }
                 ElementWrite(block, _context.FreshWriteSite(element), array);
                 continue;
             }
@@ -233,6 +239,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var tested = LowerBodyValue(typeTestOperand, block, depth + 1);
         if (!tested.Classification.IsExact)
         { return Approximate(operation, tested.Continuation, tested.Classification.Abstention); }
+        var current = tested.Continuation;
+        if (AsksObject(typeTestOperand, typeTestOperand.Type, CSharpOperationSemantics.OpaqueTypeTestedType(operation)))
+        {
+            if (!AllowOpaqueCalls)
+            { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
+            current = AskObject(operation, tested.Value, current);
+        }
         var matched = _context.Temporary(_factory.BooleanType);
         var site = _context.Site(operation);
         if (CSharpOperationSemantics.OpaqueTypeTestMayAllocate(operation, _context.Compilation, Spend))
@@ -252,10 +265,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 var member = _factory.GetOrCreateMember(
                     _factory.CreateIdentity(),
                     _factory.ObjectType, IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
-                _builder!.Call(tested.Continuation, allocationSite, null, member, null);
+                _builder!.Call(current, allocationSite, null, member, null);
             }
         }
-        _builder!.Havoc(tested.Continuation, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, matched);
-        return new(_factory.Variable(matched), tested.Continuation, FrontendSubsetClassification.Exact);
+        _builder!.Havoc(current, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, matched);
+        return new(_factory.Variable(matched), current, FrontendSubsetClassification.Exact);
     }
 }

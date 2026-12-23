@@ -95,10 +95,12 @@ internal sealed partial class NativeSpecifiedCallTests
             "Contract.Requires(data != null && data.Count < int.MaxValue); Contract.Ensures(Contract.Result<int>() == Contract.Old(data.Count) + 1); data.Enqueue(17); return data.Count;", WorkerClaimOutcome.Proven);
     }
 
-    [TestCase("")]
-    [TestCase("where T : struct")]
-    [TestCase("where T : class")]
-    public async Task QueueOpenGenericSourceHelpersPreserveStorage(string constraint)
+    // Where T may be an interface, enqueuing a T asks the object for it.
+    [TestCase("", WorkerClaimOutcome.Unknown)]
+    [TestCase("where T : struct", WorkerClaimOutcome.Proven)]
+    [TestCase("where T : class", WorkerClaimOutcome.Unknown)]
+    [TestCase("where T : System.Exception", WorkerClaimOutcome.Proven)]
+    public async Task QueueOpenGenericSourceHelpersPreserveStorage(string constraint, WorkerClaimOutcome expected)
     {
         ArgumentNullException.ThrowIfNull(constraint);
         using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { public static int Target<T>(T first, T second) " + constraint + " { Contract.Ensures(Contract.Result<int>() == 0); var data = new System.Collections.Generic.Queue<T>(); Move<T>(data, first); Move<T>(data, second); return data.Count; } static U Move<U>(System.Collections.Generic.Queue<U> data, U item) { data.Enqueue(item); return data.Dequeue(); } }");
@@ -107,7 +109,7 @@ internal sealed partial class NativeSpecifiedCallTests
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
-        Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), response.ClaimResults.Single().Reason.ToString());
+        Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(expected), response.ClaimResults.Single().Reason.ToString());
     }
 
     [Test]

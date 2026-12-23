@@ -89,6 +89,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             block = value.Continuation;
         }
         block = CheckReceiver(operation, receiver.Value, block);
+        if (item != null && CollectionStoreAsksObject(method, null, invocation!.Arguments))
+        {
+            if (!AllowOpaqueCalls)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            block = AskObject(operation, item, block);
+        }
         var owner = AsObject(receiver.Value);
         var count = StackCount(owner);
         var name = method.AssociatedSymbol?.Name ?? method.Name;

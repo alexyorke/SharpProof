@@ -45,16 +45,19 @@ internal sealed partial class NativeSpecifiedCallTests
             WorkerClaimOutcome.Proven, members: "static T Read<T>(System.Collections.Generic.List<T> data) where T : class => data[0];");
     }
 
-    [Test]
-    public async Task ExactListSourceParametersRetainClassConstrainedCallerTypes()
+    // With only `class`, T may be an interface, and adding it asks the object.
+    [TestCase("class", WorkerClaimOutcome.Unknown)]
+    [TestCase("System.Exception", WorkerClaimOutcome.Proven)]
+    public async Task ExactListSourceParametersRetainClassConstrainedCallerTypes(string constraint, WorkerClaimOutcome expected)
     {
-        using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { public static int Target<T>(T item) where T : class { Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.List<T>() { item }; return object.ReferenceEquals(Read<T>(data), item) ? 1 : 0; } static T Read<T>(System.Collections.Generic.IList<T> data) => data[0]; }");
+        ArgumentNullException.ThrowIfNull(constraint);
+        using var project = WorkerTests.TestProject.Create("using SharpProof.Attributes; public static class C { public static int Target<T>(T item) where T : " + constraint + " { Contract.Ensures(Contract.Result<int>() == 1); var data = new System.Collections.Generic.List<T>() { item }; return object.ReferenceEquals(Read<T>(data), item) ? 1 : 0; } static T Read<T>(System.Collections.Generic.IList<T> data) => data[0]; }");
         project.UseNetCoreReferencePack();
         var request = project.CreateRequest(cacheEnabled: false, targetFramework: "net9.0");
         using var worker = SharpProofWorker.Create(request.Budgets);
         var response = await worker.VerifyAsync(request, cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
-        Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), response.ClaimResults.Single().Reason.ToString());
+        Assert.That(response.ClaimResults.Single().Outcome, Is.EqualTo(expected), response.ClaimResults.Single().Reason.ToString());
     }
 
     [Test]

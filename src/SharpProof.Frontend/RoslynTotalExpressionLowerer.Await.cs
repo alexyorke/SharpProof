@@ -59,11 +59,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         awaited = RepositoryParameterGuard.NotNull(awaited, nameof(awaited));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        return EmitUnknownRuntimeCall(operation, awaited, result, block, AwaitMember);
+    }
+
+    // An unknown call the runtime makes, such as into an awaiter: it takes the
+    // argument, may do anything and throw anything, and yields `result`.
+    private TotalBodyValue EmitUnknownRuntimeCall(IOperation operation, IrTerm argument, ITypeSymbol? result, IrBlockId block, string boundary)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var site = _context.Site(operation);
         var resultType = result != null ? _context.Type(result) : _factory.BooleanType;
         var member = _factory.GetOrCreateMemberSnapshot(_factory.CreateIdentity(), _factory.ObjectType,
-            IrOpaqueCallSite.MemberName(AwaitMember), resultType, true, [awaited.Type]);
-        _builder!.CallSnapshot(block, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, AwaitMember), null, member, null, [awaited]);
+            IrOpaqueCallSite.MemberName(boundary), resultType, true, [argument.Type]);
+        _builder!.CallSnapshot(block, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, boundary), null, member, null, [argument]);
         var throws = _context.Temporary(_factory.BooleanType);
         _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
         IrTerm value = _factory.Boolean(false);
