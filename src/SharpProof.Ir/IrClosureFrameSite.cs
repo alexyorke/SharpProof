@@ -19,16 +19,14 @@ internal static class IrClosureFrameSite
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         allocation = RepositoryParameterGuard.NotNull(allocation, nameof(allocation));
-        return factory.GetOperationInfo(allocation.Operation).Description is { } description &&
-            factory.GetString(description) is Description or LocalDescription;
+        return IrOperationSites.Describe(factory, allocation.Operation) is Description or LocalDescription;
     }
 
     internal static bool AllowsCaptureUpdates(IrFactory factory, IrAllocationInstruction allocation)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         allocation = RepositoryParameterGuard.NotNull(allocation, nameof(allocation));
-        return factory.GetOperationInfo(allocation.Operation).Description is { } description &&
-            factory.GetString(description) == LocalDescription;
+        return IrOperationSites.Describe(factory, allocation.Operation) == LocalDescription;
     }
 
     internal static bool IsCaptureField(IrFactory factory, IrMemberId field)

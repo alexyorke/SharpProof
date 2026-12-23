@@ -12,10 +12,10 @@ public sealed class IrOperationSitesTests
     {
         ImmutableArray<string> actual =
         [
-            IrOperationSites.At("Binary", 7), IrOperationSites.FieldRead(7), IrOperationSites.StaticFieldRead(7), IrOperationSites.StateRead(7),
-            IrOperationSites.ImmutableStaticRead(7), IrOperationSites.StructUpdate(7), IrOperationSites.InitializedStatic(7, 2),
+            IrOperationSites.At("Binary", 7).Text!, IrOperationSites.FieldRead(7).Text!, IrOperationSites.StaticFieldRead(7).Text!, IrOperationSites.StateRead(7).Text!,
+            IrOperationSites.ImmutableStaticRead(7).Text!, IrOperationSites.StructUpdate(7).Text!, IrOperationSites.InitializedStatic(7, 2),
             IrOperationSites.Incomplete("Member"), IrOperationSites.ExplicitThrow(["A", "B"], false), IrOperationSites.ExplicitThrow(["A", "B"], true),
-            IrWriteSites.Fresh(7), IrWriteSites.LoopCell(7), IrOpaqueCallSite.MemberName("await"),
+            IrWriteSites.Fresh(7).Text!, IrWriteSites.LoopCell(7).Text!, IrOpaqueCallSite.MemberName("await"),
             IrOpaqueCallSite.Describe(IrOpaqueCallEffects.Throws, IrOpaqueCallSite.BeyondMaximumArrayLength)
         ];
         ImmutableArray<string> expected =
@@ -31,11 +31,11 @@ public sealed class IrOperationSitesTests
     public void OnlyAReadOfStateReadsState()
     {
         var factory = new IrFactory();
-        foreach (var text in ImmutableArray.Create(IrOperationSites.FieldRead(1), IrOperationSites.StaticFieldRead(1), IrOperationSites.StateRead(1),
+        foreach (var label in ImmutableArray.Create(IrOperationSites.FieldRead(1), IrOperationSites.StaticFieldRead(1), IrOperationSites.StateRead(1),
             IrOperationSites.At("PropertyReference", 1), IrOperationSites.At("CompoundAssignment", 1)))
-        { Assert.That(IrOperationSites.ReadsState(factory, factory.CreateOperation(text)), Is.True, text); }
-        foreach (var text in ImmutableArray.Create(IrOperationSites.ImmutableStaticRead(1), IrOperationSites.At("Binary", 1), IrWriteSites.Fresh(1)))
-        { Assert.That(IrOperationSites.ReadsState(factory, factory.CreateOperation(text)), Is.False, text); }
+        { Assert.That(IrOperationSites.ReadsState(factory, factory.CreateOperation(label)), Is.True, label.Text); }
+        foreach (var label in ImmutableArray.Create(IrOperationSites.ImmutableStaticRead(1), IrOperationSites.At("Binary", 1), IrWriteSites.Fresh(1)))
+        { Assert.That(IrOperationSites.ReadsState(factory, factory.CreateOperation(label)), Is.False, label.Text); }
         Assert.That(IrOperationSites.ReadsState(factory, factory.CreateOperation()), Is.False);
         Assert.That(IrOperationSites.ReadsStaticField(factory, factory.CreateOperation(IrOperationSites.StaticFieldRead(1))), Is.True);
         Assert.That(IrOperationSites.ReadsStaticField(factory, factory.CreateOperation(IrOperationSites.FieldRead(1))), Is.False);
