@@ -465,7 +465,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static class C { static int Len(object o) => 1; static int G<U>(System.Func<U,int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public static class C { static int Len(object[] o) => 1; static int G<U>(System.Func<U[],int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<int> f) => f(); public static int T(string s) => G(s.Ext); }", "UnsupportedOperationKind: MethodReference")]
-    [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<string,int> f) => f(null); public static int T() => G(Ext); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<string,int> f) => f(null); public static int T() => G(Ext); }", "(lowers exactly)")]
     public void AStaticMethodGroupConvertsToAnUnknownDelegateReference(string source, string label)
     {
         ArgumentNullException.ThrowIfNull(source);
