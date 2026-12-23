@@ -1121,6 +1121,10 @@ call, nothing is then known of the contents.
 
 `value.M` used as a delegate stopped with `MethodReference` although `new D(value.M)` was already lowered. The implicit conversion compiles to the same delegate constructor over the receiver, so it now takes the same lowering, for an ordinary non-virtual method of the compilation on a class without type parameters. The receiver is evaluated once, a null receiver throws `ArgumentException`, and the delegate keeps the receiver reachable. Virtual, interface, struct and generic receivers remain refused. Worker tests (`InstanceMethodGroupTests`) check that no claim about state the target changes, the identity of two conversions, or a null receiver's exception type is proved wrongly.
 
+## Volatile field reads
+
+A read of a volatile field stopped as an unsupported field reference. A claim body now lowers it as the receiver's null check, a synchronization site, a heap havoc and a fresh value (SEMANTICS.md), the same things a `Volatile.Read` call records apart from a write effect. Stores, increments and references to volatile fields remain refused. Worker tests (`VolatileFieldReadTests`) check that two reads, a read and an earlier store, a heap fact from before a read, and purity are not proved over one.
+
 ## Audit tool work
 
 Done:

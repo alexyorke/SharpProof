@@ -724,6 +724,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IFieldReferenceOperation fieldRead &&
             CSharpOperationSemantics.IsSupportedFieldRead(fieldRead.Field))
         { return FieldRead(operation, fieldRead.Field, fieldRead.Instance, block, depth); }
+        if (depth < 256 && operation is IFieldReferenceOperation { Field.IsVolatile: true } volatileField &&
+            VolatileFieldRead(volatileField, block, depth) is { } acquired)
+        { return acquired; }
         // A static of a type whose initializer is admitted. The read runs that
         // initializer, which has no effect a body can observe, and then reads
         // the static as it would in a type with no initializer.
