@@ -29,6 +29,8 @@ For a certified reference receiver, any fresh delegate carrying a target must us
 
 On the existing Polly dump, the same 8,300 method entries produced 3,111 exact entries in the baseline and 3,115 with this increment. Four target-framework entries for `CircuitBreaker`, which passes the static `EmptyCallback` method group, became exact; no previously exact entry was lost. The baseline included the pre-existing conditional-attribute experiment and the new run used the original validator. Both runs had zero audit compile errors. This is one repository, not a full-corpus measurement.
 
-## Groups bound to `this`
+## Groups bound to a receiver
 
-`M` and `this.M` lower as `new D(this.M)` does: a new delegate over `this` on each evaluation. This covers an ordinary, non-generic method of the compilation that is not virtual, abstract or an override, in a class with no type parameters, converted to a delegate type that mentions none. Running the delegate is an unknown call.
+`M`, `this.M` and `value.M` lower as `new D(value.M)` does: a new delegate over the receiver on each evaluation. This covers an ordinary, non-generic method of the compilation that is not virtual, abstract or an override, in a class with no type parameters, converted to a delegate type that mentions none. A receiver other than `this` must be of a class with no type parameters in its chain. Running the delegate is an unknown call.
+
+The receiver is evaluated once, at the conversion. A null receiver throws `ArgumentException` from the delegate constructor, not `NullReferenceException`, in Debug and Release builds. A build may discard an unused delegate together with that check, so the failure is certain only for a returned delegate; elsewhere the check is approximate, which cannot refute a claim.
