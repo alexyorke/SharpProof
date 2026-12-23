@@ -294,9 +294,9 @@ internal static partial class AnonymousFunctionCreation
             IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
             _ => default((IMethodSymbol?, SyntaxNode?))
         };
-        if (creation.Type is not { TypeKind: TypeKind.Delegate } delegateType)
-        { return null; }
-        return Captures(symbol, syntax, delegateType, compilation, cancellationToken, ref newShape, ref writesCaptures);
+        return creation.Type is { TypeKind: TypeKind.Delegate } delegateType
+            ? Captures(symbol, syntax, delegateType, compilation, cancellationToken, ref newShape, ref writesCaptures)
+            : null;
     }
 
     // The same answer for a lambda converted to an expression tree. The tree
