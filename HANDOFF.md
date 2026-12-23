@@ -111,8 +111,6 @@ first).
 
 **Nightly:** the runs through 2026-12-22 had FalseProven hits from before #759; one replayed seed is now Unknown.
 
-**Audit baseline** (`artifacts/oss-audit-baseline`) is the report of master at #773.
-
 **Approved refactor plan:** item 1 is done. Items 2-4 (retry table, splitting `TotalSourceCallSession`) only if the
 owner asks; the prototype may make item 2 moot.
 
