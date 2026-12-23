@@ -744,6 +744,10 @@ switch ($Command) {
         # A larger generation 0 budget halves the audit's collections. The runtime
         # reads it from the environment only, not from runtimeconfig.json.
         if ($Command -eq 'oss-audit' -and -not $env:DOTNET_GCgen0size) { $env:DOTNET_GCgen0size = '0x20000000' }
+        # A lowering's tables outgrow the runtime's 85 KB limit for an ordinary object
+        # and die with it, but every large object waits for, and hastens, a
+        # collection of the oldest generation. 8 MB keeps them among the young.
+        if ($Command -eq 'oss-audit' -and -not $env:DOTNET_GCLOHThreshold) { $env:DOTNET_GCLOHThreshold = '0x800000' }
         foreach ($gateRun in $gateRuns) {
             Write-Host ('Gate: ' + ($gateRun -join ' '))
             Invoke-SharpProofRequiredDotnet (@(
