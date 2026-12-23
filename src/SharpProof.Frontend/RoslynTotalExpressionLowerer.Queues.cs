@@ -108,6 +108,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return allocated;
         }
         block = CheckReceiver(operation, receiver!.Value.Value, block);
+        if (CollectionStoreAsksObject(method, null, arguments))
+        {
+            if (!AllowOpaqueCalls)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            block = AskObject(operation, values[0], block);
+        }
         var owner = AsObject(receiver.Value.Value);
         var count = QueuePosition(_factory.PureOpaque(countField, owner));
         var name = method.AssociatedSymbol?.Name ?? method.Name;

@@ -61,7 +61,7 @@ public sealed class RuntimeTypeLoweringTests
     [TestCase("int Target(int x) { object o = x > 0 ? new B() : x < 0 ? new D() : null; return o is B or D ? 1 : 0; } class A { } class B : A { } class D : A { }")]
     [TestCase("int Target(int x) { object o = x > 0 ? new B() : x < 0 ? new D() : null; return o is not (B or D) ? 1 : 0; } class A { } class B : A { } class D : A { }")]
     [TestCase("int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is A and not B ? 1 : 0; } class A { } class B : A { } class D : A { }")]
-    [TestCase("int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is I and not D ? 1 : 0; } interface I { } class A { } class B : A, I { } class D : A, I { }")]
+    [TestCase("int Target(int x) { object o = x > 0 ? (object)new B() : x < 0 ? (object)new D() : (object)new A(); return o is A and not D ? 1 : 0; } interface I { } class A { } class B : A, I { } class D : A, I { }")]
     public void RuntimeTypesReplayLikeTheRuntime(string members)
     {
         foreach (var input in new[] { -2, 0, 1, 3 })

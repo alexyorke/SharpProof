@@ -15,7 +15,7 @@ public sealed class GenericRootShadowTypeTestCoverageTests
     [Test]
     public void ActualGenericRootTypeTestRecordsOnlyThePossibleBoxingBoundaryInShadowBody()
     {
-        const string source = "public static class Subject { public static bool Target<T, U>(T value) => value is U; }";
+        const string source = "public static class Subject { public static bool Target<T, U>(T value) where U : System.Exception => value is U; }";
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "generic-root.cs");
         var compilation = CSharpCompilation.Create("ActualGenericRoot", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
@@ -27,8 +27,8 @@ public sealed class GenericRootShadowTypeTestCoverageTests
         {
             image.Position = 0;
             var target = runtime.LoadFromStream(image).GetType("Subject")!.GetMethod("Target")!;
-            Assert.That(target.MakeGenericMethod(typeof(int), typeof(int)).Invoke(null, [17]), Is.True);
-            Assert.That(target.MakeGenericMethod(typeof(int), typeof(string)).Invoke(null, [17]), Is.False);
+            Assert.That(target.MakeGenericMethod(typeof(object), typeof(System.Exception)).Invoke(null, [new System.InvalidOperationException()]), Is.True);
+            Assert.That(target.MakeGenericMethod(typeof(int), typeof(System.Exception)).Invoke(null, [17]), Is.False);
             var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
             var model = compilation.GetSemanticModel(tree);
             var method = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;

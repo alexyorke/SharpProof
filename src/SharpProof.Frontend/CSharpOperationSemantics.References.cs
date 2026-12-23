@@ -142,6 +142,12 @@ internal static partial class CSharpOperationSemantics
         return OpaqueTypeTest(operation)?.Operand;
     }
 
+    internal static ITypeSymbol? OpaqueTypeTestedType(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return OpaqueTypeTest(operation)?.TestedType;
+    }
+
     private static (IOperation Operand, ITypeSymbol? TestedType)? OpaqueTypeTest(IOperation operation)
     {
         return operation switch

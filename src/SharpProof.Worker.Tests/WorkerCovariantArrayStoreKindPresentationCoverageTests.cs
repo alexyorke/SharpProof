@@ -28,7 +28,9 @@ internal sealed partial class WorkerTests
         var instructions = total.Program.Blocks.SelectMany(block => block.Instructions).ToImmutableArray();
         var faults = instructions.OfType<IrThrowInstruction>()
             .Where(instruction => instruction.ExceptionKind == IrExceptionKind.Unknown).ToImmutableArray();
-        Assert.That(faults, Has.Length.EqualTo(1));
+        // The store's own type check, and the unknown call an array of an
+        // interface may make to ask the value for that interface.
+        Assert.That(faults, Has.Length.EqualTo(2));
         var kind = faults[0].ExceptionKind;
         using (Assert.EnterMultipleScope())
         {

@@ -52,10 +52,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
         var site = _context.Site(operation);
-        var test = TypeTest(value.Value, input.Type, matched);
+        var current = value.Continuation;
+        var asks = AsksObject(input, input.Type, matched);
+        if (asks && !AllowOpaqueCalls)
+        { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
+        var test = asks ? AskedTest(operation, value.Value, ref current) : TypeTest(value.Value, input.Type, matched);
         var type = _context.Type(matched);
         var narrowed = SymbolEqualityComparer.Default.Equals(input.Type, matched) ? value.Value : _context.BridgeValue(value.Value, type);
-        var current = value.Continuation;
         // The compiler saves the tested value once. A getter that runs for an earlier
         // subpattern, or a variable it reads, cannot change what a later one reads.
         var held = _context.Temporary(type);

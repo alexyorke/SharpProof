@@ -100,6 +100,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var values = valueBuffer.MoveToImmutable();
         block = CheckReceiver(operation, receiver.Value, block);
+        if (CollectionStoreAsksObject(method, assigned, arguments))
+        {
+            if (!AllowOpaqueCalls)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            block = AskObject(operation, values[values.Length - 1], block);
+        }
         var owner = AsObject(receiver.Value);
         var countField = ListField("count", _factory.IntegerType);
         var count = ListCount(owner);
