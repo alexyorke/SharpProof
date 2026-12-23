@@ -12,8 +12,7 @@ internal static class IrDelegateCaptureSite
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         allocation = RepositoryParameterGuard.NotNull(allocation, nameof(allocation));
         return factory.IsDelegateReferenceType(allocation.AllocatedType) &&
-            factory.GetOperationInfo(allocation.Operation).Description is { } description &&
-            factory.GetString(description) == Description;
+            IrOperationSites.Describe(factory, allocation.Operation) == Description;
     }
 
     internal static bool IsTargetField(IrFactory factory, IrMemberId field)

@@ -18,7 +18,7 @@ internal sealed class StateReadSiteTests
         foreach (var prefix in IrOperationSites.StateReadPrefixes)
         { Assert.That(Counted(prefix + "1"), Is.EqualTo((true, true)), prefix); }
         foreach (var other in ImmutableArray.Create(IrOperationSites.ImmutableStaticRead(1), IrOperationSites.At("Binary", 1)))
-        { Assert.That(Counted(other), Is.EqualTo((false, false)), other); }
+        { Assert.That(Counted(other.Text!), Is.EqualTo((false, false)), other.Text); }
     }
 
     private static (bool Editor, bool Verifier) Counted(string text)

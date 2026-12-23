@@ -10,21 +10,21 @@ internal static class IrWriteSites
     // to: it forgets that location only and is no write of the program.
     private const string LoopCellPrefix = "LoopCell@";
 
-    internal static string Fresh(int position)
+    internal static IrOperationLabel Fresh(int position)
     {
-        return FreshPrefix + position.ToString(CultureInfo.InvariantCulture);
+        return new(FreshPrefix, position);
     }
 
-    internal static string LoopCell(int block)
+    internal static IrOperationLabel LoopCell(int block)
     {
-        return LoopCellPrefix + block.ToString(CultureInfo.InvariantCulture);
+        return new(LoopCellPrefix, block);
     }
 
     internal static bool IsLoopCell(IrFactory factory, IrWriteInstruction write)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         write = RepositoryParameterGuard.NotNull(write, nameof(write));
-        return IrOperationSites.Describe(factory, write.Operation).StartsWith(LoopCellPrefix, StringComparison.Ordinal);
+        return IrOperationSites.Label(factory, write.Operation).StartsWith(LoopCellPrefix);
     }
 
     internal static bool IsObservable(IrFactory factory, IrWriteInstruction write)
@@ -32,6 +32,6 @@ internal static class IrWriteSites
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         write = RepositoryParameterGuard.NotNull(write, nameof(write));
         return write.Region != IrWriteRegion.Local &&
-            !IrOperationSites.Describe(factory, write.Operation).StartsWith(FreshPrefix, StringComparison.Ordinal);
+            !IrOperationSites.Label(factory, write.Operation).StartsWith(FreshPrefix);
     }
 }

@@ -145,6 +145,6 @@ internal static class IrSourceLoopEntry
     {
         factory = ArgumentNullGuard.NotNull(factory, nameof(factory));
         RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
-        return factory.GetOperationInfo(operation).Description is { } description && factory.GetString(description) == GuardMarker;
+        return IrOperationSites.Describe(factory, operation) == GuardMarker;
     }
 }
