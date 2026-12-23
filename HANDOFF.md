@@ -68,28 +68,24 @@ control passed bodies that did not lower; write such controls with a probe early
 
 Leads left open: string `+=` on property, field or element; string ranges and from-end indexing.
 
-## Current state, 2026-12-22 (afternoon)
+## Current state, 2026-12-22 (evening)
 
-**Merged, each after a clean audit:** #759 (three false proofs; closes #696), #756 (`out` structs), #757 (framework
-encodings and `Lock` in initializers), #758 (lambdas writing captured scalars), #761 (value-changing numeric
-conversions; audited with #758: 1,308 methods and 277 non-methods newly exact, 0 lost). Also #760 (docs).
+**Merged today, lowering changes each after a clean audit:** #754-#761, #762 (ask once per callee), #763 (label
+catalog), #764 (type-parameter values: 2,922 methods and 514 non-methods newly exact, 0 lost), #765 (structured
+labels) and #766 (large objects). #765 and #766 were audited together on current master: rows identical, 589 s.
 
-**#764 (type-parameter values)** audited clean on top of those: 2,922 methods and 514 non-methods newly exact, 0 lost.
-Its agent is merging master (corpus pins conflicted with #761); merge it if `src` is unchanged from the audit. The
-report is `artifacts/oss-audit-764` in the struct-field-stores checkout; make it the baseline once #764 is on master.
-Open question for the owner: interface casts do not model `IDynamicInterfaceCastable`, as existing downcasts do not.
+**Baseline** `artifacts/oss-audit-baseline` in the struct-field-stores checkout is the #764 report (still current).
 
-**Speed.** #762 (ask once per callee; full audit identical rows, about 8% faster) has auto-merge on. #763 is the
-site-label catalog, step 1 of the approved refactor plan; typed labels follow. An agent is also measuring memory:
-large-object allocation appears to drive many oldest-generation collections (one sample trace; PerfView is in
-`D:/w/tools/PerfView`).
+**Open question for the owner:** interface casts do not model `IDynamicInterfaceCastable`, as existing downcasts
+do not.
 
-**Prototype.** Branch `codex/lowering-core-prototype` (`D:/w/sp-core`) tests per-call fallback instead of whole-body
-retries. First finding: ordinary by-value callees are already built aside and can be discarded; `ref`/`out` callees,
-one shared budget and unrefunded failed expansions are what force retries. Speed not measured. No PR, do not merge.
+**In progress: the lowering prototype.** `codex/lowering-core-prototype` (`D:/w/sp-core`), off by default, drops the
+whole-body retries. Sample of three repositories: allocation -38%, processor time -22%, 7 methods gained, 1 lost.
+The lost method must be explained and fixed before implementing it for real; then a full audit and a PR that the
+owner sees before it merges. Lowering backlog work waits for this to avoid redoing it.
 
-**Approved refactor order:** label catalog, then typed labels; a table-driven retry ladder; split
-`TotalSourceCallSession`. One behaviour-preserving PR each.
+**Approved refactor plan:** item 1 is done. Items 2-4 (retry table, splitting `TotalSourceCallSession`) only if the
+owner asks; the prototype may make item 2 moot.
 
 ## Interlocked and Volatile calls on a variable, completed in #704
 
