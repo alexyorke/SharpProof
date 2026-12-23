@@ -87,7 +87,9 @@ public sealed class GenericNullableTypeTestAllocationTests
             foreach (var input in ImmutableArray.Create(0, 1))
             { Assert.That(AllocatedBytes(source, optimization, input), Is.Zero, optimization + " x=" + input); }
             var native = await NativeEffectSiteVerifier.VerifyAsync(Prepare(source, optimization), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-            Assert.That(native.Outcome, Is.TypeOf<ProvenOutcome>(), optimization + ": " + native.Reason);
+            // A T whose class implements IDynamicInterfaceCastable runs its
+            // own code for the interface test (index 2).
+            Assert.That(native.Outcome, index == 2 ? Is.Not.TypeOf<ProvenOutcome>() : Is.TypeOf<ProvenOutcome>(), optimization + ": " + native.Reason);
         }
     }
 

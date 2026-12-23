@@ -47,6 +47,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { return Approximate(collection, lowered.Continuation, lowered.Classification.Abstention); }
             block = lowered.Continuation;
             values.Add(lowered.Value);
+            // A store into an array the compiler makes asks as any store does.
+            if (spread == null && operand.Type is { } stored && StoreAsksObject(stored, operand, exactArray: true))
+            { block = AskObject(operand, lowered.Value, block); }
             if (spread != null)
             { block = CollectionStep(collection, "spread", [lowered.Value], IrOpaqueCallEffects.All, block); }
             if (shape == UnknownCollectionShape.Class)

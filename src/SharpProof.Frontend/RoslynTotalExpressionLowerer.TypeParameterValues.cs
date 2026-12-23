@@ -33,6 +33,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // Between reference types the conversion keeps the object. Otherwise
         // nothing is known of the result: neither its identity nor its contents.
         var keeps = sourceIsReference && target.IsReferenceType && (value.Type == type || _factory.CanCast(type, value));
+        if (AsksObject(conversion.Operand, source, target))
+        { current = AskObject(conversion, value, current); }
         // A value that may not be a reference is boxed first, which may
         // allocate. A reference type's box is the reference itself.
         if (!sourceIsReference)

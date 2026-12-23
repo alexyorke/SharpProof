@@ -467,17 +467,24 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             // Whether the value fits is its runtime type's conversion, which
             // stays unknown for objects the program did not allocate.
             IrTerm fits;
-            if (downcast.Type is { IsReferenceType: true } and not ITypeParameterSymbol && downcast.Type.TypeKind != TypeKind.Dynamic &&
+            var current = operand.Continuation;
+            if (AsksObject(downcast.Operand, downcast.Operand.Type, downcast.Type))
+            {
+                if (!AllowOpaqueCalls)
+                { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
+                fits = AskedTest(operation, operand.Value, ref current);
+            }
+            else if (downcast.Type is { IsReferenceType: true } and not ITypeParameterSymbol && downcast.Type.TypeKind != TypeKind.Dynamic &&
                 !RuntimeTypeRelationsIsOpen(downcast.Type))
             { fits = RuntimeTest(operand.Value, downcast.Type, RuntimeTypeRelations.TestKind.Reference); }
             else
             {
                 var unknown = _context.Temporary(_factory.BooleanType);
-                _builder!.Havoc(operand.Continuation, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, unknown);
+                _builder!.Havoc(current, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, unknown);
                 fits = _factory.Variable(unknown);
             }
             return ApplyRule(operation, CSharpOperationSemantics.ReferenceDowncast(_factory, _context.Type(downcast.Type), operand.Value,
-                fits), operand.Continuation);
+                fits), current);
         }
         if (depth < 256 && (AllowOpaqueCalls || ShadowCallSkeleton) && operation is IConversionOperation opaqueBoxing &&
             opaqueBoxing.Parent is IArgumentOperation &&
@@ -1786,6 +1793,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var modeled = outside == null && (CSharpOperationSemantics.IsScalar(elementType) || _context.KnownScalarType(elementType) != null ||
                 _context.ConcreteArray(access.ArrayReference) is { } knownArray && CSharpOperationSemantics.IsScalar(knownArray.ElementType)) &&
                 _factory.GetTypeInfo(array.Value.Type).ElementType == _context.Type(elementType);
+            if (mutation is ISimpleAssignmentOperation asked && stored is { } asking &&
+                StoreAsksObject(_context.ConcreteArray(access.ArrayReference)?.ElementType ?? elementType, asked.Value,
+                    exactArray: _context.ConcreteArray(access.ArrayReference) != null))
+            { block = AskObject(mutation, asking.Value, block); }
             if ((addressOnly || stored != null) && !modeled && CSharpOperationSemantics.ArrayStoreNeedsCompatibility(elementType))
             {
                 // A covariant array may reject a store or a writable address.
