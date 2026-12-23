@@ -266,6 +266,9 @@ public sealed class BlockerCensusTests
     // A partial property is an unknown call to its implementing accessor, like a partial method.
     [TestCase("public sealed partial class C { public partial int V { get; } public partial int V => 1; public static int T(C c) => c.V; }", "(lowers exactly)")]
     [TestCase("public sealed partial class C { int _v; public partial int V { get; set; } public partial int V { get => _v; set => _v = value; } public static void T(C c) => c.V = 2; }", "(lowers exactly)")]
+    // A plain value read from a ref struct is unknown, as from any struct the IR does not model.
+    [TestCase("public ref struct R { public int V { get; } public int M() => V; }", "(lowers exactly)")]
+    [TestCase("public ref struct R { public System.Span<int> S; public int V { get; } public static int M(R r) => r.V; }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
