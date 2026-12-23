@@ -106,6 +106,12 @@ nullable annotations are enabled, so it needs a workaround); method groups with 
 and virtual or interface members (design on `codex/method-group-design`; virtual needs a NullReferenceException fix
 first).
 
+**Decided 2026-12-23:** keep `[EnforcePure]` rejecting a method that can throw a default-message framework exception,
+even when it catches it (building the message takes a resource lock). Do not relax it.
+
+**Also since:** #780 (static framework method groups). The nightly `RefutedNotObserved` warnings were test-harness
+gaps, not false refutations; fix in #781.
+
 **Owner decisions open:** whether delegate conversions of methods with `Requires` count as unchecked calls
 (recommended); refactor items 3-4 (recommended: skip). Type-initialization policy unchanged.
 
