@@ -116,6 +116,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("public static int this[int[] a] => Keep(() => a[0]) + a.Length;")]
     public void AnAccessorForgetsCapturedReferences(string member)
     {
+        System.ArgumentNullException.ThrowIfNull(member);
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText("public sealed class C { static int Keep(System.Func<int> f) => 0; " +
             member.Replace("public static int this", "public int this", StringComparison.Ordinal) + " }",
