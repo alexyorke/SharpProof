@@ -6,7 +6,7 @@ internal sealed class IrProgramBuilder(IrFactory factory)
     private readonly IrFactory _factory =
         ArgumentNullGuard.NotNull(factory, nameof(factory));
     private readonly long _scope = Interlocked.Increment(ref s_nextScope);
-    private readonly ImmutableList<BlockDraft>.Builder _blocks = ImmutableList.CreateBuilder<BlockDraft>();
+    private readonly List<BlockDraft> _blocks = [];
     private int _nextInstruction;
     private IrBlockId? _entry;
     private bool _built;
