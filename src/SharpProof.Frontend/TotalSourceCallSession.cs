@@ -1088,6 +1088,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         model = RepositoryParameterGuard.NotNull(model, nameof(model));
+        model = CompilationModelProvider.GetGraphModel(model, declaration, cancellationToken);
         try
         {
             switch (declaration)

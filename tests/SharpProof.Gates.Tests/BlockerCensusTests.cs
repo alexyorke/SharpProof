@@ -271,6 +271,9 @@ public sealed class BlockerCensusTests
     [TestCase("public ref struct R { public System.Span<int> S; public int V { get; } public static int M(R r) => r.V; }", "(lowers exactly)")]
     // A constructor taking `params` of values the IR cannot store runs as an unknown call.
     [TestCase("public class C { public C(params string[] names) { } public static C M(string s) => new C(s, s); }", "(lowers exactly)")]
+    // Roslyn's graph holds a `lock` on a Lock only without nullable analysis, so it is built without it.
+    [TestCase("public static int M(System.Threading.Lock g) { lock (g) { return 1; } }", "(lowers exactly)")]
+    [TestCase("public static int M(System.Threading.Lock g) { lock (g) { static int F() => 1; return F(); } }", "(lowers exactly)")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
