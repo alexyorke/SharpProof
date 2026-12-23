@@ -1141,6 +1141,12 @@ A read of a volatile field stopped as an unsupported field reference. A claim bo
 
 A string literal or value passed where a `ReadOnlySpan<char>` is expected did not lower; the census labelled it `Literal of System_String`, because the implicit conversion shares its operand's span. In the body being verified, a by-value argument now lowers as its operand followed by an unknown span, with no allocation or fault. When the callee runs as an unknown call, this span needs no lifetime check: it refers to characters that nothing can write, so it does not matter what the call reaches through it or keeps. Other by-value ref-like arguments keep their rules. Spans held in variables, `in` arguments, operator operands and ref struct receivers remain refused. Worker tests (`StringSpanTests`) check that no claim about the span's length, a callee precondition on it, the call's writes or its exceptions is proved.
 
+## A foreach that deconstructs its elements
+
+`foreach (var (key, value) in map)` and `var (a, b) = value` through a `Deconstruct` method were refused (`DeclarationExpression of struct` among other labels). The compiler evaluates the value, calls `Deconstruct` once with fresh out temporaries and, only when it returns, stores them into the targets from left to right. The lowering does the same with the method as an unknown call (`RoslynTotalExpressionLowerer.DeconstructMethod.cs`), whether it is declared in this compilation or not: it may write anything and throw, and then no target is written. Each local target then takes an unknown value. A tuple element needs no call, and an array of structs other than modeled ones now binds an unknown element per iteration, since unboxing an element of the array cannot fail.
+
+Kept refused: a `Deconstruct` with a precondition (no clause of this call would be checked), a source one whose type has an unadmitted initializer, one that is not readonly on a struct the heap model holds, C# 14 extension blocks, a target that is not a local or a discard, a converted element and a nested deconstruction.
+
 ## Audit tool work
 
 Done:

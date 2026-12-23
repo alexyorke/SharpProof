@@ -98,6 +98,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // A nondispatched callee in another assembly: the contract-only frame of
     // its checked clauses, and the recorder of those clauses at one call.
     internal Func<IMethodSymbol, TotalLoweringContext?>? MetadataCallee { get; init; }
+    // Whether a source method has no precondition a call would have to check.
+    internal Func<IMethodSymbol, TotalLoweringContext, bool>? HasNoPreconditions { get; init; }
     // The caller variable each ref or out argument of a call writes to (none
     // for a discard), when every one is a local or parameter of the caller
     // passed once outside every try region; null otherwise.

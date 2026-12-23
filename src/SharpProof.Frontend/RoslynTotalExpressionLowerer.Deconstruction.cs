@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace SharpProof.Frontend;
 
 internal sealed partial class RoslynTotalExpressionLowerer
@@ -14,21 +16,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var targets = CSharpOperationSemantics.FrameworkDeconstruction(operation);
-        if (targets.IsDefault || targets.Any(target => target is ILocalReferenceOperation local && !TryStorage(local, out _)))
+        if (targets.IsDefault)
+        { return DeconstructCall(operation, block, depth); }
+        if (targets.Any(target => target is ILocalReferenceOperation local && !TryStorage(local, out _)))
         { return null; }
         var lowered = LowerBodyValue(operation.Value, block, depth + 1);
         if (!lowered.Classification.IsExact)
         { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
         block = lowered.Continuation;
-        for (var index = 0; index < targets.Length; index++)
+        StoreUnknownElements(targets, block, byCall: false);
+        return new(lowered.Value, block, FrontendSubsetClassification.Exact);
+    }
+
+    // Each local target, from left to right, takes an unknown value of its type.
+    private void StoreUnknownElements(ImmutableArray<IOperation> targets, IrBlockId block, bool byCall)
+    {
+        foreach (var target in targets)
         {
-            if (targets[index] is not ILocalReferenceOperation local || !TryStorage(local, out var storage))
+            if (target is not ILocalReferenceOperation local || !TryStorage(local, out var storage))
             { continue; }
             var element = _context.Temporary(_context.Type(local.Type));
             _builder!.Havoc(block, _context.Site(local), IrHavocKind.Variables, IrHavocOrigin.Approximation, element);
             StoreLocal(local, local, storage, new(_factory.Variable(element), block, FrontendSubsetClassification.Exact));
+            // A handler's filter forgets what a call has written, as for an out argument.
+            if (byCall)
+            { _builder.CallWritten.Add(storage); }
         }
-        return new(lowered.Value, block, FrontendSubsetClassification.Exact);
     }
 
     // The store of `right` to a local or an owned parameter, and to the field of
