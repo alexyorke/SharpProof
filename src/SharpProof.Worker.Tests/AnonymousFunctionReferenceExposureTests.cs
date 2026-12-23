@@ -5,9 +5,9 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// Reference-valued captured storage is admitted only when the owner never
-// reads it after the first function conversion. These cases check that the
-// admission keeps every fact a callback can invalidate out of a proof.
+// Reference-valued captured storage is either never read after the first
+// function conversion or forgotten after what may write. These cases check that
+// both keep every fact a callback can invalidate out of a proof.
 [TestFixture]
 public sealed class AnonymousFunctionReferenceExposureTests
 {

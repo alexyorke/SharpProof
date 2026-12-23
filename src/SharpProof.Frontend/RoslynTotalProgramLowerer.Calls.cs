@@ -1099,7 +1099,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             foreach (var binding in callee.Variables)
             {
                 SpendRegion();
-                if (callee.HasCapturedScalarStorage(binding.Symbol))
+                if (callee.HasForgottenCell(binding.Symbol))
                 { _sharedCapturedCells.Add(binding.Variable); }
             }
             foreach (var capturedCell in composed._sharedCapturedCells)

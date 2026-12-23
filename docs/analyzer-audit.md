@@ -1141,6 +1141,10 @@ A read of a volatile field stopped as an unsupported field reference. A claim bo
 
 A string literal or value passed where a `ReadOnlySpan<char>` is expected did not lower; the census labelled it `Literal of System_String`, because the implicit conversion shares its operand's span. In the body being verified, a by-value argument now lowers as its operand followed by an unknown span, with no allocation or fault. When the callee runs as an unknown call, this span needs no lifetime check: it refers to characters that nothing can write, so it does not matter what the call reaches through it or keeps. Other by-value ref-like arguments keep their rules. Spans held in variables, `in` arguments, operator operands and ref struct receivers remain refused. Worker tests (`StringSpanTests`) check that no claim about the span's length, a callee precondition on it, the call's writes or its exceptions is proved.
 
+## Captured references read after the delegate exists
+
+A lambda over a list, array, object or delegate stopped with `AnonymousFunction` when the method read that variable again later. Such a variable is now forgotten after anything that may write, as a captured scalar is (SEMANTICS.md). The owner's earlier copies keep their identity, and no fact about the variable is kept by name. Captured strings, mutable structs, by-reference uses, local functions, by-reference parameters and lambdas that assign a captured reference are still refused.
+
 ## Audit tool work
 
 Done:
