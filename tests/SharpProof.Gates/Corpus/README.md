@@ -203,6 +203,10 @@ Once a numeric conversion from `float`, `double` or `decimal`, or from an enum t
 
 The contract on `PrimesList.IsPrime` (below) is now Proven. An even candidate returns `candidate == 2` before the loop and an odd candidate is not 2, so the claim does not depend on the converted bound; it was Unknown because the conversion did not lower.
 
+### Reviewed classification for conversions to a type parameter
+
+Once a built-in conversion from a reference to a type parameter lowered as a possible unbox (SEMANTICS.md, "Typed execution model"), one selected method began to lower: Humanizer's `EnumDehumanizeExtensions.DehumanizeTo` (OSS0421), which unboxes the object its helper returns to its `struct` type argument. The helper humanizes each value of the enum through a lambda, and its effects do not prove observable purity, so it stops at SP0002 instead of SP0047 and stays Unknown. The SP0047 ceiling fell by one (108 to 107) and the SP0002 ceiling rose by one (290 to 291); the total-Unknown ceiling is unchanged.
+
 ## Contracts on real code
 
 The corpus above checks one purity claim per method. [oss-contracts.json](oss-contracts.json) adds hand-written postconditions and preconditions for 15 of those methods, so contracts are also tested on real code. Each entry is a `[ContractFor]` companion class, compiled beside the unchanged pinned source with no effect attribute (`OpenSourceCorpusRunner.PrepareContracts`). A type has at most one companion, so a second method of the same type names the first entry in `sharedWith`. Each expected verdict was checked against the method's body, and its `review` says why it holds or why it is not decided. Two contracts are deliberately false.

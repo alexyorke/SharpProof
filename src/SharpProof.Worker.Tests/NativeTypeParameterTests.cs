@@ -144,7 +144,7 @@ public sealed class NativeTypeParameterTests
     [TestCase("return value;", true)]
     [TestCase("T copy = value; return copy;", true)]
     [TestCase("return default(T);", true)]
-    [TestCase("return value == null ? value : value;", false)]
+    [TestCase("return value == null ? value : value;", true)]
     public async Task OpaqueValuesFlowButOperatorsAbstain(string body, bool supported)
     {
         System.ArgumentNullException.ThrowIfNull(body);

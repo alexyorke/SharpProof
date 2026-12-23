@@ -62,7 +62,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var site = _context.Site(operation);
         var resultType = result != null ? _context.Type(result) : _factory.BooleanType;
         var member = _factory.GetOrCreateMemberSnapshot(_factory.CreateIdentity(), _factory.ObjectType,
-            "opaque-call:" + AwaitMember, resultType, true, [awaited.Type]);
+            IrOpaqueCallSite.MemberName(AwaitMember), resultType, true, [awaited.Type]);
         _builder!.CallSnapshot(block, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, AwaitMember), null, member, null, [awaited]);
         var throws = _context.Temporary(_factory.BooleanType);
         _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
@@ -106,7 +106,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     if (method.ContainingType.Name == "Task")
                     {
                         var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-                            "opaque-call:" + FromResultMember, _factory.BooleanType, true);
+                            IrOpaqueCallSite.MemberName(FromResultMember), _factory.BooleanType, true);
                         _builder!.Call(value.Continuation, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, FromResultMember), null, member, null);
                     }
                     return new(_context.BridgeValue(value.Value, _context.Type(operation.Type)), value.Continuation, FrontendSubsetClassification.Exact);

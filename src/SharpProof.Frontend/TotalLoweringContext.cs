@@ -680,7 +680,7 @@ internal sealed partial class TotalLoweringContext
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var syntax = operation.Syntax;
-        return Factory.CreateOperation(operation.Kind + "@" + syntax.SpanStart, Span(syntax));
+        return Factory.CreateOperation(IrOperationSites.At(operation.Kind.ToString(), syntax.SpanStart), Span(syntax));
     }
 
     // The compilation of the body being lowered; control flow graph
@@ -690,14 +690,14 @@ internal sealed partial class TotalLoweringContext
     internal OperationId FreshWriteSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation(IrWriteSites.FreshPrefix + operation.Syntax.SpanStart, Span(operation.Syntax));
+        return Factory.CreateOperation(IrWriteSites.Fresh(operation.Syntax.SpanStart), Span(operation.Syntax));
     }
 
     // The allocation of the new value a mutation of a struct variable builds.
     internal OperationId StructUpdateSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation("StructUpdate@" + operation.Syntax.SpanStart, Span(operation.Syntax));
+        return Factory.CreateOperation(IrOperationSites.StructUpdate(operation.Syntax.SpanStart), Span(operation.Syntax));
     }
 
     internal OperationId StaticDelegateAllocationSite(IOperation operation)
@@ -718,7 +718,7 @@ internal sealed partial class TotalLoweringContext
     internal OperationId InitializedStaticSite(IOperation operation, int index)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation("InitializedStatic@" + operation.Syntax.SpanStart + "#" + index, Span(operation.Syntax));
+        return Factory.CreateOperation(IrOperationSites.InitializedStatic(operation.Syntax.SpanStart, index), Span(operation.Syntax));
     }
 
     // A read of a static that holds an object no code can change; unlike
@@ -726,7 +726,7 @@ internal sealed partial class TotalLoweringContext
     internal OperationId ImmutableStaticReadSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation("ImmutableStaticReference@" + operation.Syntax.SpanStart, Span(operation.Syntax));
+        return Factory.CreateOperation(IrOperationSites.ImmutableStaticRead(operation.Syntax.SpanStart), Span(operation.Syntax));
     }
 
     // A read of the current instance's state through something that does not
@@ -734,13 +734,13 @@ internal sealed partial class TotalLoweringContext
     internal OperationId StateReadSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation("StateReference@" + operation.Syntax.SpanStart, Span(operation.Syntax));
+        return Factory.CreateOperation(IrOperationSites.StateRead(operation.Syntax.SpanStart), Span(operation.Syntax));
     }
 
     internal OperationId StaticReadSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation("StaticFieldReference@" + operation.Syntax.SpanStart, Span(operation.Syntax));
+        return Factory.CreateOperation(IrOperationSites.StaticFieldRead(operation.Syntax.SpanStart), Span(operation.Syntax));
     }
 
     // A captured field is read through its flow capture, but the effect is
@@ -748,13 +748,13 @@ internal sealed partial class TotalLoweringContext
     internal OperationId CapturedFieldReadSite(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return Factory.CreateOperation("FieldReference@" + operation.Syntax.SpanStart, Span(operation.Syntax));
+        return Factory.CreateOperation(IrOperationSites.FieldRead(operation.Syntax.SpanStart), Span(operation.Syntax));
     }
 
     internal OperationId SyntaxSite(OperationKind kind, SyntaxNode syntax)
     {
         syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));
-        return Factory.CreateOperation(kind + "@" + syntax.SpanStart, Span(syntax));
+        return Factory.CreateOperation(IrOperationSites.At(kind.ToString(), syntax.SpanStart), Span(syntax));
     }
 
     internal OperationId AttributeSite(SyntaxNode syntax)
@@ -772,7 +772,7 @@ internal sealed partial class TotalLoweringContext
         var hierarchy = ImmutableArray.CreateBuilder<string>();
         for (var current = type; current != null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
         { hierarchy.Add(CompilerIdentityBridge.CreateTypeDisplay(current)); }
-        return Factory.CreateOperation("explicit-throw:" + (exact ? "exact:" : "") + string.Join(";", hierarchy.ToImmutable()), Span(thrown.Syntax));
+        return Factory.CreateOperation(IrOperationSites.ExplicitThrow(hierarchy.ToImmutable(), exact), Span(thrown.Syntax));
     }
 
     internal OperationId OpaqueCallSite(IOperation call, IrOpaqueCallEffects effects, string member, bool inductiveRoot = false)
@@ -781,7 +781,7 @@ internal sealed partial class TotalLoweringContext
         member = RepositoryParameterGuard.NotNull(member, nameof(member));
         // An inductive root call may do anything.
         RepositoryParameterGuard.ThrowIfInvalid(inductiveRoot && effects != IrOpaqueCallEffects.All, nameof(effects));
-        return Factory.CreateOperation(inductiveRoot ? IrOpaqueCallSite.DescribeInductiveRootCall(member) : IrOpaqueCallSite.Describe(effects, member),
+        return Factory.CreateOperation(inductiveRoot ? IrOpaqueCallSite.InductiveRootCall(member) : IrOpaqueCallSite.Label(effects, member),
             Span(call.Syntax));
     }
 

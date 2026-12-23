@@ -75,7 +75,6 @@ internal sealed class PassiveCallableVcBuilder
     // Static field reads, which observable purity excludes.
     private readonly ImmutableArray<IrTerm>.Builder _ambientReads = ImmutableArray.CreateBuilder<IrTerm>();
     internal ImmutableArray<IrTerm> AmbientReads => _ambientReads.ToImmutable();
-    private const string StaticReadPrefix = "StaticFieldReference@";
     private readonly ImmutableArray<(IrTerm Predicate, OperationId Site)>.Builder _exceptionFacts = ImmutableArray.CreateBuilder<(IrTerm Predicate, OperationId Site)>();
     private readonly ImmutableDictionary<IrVarId, IrVarId>.Builder _oldInputs = ImmutableDictionary.CreateBuilder<IrVarId, IrVarId>();
     private readonly ImmutableDictionary<IrVarId, IrVarId>.Builder _inputBindings = ImmutableDictionary.CreateBuilder<IrVarId, IrVarId>();
@@ -550,10 +549,10 @@ internal sealed class PassiveCallableVcBuilder
                         else if (havoc.HavocKind != IrHavocKind.Variables ||
                             havoc.Origin is not (IrHavocOrigin.Input or IrHavocOrigin.Approximation))
                         { return null; }
-                        if (havoc.Origin == IrHavocOrigin.Approximation && ReadsState(havoc.Operation))
+                        if (havoc.Origin == IrHavocOrigin.Approximation && IrOperationSites.ReadsState(_factory, havoc.Operation))
                         {
                             _reads.Add(reach);
-                            if (Describe(havoc.Operation).StartsWith(StaticReadPrefix, StringComparison.Ordinal))
+                            if (IrOperationSites.ReadsStaticField(_factory, havoc.Operation))
                             { _ambientReads.Add(reach); }
                         }
                         foreach (var variable in havoc.Variables)
@@ -960,8 +959,7 @@ internal sealed class PassiveCallableVcBuilder
                     (IrOpaqueCallSite.Effects(_factory, call.Operation) & IrOpaqueCallEffects.Writes) != 0 ||
                     instruction is IrHavocInstruction { Origin: IrHavocOrigin.Approximation, HavocKind: IrHavocKind.Memory or IrHavocKind.VariablesAndMemory } ||
                     instruction is IrHavocInstruction effect &&
-                    _factory.GetOperationInfo(effect.Operation).Description is { } description &&
-                    _factory.GetString(description).StartsWith("opaque-call:", StringComparison.Ordinal) &&
+                    IrOpaqueCallSite.IsOpaqueCall(_factory, effect.Operation) &&
                     (IrOpaqueCallSite.Effects(_factory, effect.Operation) & IrOpaqueCallEffects.Writes) != 0;
                 if (mayWrite)
                 { dirty = true; anyWrite = true; }
@@ -1038,10 +1036,6 @@ internal sealed class PassiveCallableVcBuilder
         { throw new ConstructionLimitException(); }
         _remainingWork -= amount;
     }
-    // Field and element reads, including the read inside an increment or a
-    // compound assignment, are approximations at these sites.
-    private string Describe(OperationId site)
-    { RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site)); return _factory.GetOperationInfo(site).Description is { } id ? _factory.GetString(id) : ""; }
 
     // Collection contents have one member per element type, but List<T> and
     // List<int> can be one object. Two closed instantiations cannot.
@@ -1074,20 +1068,6 @@ internal sealed class PassiveCallableVcBuilder
                 ? info.ElementType is { } element && IsClosedElement(element)
                 : type != _factory.ObjectType && (_factory.IsClosedSealedReferenceType(type) ||
                     _factory.TryGetClosedClassReferenceBase(type, out _)));
-    }
-
-    private bool ReadsState(OperationId site)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var description = Describe(site);
-        return description.StartsWith("FieldReference@", StringComparison.Ordinal) ||
-            description.StartsWith(StaticReadPrefix, StringComparison.Ordinal) ||
-            description.StartsWith("PropertyReference@", StringComparison.Ordinal) ||
-            description.StartsWith("StateReference@", StringComparison.Ordinal) ||
-            description.StartsWith("ArrayElementReference@", StringComparison.Ordinal) ||
-            description.StartsWith("Increment@", StringComparison.Ordinal) ||
-            description.StartsWith("Decrement@", StringComparison.Ordinal) ||
-            description.StartsWith("CompoundAssignment@", StringComparison.Ordinal);
     }
 
     private bool Scalar(IrTypeId type)

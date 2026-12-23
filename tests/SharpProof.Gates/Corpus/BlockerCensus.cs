@@ -581,11 +581,9 @@ internal static class BlockerCensus
             !trees.TryGetValue(span.Document, out var tree))
         {
             // A lowering that gave up as a whole records where, as the abstaining operation's description.
-            if (factory.GetOperationInfo(abstention.Operation).Description is { } description &&
-                factory.GetString(description) is var text &&
-                text.StartsWith(RoslynTotalProgramLowerer.IncompleteSitePrefix, StringComparison.Ordinal))
+            if (IrOperationSites.IncompleteSite(factory, abstention.Operation) is { } site)
             {
-                return (string.Concat(reason, ": ", text.AsSpan(RoslynTotalProgramLowerer.IncompleteSitePrefix.Length)), null);
+                return (reason + ": " + site, null);
             }
             return (reason, null);
         }

@@ -1261,7 +1261,7 @@ internal sealed partial class RoslynTotalProgramLowerer
 
         // A recursive call into a root without preconditions is marked so
         // that purity alone may assume it by induction; see
-        // IrOpaqueCallSite.DescribeInductiveRootCall.
+        // IrOpaqueCallSite.InductiveRootCall.
         // An awaited callee run as an unknown call returns an unknown task,
         // which the await then awaits as an unknown call.
         TotalBodyValue Opaque(bool inductiveRoot = false)

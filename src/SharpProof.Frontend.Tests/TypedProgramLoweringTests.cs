@@ -345,14 +345,14 @@ internal sealed class TypedProgramSubject : IDisposable
 
     internal static TypedProgramSubject Create(string members, string additionalSource = "", IEnumerable<string>? preprocessorSymbols = null,
         bool admitsAsync = false, LanguageVersion languageVersion = LanguageVersion.CSharp12, bool perCallFallback = false,
-        bool admitsUnknownCalls = false)
+        bool admitsUnknownCalls = false, OptimizationLevel optimization = OptimizationLevel.Release)
     {
         System.ArgumentNullException.ThrowIfNull(additionalSource);
         System.ArgumentNullException.ThrowIfNull(members);
         var source = FrontendTestHelpers.WrapSubjectMembers("public static " + members) + additionalSource;
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(languageVersion, preprocessorSymbols: preprocessorSymbols), "typed.cs");
         var compilation = CSharpCompilation.Create("TypedSubject", [tree], TestMetadataReferences.Platform,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization));
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(method => method.Identifier.ValueText == "Target");
         var model = compilation.GetSemanticModel(tree);

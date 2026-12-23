@@ -3,8 +3,6 @@ namespace SharpProof.Frontend;
 internal sealed partial class RoslynTotalProgramLowerer
 {
     internal const int MaximumRegionSteps = 4096;
-    // The description of the operation an incomplete lowering abstains at, followed by where it gave up.
-    internal const string IncompleteSitePrefix = "candidate:cfg:";
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032", Justification = "Private bounded lowering control flow.")]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1064", Justification = "Private bounded lowering control flow never escapes the lowering session.")]
     internal sealed class RegionIncompleteException(
@@ -267,7 +265,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // Partial construction can leave unfinished dispatch blocks.
         RepositoryParameterGuard.ThrowIfInvalid(structural.IsDefault, nameof(structural));
         if (site != null)
-        { structural = _context.Factory.CreateOperation(IncompleteSitePrefix + site); }
+        { structural = _context.Factory.CreateOperation(IrOperationSites.Incomplete(site)); }
         var closed = new IrProgramBuilder(_context.Factory);
         var start = closed.CreateBlock("incomplete:candidate");
         closed.SetEntry(start);

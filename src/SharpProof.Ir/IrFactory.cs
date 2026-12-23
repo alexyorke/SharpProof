@@ -26,6 +26,9 @@ internal sealed class IrFactory
     private readonly Dictionary<OperationId, IrTypeId> _allocationRuntimeTypes = [];
     private bool _hasTypeTests;
     private readonly List<IrVariableInfo> _variables = [];
+    // The term of each variable, by the variable's number. Variables are most of
+    // a lowering's terms, and an entry of _termIds is seven times the size.
+    private readonly List<IrVariableTerm?> _variableTerms = [];
     private readonly Dictionary<StructuralKey, IrMemberId> _memberIds = new(StructuralKeyComparer.Instance);
     private readonly List<IrMemberInfo> _members = [];
     private readonly List<IrOperationInfo> _operations = [];
@@ -523,6 +526,7 @@ internal sealed class IrFactory
             GetTypeInfoCore(type, nameof(type));
             var id = new IrVarId(_scope, _variables.Count);
             _variables.Add(new IrVariableInfo(id, InternStringCore(name), type));
+            _variableTerms.Add(null);
             return id;
         }
     }
@@ -596,11 +600,15 @@ internal sealed class IrFactory
 
     public OperationId CreateOperation(string? description = null, IrSourceSpan? sourceSpan = null)
     {
+        return CreateOperation(new IrOperationLabel(description), sourceSpan);
+    }
+
+    internal OperationId CreateOperation(IrOperationLabel /* SPINT001: all values valid - the default label describes nothing */ label, IrSourceSpan? sourceSpan = null)
+    {
         lock (_gate)
         {
             var id = new OperationId(_scope, _operations.Count);
-            var descriptionId = string.IsNullOrWhiteSpace(description) ? (IrStringId?)null : InternStringCore(description!);
-            _operations.Add(new IrOperationInfo(id, descriptionId, sourceSpan));
+            _operations.Add(new IrOperationInfo(this, id, label, sourceSpan));
             return id;
         }
     }
@@ -829,10 +837,14 @@ internal sealed class IrFactory
         lock (_gate)
         {
             var info = GetVariableInfoCore(variable, nameof(variable));
-            return Intern(
-                new StructuralKey(IrTermKind.Variable, info.Type.Value, variable.Value),
-                (info.Type, variable),
-                static (id, state) => id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : (new IrVariableTerm(id, state.Type, state.variable)));
+            if (_variableTerms[variable.Value] is { } existing)
+            {
+                return existing;
+            }
+            var term = new IrVariableTerm(new IrId(_scope, _terms.Count), info.Type, variable);
+            _variableTerms[variable.Value] = term;
+            _terms.Add(term);
+            return term;
         }
     }
 
