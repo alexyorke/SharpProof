@@ -282,7 +282,7 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(session.HasNoTypeInitialization(box!), Is.True);
     }
 
-    // The encodings and the lock are the newest values: every earlier level refuses them.
+    // The framework encodings only make fresh objects.
     [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8;")]
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.ASCII;")]
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Unicode;")]
@@ -291,29 +291,25 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly System.Text.Encoding Text = System.Text.Encoding.Latin1;")]
     [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new();")]
     [TestCase("private static readonly System.Text.Encoding Utf8 = new System.Text.UTF8Encoding();")]
-    public void EncodingsAndTheLockAreFreshOnlyAtTheNewestLevel(string members)
+    public void TheFrameworkEncodingsAreFresh(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
         var source = "public static class C { " + members + " }";
-        using (Assert.EnterMultipleScope())
-        {
-            Assert.That(Classify(source, "C"), Is.EqualTo(InitializationEffect.FreshValues));
-            Assert.That(Classify(source, "C", values: InitializerValues.Patterns), Is.EqualTo(InitializationEffect.Effectful));
-        }
+        Assert.That(Classify(source, "C"), Is.EqualTo(InitializationEffect.FreshValues));
     }
 
     // This project's runtime has no System.Threading.Lock, so it is bound against a later one's reference assemblies.
-    [TestCase("private static readonly System.Threading.Lock Gate = new();", InitializerValues.Encodings, InitializationEffect.FreshValues)]
-    [TestCase("private static readonly System.Threading.Lock Gate = new();", InitializerValues.Patterns, InitializationEffect.Effectful)]
-    public void TheFrameworkLockIsFreshOnlyAtTheNewestLevel(string members, InitializerValues values, InitializationEffect expected)
+    [Test]
+    public void TheFrameworkLockIsFresh()
     {
+        const string members = "private static readonly System.Threading.Lock Gate = new();";
         var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "9.*").Order(StringComparer.Ordinal).Last();
         var references = Directory.GetFiles(Path.Combine(directory, "ref", "net9.0"), "*.dll")
             .Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path));
         var token = TestContext.CurrentContext.CancellationToken;
         var compilation = CSharpCompilation.Create("LockAdmission", [CSharpSyntaxTree.ParseText("public static class C { " + members + " }", cancellationToken: token)],
             references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        Assert.That(TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, values, token), Is.EqualTo(expected));
+        Assert.That(TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, token), Is.EqualTo(InitializationEffect.FreshValues));
     }
 
     // An ambient encoding, a call on an admitted one and an encoding that is not listed stay effects.
@@ -497,8 +493,7 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(Classify("extern alias Fake;\n" + source, "C", reference), Is.EqualTo(InitializationEffect.Effectful));
     }
 
-    private static InitializationEffect Classify(string source, string typeName, MetadataReference? extra = null,
-        InitializerValues values = InitializerValues.Encodings)
+    private static InitializationEffect Classify(string source, string typeName, MetadataReference? extra = null)
     {
         var token = TestContext.CurrentContext.CancellationToken;
         var tree = CSharpSyntaxTree.ParseText(source.StartsWith("extern alias", StringComparison.Ordinal) ? source + "\n" + Shared : Shared + "\n" + source,
@@ -508,6 +503,6 @@ internal sealed class TypeInitializerAdmissionTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var type = compilation.GetTypeByMetadataName(typeName);
         Assert.That(type, Is.Not.Null);
-        return TypeInitialization.Classify(compilation, type!, values, token);
+        return TypeInitialization.Classify(compilation, type!, token);
     }
 }

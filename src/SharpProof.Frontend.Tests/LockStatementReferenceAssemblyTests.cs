@@ -60,6 +60,27 @@ public sealed class LockStatementReferenceAssemblyTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
+    // A source Monitor is not the framework's, so the flag the compiler declares
+    // for it is an unexplained local.
+    [Test]
+    public void ALockOverASourceMonitorIsNotLowered()
+    {
+        const string monitor = "namespace System.Threading { public static class Monitor { " +
+            "public static void Enter(object value, ref bool taken) { } public static void Exit(object value) { } } } ";
+        var tree = CSharpSyntaxTree.ParseText(monitor + "public static class Subject { public static int Target(object gate, int x) { lock (gate) { return x; } } }",
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var compilation = CSharpCompilation.Create("SourceMonitor", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var method = tree.GetRoot(TestContext.CurrentContext.CancellationToken).DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(static declaration => declaration.Identifier.ValueText == "Target");
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new SharpProof.Ir.IrFactory(),
+            (IMethodSymbol)model.GetDeclaredSymbol(method, TestContext.CurrentContext.CancellationToken)!);
+        var lowering = RoslynProgramLowering.LowerCandidate(
+            ControlFlowGraph.Create(method, model, TestContext.CurrentContext.CancellationToken)!, context);
+        Assert.That(lowering.IsExact, Is.False);
+    }
+
     [Test]
     public void TheMonitorIsFoundInAnAssemblyApartFromObject()
     {

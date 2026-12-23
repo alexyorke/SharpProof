@@ -28,7 +28,7 @@ internal sealed partial class TotalSourceCallSession
         if (!_chargingCallee)
         { return true; }
         // All callee work, given back or not, is bounded, and so is its time.
-        if (amount > 4 * _scale * RoslynTotalProgramLowerer.MaximumRegionSteps - _total)
+        if (amount > 4 * BudgetScale * RoslynTotalProgramLowerer.MaximumRegionSteps - _total)
         { return false; }
         _total += amount;
         return true;
