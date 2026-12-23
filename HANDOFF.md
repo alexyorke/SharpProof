@@ -95,10 +95,16 @@ capture), #772 (IDynamicInterfaceCastable false proofs), #773 (method groups on 
 objects). Open with auto-merge: #775 (partial properties). Each lowering change had a full audit with no exact
 entry lost; master after #774 has 3,914 more distinct exact methods than the #768 report.
 
-**Next, no decision needed** (design on `codex/method-group-design`, label study on `codex/label-reasons`):
-wider method-group shapes (static generic and extension first); ref-struct auto-property reads; params to source
-constructors. `lock` on System.Threading.Lock needs a workaround: Roslyn's graph is Invalid when nullable
-annotations are on.
+**Since then, each after a clean full audit (0 exact lost):** #775 (partial properties), #776 (generic static method
+groups, about 66 method rows), #777 (unbound extension method groups, about 390), #778 (plain reads from ref structs,
+562 method and 243 other rows), #779 (class constructors with unsupported `params` arrays, 455 method and 9 other
+rows; auto-merge on when written). The report of #779 is `artifacts/oss-audit-baseline` in the struct-field-stores
+checkout; `-baseline.prev` is #778's.
+
+**Next, no decision needed:** `lock` on System.Threading.Lock (about 292; Roslyn's control flow graph is Invalid when
+nullable annotations are enabled, so it needs a workaround); method groups with other receivers, framework targets
+and virtual or interface members (design on `codex/method-group-design`; virtual needs a NullReferenceException fix
+first).
 
 **Owner decisions open:** whether delegate conversions of methods with `Requires` count as unchecked calls
 (recommended); refactor items 3-4 (recommended: skip). Type-initialization policy unchanged.
