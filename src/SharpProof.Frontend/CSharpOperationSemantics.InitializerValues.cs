@@ -355,12 +355,21 @@ internal static partial class CSharpOperationSemantics
     // `"..."` converted to ReadOnlySpan<char> by the framework conversion.
     private static bool IsConstantSpan(IOperation value, Compilation? compilation)
     {
+        return value is IConversionOperation { Operand.ConstantValue: { HasValue: true, Value: string { Length: <= MaximumSearchValuesLength } } } &&
+            IsStringSpan(value, compilation);
+    }
+
+    // A string converted to ReadOnlySpan<char> by the framework conversion,
+    // whose characters nothing can write through the span.
+    internal static bool IsStringSpan(IOperation value, Compilation? compilation)
+    {
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
         // Before C# 14 the conversion calls String's implicit operator; C# 14
         // makes it a built-in span conversion that the compiler emits as the
         // same call.
         return value is IConversionOperation
         {
-            Operand.ConstantValue: { HasValue: true, Value: string { Length: <= MaximumSearchValuesLength } },
+            Operand.Type.SpecialType: SpecialType.System_String,
             Type: INamedTypeSymbol { Arity: 1 } span
         } conversion && conversion.Conversion.IsImplicit &&
             span.TypeArguments[0].SpecialType == SpecialType.System_Char && IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation) &&
