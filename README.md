@@ -1,10 +1,61 @@
 # SharpProof
 
-SharpProof checks C# contracts at build time with an SMT solver. Add one package to an SDK-style project, write contracts as ordinary C# calls and attributes, and every build reports which of them hold.
+[![CI](https://github.com/alexyorke/SharpProof/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/alexyorke/SharpProof/actions/workflows/ci.yml)
 
-**This is an early preview and it has many bugs.** Treat a reported issue as a lead: turn it into a test case (your AI tool of choice can help) that demonstrates the specific failure. `Proven` is conditional on the modeled language subset and recorded assumptions. `Refuted` requires a replayable violation. `Unknown` is an accountable result, not success. See [semantics](SEMANTICS.md) and [coverage and limits](docs/coverage-and-limits.md).
+SharpProof checks C# contracts at build time. An SMT solver proves them, or shows you inputs that break them.
 
-**Status:** version `1.0.0-preview.2` is not on nuget.org yet. Until it is, [pack this checkout](docs/getting-started.md#obtain-this-checkouts-packages) to try it.
+This method looks fine:
+
+```csharp
+using SharpProof.Attributes;
+
+public static class Search
+{
+    public static int Midpoint(int low, int high)
+    {
+        Contract.Requires(0 <= low && low <= high);
+        Contract.Ensures(Contract.Result<int>() >= low && Contract.Result<int>() <= high);
+        return (low + high) / 2;
+    }
+}
+```
+
+`dotnet build` fails, with the inputs that overflow `low + high` (help link and claim ID trimmed):
+
+```text
+Search.cs(8,9): error SP0051: Refuted postcondition of Search.Midpoint. Counterexample: low = 180530723, high = 2034323932.
+```
+
+Change the body to `low + (high - low) / 2` and the build succeeds, with the claim reported as `Proven`.
+
+**[See the showcase](docs/showcase.md):** 23 claims about loops, purity, allocations, call preconditions and a checkout total that can go negative.
+
+**Status:** early preview. Version `1.0.0-preview.2` is not on nuget.org yet, so [pack this checkout](#try-it-today) to try it. `Unknown` is a normal answer outside the supported C# subset; see [coverage and limits](docs/coverage-and-limits.md).
+
+## Is it for you?
+
+It fits if you want to:
+
+- prove that specific methods keep their arithmetic, range and null contracts;
+- stop a build when a method stops being pure, starts allocating or lets a new exception escape;
+- adopt proofs one project at a time, starting with diagnostics only.
+
+It does not:
+
+- prove arbitrary C#: loops, calls, exceptions and heap operations have modeled cases and conservative limits;
+- prove that a method terminates;
+- check contracts at run time, so keep your normal input validation.
+
+## Try it today
+
+You need Git, PowerShell 7 and Docker with Linux containers. From a clean checkout:
+
+```text
+docker compose build tooling
+pwsh -File eng/scripts/Invoke-SharpProof.ps1 pack -Configuration Release
+```
+
+Add `artifacts/container-packages` to your project's NuGet sources, then follow the [quick start](#quick-start). [Getting started](docs/getting-started.md) has the details.
 
 ## What it checks
 
@@ -47,18 +98,6 @@ Verification is strict by default. The build fails when a selected claim is refu
 
 `dotnet new sharpproof` generates a starter project with either setup; see the [developer tools guide](docs/developer-experience.md#install-and-start).
 
-## Packages
-
-| Package | Purpose |
-| --- | --- |
-| `SharpProof.Attributes` | Application contract API and IntelliSense XML; targets netstandard2.0 |
-| `SharpProof` | Standard complete entrypoint: automatically restores the API, analyzer, build tasks, worker and pinned native solver |
-| `SharpProof.Verifier` | Compatibility entrypoint and implementation payload for analysis and verification |
-
-The consumer application can retain a compatible older target framework. For setup diagnostics, run `dotnet sharpproof doctor --project path/to/Consumer.csproj --format json` with the optional [SharpProof.Tool](src/SharpProof.Tool/README.md); it evaluates a trusted project without restore/build and identifies missing assets or configuration. A doctor pass does not execute a proof.
-
-See [older frameworks, Windows, and Visual Studio](docs/legacy-compatibility.md) for the modern-host application-target matrix, the Windows MSBuild 18+ task-host integration, explicit advisory-only MSBuild 17.14 behavior, and deployment/interactive-IDE qualification limits.
-
 ## A minimal contract
 
 ```csharp
@@ -77,11 +116,7 @@ public static class Calculator
 
 Contract clauses belong in a contiguous method prologue. They express static conditions and are normally removed by the C# compiler. Do not define `SHARPPROOF_CONTRACTS`: SharpProof has no runtime contract-checking mode.
 
-Start with the [single-reference setup](docs/getting-started.md#first-use-in-three-steps) and [your first proof](docs/getting-started.md#your-first-proof). The [`sharpproof` project templates](docs/developer-experience.md#install-and-start) generate the standard setup, or a portable-only alternative with `--verification portable`. Follow [incremental adoption](docs/adoption.md) for an existing repository and [upgrades](docs/upgrading.md) when changing versions. See [public API](docs/public-api.md) for the full contract surface.
-
-The [configuration reference](docs/configuration.md) covers selection, IDE behavior, report paths, specification packs, budgets, and caching. Use [verification evidence](docs/verification-results.md) to interpret a run and the [language reference](docs/language-reference.md) to investigate particular C# constructs.
-
-The [developer tools guide](docs/developer-experience.md) covers workspace templates, preview-first project initialization, setup/evidence reports in text/JSON/Markdown, exact-base CI comparison, relocatable NUnit regression export, and optional editor scaffolding.
+Start with [your first proof](docs/getting-started.md#your-first-proof). For an existing repository, follow [incremental adoption](docs/adoption.md).
 
 ## Understanding results
 
@@ -93,8 +128,6 @@ The [developer tools guide](docs/developer-experience.md) covers workspace templ
 
 ## Documentation
 
-The [documentation index](docs/README.md) links the current guides, implementation references, and validation fixtures. [Contributing](CONTRIBUTING.md) describes development standards. Participation is covered by the [code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities through the [security policy](SECURITY.md).
+The [documentation index](docs/README.md) links every guide, including [configuration](docs/configuration.md), [developer tools](docs/developer-experience.md), [packages](docs/getting-started.md#packages) and [older frameworks, Windows and Visual Studio](docs/legacy-compatibility.md).
 
-To work on SharpProof itself, start with [development workflows](docs/development-workflows.md) and the [container command reference](docs/container-development.md).
-
-Releases use the three-package graph and tag-gated consumer checks described in [the release process](eng/release/README.md).
+To work on SharpProof itself, read [contributing](CONTRIBUTING.md) and [development workflows](docs/development-workflows.md). Participation is covered by the [code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities through the [security policy](SECURITY.md).
