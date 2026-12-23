@@ -11,7 +11,7 @@ namespace SharpProof.Gates.Test;
 public sealed class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
-    private static readonly string[] StaticPropertyRow = ["UnsupportedOperationKind: property source class static"];
+    private static readonly string[] StaticPropertyRow = ["UnsupportedOperationKind: property source class static [type initializer: static member initializers]"];
     private static readonly string[] EntryKinds =
         ["accessor", "constructor", "conversion", "expression indexer", "expression property", "lambda", "local function", "operator"];
     private static readonly string[] NonMethodRows =
@@ -705,6 +705,40 @@ public sealed class BlockerCensusTests
             """);
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Is.EqualTo(StaticPropertyRow), string.Join(" ; ", labels));
+    }
+
+    // A refused field, property or constructor of the compilation says why.
+    [TestCase("public static class D { public static int Seed = System.Environment.ProcessorCount; }",
+        "public static int M() => D.Seed;",
+        "UnsupportedOperationKind: field source class static [type initializer: static member initializers]")]
+    [TestCase("public static class D { public static int Seed; static D() { System.Console.WriteLine(); } }",
+        "public static int M() => D.Seed;",
+        "UnsupportedOperationKind: field source class static [type initializer: static constructor]")]
+    [TestCase("", "private static int s = System.Environment.ProcessorCount; public static int M() => s;",
+        "UnsupportedOperationKind: field source class static [type initializer: static member initializers, own type]")]
+    [TestCase("", "private static volatile int s; public static int M() => s;",
+        "UnsupportedOperationKind: field source class static [volatile]")]
+    [TestCase("", "private readonly System.Threading.Lock gate = new(); private int n; public void M() { lock (gate) { n++; } }",
+        "InvalidOperation: field source class [lock statement on System.Threading.Lock]")]
+    [TestCase("public class D { private static int s = System.Environment.ProcessorCount; public int X => 1; }",
+        "public static int M(D d) => d.X;",
+        "UnsupportedOperationKind: property source class [type initializer: static member initializers]")]
+    [TestCase("public partial class D { private int x; public partial int X { get; } public partial int X => x + 1; }",
+        "public static int M(D d) => d.X;",
+        "UnsupportedOperationKind: property source class [partial]")]
+    [TestCase("public readonly ref struct D { public D(int x) { X = x; } public int X { get; } }",
+        "public static int M(D d) => d.X;",
+        "UnsupportedOperationKind: property source struct [auto-property not read as its field, ref struct, readonly getter]")]
+    [TestCase("public class D { public D(params object[] values) { } }",
+        "public static D M() => new D(1, 2);",
+        "UnsupportedOperationKind: new source class [params argument]")]
+    public void RefusedMembersNameTheirReason(string other, string member, string label)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile(other + " public class C { " + member + " }", LanguageVersion.Preview);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
     // A [ThreadStatic] field holds its value per thread, so the initializer's

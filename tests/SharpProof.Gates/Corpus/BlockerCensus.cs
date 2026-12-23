@@ -234,7 +234,7 @@ internal static class BlockerCensus
                 return "using declaration dispose";
             }
         }
-        return operation == null ? node.Kind().ToString() : Describe(operation, compilation);
+        return operation == null ? node.Kind().ToString() : Describe(operation, compilation, cancellationToken);
     }
 
     private static int[] Count(SortedDictionary<string, int[]> counts, string key, int width)
@@ -613,7 +613,7 @@ internal static class BlockerCensus
         {
             operation = initial;
         }
-        return (reason + ": " + (operation == null ? node.Kind().ToString() : Describe(operation, compilation)), operation);
+        return (reason + ": " + (operation == null ? node.Kind().ToString() : Describe(operation, compilation, cancellationToken)), operation);
     }
 
     // A statement records the abstention of any operand it could not lower.
@@ -632,7 +632,7 @@ internal static class BlockerCensus
             candidate.Span.Contains(other.Span) && other.Span != candidate.Span)) ?? node;
     }
 
-    private static string Describe(IOperation operation, CSharpCompilation compilation)
+    private static string Describe(IOperation operation, CSharpCompilation compilation, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(compilation);
@@ -644,12 +644,12 @@ internal static class BlockerCensus
             IObjectCreationOperation { Constructor.ContainingType: { TypeKind: TypeKind.Struct, DeclaringSyntaxReferences.IsEmpty: false } structType } =>
                 "new source struct " + structType.Name + (structType.IsReadOnly ? "" : " [mutable]") + (structType.IsGenericType ? " [generic]" : ""),
             IObjectCreationOperation creation => "new " + (creation.Constructor is { } constructor
-                ? Owner(constructor.ContainingType, compilation)
+                ? Owner(constructor.ContainingType, compilation) + ConstructionReason(creation, constructor, compilation, cancellationToken)
                 : "unknown"),
             IPropertyReferenceOperation property => "property " + Owner(property.Property.ContainingType, compilation) +
-                (property.Property.IsStatic ? " static" : ""),
+                (property.Property.IsStatic ? " static" : "") + PropertyReason(property, compilation, cancellationToken),
             IFieldReferenceOperation field => "field " + Owner(field.Field.ContainingType, compilation) +
-                (field.Field.IsStatic ? " static" : ""),
+                (field.Field.IsStatic ? " static" : "") + FieldReason(field, compilation, cancellationToken),
             // Operations that depend on an object's runtime type.
             IConversionOperation { IsTryCast: true } tryCast => "as " + Kind(tryCast.Type),
             IConversionOperation { Operand.Type.IsReferenceType: true, Type.IsValueType: true } unboxing => "unboxing to " + Kind(unboxing.Type),
@@ -682,6 +682,140 @@ internal static class BlockerCensus
                 (collection.Elements.IsEmpty ? "empty" : collection.Elements.Any(static element => element is ISpreadOperation) ? "spread" : "elements") + "]",
             _ => operation.Kind + (operation.Type == null ? "" : " of " + Kind(operation.Type))
         };
+    }
+
+    // Why a field, property or constructor of the compilation may have been
+    // refused: the first fact of its declaration and its use that keeps the
+    // frontend from admitting it, in brackets. "[type initializer: ...]" is the
+    // type-initialization policy. These are read off the symbols, so a shape
+    // the lowering refuses for another reason says "[no declaration reason]".
+    private static string FieldReason(IFieldReferenceOperation reference, CSharpCompilation compilation,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(compilation);
+        var field = reference.Field;
+        if (!SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, compilation.Assembly))
+        {
+            return "";
+        }
+        if (IsLockedOn(reference) && IsFrameworkLock(field.Type))
+        {
+            return " [lock statement on System.Threading.Lock]";
+        }
+        var reason = field.IsVolatile ? "volatile"
+            : field.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "ThreadStaticAttribute") ? "thread static"
+            : !CSharpOperationSemantics.HasIndependentFieldStorage(field) ? "overlapping storage"
+            : !CSharpOperationSemantics.IsValueDomain(field.Type) ? "value of " + Kind(field.Type) + " not modeled"
+            : field.IsStatic ? InitializerReason(reference, field.ContainingType, compilation, cancellationToken) : StructShape(field.ContainingType);
+        return " [" + (reason ?? "no declaration reason") + "]";
+    }
+
+    private static string PropertyReason(IPropertyReferenceOperation reference, CSharpCompilation compilation,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(compilation);
+        var property = reference.Property;
+        if (!SymbolEqualityComparer.Default.Equals(property.ContainingAssembly, compilation.Assembly) ||
+            property.GetMethod is not { } getter)
+        {
+            return "";
+        }
+        // The callee's initializer is checked before its body is expanded, and
+        // its own type's is the caller's to answer for.
+        var initializer = SymbolEqualityComparer.Default.Equals(CallerType(reference), property.ContainingType)
+            ? null : InitializerReason(reference, property.ContainingType, compilation, cancellationToken);
+        var reason = initializer
+            ?? (property.ContainingType.TypeKind == TypeKind.Interface || property.IsVirtual || property.IsOverride || property.IsAbstract
+                ? "dispatched" : null)
+            ?? (getter.ReturnsByRef || getter.ReturnsByRefReadonly ? "ref return" : null)
+            ?? (getter.PartialDefinitionPart != null || getter.PartialImplementationPart != null ? "partial" : null)
+            ?? (!CSharpOperationSemantics.IsValueDomain(property.Type) ? "value of " + Kind(property.Type) + " not modeled" : null)
+            ?? (property.IsIndexer ? "indexer" : null)
+            ?? (getter.DeclaringSyntaxReferences.Length == 1 &&
+                getter.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is AccessorDeclarationSyntax { Body: null, ExpressionBody: null }
+                ? "auto-property not read as its field" : "getter body not expanded")
+            + (!property.IsStatic && property.ContainingType.TypeKind == TypeKind.Struct
+                ? ", " + (StructShape(property.ContainingType) ?? "modeled struct") +
+                    (property.ContainingType.IsReadOnly || getter.IsReadOnly ? ", readonly getter" : ", mutable getter")
+                : "");
+        return " [" + reason + "]";
+    }
+
+    private static string ConstructionReason(IObjectCreationOperation creation, IMethodSymbol constructor, CSharpCompilation compilation,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(creation);
+        ArgumentNullException.ThrowIfNull(constructor);
+        ArgumentNullException.ThrowIfNull(compilation);
+        var type = constructor.ContainingType;
+        if (!SymbolEqualityComparer.Default.Equals(constructor.ContainingAssembly, compilation.Assembly))
+        {
+            return "";
+        }
+        var reason = (SymbolEqualityComparer.Default.Equals(CallerType(creation), type) ? null : InitializerReason(creation, type, compilation, cancellationToken))
+            ?? (creation.Arguments.Any(static argument => argument.ArgumentKind is ArgumentKind.ParamArray or ArgumentKind.ParamCollection)
+                ? "params argument" : null)
+            ?? (constructor.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ? "by-reference parameter" : null)
+            ?? (constructor.Parameters.FirstOrDefault(static parameter => !CSharpOperationSemantics.IsValueDomain(parameter.Type)) is { } opaque
+                ? "parameter of " + Kind(opaque.Type) + " not modeled" : null)
+            ?? (creation.Initializer?.Initializers.Any(static initializer =>
+                    initializer is not ISimpleAssignmentOperation { Target: IFieldReferenceOperation }) == true
+                ? "object initializer beyond field stores" : null)
+            ?? (type.IsRecord ? "record" : null)
+            ?? (type.IsGenericType ? "generic class" : null)
+            ?? (type.BaseType is { SpecialType: not SpecialType.System_Object } parent
+                ? parent.DeclaringSyntaxReferences.IsEmpty ? "base class from another assembly" : "source base class" : null)
+            ?? (constructor.IsImplicitlyDeclared ? "implicit constructor" : "constructor body or initializers not expanded");
+        return " [" + reason + "]";
+    }
+
+    // The kind of struct that keeps its members from being read as storage.
+    private static string? StructShape(INamedTypeSymbol type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return type.TypeKind != TypeKind.Struct ? null
+            : type.IsRefLikeType ? "ref struct"
+            : CSharpOperationSemantics.IsModeledStruct(type) ? null : "unmodeled struct";
+    }
+
+    // The type-initialization policy: null when the frontend admits the
+    // initializers of the type and of the types around it.
+    private static string? InitializerReason(IOperation use, INamedTypeSymbol type, CSharpCompilation compilation,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(use);
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(compilation);
+        if (TypeInitialization.Classify(compilation, type, cancellationToken) != InitializationEffect.Effectful)
+        {
+            return null;
+        }
+        var written = false;
+        for (var current = type; current != null; current = current.ContainingType)
+        {
+            written |= current.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared);
+        }
+        return "type initializer: " + (written ? "static constructor" : "static member initializers") +
+            (SymbolEqualityComparer.Default.Equals(CallerType(use), type) ? ", own type" : "");
+    }
+
+    private static bool IsLockedOn(IOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        SyntaxNode node = operation.Syntax;
+        while (node.Parent is ParenthesizedExpressionSyntax)
+        {
+            node = node.Parent;
+        }
+        return node.Parent is LockStatementSyntax statement && statement.Expression == node;
+    }
+
+    private static bool IsFrameworkLock(ITypeSymbol type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return type is { Name: "Lock", ContainingNamespace: { Name: "Threading", ContainingNamespace.Name: "System" } };
     }
 
     // What a property store depends on: where the property is declared, how
