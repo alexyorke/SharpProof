@@ -6,6 +6,11 @@ namespace SharpProof.Frontend;
 internal sealed partial class TotalSourceCallSession
 {
     private const int CalleeSteps = 8 * RoslynTotalProgramLowerer.MaximumRegionSteps;
+    // The features that refusing runs a call as an unknown one.
+    internal const CalleeExtension EveryExpansion = CalleeExtension.ExpandedCallee | CalleeExtension.ExpandedReferenceCallee |
+        CalleeExtension.ExpandedReadOnlyCallee | CalleeExtension.ExpandedRefLikeCallee | CalleeExtension.ExpandedValueTaskCallee |
+        CalleeExtension.ExpandedAwaitedCallee | CalleeExtension.ExpandedLocalFunction | CalleeExtension.ExpandedParamsCallee;
+
     // All callee work, given back or not. It bounds the time one lowering can take.
     private const int TotalSteps = 4 * CalleeSteps;
     private int _calleeRemaining = CalleeSteps;
@@ -13,6 +18,9 @@ internal sealed partial class TotalSourceCallSession
     private bool _chargingCallee;
 
     internal bool IsolatesCalls { get; private init; }
+
+    // Whether work charged to the callees has run out since this was cleared.
+    internal bool CalleeRanOut { get; set; }
 
     private bool SpendTotal(int amount)
     {
@@ -53,6 +61,7 @@ internal sealed partial class TotalSourceCallSession
             if (session == null)
             { return; }
             session._chargingCallee = false;
+            session.CalleeRanOut |= session.ConstructionLimitExceeded;
             session._calleeRemaining = session._remaining;
             session._remaining = remaining;
             session.ConstructionLimitExceeded = exceeded;
@@ -86,9 +95,7 @@ internal sealed partial class TotalSourceCallSession
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         var refused = RefusedExtensions;
-        RefusedExtensions = refused | CalleeExtension.ExpandedCallee | CalleeExtension.ExpandedReferenceCallee |
-            CalleeExtension.ExpandedReadOnlyCallee | CalleeExtension.ExpandedRefLikeCallee | CalleeExtension.ExpandedValueTaskCallee |
-            CalleeExtension.ExpandedAwaitedCallee | CalleeExtension.ExpandedLocalFunction | CalleeExtension.ExpandedParamsCallee;
+        RefusedExtensions = refused | EveryExpansion;
         try
         {
             return RunsUnexpanded(method, operation, caller, instance, arguments, writesReferences, readsReferences, dispatchedReferences, awaited);

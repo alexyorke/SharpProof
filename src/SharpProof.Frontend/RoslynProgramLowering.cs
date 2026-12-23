@@ -121,11 +121,12 @@ internal static partial class RoslynProgramLowering
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
         if (context.PerCallFallback)
         {
-            return LowerPerCall(graph, context, TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
+            return LowerPerCall(graph, context, refused => TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
                 cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
                 opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
                 captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
-                budgetScale: EnlargedBudget, unknownInitializerCalls: context.AdmitsUnknownInitializerCalls, isolatesCalls: true),
+                refuseCalleeExtensions: refused, budgetScale: EnlargedBudget,
+                unknownInitializerCalls: context.AdmitsUnknownInitializerCalls, isolatesCalls: true),
                 stopAtFirstAbstention, cancellationToken);
         }
         var bound = CalleeExtension.None;

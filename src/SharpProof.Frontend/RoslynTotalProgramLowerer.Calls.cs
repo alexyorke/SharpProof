@@ -830,12 +830,15 @@ internal sealed partial class RoslynTotalProgramLowerer
         // an unknown call, which needs another frame.
         (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result)? trial = null;
         if (_calls.IsolatesCalls && !expansionFailed && graph != null && writeBack == null &&
-            _expressions.AllowOpaqueCalls && !externalFilterSearch &&
+            _expressions.AllowOpaqueCalls && !(externalFilterSearch && awaited) &&
             !(detached && MaySuspend(callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken))))
         {
             trial = Expand(callee, graph, externalFilterSearch, callAncestry);
-            var discarded = !trial.Value.Result.IsExact || !HasRoomFor(trial.Value.Result.Program);
-            if (discarded)
+            // A callee under a caller's filter shares the caller's builder, so
+            // it cannot be discarded there: this trial decides, and the callee
+            // is lowered again into that builder. A detached one is refused.
+            var discarded = externalFilterSearch && detached || !trial.Value.Result.IsExact || !HasRoomFor(trial.Value.Result.Program);
+            if (discarded || externalFilterSearch)
             { _calls.DiscardExpansion(poolMark); }
             if (discarded &&
                 BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
@@ -1077,6 +1080,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 _builder = _builder
             };
+            if (trial is { } decided)
+            { _inlinedInstructions += decided.Result.Program.Blocks.Sum(static source => source.Instructions.Length); }
             using var sharedCharge = _calls.ChargeCallee();
             composed.LowerSharedFrame(graph!, entry => new SourceCallFrame(entry.IsDefault ? throw new ArgumentOutOfRangeException(nameof(entry)) : entry, (source, operation, value) =>
                 {

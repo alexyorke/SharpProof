@@ -10,6 +10,10 @@ internal sealed partial class RoslynTotalProgramLowerer
     private const int InstructionsPerCall = 6;
     private int _inlinedInstructions;
     private int _inlinedLimit = MaximumRegionSteps - OwnInstructions;
+    // What a second pass may copy, after the first overflowed: a copy can grow
+    // past its callee's size, by the caller's dispatch at each throw.
+    internal const int SecondPassCopyRoom = MaximumRegionSteps / 4;
+    internal int CopyRoom { get; init; } = MaximumRegionSteps;
 
     private void ReserveOwnInstructions(ControlFlowGraph graph)
     {
@@ -17,7 +21,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return; }
         var calls = graph.Blocks.SelectMany(static block => block.BranchValue is { } value ? block.Operations.Add(value) : block.Operations)
             .SelectMany(static operation => operation.DescendantsAndSelf()).OfType<IInvocationOperation>().Count();
-        _inlinedLimit = MaximumRegionSteps - OwnInstructions - InstructionsPerCall * calls;
+        _inlinedLimit = Math.Min(CopyRoom, MaximumRegionSteps - OwnInstructions - InstructionsPerCall * calls);
     }
 
     // A call whose expansion cannot be bound or does not lower is bound once
@@ -29,13 +33,22 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var poolMark = _calls?.ExpansionMark() ?? 0;
+        if (_calls != null)
+        { _calls.CalleeRanOut = false; }
         var bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
             constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: false);
         if (bound != null || _calls is not { IsolatesCalls: true })
         { return bound; }
+        var ranOut = _calls.CalleeRanOut;
         _calls.DiscardExpansion(poolMark);
-        return BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
-                constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true);
+        bound = BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
+            constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true);
+        // A call that found no work to expand and cannot run unexpanded ends
+        // the lowering as one out of work does.
+        if (bound != null || !ranOut)
+        { return bound; }
+        _constructionLimitExceeded = true;
+        throw new RegionIncompleteException();
     }
 
     // Lowers a callee into its own builder, which the caller may discard.
