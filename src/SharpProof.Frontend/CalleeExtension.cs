@@ -141,9 +141,18 @@ internal enum CalleeExtension : long
     // A callee holding one was an unknown call. Admitted like StoreReceiver, in the first lowering only.
     FloatingAndSpan = 1L << 32,
 
+    // A built-in conversion to or from a type parameter, `x as T`, and the null test of `??`, `?.` or `using` on a
+    // type-parameter value. A callee holding one was an unknown call.
+    // Admitted like StoreReceiver, in the first lowering only.
+    TypeParameterValue = 1L << 33,
+
     // A lambda that writes a captured scalar. A callee holding one was an
     // unknown call. Admitted like StoreReceiver, in the first lowering only.
     CapturedWrite = 1L << 36,
+
+    // A numeric conversion from float, double or decimal, or from an enum to one of them, as an unknown value. A callee
+    // holding one was an unknown call. Admitted like StoreReceiver, in the first lowering only.
+    ValueChangingConversion = 1L << 34,
 
     // A type whose initializer makes a framework encoding or lock, so that a call into the type is expanded.
     // Admitted like StoreReceiver, in the first lowering only.
@@ -151,8 +160,8 @@ internal enum CalleeExtension : long
 
     // The extensions only the first lowering of a body admits.
     FirstLoweringOnly = StoreReceiver | TargetTypedInitializer | AnonymousObject | EmptyCollection | MetadataConversion | StringBuilding |
-        Events | FloatingAndSpan | EncodingInitializer |
-        CapturedWrite,
+        Events | FloatingAndSpan | TypeParameterValue | EncodingInitializer |
+        CapturedWrite | ValueChangingConversion,
 
     All = CaughtException | PrimaryParameter | Lock | Interpolation | FrameworkInitializer | PatternInitializer | AsyncDisposal |
         ExpandedParams | LongConcatenation | UnknownInitializer | FieldGetterBody | UnmodeledStructRead | TupleLiteral | Deconstruction | ArrayWidening |

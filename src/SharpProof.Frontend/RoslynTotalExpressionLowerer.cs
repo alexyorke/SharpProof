@@ -486,6 +486,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             opaqueBoxing.Parent is IArgumentOperation &&
             CSharpOperationSemantics.IsImplicitOpaqueBoxing(opaqueBoxing, _context.Compilation))
         { return LowerOpaqueBoxing(operation, opaqueBoxing, block, depth); }
+        if (depth < 256 && operation is IConversionOperation generic && TypeParameterConversion(generic, block, depth) is { } genericValue)
+        { return genericValue; }
         // `typeof(X)` loads the runtime's Type object for X. It has no effect,
         // cannot throw and does not run X's type initializer. Which object it
         // is stays unknown: it may be one the program already holds.
@@ -735,34 +737,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     FrontendSubsetClassification.Exact)
                 : value;
         }
-        // `x is null` or `x is not null` over a type-parameter value. A value
-        // type is never null, which the model also allows. The compiler tests
-        // a value-type T through `box`, which only an optimizing JIT folds.
+        // `x is null` or `x is not null` over a type-parameter value, and Roslyn's null test for `??`, `?.` and `using`.
         if (depth < 256 && operation is IIsPatternOperation { Value: { Type: ITypeParameterSymbol typeParameter } nullTested } nullPattern &&
             NullPatternPolarity(nullPattern.Pattern) is { } nullWhenTrue)
-        {
-            var tested = LowerBodyValue(nullTested, block, depth + 1);
-            if (!tested.Classification.IsExact)
-            { return Approximate(operation, tested.Continuation, tested.Classification.Abstention); }
-            if (!typeParameter.IsReferenceType &&
-                _context.Compilation is not Microsoft.CodeAnalysis.CSharp.CSharpCompilation { Options.OptimizationLevel: OptimizationLevel.Release })
-            {
-                const string boundary = "null-test-boxing";
-                var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType, IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
-                _builder!.Call(tested.Continuation, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, boundary), null, member, null);
-            }
-            // A frame that specializes T to a scalar or a struct holds a value,
-            // never null, even where a modeled struct's default is null. A
-            // nullable value type without a value tests as null.
-            var isNull = _factory.GetTypeInfo(tested.Value.Type).Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence &&
-                    _context.SpecializeSourceType(typeParameter) is not
-                    {
-                        IsValueType: true, OriginalDefinition.SpecialType: not SpecialType.System_Nullable_T
-                    }
-                ? _factory.Binary(IrBinaryOperator.Equal, tested.Value, _factory.Null(tested.Value.Type))
-                : _factory.Boolean(false);
-            return Capture(operation, new(nullWhenTrue ? isNull : Not(isNull), tested.Continuation, FrontendSubsetClassification.Exact));
-        }
+        { return TypeParameterNullTest(operation, nullTested, typeParameter, nullWhenTrue, block, depth); }
+        if (depth < 256 && AllowOpaqueCalls && operation is IIsNullOperation { Operand: { Type: ITypeParameterSymbol { AllowsRefLikeType: false } testedType } testedValue } &&
+            AdmitExtension(CalleeExtension.TypeParameterValue))
+        { return TypeParameterNullTest(operation, testedValue, testedType, nullWhenTrue: true, block, depth); }
         if (depth < 256 && operation is IIsPatternOperation floatingPattern && FloatingPattern(floatingPattern, block, depth) is { } floatingMatch)
         { return floatingMatch; }
         // A switch case, switch arm or `is` test over a built-in scalar,
@@ -2371,6 +2352,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _builder!.Havoc(block, _context.Site(conversion), IrHavocKind.Variables, IrHavocOrigin.Approximation, unknown);
             return new(_factory.Variable(unknown), block, FrontendSubsetClassification.Exact);
         }
+        if (operation is IConversionOperation changing && ValueChangingConversion(changing, block) is { } changed)
+        { return changed; }
         var rule = CSharpOperationSemantics.Apply(_factory, operation, [.. children.Select(value => value.Value)],
             _context.Compilation?.Options.CheckOverflow);
         return ApplyClassifiedRule(operation, rule, block);
