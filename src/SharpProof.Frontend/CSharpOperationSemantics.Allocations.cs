@@ -648,14 +648,14 @@ internal static partial class CSharpOperationSemantics
                 named.ContainingType != null && MentionsTypeParameter(named.ContainingType));
     }
 
-    internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrTerm? mayCheckNull = null)
+    internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrExceptionKind exception, IrTerm? mayCheckNull = null)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
         var isNull = factory.Binary(IrBinaryOperator.Equal, receiver, factory.Null(receiver.Type));
         var fails = mayCheckNull == null ? isNull : factory.Binary(IrBinaryOperator.AndAlso, isNull, mayCheckNull);
         return new(receiver,
-            [new(IrExceptionKind.Argument, fails)],
+            [new(exception, fails)],
             FrontendSubsetClassification.Exact);
     }
 
