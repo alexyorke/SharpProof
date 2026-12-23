@@ -608,7 +608,7 @@ internal static partial class CSharpOperationSemantics
 
     // A direct conversion of a static method group to a delegate. The target is an ordinary, concrete method of the
     // compilation, generic or not, in a type with no type parameters in its chain, the conversion names no receiver,
-    // and the delegate type mentions no type parameter. An extension method is excluded: `value.Method` closes the
+    // and the delegate type mentions no type parameter. An extension method is admitted only unbound: `value.Method` closes the
     // delegate over the value, and the control flow graph's method reference no longer shows it. The compiler may
     // reuse a delegate that an earlier evaluation cached, so the conversion's value is an unknown reference that
     // this evaluation may have allocated. The method's body runs only when the delegate is invoked.
@@ -621,8 +621,10 @@ internal static partial class CSharpOperationSemantics
             creation.Target is not IMethodReferenceOperation
             {
                 Instance: null,
-                Method: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsExtensionMethod: false, IsAbstract: false, IsVirtual: false, ReducedFrom: null } method
-            })
+                Method: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAbstract: false, IsVirtual: false, ReducedFrom: null } method
+            } ||
+            // `value.Method` closes the delegate over the value, so it takes one parameter fewer than the method.
+            method.IsExtensionMethod && delegateType.DelegateInvokeMethod?.Parameters.Length != method.Parameters.Length)
         { return false; }
         return IsUngenericSourceMember(method, sourceAssembly);
     }

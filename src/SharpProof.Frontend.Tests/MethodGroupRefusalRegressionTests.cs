@@ -30,9 +30,11 @@ public sealed class MethodGroupRefusalRegressionTests
     [TestCase("int Target(int x) { return Apply(Twice, x); } static int Apply(System.Func<int, int> f, int v) { return f(v); } static int Twice(int y) { return y + y; }")]
     [TestCase("int Target(int x) { return Apply(Other.Twice, x); } static int Apply(System.Func<int, int> f, int v) { return f(v); }")]
     [TestCase("int Target(int x) { return Apply(Twice<int>, x); } static int Apply(System.Func<int, int> f, int v) { return 1; } static T Twice<T>(T y) { return y; }")]
+    [TestCase("int Target(int x) { return Apply(Outer.Ext); } static int Apply(System.Func<string, int> f) { return 1; }")]
+    [TestCase("int Target(int x) { return Apply(Outer.Ext); } static int Apply(System.Func<string, int> f) { return f(null); }")]
     public void StaticMethodGroupConversionLowersAsAnUnknownReference(string members)
     {
-        using var subject = TypedProgramSubject.Create(members, " public static class Other { public static int Twice(int y) { return y; } }");
+        using var subject = TypedProgramSubject.Create(members, " public static class Other { public static int Twice(int y) { return y; } } public static class Outer { public static int Ext(this string s) { return 1; } }");
         var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + " :: " + members);
         var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
