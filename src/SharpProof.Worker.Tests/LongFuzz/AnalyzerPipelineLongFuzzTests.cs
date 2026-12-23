@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -13,6 +14,7 @@ using NUnit.Framework;
 using SharpProof.Analyzer;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
+using SharpProof.Ir;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test.LongFuzz;
@@ -131,6 +133,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
         var reportedModel = ImmutableArray<WorkerModelValue>.Empty;
         WorkerClaimOutcome? outcome = null;
         var reason = "";
+        string? resourceLockException = null;
         if (File.Exists(manifestPath))
         {
             count("manifest");
@@ -162,6 +165,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     }
                     reportedModel = claims[0].Model;
                     outcome = claims[0].Outcome;
+                    resourceLockException = ResourceLockException(claims[0].EffectWitness?.Detail);
                     reason = claims[0].Reason.ToString();
                     count("outcome:" + outcome + (outcome == WorkerClaimOutcome.Unknown ? ":" + reason : ""));
                 }
@@ -203,7 +207,10 @@ public sealed class AnalyzerPipelineLongFuzzTests
         var runtime = "";
         if (outcome is WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted)
         {
-            var observation = RuntimeOracle.Run(source, mode);
+            // Most refutations that the grid misses need a particular value or
+            // length, so a refuted claim also gets a large sample of inputs.
+            var observation = RuntimeOracle.Observe(source, mode, resourceLockException,
+                sampleWidely: outcome == WorkerClaimOutcome.Refuted);
             runtime = observation.Error ?? observation.Violation ?? "no violation on " + observation.Inputs + " inputs";
             if (observation.Error != null)
             {
@@ -223,6 +230,20 @@ public sealed class AnalyzerPipelineLongFuzzTests
         return new CaseResult(outcome?.ToString() ?? "None", reason, runtime, problems.ToImmutable());
     }
 
+    // Constructing a framework exception with its default message reads a
+    // resource string under a lock, which the worker reports as an
+    // EnforcePure violation. The oracle cannot see the lock, so it watches for
+    // the exception itself, including one the method catches.
+    private static string? ResourceLockException(string? witness)
+    {
+        if (witness?.StartsWith(IrOpaqueCallSite.ExceptionResourceLockPrefix, StringComparison.Ordinal) != true)
+        {
+            return null;
+        }
+        var kind = witness[IrOpaqueCallSite.ExceptionResourceLockPrefix.Length..];
+        return kind.EndsWith("Exception", StringComparison.Ordinal) ? kind : kind + "Exception";
+    }
+
     internal sealed record Observation(string? Violation, string? Error, int Inputs);
 
     // Executes the Release-compiled method on a fixed input grid. EnforcePure
@@ -234,11 +255,18 @@ public sealed class AnalyzerPipelineLongFuzzTests
             "private static int s_state; public static int StateWrites; " +
             "public static int State { get { return s_state; } set { s_state = value; StateWrites++; } }";
 
+        private const string TargetDeclaration = "public static int Target(";
+
         internal static Observation Run(string source, string mode)
+        {
+            return Observe(source, mode, null, false);
+        }
+
+        internal static Observation Observe(string source, string mode, string? resourceLockException, bool sampleWidely)
         {
             ArgumentNullException.ThrowIfNull(source);
             ArgumentNullException.ThrowIfNull(mode);
-            return RunCore(source, mode, null);
+            return RunCore(source, mode, null, resourceLockException, sampleWidely);
         }
 
         internal static Observation RunExact(string source, string mode, ExactReplayInput exactInput)
@@ -246,10 +274,11 @@ public sealed class AnalyzerPipelineLongFuzzTests
             ArgumentNullException.ThrowIfNull(source);
             ArgumentNullException.ThrowIfNull(mode);
             ArgumentNullException.ThrowIfNull(exactInput);
-            return RunCore(source, mode, exactInput);
+            return RunCore(source, mode, exactInput, null, false);
         }
 
-        private static Observation RunCore(string source, string mode, ExactReplayInput? exactInput)
+        private static Observation RunCore(string source, string mode, ExactReplayInput? exactInput,
+            string? resourceLockException, bool sampleWidely)
         {
             System.ArgumentNullException.ThrowIfNull(mode);
             System.ArgumentNullException.ThrowIfNull(source);
@@ -263,6 +292,16 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     return new(null, instrumented.Error, 0);
                 }
                 runtimeSource = instrumented.Source!;
+            }
+            if (mode == ContractClaimProgramGenerator.ZeroAllocations)
+            {
+                // The optimizing JIT removes allocations whose object never
+                // escapes, such as new int[n].Length. The claim is about the
+                // compiled program, so measure the method unoptimized.
+                runtimeSource = runtimeSource.Replace(TargetDeclaration,
+                    "[System.Runtime.CompilerServices.MethodImpl(" +
+                    "System.Runtime.CompilerServices.MethodImplOptions.NoOptimization)] " + TargetDeclaration,
+                    StringComparison.Ordinal);
             }
             var tree = CSharpSyntaxTree.ParseText(runtimeSource, new CSharpParseOptions(LanguageVersion.CSharp12));
             var compilation = CSharpCompilation.Create("FuzzRt_" + Guid.NewGuid().ToString("N"), [tree],
@@ -289,7 +328,8 @@ public sealed class AnalyzerPipelineLongFuzzTests
                     .Distinct().Order().ToImmutableArray();
                 var stringLengths = SourceStringLengths(tree, model).Distinct().Order().ToImmutableArray();
                 var arrayLengths = SourceArrayLengths(tree, model).Distinct().Order().ToImmutableArray();
-                return Execute(type, mode, trackWrites, sourceIntegers, stringLengths, arrayLengths, exactInput);
+                return Execute(type, mode, trackWrites, sourceIntegers, stringLengths, arrayLengths, exactInput,
+                    resourceLockException, sampleWidely);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -564,7 +604,8 @@ public sealed class AnalyzerPipelineLongFuzzTests
             return model.GetConstantValue(expression) is { HasValue: true, Value: int value } && value == 0;
         }
 
-        private static Observation Execute(Type type, string mode, bool trackWrites, ImmutableArray<int> sourceIntegers, ImmutableArray<int> stringLengths, ImmutableArray<int> arrayLengths, ExactReplayInput? exactInput)
+        private static Observation Execute(Type type, string mode, bool trackWrites, ImmutableArray<int> sourceIntegers, ImmutableArray<int> stringLengths, ImmutableArray<int> arrayLengths, ExactReplayInput? exactInput,
+            string? resourceLockException, bool sampleWidely)
         {
             if (arrayLengths.IsDefault)
             { throw new ArgumentException("Array must be initialized.", nameof(arrayLengths)); }
@@ -600,7 +641,7 @@ public sealed class AnalyzerPipelineLongFuzzTests
             var inputs = 0;
             IEnumerable<(int X, int Y, int[]? Array, string? Text)> candidates = exactInput is { } exact
                 ? [(exact.X, exact.Y, null, exact.Text)]
-                : Inputs(sourceIntegers, stringLengths, arrayLengths);
+                : Inputs(sourceIntegers, stringLengths, arrayLengths).Concat(sampleWidely ? SampledInputs() : []);
             foreach (var (x, y, a, s) in candidates)
             {
                 Reset();
@@ -613,6 +654,17 @@ public sealed class AnalyzerPipelineLongFuzzTests
                 object? result = null;
                 Exception? thrown = null;
                 Reset();
+                var locked = false;
+                var thread = Environment.CurrentManagedThreadId;
+                void Watch(object? sender, FirstChanceExceptionEventArgs raised)
+                {
+                    locked |= Environment.CurrentManagedThreadId == thread &&
+                        raised.Exception.GetType().Name == resourceLockException;
+                }
+                if (resourceLockException != null)
+                {
+                    AppDomain.CurrentDomain.FirstChanceException += Watch;
+                }
                 try
                 {
                     result = target.Invoke(null, args.ToArray());
@@ -621,16 +673,69 @@ public sealed class AnalyzerPipelineLongFuzzTests
                 {
                     thrown = exception.InnerException;
                 }
+                finally
+                {
+                    AppDomain.CurrentDomain.FirstChanceException -= Watch;
+                }
                 var input = "x=" + x + " y=" + y + " a=" + (a == null ? "null" : "[" + string.Join(",", a) + "]") +
                     " s=" + (s == null ? "null" : "\"" + s + "\"");
                 var violation = Check(mode, thrown, result, args, a, input, GetState(), (int)other.GetValue(null)!,
                     trackWrites ? (int)writes!.GetValue(null)! : 0, () => Measure(target, x, y, a, s, Reset), post, x, y);
+                violation ??= locked ? "raised " + resourceLockException + " (resource lock) on " + input : null;
                 if (violation != null)
                 {
                     return new(violation, null, inputs);
                 }
             }
             return new(null, null, inputs);
+        }
+
+        // A fixed-seed sample that stops at the first violation: small values,
+        // values near the overflow boundaries, and arrays and strings long
+        // enough for the generator's length conditions, often as long as x or y.
+        private static IEnumerable<(int X, int Y, int[]? Array, string? Text)> SampledInputs()
+        {
+            const int Samples = 100_000;
+            const int Lengths = 40;
+            ImmutableArray<int> boundaries =
+                [int.MinValue, int.MinValue / 2, -65536, -256, 256, 65536, int.MaxValue / 2, int.MaxValue];
+            var random = new Random(1);
+            int Integer()
+            {
+                return random.Next(10) switch
+                {
+                    0 => random.Next(int.MinValue, int.MaxValue),
+                    1 => 1 << random.Next(32),
+                    < 5 => unchecked(boundaries[random.Next(boundaries.Length)] + random.Next(-10, 11)),
+                    _ => random.Next(-16, Lengths)
+                };
+            }
+            int Length(int x, int y)
+            {
+                var candidate = random.Next(4) switch
+                {
+                    0 => x,
+                    1 => y,
+                    _ => random.Next(Lengths)
+                };
+                return candidate is >= 0 and < Lengths ? candidate : random.Next(Lengths);
+            }
+            for (var i = 0; i < Samples; i++)
+            {
+                var x = Integer();
+                var y = random.Next(4) == 0 ? x : Integer();
+                int[]? array = null;
+                if (random.Next(6) != 0)
+                {
+                    array = new int[Length(x, y)];
+                    for (var j = 0; j < array.Length; j++)
+                    {
+                        array[j] = random.Next(2) == 0 ? 0 : Integer();
+                    }
+                }
+                var text = random.Next(6) == 0 ? null : new string("a\0\uffff"[random.Next(3)], Length(x, y));
+                yield return (x, y, array, text);
+            }
         }
 
         private static IEnumerable<(int X, int Y, int[]? Array, string? Text)> Inputs(ImmutableArray<int> sourceIntegers, ImmutableArray<int> stringLengths, ImmutableArray<int> arrayLengths)
