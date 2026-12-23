@@ -1263,7 +1263,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     }
 
     // System.Linq.Expressions.Expression or a type derived from it.
-    private static bool IsExpressionType(ITypeSymbol? type)
+    internal static bool IsExpressionType(ITypeSymbol? type)
     {
         for (; type != null; type = type.BaseType)
         {

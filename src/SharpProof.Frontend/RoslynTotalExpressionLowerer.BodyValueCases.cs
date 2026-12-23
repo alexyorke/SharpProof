@@ -183,6 +183,24 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }
 
+    // Building an expression tree is a call into the framework that takes
+    // nothing from the method. It is an unknown call that may do anything a
+    // callee can, and yields an unknown tree.
+    private TotalBodyValue LowerExpressionTree(IConversionOperation tree, IrBlockId block)
+    {
+        const string boundary = "expression-tree";
+        var site = _context.OpaqueCallSite(tree, IrOpaqueCallEffects.All, boundary);
+        if (!ShadowCallSkeleton)
+        {
+            var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
+                IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
+            _builder!.Call(block, site, null, member, null);
+        }
+        var value = _context.Temporary(_context.Type(tree.Type));
+        _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
+    }
+
     // An implicit boxing conversion passed as an argument to an opaque call.
     private TotalBodyValue LowerOpaqueBoxing(IOperation operation, IConversionOperation opaqueBoxing, IrBlockId block, int depth)
     {
