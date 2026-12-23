@@ -6,9 +6,9 @@
 
 The frontend already handles some anonymous-function conversions. `AnonymousFunctionCreation` distinguishes captures, models possible compiler caching and allocation, and refuses captured variables that an anonymous or local function can mutate. `RootParameterClosurePlan` separately certifies a restricted immediately returned delegate with one root frame and bounded captures. `IrClosureFrameSite` and `IrDelegateCaptureSite` certify a frame's initialized slots and the delegate's retained target for resource accounting. The `AnonymousFunction` census label therefore includes failures outside these existing cases; it is not evidence that every lambda needs the same change.
 
-## Capture-free expression trees
+## Expression trees
 
-A lambda converted to `Expression<TDelegate>` that captures no local, parameter or receiver of an enclosing member lowers as an unknown call that may do anything a callee can, followed by an unknown tree. The call takes nothing from the method, so it can reach none of its variables, and the lambda body is not lowered. A tree that captures anything is still refused: the framework holds the captured storage and can hand it to later code, so it needs the captured-storage rules.
+A lambda converted to `Expression<TDelegate>` lowers as an unknown call that may do anything a callee can, followed by an unknown tree; the lambda body is not lowered. A tree holds its captured storage as a delegate's target does, so the capture rules of a delegate apply to it: scalar captures are admitted and forgotten after calls that write, and reference captures only where the method does not read them once the tree exists. A primary-constructor parameter capture is still refused.
 
 ## Required invariant
 

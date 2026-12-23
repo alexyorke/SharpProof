@@ -254,11 +254,12 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M() => [];", "UnsupportedOperationKind: CollectionExpression of class [empty]")]
     [TestCase("public static System.Collections.Generic.ICollection<int> M() => [];", "(lowers exactly)")]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int[] a) => [..a, 1];", "(lowers exactly)")]
-    // An expression tree that captures nothing is an unknown call; one that
-    // captures a variable or the receiver is still refused.
+    // An expression tree is an unknown call, admitted under the capture rules
+    // of a delegate: a scalar capture is, a reference read afterwards is not.
     [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M() => Use(x => x > 0);", "(lowers exactly)")]
-    [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(int y) => Use(x => x > y);", "UnsupportedOperationKind: AnonymousFunction")]
+    [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(int y) => Use(x => x > y);", "(lowers exactly)")]
     [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M() => Use(x => System.Linq.Enumerable.Any(new[] { 1 }, z => z > x));", "(lowers exactly)")]
+    [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(int[] a) { Use(x => x > a[0]); return a.Length; }", "UnsupportedOperationKind: AnonymousFunction")]
     public void LabelsNameTheBlockingConstruct(string member, string label)
     {
         ArgumentNullException.ThrowIfNull(member);
