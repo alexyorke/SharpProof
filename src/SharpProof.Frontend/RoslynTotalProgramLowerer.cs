@@ -64,7 +64,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private void StopIfAbstained()
     {
         if (StopAtFirstAbstention && _abstentions.Count != 0)
-        { throw new RegionIncompleteException(); }
+        { throw new RegionIncompleteException(_abstentions[0].Reason); }
     }
 
     internal FrontendProgramLoweringResult Lower(ControlFlowGraph graph)

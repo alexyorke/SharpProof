@@ -40,7 +40,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal int BudgetScale
     {
         get { return _scale; }
-        init { _scale = value; _remaining = checked(RoslynTotalProgramLowerer.MaximumRegionSteps * value); }
+        init { _scale = value; _remaining = _calleeRemaining = checked(RoslynTotalProgramLowerer.MaximumRegionSteps * value); }
     }
 
     internal bool SourceInitializationEffectsComplete { get; private set; } = true;

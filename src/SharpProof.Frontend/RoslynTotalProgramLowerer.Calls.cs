@@ -1126,8 +1126,18 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!lowering.IsExact || fallback && !HasRoomFor(lowering.Program))
         {
             if (fallback)
-            { _calls.Refund(mark); }
-            return fallback ? Opaque() : new(marker, block, lowering.Classification);
+            {
+                _calls.Refund(mark);
+                return Opaque();
+            }
+            // With no unknown call to run it as, a callee out of work leaves
+            // the body out of work too.
+            if (lowering.ConstructionLimitExceeded)
+            {
+                _constructionLimitExceeded = true;
+                throw new RegionIncompleteException();
+            }
+            return new(marker, block, lowering.Classification);
         }
         var program = lowering.Program;
         var instructionCount = 0;
@@ -1145,6 +1155,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 _calls.Refund(mark);
                 return Opaque();
             }
+            _constructionLimitExceeded = true;
             throw new RegionIncompleteException();
         }
         ImportExplicitThrowTypes(expanded);

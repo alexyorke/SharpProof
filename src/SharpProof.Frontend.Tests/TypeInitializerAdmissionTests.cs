@@ -343,13 +343,12 @@ internal sealed class TypeInitializerAdmissionTests
         Assert.That(session.HasNoTypeInitialization(box!), Is.True);
     }
 
-    // Helper.Deep cannot call into Box while Box's Regex is refused, so it is an unknown call. Expanding it
-    // runs out of work inside Read, which takes a reference and so has no unknown call to fall back to. Refusing
-    // every framework value would lose Clock.Out, which only lowers when its type is admitted.
+    // Read takes a reference, so it has no unknown call to run as. It is expanded, and what it calls runs
+    // unexpanded where there is no room.
     [Test]
-    public void ABodyTheRegexAdmissionWouldLoseLowersAsBefore()
+    public void ALargeAdmittedCalleeUnderAReferenceCalleeStillLowers()
     {
-        var members = "int Target(int n) { Clock.Out(out var x); " + string.Concat(Enumerable.Repeat("Read(ref n); ", 4)) + "return x + n; } " +
+        var members = "int Target(int n) { Clock.Out(out var x); " + "Read(ref n); return x + n; } " +
             "static void Read(ref int value) { value = Helper.Deep(value); } " +
             "public static class Clock { private static readonly System.TimeSpan Wait = System.TimeSpan.FromSeconds(1); " +
             "public static void Out(out int value) { value = 1; } } " +

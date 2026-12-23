@@ -5,16 +5,13 @@ namespace SharpProof.Frontend;
 // pools, so no callee can leave the body without the work it needs.
 internal sealed partial class TotalSourceCallSession
 {
-    private const int CalleeSteps = 8 * RoslynTotalProgramLowerer.MaximumRegionSteps;
     // Whether a call that can run as an unknown one does, in place of its body.
     internal bool RefusesExpansion { get; private set; }
 
     // Whether any call that could have run as an unknown one was expanded.
     internal bool BoundExpansion { get; private set; }
 
-    // All callee work, given back or not. It bounds the time one lowering can take.
-    private const int TotalSteps = 4 * CalleeSteps;
-    private int _calleeRemaining = CalleeSteps;
+    private int _calleeRemaining = RoslynTotalProgramLowerer.MaximumRegionSteps;
     private int _total;
     private bool _chargingCallee;
 
@@ -25,7 +22,8 @@ internal sealed partial class TotalSourceCallSession
     {
         if (!_chargingCallee)
         { return true; }
-        if (amount > TotalSteps - _total)
+        // All callee work, given back or not, is bounded, and so is its time.
+        if (amount > 4 * _scale * RoslynTotalProgramLowerer.MaximumRegionSteps - _total)
         { return false; }
         _total += amount;
         return true;
