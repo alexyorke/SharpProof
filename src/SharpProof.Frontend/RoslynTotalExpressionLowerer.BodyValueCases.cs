@@ -190,6 +190,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         const string boundary = "expression-tree";
         var site = _context.OpaqueCallSite(tree, IrOpaqueCallEffects.All, boundary);
+        var throws = _context.Temporary(_factory.BooleanType);
         if (!ShadowCallSkeleton)
         {
             var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
@@ -197,8 +198,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder!.Call(block, site, null, member, null);
         }
         var value = _context.Temporary(_context.Type(tree.Type));
-        _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
-        return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
+        _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
+        _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        return ApplyRule(tree, new TotalScalarRule(_factory.Variable(value), [new(IrExceptionKind.Unknown, _factory.Variable(throws))],
+            FrontendSubsetClassification.Exact), block);
     }
 
     // An implicit boxing conversion passed as an argument to an opaque call.
