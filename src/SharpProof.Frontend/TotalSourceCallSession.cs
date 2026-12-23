@@ -18,7 +18,7 @@ internal sealed class TotalScalarCallModel(int parameterCount, Func<ImmutableArr
 // One compiler-owned expansion session covers the caller and every fresh frame.
 // It supplies source bodies and approved scalar models, never relational
 // summaries or contract premises.
-internal sealed class TotalSourceCallSession(Compilation compilation,
+internal sealed partial class TotalSourceCallSession(Compilation compilation,
     Func<TotalLoweringContext, bool>? prepareCallee, ResolveTotalIlBody? resolveIl, CancellationToken cancellationToken,
     Func<IMethodSymbol, TotalScalarCallModel?>? resolveScalarModel = null,
     Func<TotalLoweringContext, TotalIlBody, bool>? prepareMetadata = null,
@@ -62,7 +62,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     // and a lock statement found through the reference assemblies. The root's
     // own always bind; a callee that has one that does not bind runs as an
     // unknown call, as it did before.
-    internal CalleeExtension RefusedExtensions { get; init; }
+    internal CalleeExtension RefusedExtensions { get; private set; }
 
     // The features a callee consulted, whether or not the read or statement
     // that asked then bound, so a lowering that ran out of work knows which
@@ -399,7 +399,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     bool opaqueCalls = false, Func<IMethodSymbol, IrOpaqueCallEffects?>? opaqueEffects = null,
     bool approximateElementReads = false, bool pinElementReads = false, bool captureResourceLoopEntries = false,
     Func<TotalLoweringContext, bool>? prepareMetadataCallee = null, CalleeExtension refuseCalleeExtensions = CalleeExtension.None,
-    int budgetScale = 1, bool unknownInitializerCalls = false, bool recoverFallbacks = false)
+    int budgetScale = 1, bool unknownInitializerCalls = false, bool recoverFallbacks = false, bool isolatesCalls = false)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
@@ -409,7 +409,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             RefusedExtensions = refuseCalleeExtensions,
             BudgetScale = budgetScale,
             UnknownInitializerCalls = unknownInitializerCalls,
-            RecoverFallbacks = recoverFallbacks
+            RecoverFallbacks = recoverFallbacks,
+            IsolatesCalls = isolatesCalls
         };
     }
 
@@ -489,7 +490,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     internal bool Spend(int amount = 1)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (amount < 0 || amount > _remaining)
+        if (amount < 0 || amount > _remaining || !SpendTotal(amount))
         { _remaining = 0; ConstructionLimitExceeded = true; EverRanOut = true; return false; }
         _remaining -= amount;
         return true;
@@ -537,6 +538,8 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
     internal bool TryRecover(BudgetMark mark, bool exceeded = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (IsolatesCalls)
+        { return Refund(mark); }
         var spent = mark.Remaining - _remaining;
         if (!exceeded && !RecoverFallbacks)
         {
@@ -622,7 +625,9 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
             CSharpOperationSemantics.IsSupportedArrayCreation(array) ||
             CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(array))
         { return false; }
-        if ((RefusedExtensions & CalleeExtension.ExpandedParamsCallee) != CalleeExtension.None)
+        // An isolated call takes this route at once: expanding would need the
+        // array's contents, which the lines above found unsupported.
+        if (IsolatesCalls || (RefusedExtensions & CalleeExtension.ExpandedParamsCallee) != CalleeExtension.None)
         { return true; }
         BoundExtensions |= CalleeExtension.ExpandedParamsCallee;
         return false;
@@ -960,7 +965,7 @@ internal sealed class TotalSourceCallSession(Compilation compilation,
                     caller.Target.MethodKind == MethodKind.Ordinary && caller.Target.ContainingType.TypeKind == TypeKind.Class &&
                     ReadsOnlyOwner(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken, allowReceiver: true))
                 {
-                    capturesReceiver = (RefusedExtensions & CalleeExtension.LocalFunctionReceiver) != CalleeExtension.None;
+                    capturesReceiver = IsolatesCalls || (RefusedExtensions & CalleeExtension.LocalFunctionReceiver) != CalleeExtension.None;
                     if (!capturesReceiver)
                     { BoundExtensions |= CalleeExtension.LocalFunctionReceiver; }
                 }

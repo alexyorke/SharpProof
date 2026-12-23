@@ -55,6 +55,10 @@ internal static class OssAudit
     // working. Each framework compiles different code, so its totals are not the corpus figures.
     private const string OneFrameworkVariable = "SHARPPROOF_OSS_AUDIT_ONE_FRAMEWORK";
 
+    // Set to per-call to measure the prototype lowering without whole-body retries
+    // (docs/design/lowering-core.md).
+    private const string LoweringCoreVariable = "SHARPPROOF_LOWERING_CORE";
+
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     private const string FrameworkFacadeAlias = "__SharpProofAuditFacade";
@@ -73,6 +77,8 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(sourceIds);
         ArgumentNullException.ThrowIfNull(log);
         var runStarted = Stopwatch.GetTimestamp();
+        SharpProof.Frontend.RoslynProgramLowering.PerCallFallbackByDefault =
+            Environment.GetEnvironmentVariable(LoweringCoreVariable) == "per-call";
         var manifestPath = Path.Combine(root, "tests", "oss-corpus", "sources.json");
         var manifest = JsonSerializer.Deserialize<CorpusManifest>(
             await File.ReadAllTextAsync(manifestPath, cancellationToken).ConfigureAwait(false), ReadOptions)

@@ -231,6 +231,9 @@ internal sealed partial class TotalLoweringContext
     // unknown call. The analyzer reports violations without a replay, and that
     // constructor may throw, so it keeps refusing such a call.
     internal bool AdmitsUnknownInitializerCalls { get; init; }
+    // Opt-in prototype (docs/design/lowering-core.md): one lowering, in which
+    // each inlined call fails alone and becomes an unknown call.
+    internal bool PerCallFallback { get; init; } = RoslynProgramLowering.PerCallFallbackByDefault;
     internal object Origin { get; } = new();
     internal TotalLoweringContext CreateFrame(IMethodSymbol target)
     {

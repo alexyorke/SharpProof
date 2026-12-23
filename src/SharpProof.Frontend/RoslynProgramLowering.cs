@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace SharpProof.Frontend;
 
 // Entry points that lower one callable body under its TotalLoweringContext.
-internal static class RoslynProgramLowering
+internal static partial class RoslynProgramLowering
 {
     private const int EnlargedBudget = 8;
 
@@ -119,6 +119,15 @@ internal static class RoslynProgramLowering
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
         // Roslyn retains the original semantic-model operation, including nested CFGs.
         var compilation = graph.OriginalOperation.SemanticModel!.Compilation;
+        if (context.PerCallFallback)
+        {
+            return LowerPerCall(graph, context, TotalSourceCallSession.CreatePrepared(compilation, prepareCallee, resolveIl,
+                cancellationToken, resolveScalarModel, prepareMetadata, opaqueCalls: opaqueCalls,
+                opaqueEffects: opaqueEffects, approximateElementReads: approximateElementReads, pinElementReads: pinElementReads,
+                captureResourceLoopEntries: context.CaptureResourceLoopEntries, prepareMetadataCallee: prepareMetadataCallee,
+                budgetScale: EnlargedBudget, unknownInitializerCalls: context.AdmitsUnknownInitializerCalls, isolatesCalls: true),
+                stopAtFirstAbstention, cancellationToken);
+        }
         var bound = CalleeExtension.None;
         CalleeExtension? recover = null;
         var firstOnlyRefused = false;
