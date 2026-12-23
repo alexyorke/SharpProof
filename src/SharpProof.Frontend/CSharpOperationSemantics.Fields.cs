@@ -377,7 +377,7 @@ internal static partial class CSharpOperationSemantics
             {
                 Instance: { } receiver, Arguments.Length: 0,
                 Property: { IsStatic: false, IsIndexer: false, IsAbstract: false, IsExtern: false, GetMethod: { } getter } property
-            } when IsUnmodeledStruct(property.ContainingType) && !HasSynchronizedEntry(getter) &&
+            } when HasUnmodeledContents(property.ContainingType) && !HasSynchronizedEntry(getter) &&
                 property.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
                 ReturnedField(property, getter, property.ContainingType.GetMembers().OfType<IFieldSymbol>()
                     .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)),
@@ -445,7 +445,15 @@ internal static partial class CSharpOperationSemantics
     private static bool IsUnmodeledStructField(IFieldSymbol field)
     {
         return field is { IsStatic: false, IsConst: false, IsVolatile: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } &&
-            IsUnmodeledStruct(field.ContainingType) && IsValueDomain(field.Type);
+            HasUnmodeledContents(field.ContainingType) && IsValueDomain(field.Type);
+    }
+
+    // A ref struct is not modeled either. A value read from one of its plain
+    // fields is as unknown as one read from any other such struct.
+    private static bool HasUnmodeledContents(ITypeSymbol type)
+    {
+        return IsUnmodeledStruct(type) ||
+            type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: true, SpecialType: SpecialType.None };
     }
 
     // A C# 14 `field` getter can do more than return the field that backs it,
