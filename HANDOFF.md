@@ -90,16 +90,20 @@ The ladder guaranteed that a newer admission could not make a body stop being ex
 that. Its report (`full-2` in the session scratchpad) becomes the baseline once #768 is on master; until then the
 baseline is the #767 report.
 
-**#768 failed CI after its clean audit:** every corpus-running test timed out in `gates-corpus-a`/`-b`
-("The worker did not complete the corpus artifact"), though local gate tests passed on 28 cores. Auto-merge is off.
-The cause is being traced; no timeout may be raised.
+**Merged:** #768 (one lowering per body), #769 (failing fuzz sources in the run log), #771 (expression trees that
+capture), #772 (IDynamicInterfaceCastable false proofs). Open with auto-merge: #773 (method groups on `this`) and
+the async captured-object PR. Each lowering change had a full audit with no exact entry lost.
 
-**Expression trees that capture** are on `codex/expression-tree-captures` (local, `D:/w/sp-lambda-census`, stacked on
-#768). The owner decided they follow the delegate capture rules. Audit: 746 method rows newly exact, 0 lost, against
-the #768 report. Open its PR once #768 lands.
+**Next, no decision needed** (design on `codex/method-group-design`, label study on `codex/label-reasons`):
+wider method-group shapes; partial properties; ref-struct auto-property reads; params to source constructors.
+`lock` on System.Threading.Lock needs a workaround: Roslyn's graph is Invalid when nullable annotations are on.
 
-**Other owner decisions still open:** `IDynamicInterfaceCastable` casts (recommended: measure the cost of treating
-them as able to run code); type-initialization policy (unchanged); refactor items 3-4 (recommended: skip for now).
+**Owner decisions open:** whether delegate conversions of methods with `Requires` count as unchecked calls
+(recommended); refactor items 3-4 (recommended: skip). Type-initialization policy unchanged.
+
+**Nightly:** the runs through 2026-12-22 had FalseProven hits from before #759; one replayed seed is now Unknown.
+
+**Audit baseline** (`artifacts/oss-audit-baseline`) is the #768 report; rotate it after #773 and the async PR merge.
 
 **Approved refactor plan:** item 1 is done. Items 2-4 (retry table, splitting `TotalSourceCallSession`) only if the
 owner asks; the prototype may make item 2 moot.
