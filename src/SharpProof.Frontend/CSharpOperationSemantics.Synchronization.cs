@@ -56,7 +56,7 @@ internal static partial class CSharpOperationSemantics
         ArgumentNullGuard.NotNull(operation, nameof(operation));
         if (operation is not IInvocationOperation { Syntax: Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax syntax })
         { return false; }
-        if (compilation == null || !compilation.SyntaxTrees.Contains(syntax.SyntaxTree))
+        if (compilation == null || !compilation.ContainsSyntaxTree(syntax.SyntaxTree))
         {
             return syntax.SyntaxTree.Options.Features.Keys.Any(static feature =>
                 feature.StartsWith("Interceptors", StringComparison.Ordinal));
