@@ -24,7 +24,7 @@ These cover a narrow set of delegate shapes. The `AnonymousFunction` census labe
 - **Mutable captures in a shared frame.** The lambda draft's second increment is the first to admit these, and only for a frame whose allocation placement and aliases are known. The first increment admits read-only captures.
 - **Non-static local functions.** Their captures can be missing from the lambda's data-flow capture set, so they are refused.
 - **`ref` aliases and mutable struct receivers.** A by-reference capture or a struct receiver can alias storage the analysis does not track.
-- **Async invocation and ref-like captures.** Each needs its own semantics. Expression trees follow the delegate capture rules (the owner's decision): a tree holds its captured storage as a delegate's target does.
+- **Async invocation and ref-like captures.** Each needs its own semantics. An `async` owner is admitted only where it never reads the captured reference once the delegate exists. Expression trees follow the delegate capture rules (the owner's decision): a tree holds its captured storage as a delegate's target does.
 - **Copied strings.** A string can change through unsafe code or reflection even though it is a reference. The [string-state rule](string-observation-effects.md) declines a callable that observes a string after an opaque call that may write memory.
 
 ## Ordering
