@@ -84,10 +84,11 @@ reads after exposure, loops, changed captures and local functions.
 **Open question for the owner:** interface casts do not model `IDynamicInterfaceCastable`, as existing downcasts
 do not.
 
-**In progress: the lowering prototype.** `codex/lowering-core-prototype` (`D:/w/sp-core`), off by default, drops the
-whole-body retries. Sample of three repositories: allocation -38%, processor time -22%, 7 methods gained, 1 lost.
-The lost method must be explained and fixed before implementing it for real; then a full audit and a PR, which
-the owner said may merge without review if the audit loses no exact method and CI is green. Lowering backlog work waits for this to avoid redoing it.
+**#768 (one lowering per body, per-call fallback; no retry ladder)** has auto-merge on. Full audit against the #767
+report: 355 methods and 22 other rows newly exact, 0 lost; about 23,000 inexact method rows changed labels only.
+The ladder guaranteed that a newer admission could not make a body stop being exact; now only the audit checks
+that. Its report (`full-2` in the session scratchpad) becomes the baseline once #768 is on master; until then the
+baseline is the #767 report.
 
 **Approved refactor plan:** item 1 is done. Items 2-4 (retry table, splitting `TotalSourceCallSession`) only if the
 owner asks; the prototype may make item 2 moot.
