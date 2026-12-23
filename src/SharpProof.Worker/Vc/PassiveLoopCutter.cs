@@ -396,16 +396,14 @@ internal sealed partial class PassiveLoopCutter
                 {
                     Count();
                     var cell = cells!.Value[ordinal];
-                    builder.FieldStore(encoded, _candidate.Factory.CreateOperation(IrWriteSites.LoopCellPrefix +
-                        original.Value.ToString(CultureInfo.InvariantCulture), _candidate.Factory.GetOperationInfo(cell.Store.Operation).SourceSpan),
+                    builder.FieldStore(encoded, _candidate.Factory.CreateOperation(IrWriteSites.LoopCell(original.Value), _candidate.Factory.GetOperationInfo(cell.Store.Operation).SourceSpan),
                         cell.Store.Region == IrWriteRegion.Parameter ? IrWriteRegion.Parameter : IrWriteRegion.Field, cell.Target, cell.Field,
                         _candidate.Factory.Variable(values[ordinal]));
                 }
                 if (!memory && _storesElements.Contains(original))
                 {
                     Count();
-                    builder.Write(encoded, _candidate.Factory.CreateOperation(IrWriteSites.LoopCellPrefix +
-                        original.Value.ToString(CultureInfo.InvariantCulture)), IrWriteRegion.Element);
+                    builder.Write(encoded, _candidate.Factory.CreateOperation(IrWriteSites.LoopCell(original.Value)), IrWriteRegion.Element);
                 }
             }
             if (!unroll)

@@ -99,7 +99,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, boundary);
         var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
-            "opaque-call:" + boundary, _factory.BooleanType, true);
+            IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
         _builder!.Call(block, site, null, member, null);
     }
 

@@ -1520,7 +1520,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         display = CompilerIdentityBridge.CreateSymbolDisplay(method);
         return _factory.GetOrCreateMemberSnapshot(
             CompilerIdentityBridge.InternSymbol(_factory, method), _context.Type(method.ContainingType),
-            s_opaqueCallNames.GetValue(method, static called => "opaque-call:" + CompilerIdentityBridge.CreateSymbolDisplay(called)),
+            s_opaqueCallNames.GetValue(method, static called => IrOpaqueCallSite.MemberName(CompilerIdentityBridge.CreateSymbolDisplay(called))),
             resultType ?? _context.Type(method.ReturnType), true,
             [.. arguments.Select(value => value.Type)]);
     }
@@ -2465,7 +2465,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (size.ConstantValue is { HasValue: true, Value: <= SmallestMaximumArrayLength })
         { return block; }
         return MayFault(operation, _factory.Binary(IrBinaryOperator.GreaterThan, length,
-            _factory.Integer(SmallestMaximumArrayLength)), "array:beyond-maximum-length", block);
+            _factory.Integer(SmallestMaximumArrayLength)), IrOpaqueCallSite.BeyondMaximumArrayLength, block);
     }
 
     // Where `beyond` holds, the runtime may throw an exception with no modeled

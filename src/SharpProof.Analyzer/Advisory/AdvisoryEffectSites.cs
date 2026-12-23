@@ -41,10 +41,6 @@ internal sealed record AdvisoryEffectAnalysis(ImmutableArray<AdvisoryEffectSite>
 // claim.
 internal static class AdvisoryEffectSites
 {
-    private static readonly ImmutableArray<string> ReadPrefixes =
-        ["FieldReference@", "StaticFieldReference@", "PropertyReference@", "ArrayElementReference@", "Increment@", "Decrement@",
-            "CompoundAssignment@", "StateReference@"];
-
     internal static AdvisoryEffectAnalysis Analyze(CSharpCompilation compilation, IMethodSymbol method,
         SyntaxNode declaration, CancellationToken cancellationToken)
     {
@@ -95,16 +91,16 @@ internal static class AdvisoryEffectSites
                     case IrCallInstruction { Receiver: null, Target: null } call:
                         sites.Add(new(AdvisoryEffectSiteKind.Call, location) { Effects = IrOpaqueCallSite.Effects(factory, call.Operation) });
                         break;
-                    case IrHavocInstruction { Origin: IrHavocOrigin.Approximation } havoc when ReadsState(factory, havoc.Operation):
+                    case IrHavocInstruction { Origin: IrHavocOrigin.Approximation } havoc when IrOperationSites.ReadsState(factory, havoc.Operation):
                         sites.Add(new(AdvisoryEffectSiteKind.Read, location)
-                        { Static = Describe(factory, havoc.Operation).StartsWith("StaticFieldReference@", StringComparison.Ordinal) });
+                        { Static = IrOperationSites.ReadsStaticField(factory, havoc.Operation) });
                         break;
                     case IrThrowInstruction thrown:
                         sites.Add(new(AdvisoryEffectSiteKind.Throw, location)
                         {
                             Exception = thrown.ExceptionKind,
                             Escapes = escapes.Contains(thrown.Target),
-                            ThrownTypes = ThrownTypes(factory, thrown.Operation)
+                            ThrownTypes = IrOperationSites.ThrownTypes(factory, thrown.Operation)
                         });
                         break;
                 }
@@ -166,29 +162,4 @@ internal static class AdvisoryEffectSites
             _ => []
         };
     }
-
-    // Field and element reads, including the read inside an increment or a
-    // compound assignment, are approximations at these sites.
-    private static bool ReadsState(IrFactory factory, OperationId site)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var description = Describe(factory, site);
-        return ReadPrefixes.Any(prefix => description.StartsWith(prefix, StringComparison.Ordinal));
-    }
-
-    private static ImmutableArray<string> ThrownTypes(IrFactory factory, OperationId site)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var description = Describe(factory, site);
-        const string Prefix = "explicit-throw:";
-        if (!description.StartsWith(Prefix, StringComparison.Ordinal))
-        { return []; }
-        description = description.Substring(Prefix.Length);
-        if (description.StartsWith("exact:", StringComparison.Ordinal))
-        { description = description.Substring("exact:".Length); }
-        return [.. description.Split(';').Where(name => name.Length != 0)];
-    }
-
-    private static string Describe(IrFactory factory, OperationId site)
-    { RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site)); return factory.GetOperationInfo(site).Description is { } id ? factory.GetString(id) : ""; }
 }
