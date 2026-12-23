@@ -31,8 +31,8 @@ public sealed class FieldIncrementApiDomainCoverageTests
             Is.EqualTo(floating ? SpecialType.System_Decimal : SpecialType.System_Int32));
         Assert.That(field.Instance, Is.AssignableTo<ILocalReferenceOperation>());
         Assert.That(CSharpOperationSemantics.IsSupportedFieldRead(field.Field), Is.True);
-        // A decimal field can be stored, but its increment is decimal
-        // arithmetic, which can overflow and stays unmodeled.
+        // A decimal field can be stored, and its increment lowers to an
+        // unknown value that may overflow.
         Assert.That(CSharpOperationSemantics.IsSupportedFieldWrite(field.Field,
             subject.Compilation.Assembly), Is.True);
         var builder = new IrProgramBuilder(subject.Factory);
@@ -44,8 +44,8 @@ public sealed class FieldIncrementApiDomainCoverageTests
             AllowOpaqueCalls = true
         };
         var lowered = lowerer.LowerBodyValue(increment, entry);
-        Assert.That(lowered.Classification.IsExact, Is.EqualTo(!floating));
-        Assert.That(lowered.Classification.Abstention == FrontendAbstention.None, Is.EqualTo(!floating));
+        Assert.That(lowered.Classification.IsExact, Is.True);
+        Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.None));
         if (!floating)
         {
             var program = subject.LowerSourceCalls(false, opaqueCalls: true);
