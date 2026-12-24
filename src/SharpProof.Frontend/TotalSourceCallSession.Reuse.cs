@@ -56,8 +56,9 @@ internal sealed partial class TotalSourceCallSession
         _deepest = Math.Max(recording.Deepest, _deepest);
         _recording--;
         var end = frame.Factory.Mark();
+        // A copy would share a string evaluation made here.
         if (key != null && !result.ConstructionLimitExceeded && _budget.Refusals == recording.Refusals &&
-            _unrepeatable == recording.Unrepeatable && end.Unshared == start.Unshared && lowerer.CanBeCopied(result, frame) &&
+            _unrepeatable == recording.Unrepeatable && end.Unshared == start.Unshared && end.Evaluations == start.Evaluations && lowerer.CanBeCopied(result, frame) &&
             bindings.SequenceEqual(frame.BindingVariables()))
         {
             _translations[key] = new(lowerer, result, bindings, frame.FirstVariable, start, end, cost,

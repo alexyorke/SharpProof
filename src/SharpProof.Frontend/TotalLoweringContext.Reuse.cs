@@ -55,27 +55,20 @@ internal sealed partial class TotalLoweringContext
     }
 }
 
-internal sealed class CalleeKey(IMethodSymbol method /* SPINT001: all values valid - the frame supplies its own target */, int flags,
-    ImmutableArray<IrTypeId> types /* SPINT001: all values valid - built by ReuseKey */,
-    ImmutableArray<ITypeSymbol> specialized /* SPINT001: all values valid - built by ReuseKey */)
-    : IEquatable<CalleeKey>
+// What a call chose for the callee's frame. ReuseKey builds every part.
+#pragma warning disable SPINT001
+internal sealed record CalleeKey(IMethodSymbol Method, int Flags, ImmutableArray<IrTypeId> Types,
+    ImmutableArray<ITypeSymbol> Specialized)
 {
-    private readonly IMethodSymbol _method = method;
-    private readonly int _flags = flags;
-    private readonly ImmutableArray<IrTypeId> _types = types;
-    private readonly ImmutableArray<ITypeSymbol> _specialized = specialized;
-
     public bool Equals(CalleeKey? other)
     {
-        return other != null && _flags == other._flags &&
-            SymbolEqualityComparer.IncludeNullability.Equals(_method, other._method) &&
-            _types.SequenceEqual(other._types) &&
-            Enumerable.SequenceEqual<ISymbol>(_specialized, other._specialized, SymbolEqualityComparer.IncludeNullability);
+        return other != null && Flags == other.Flags &&
+            SymbolEqualityComparer.IncludeNullability.Equals(Method, other.Method) &&
+            Types.SequenceEqual(other.Types) &&
+            Enumerable.SequenceEqual<ISymbol>(Specialized, other.Specialized, SymbolEqualityComparer.IncludeNullability);
     }
 
-    public override bool Equals(object? obj)
-    { return Equals(obj as CalleeKey); }
-
     public override int GetHashCode()
-    { return unchecked(SymbolEqualityComparer.IncludeNullability.GetHashCode(_method) * 397 ^ _flags * 31 ^ _specialized.Length); }
+    { return unchecked(SymbolEqualityComparer.IncludeNullability.GetHashCode(Method) * 397 ^ Flags * 31 ^ Specialized.Length); }
 }
+#pragma warning restore SPINT001

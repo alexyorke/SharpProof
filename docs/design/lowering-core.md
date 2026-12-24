@@ -42,12 +42,12 @@ a quarter of the limit, and one that was not exact with every expansion refused.
 
 A callee that succeeds is often called again. Its translation is kept for the lowering session and copied for a later
 call that would translate it the same way: the same method, the same choices on its frame and the same binding types.
-The copy gets its own variables, sites, allocation runtime types and string evaluations, made in the order the
+The copy gets its own variables, sites and allocation runtime types, made in the order the
 translation made them, so it is what lowering the callee again would have produced. It charges the same work, and a
 call that might run out on the way lowers the callee instead.
 
 A translation is not kept when a later one could differ: it ran out of work, filled a cache of the session, was refused
-because of which methods were running, made a fresh identity or an impure call, or carries state of its caller
+because of which methods were running, made a fresh identity, an impure call or a string evaluation, or carries state of its caller
 (captures, forgotten cells or preconditions).
 
 ## Not handled

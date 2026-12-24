@@ -72,24 +72,11 @@ internal sealed class CalleeCopy
             if (!unmade.Contains(variable) && _variables.TryGetValue(variable, out var replacement))
             { replacements[variable] = factory.Variable(replacement); }
         }
-        // A concatenation the translation evaluated is a new evaluation here.
-        var evaluations = new Dictionary<long, long>();
         foreach (var term in terms)
         {
             if (term is IrVariableTerm { Variable: var named } && _variables.TryGetValue(named, out var renamed))
             { replacements[named] = factory.Variable(renamed); }
-            var known = replacements.ToImmutable();
-            if (term is IrBinaryTerm concat && concat.Allocation > kept.Start.Evaluations)
-            {
-                var left = IrSubstitution.Replace(factory, concat.Left, known, ref _terms);
-                var right = IrSubstitution.Replace(factory, concat.Right, known, ref _terms);
-                var again = (IrBinaryTerm)factory.StringConcatEvaluation(left, right,
-                    evaluations.TryGetValue(concat.Allocation, out var evaluation) ? evaluation : 0);
-                evaluations[concat.Allocation] = again.Allocation;
-                _terms = _terms.SetItem(concat.Id, again);
-            }
-            else
-            { _ = IrSubstitution.Replace(factory, term, known, ref _terms); }
+            _ = IrSubstitution.Replace(factory, term, replacements.ToImmutable(), ref _terms);
         }
     }
 
