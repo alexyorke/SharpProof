@@ -1344,8 +1344,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         bool allowOpaqueStorage = false, bool includeReadOnly = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
-        var references = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>();
-        var variables = EmptySymbolSet.Default.ToBuilder();
+        // Built only for the arguments found: most calls have none.
+        ImmutableArray<(int Ordinal, IrVarId? Local)>.Builder? references = null;
+        ImmutableHashSet<ISymbol>.Builder? variables = null;
         foreach (var argument in arguments)
         {
             // A read-only reference is taken as a writable one: the unknown
@@ -1358,7 +1359,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             var value = argument.Value is IDeclarationExpressionOperation { Expression: var declared } ? declared : argument.Value;
             if (value is IDiscardOperation && parameter.RefKind == RefKind.Out)
             {
-                references.Add((parameter.Ordinal, null));
+                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
             if (allowOpaqueStorage && parameter.RefKind == RefKind.Ref && parameter.Type.TypeKind is TypeKind.Class or TypeKind.Interface &&
@@ -1369,9 +1370,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                  {
                      Instance: ILocalReferenceOperation or IParameterReferenceOperation, Instance.Type.TypeKind: TypeKind.Class,
                      Field: { IsStatic: false, IsReadOnly: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } member
-                 } && CSharpOperationSemantics.IsSupportedFieldRead(member) && variables.Add(member)))
+                 } && CSharpOperationSemantics.IsSupportedFieldRead(member) && (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(member)))
             {
-                references.Add((parameter.Ordinal, null));
+                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
             // The root's own mutable field has no receiver evaluation or
@@ -1387,9 +1388,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
                 SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, field.ContainingType) &&
                 (field.ContainingType.TypeKind == TypeKind.Class || CSharpOperationSemantics.UnmodeledStructReadReceiver(value) != null) &&
-                variables.Add(field))
+                (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(field))
             {
-                references.Add((parameter.Ordinal, null));
+                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;
             }
             ISymbol? symbol = value switch
@@ -1401,7 +1402,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             // A root's own ref or out parameter may be a field, an element
             // or another parameter's variable; a copy-backed callee would
             // treat it as independent storage.
-            if (symbol == null || !variables.Add(symbol) || !_expressions.TryReferenceArgumentStorage(value, out var storage))
+            if (symbol == null || !(variables ??= EmptySymbolSet.Default.ToBuilder()).Add(symbol) || !_expressions.TryReferenceArgumentStorage(value, out var storage))
             { return null; }
             if (symbol is IParameterSymbol callerReference && _context.IsCallerStorageReference(callerReference))
             {
@@ -1409,9 +1410,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 { return null; }
                 _ = shared.Add(parameter.Ordinal);
             }
-            references.Add((parameter.Ordinal, storage));
+            (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, storage));
         }
-        return references.Count == 0 ? null : references.ToImmutable();
+        return references?.ToImmutable();
     }
 
     // The `in` arguments of a call, with the caller variable whose value
@@ -1440,7 +1441,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
-        var admitted = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>();
+        ImmutableArray<(int Ordinal, IrVarId? Local)>.Builder? admitted = null;
         foreach (var argument in arguments)
         {
             if (argument.Parameter is not { RefKind: RefKind.In } parameter)
@@ -1453,20 +1454,20 @@ internal sealed partial class RoslynTotalProgramLowerer
                     if (sharing && !(owned!.RefKind == RefKind.In && _context.OwnsParameter(owned) || _context.IsCallerStorageReference(owned)) ||
                         !_expressions.TryReferenceArgumentStorage(argument.Value, out var storage) ||
                         references?.Any(reference => reference.Local == storage) == true ||
-                        sharing && admitted.Any(other => other.Local == storage))
+                        sharing && admitted?.Any(other => other.Local == storage) == true)
                     { return null; }
                     if (sharing)
                     { _ = shared.Add(parameter.Ordinal); }
-                    admitted.Add((parameter.Ordinal, storage));
+                    (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, storage));
                     break;
                 case var value when IsUnchangingPlace(value):
-                    admitted.Add((parameter.Ordinal, null));
+                    (admitted ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                     break;
                 default:
                     return null;
             }
         }
-        return admitted.Count == 0 ? null : admitted.ToImmutable();
+        return admitted?.ToImmutable();
     }
 
     // A place that no code stores into while a call runs, so a copy taken
