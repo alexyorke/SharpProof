@@ -221,6 +221,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             ShadowCallSkeleton = _preserveSourceCall != null,
             OpaqueEffects = _calls?.OpaqueEffects,
             MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
+            HasNoPreconditions = (method, caller) => _calls?.HasNoPreconditions(caller, method) == true,
             MetadataPreconditions = RecordMetadataCallPreconditions,
             OutArgumentStorage = ReferenceArguments,
             ReceiverAfterArguments = ReceiverAfterArguments,
@@ -522,6 +523,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // `await using` runs there.
             case IAwaitOperation { IsImplicit: true } implicitAwait:
                 return Value(implicitAwait, block).Continuation;
+            // And the assignment a deconstructing foreach makes to its variables.
+            case IDeconstructionAssignmentOperation { IsImplicit: true } implicitDeconstruction:
+                return Value(implicitDeconstruction, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture

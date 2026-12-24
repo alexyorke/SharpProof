@@ -142,6 +142,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             ShadowCallSkeleton = _preserveSourceCall != null,
             OpaqueEffects = _calls?.OpaqueEffects,
             MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
+            HasNoPreconditions = (method, caller) => _calls?.HasNoPreconditions(caller, method) == true,
             MetadataPreconditions = RecordMetadataCallPreconditions,
             OutArgumentStorage = ReferenceArguments,
             ReceiverAfterArguments = ReceiverAfterArguments,
