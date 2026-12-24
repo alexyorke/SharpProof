@@ -130,7 +130,10 @@ bind span `Length` in preconditions. String `+=` on properties and elements is d
 3-4 are open (recommended: skip). Type-initialization policy unchanged.
 
 **Owner decided 2026-12-24:** do not bind span `Length` in preconditions; those calls stay counted as unchecked.
-Refactor items 2-4 remain only if the owner asks.
+**Refactors, asked for 2026-12-24:** item 2 is moot (#768 removed the retry ladder). Item 3 is #794 (work budget
+and graph builders out of `TotalSourceCallSession`, identical audit rows; admission rules not split). Of item 4,
+#795 splits the two large package integration test files; the expression lowerer is untouched. Both PRs have
+auto-merge on.
 
 **Nightly:** the runs through 2026-12-22 had FalseProven hits from before #759; one replayed seed is now Unknown.
 
