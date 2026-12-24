@@ -106,13 +106,13 @@ model with nullable analysis off), #785 (volatile reads), #786 (string to `ReadO
 operators), #790 (audit speed: about 11% less wall time on a five-repository sample, identical rows), #792
 (virtual and interface method groups: 0 lost, 1,889 method and 125 non-method rows).
 
-**Open with auto-merge:** #788 (foreach deconstruction), #789 (lambda reference captures), #793 (delegates over
-methods with `Requires` count as unchecked calls).
+**Also merged 2026-12-24:** #788 (foreach deconstruction), #789 (lambda reference captures). #793 (delegates over
+methods with `Requires` count as unchecked calls) changes only that count.
 
-**Next:** once those are merged, run one full audit of master (parallel branch audits cannot see each other) and make
-it the baseline. The stored baseline is #785's report. A combined audit of master with #788, #789 and #793
-(2026-12-24) lost nothing: 9,800 method and 729 other rows newly exact against #785's report. Its report is in
-`D:\w\sp-castable\artifacts\oss-audit-report`; copy it over the baseline once all three are on master. A further large audit speed-up would need one lowering per
+**Baseline:** a combined audit of #788, #789 and #793 lost nothing (9,800 method and 729 other rows newly exact
+against #785's report) and is now `artifacts/oss-audit-baseline` in the struct-field-stores checkout; #785's is
+`oss-audit-baseline.785`.
+A further large audit speed-up would need one lowering per
 method across target frameworks; more workers or GC heaps did not help.
 
 **Decided 2026-12-23:** keep `[EnforcePure]` rejecting a method that can throw a default-message framework exception,
