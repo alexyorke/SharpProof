@@ -373,6 +373,19 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         }
     }
 
+    // Whether a call of the source method `method` has no clause to check.
+    internal bool HasNoPreconditions(TotalLoweringContext caller, IMethodSymbol method)
+    {
+        caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        // Its out arguments are forgotten after the call, as those of any unknown call are.
+        var frame = caller.CreateFrame(method.OriginalDefinition);
+        frame.WritesBackReferences = true;
+        frame.ForgetsReferenceOutputs = true;
+        return prepareCallee != null && Spend(method.Parameters.Length + 1) && prepareCallee(frame) &&
+            frame.SourceCallPreconditions.IsEmpty;
+    }
+
     internal bool MetadataRequiresEnabled => prepareMetadata != null;
     // Claim lowering admits unmodeled metadata calls as opaque calls. Shadow
     // and metadata-Requires lowering keep rejecting them.

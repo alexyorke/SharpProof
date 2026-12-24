@@ -6,7 +6,7 @@ namespace SharpProof.Frontend.Test;
 
 // `(a, b) = value` and `var (a, b) = value` of a framework tuple: the value is evaluated, each local target then
 // takes an unknown value of its type, and a discard stores nothing. A target that is not a local, an element that
-// is converted to its target, a nested tuple and a `Deconstruct` method keep their refusal.
+// is converted to its target and a nested tuple keep their refusal. See DeconstructMethodLoweringTests for `Deconstruct`.
 [TestFixture]
 public sealed class DeconstructionAssignmentLoweringTests
 {
@@ -65,8 +65,6 @@ public sealed class DeconstructionAssignmentLoweringTests
     [TestCase("int a; (a, f) = (1, 2); return a;")]
     [TestCase("long a; string b; (a, b) = P(x); return 1;")]
     [TestCase("int a, b; string c; (a, (b, c)) = (1, (2, \"s\")); return a;")]
-    [TestCase("var p = new Pt(); var (a, b) = p; return a;")]
-    [TestCase("var p = new Pt(); int a, b; (a, b) = p; return a;")]
     [TestCase("int a = 0; ref int r = ref a; (r, _) = (1, 2); return a;")]
     [TestCase("var (a, b, c, d, e, g, h, i) = (1, 2, 3, 4, 5, 6, 7, 8); return a;")]
     [TestCase("int[] z = new int[2]; (z[0], z[1]) = (1, 2); return z[0];")]
