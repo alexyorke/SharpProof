@@ -1299,14 +1299,24 @@ After reviewing, commit the documentation, confirm a clean tree and unchanged ma
 
 ## Five bugs from the hunt, #798, 2026-12-24
 
-#798 (auto-merge on) fixes BUG-4 to BUG-8, including two false proofs (pattern, catch and foreach variables counted as
-new objects; captured variables copied for ref, out and struct receivers). #796 and #797 have merged. Full audit against
-the baseline: 0 exact lost or gained. BUGS.md stays local.
+#798 merged (d2a1b6f55): BUG-4 to BUG-8 except boxing, including two false proofs (pattern, catch and foreach variables
+counted as new objects; captured variables copied for ref, out and struct receivers). Full audit against the baseline:
+0 exact lost or gained. BUGS.md stays local.
+
+Boxing is #799: the owner decided that a box the compiler drops in Release no longer counts as an allocation
+(ZeroAllocations is Unknown for it, not Refuted). Its package test case 2 needs a loop body whose boxes are kept.
 
 ## Callee translation reuse, started 2026-12-24
 
 The owner asked for it. Measured on the 8-repository sample: 92 of 559 processor seconds translate a callee again, so
-reuse saves at most 16%. Work is on codex/callee-replay (D:\w\sp-reuse3): a per-attempt cache, keyed on what the call
-sets on the callee's frame, that copies the translation with new variables and sites and charges the same budget. A
-temporary mode (SHARPPROOF_REUSE_COMPARE=1, ReuseCompare.cs, never commit it) translates again on every reuse and
-reports differences. Merge only with no differences, a clean full audit and a timing that shows a gain.
+reuse saves at most 16%. Commit 004394e48 on codex/callee-replay (D:\w\sp-reuse3, not pushed): a per-session cache,
+keyed on what the call sets on the callee's frame, that copies the translation with new variables, sites, runtime types
+and concatenation evaluations and charges the same budget. A temporary compare mode translated again on every reuse in
+a full audit: 8,289,305 expansions had a key, 1,841,809 copies were compared, 0 differed and no audit row changed. The
+compare mode is removed. Still to do: clean full audit, tests, coverage, and a timing that shows a gain.
+
+## Speed-ups asked for on 2026-12-24
+
+The owner asked for three: let an audit that is not being timed share the machine with one test run (local scripts
+only), add -Fast to filtered test runs and fix the compose loop service (codex/loop-speed), and rebalance the slow CI
+lanes (codex/ci-lanes). Bazel was assessed and rejected: compiling is 6-7% of local job time.
