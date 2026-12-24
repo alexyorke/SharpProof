@@ -80,6 +80,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         valueType = RepositoryParameterGuard.NotNull(valueType, nameof(valueType));
+        // A box the compiler may leave out is neither surely allocated nor surely not.
+        if (CSharpOperationSemantics.BoxMayBeErased(operation, _context.Compilation))
+        { return MayAllocate(operation, operation.Type!, block, "boxing"); }
         var allocated = AllocateRuntime(operation, _context.Type(operation.Type), RuntimeTypeRelations.BoxType(_factory, valueType),
             valueType, true, block);
         _builder!.FieldStore(block, _context.FreshWriteSite(operation), IrWriteRegion.Field, AsObject(allocated.Value),
