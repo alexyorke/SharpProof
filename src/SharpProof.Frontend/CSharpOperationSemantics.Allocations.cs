@@ -664,39 +664,10 @@ internal static partial class CSharpOperationSemantics
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         if (compilation == null)
         { return false; }
+        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, creation.Syntax.SyntaxTree);
         SyntaxNode value = creation.Syntax;
         while (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
         { value = parenthesized; }
-        return IsDropped(value, compilation);
-    }
-
-    // Whether the compiler may leave out a boxing conversion, because what
-    // it feeds is never read: `_ = (object)x;` or `var b = (object)x == null;`
-    // with an unread `b` emits no `box`. The expressions climbed here are
-    // those that only pass on or compare the box.
-    internal static bool BoxMayBeErased(IOperation boxing, Compilation? compilation)
-    {
-        boxing = RepositoryParameterGuard.NotNull(boxing, nameof(boxing));
-        return compilation != null && boxing is IConversionOperation && IsDropped(BoxConsumer(boxing.Syntax), compilation);
-    }
-
-    // The outermost expression that only passes on or compares this one.
-    private static SyntaxNode BoxConsumer(SyntaxNode syntax)
-    {
-        SyntaxNode value = syntax;
-        while (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax or
-                Microsoft.CodeAnalysis.CSharp.Syntax.CastExpressionSyntax or
-                Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax or
-                Microsoft.CodeAnalysis.CSharp.Syntax.IsPatternExpressionSyntax ||
-            value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax conditional && conditional.Condition != value)
-        { value = value.Parent; }
-        return value;
-    }
-
-    // Whether this value is only discarded or stored where nothing reads it.
-    private static bool IsDropped(SyntaxNode value, Compilation compilation)
-    {
-        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, value.SyntaxTree);
         ILocalSymbol? local = null;
         if (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment &&
             assignment.Right == value && assignment.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionStatementSyntax &&

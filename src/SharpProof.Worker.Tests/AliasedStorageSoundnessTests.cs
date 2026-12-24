@@ -1,4 +1,3 @@
-using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 using SharpProof.CompilerCollector;
 using SharpProof.Worker.Protocol;
@@ -103,39 +102,6 @@ public sealed class AliasedStorageSoundnessTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    [TestCase("_ = (object)x;")]
-    [TestCase("object o = x;")]
-    [TestCase("object o = x; o = x;")]
-    [TestCase("var b = (object)x == null;")]
-    [TestCase("IComparable c = x;")]
-    [TestCase("object o = x > 0 ? (object)x : null;")]
-    [TestCase("_ = (object)n;")]
-    public async Task ABoxTheCompilerMayDropIsNotRefuted(string body)
-    {
-        var claim = await Single("public static class C { [ZeroAllocations] public static void M(int x, int? n) { " + body + " } }",
-            OptimizationLevel.Release);
-
-        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
-    }
-
-    // A Debug build keeps the local, and so the box.
-    [Test]
-    public async Task ABoxInAnUnreadDebugLocalAllocates()
-    {
-        var claim = await Single("public static class C { [ZeroAllocations] public static void M(int x) { object o = x; } }");
-
-        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
-    }
-
-    [TestCase("object o = x; return o;")]
-    [TestCase("return (object)x;")]
-    public async Task ABoxThatIsReadAllocates(string body)
-    {
-        var claim = await Single("public static class C { [ZeroAllocations] public static object M(int x) { " + body + " } }");
-
-        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
-    }
-
     [TestCase("var a = \"x\"; var s = a + a; return s.Length;", 2)]
     [TestCase("var a = \"x\"; string b = null; var s = a + b + a; return s.Length;", 2)]
     [TestCase("var a = \"x\"; var s = $\"{a}{a}\"; return s.Length;", 2)]
@@ -149,10 +115,9 @@ public sealed class AliasedStorageSoundnessTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    private static async Task<WorkerClaimResult> Single(string source, OptimizationLevel optimization = OptimizationLevel.Debug)
+    private static async Task<WorkerClaimResult> Single(string source)
     {
         var compilation = TestCompilation.CreateExact("Aliased", [("Subject.cs", "using System;\nusing SharpProof.Attributes;\n" + source + "\n")]);
-        compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(optimization));
         TestCompilation.AssertNoErrors(compilation);
         var artifact = CompilerManifestArtifactProducer.Create(compilation, "/project", "net9.0", WorkerFeatureSet.All,
             new ClaimManifestBuilder(compilation).Build(), WorkerBudgets.DefaultMaximumExpressionDepth,
