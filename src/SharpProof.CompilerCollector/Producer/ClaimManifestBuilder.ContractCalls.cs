@@ -57,7 +57,7 @@ internal sealed partial class ClaimManifestBuilder
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (CallsPrecondition(child, calls, preconditions) ||
-                        UnspelledCallees(child, model).Any(callee => Has(callee, preconditions)))
+                        UnspelledCallees(child, model).Any(callee => Has(callee, calls, preconditions)))
                     { Record(model, child); }
                 }
             }
@@ -180,21 +180,26 @@ internal sealed partial class ClaimManifestBuilder
     {
         return operation switch
         {
-            IInvocationOperation invocation => Has(invocation.TargetMethod, known),
+            IInvocationOperation invocation => Has(invocation.TargetMethod, calls, known),
             // A delegate made from the method can be invoked where no claim is raised.
-            IMethodReferenceOperation reference => Has(reference.Method, known),
+            IMethodReferenceOperation reference => Has(reference.Method, calls, known),
             // Overloads share a token. Count only the bound member, including
             // a lifted use that lowering will leave unchecked.
-            IBinaryOperation { OperatorMethod: { } method } => calls.BinaryOperators.Contains(method.OriginalDefinition) || Has(method, known),
-            IObjectCreationOperation { Constructor: { } constructor } => Has(constructor, known),
-            IPropertyReferenceOperation property => property.Property.GetMethod is { } getter && Has(getter, known) ||
-                property.Property.SetMethod is { } setter && Has(setter, known),
+            IBinaryOperation { OperatorMethod: { } method } => calls.BinaryOperators.Contains(method.OriginalDefinition) || Has(method, calls, known),
+            IObjectCreationOperation { Constructor: { } constructor } => Has(constructor, calls, known),
+            IPropertyReferenceOperation property => property.Property.GetMethod is { } getter && Has(getter, calls, known) ||
+                property.Property.SetMethod is { } setter && Has(setter, calls, known),
             _ => false
         };
     }
 
-    private bool Has(IMethodSymbol method, ImmutableDictionary<IMethodSymbol, bool>.Builder known)
+    private bool Has(IMethodSymbol method, PreconditionCallNames calls, ImmutableDictionary<IMethodSymbol, bool>.Builder known)
     {
+        // The session answers "may have one" for a call it cannot bind, such as a
+        // delegate's Invoke. Only a callee named like a known one is asked.
+        if (calls.Unspelled && !calls.BinaryOperators.Contains(method.OriginalDefinition) && !calls.Names.Contains(method.MethodKind == MethodKind.Constructor
+                ? method.ContainingType.Name : method.AssociatedSymbol?.Name ?? method.Name))
+        { return false; }
         if (!known.TryGetValue(method, out var result))
         {
             result = HasPotentialCallPreconditions(method);

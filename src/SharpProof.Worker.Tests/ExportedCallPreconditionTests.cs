@@ -335,6 +335,24 @@ public sealed class ExportedCallPreconditionTests
         Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
     }
 
+    // `+=` calls the operator without a binary expression for a claim to sit on.
+    [Test]
+    public void CompoundAssignmentThroughAnExportedOperatorIsCounted()
+    {
+        using var directory = new TempDirectory("sharpproof-exported-compound-");
+        var library = Build(directory, """
+            using SharpProof.Attributes;
+            public sealed class Scale {
+                public static Scale operator *(Scale scale, int n) {
+                    Contract.Requires(n > 0);
+                    return scale;
+                }
+            }
+            """);
+        var artifact = Artifact(Consumer("public static void Caller(Scale scale) { scale *= 0; }"), library);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+    }
+
     [Test]
     public void IncompleteOperatorExportLeavesItsAttributeUnchecked()
     {
