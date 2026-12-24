@@ -55,9 +55,9 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
     }
 
     // Until disposed, work is charged to the callees' pool.
-    internal CalleeCharge ChargeCallee()
+    internal CalleeCharge ChargeCallee(bool atBody)
     {
-        if (_chargingCallee)
+        if (!atBody || _chargingCallee)
         { return default; }
         _chargingCallee = true;
         var charge = new CalleeCharge(this, _remaining, Exceeded);

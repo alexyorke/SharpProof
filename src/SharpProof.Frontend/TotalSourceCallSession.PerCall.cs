@@ -36,7 +36,7 @@ internal sealed partial class TotalSourceCallSession
     // Only a call the body itself makes switches pools: a callee's own calls
     // are within it.
     internal LoweringWorkBudget.CalleeCharge ChargeCallee()
-    { return _active.Count == 1 ? _budget.ChargeCallee() : default; }
+    { return _budget.ChargeCallee(atBody: _active.Count == 1); }
 
     // What is left for callees, to give back after a discarded expansion.
     internal int ExpansionMark()
