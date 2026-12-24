@@ -205,7 +205,12 @@ internal sealed partial class TotalLoweringContext
                 publication.Target is not IFlowCaptureReferenceOperation && !CSharpOperationSemantics.IsScalar(publication.Value.Type))
             { Exclude(publication.Value); }
             if (operation is IDeconstructionAssignmentOperation deconstruction)
-            { Exclude(deconstruction.Target); }
+            {
+                Exclude(deconstruction.Target);
+                // A `Deconstruct` method receives the value and may keep it.
+                if (deconstruction.Value.Type?.IsTupleType != true)
+                { Exclude(deconstruction.Value); }
+            }
             if (operation is IAnonymousFunctionOperation || operation is ILocalFunctionOperation local &&
                 !SymbolEqualityComparer.Default.Equals(local.Symbol, Target))
             { Exclude(operation, capturesReceiver: true); }

@@ -1149,6 +1149,12 @@ A string literal or value passed where a `ReadOnlySpan<char>` is expected did no
 
 A lambda over a list, array, object or delegate stopped with `AnonymousFunction` when the method read that variable again later. Such a variable is now forgotten after anything that may write, as a captured scalar is (SEMANTICS.md). The owner's earlier copies keep their identity, and no fact about the variable is kept by name. Captured strings, mutable structs, by-reference uses, local functions, by-reference parameters and lambdas that assign a captured reference are still refused.
 
+## A foreach that deconstructs its elements
+
+`foreach (var (key, value) in map)` and `var (a, b) = value` through a `Deconstruct` method were refused (`DeclarationExpression of struct` among other labels). The compiler evaluates the value, calls `Deconstruct` once with fresh out temporaries and, only when it returns, stores them into the targets from left to right. The lowering does the same with the method as an unknown call (`RoslynTotalExpressionLowerer.DeconstructMethod.cs`), whether it is declared in this compilation or not: it may write anything and throw, and then no target is written. Each local target then takes an unknown value. A tuple element needs no call, and an array of structs other than modeled ones now binds an unknown element per iteration, since unboxing an element of the array cannot fail.
+
+Kept refused: a `Deconstruct` with a precondition (no clause of this call would be checked), a source one whose type has an unadmitted initializer, one that is not readonly on a struct the heap model holds, C# 14 extension blocks, a target that is not a local or a discard, a converted element and a nested deconstruction.
+
 ## Method groups of dispatched methods
 
 A virtual, abstract, override or interface method used as a delegate stopped with `MethodReference`. It now lowers as an instance method group does, with a `NullReferenceException` for a null receiver, the exception `ldvirtftn` throws, and an unknown call where an interface method is read from an object that answers for interfaces at run time. Running the emitted code showed that a method C# does not dispatch still throws `ArgumentException`, even where it implements an interface. Struct and generic receivers and targets remain refused. Worker tests (`VirtualMethodGroupTests`) check that no claim about state an override changes or a null receiver's exception type is proved wrongly.
