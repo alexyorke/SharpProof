@@ -10,6 +10,11 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
     private int _scale = 1;
     private int _total;
     private bool _chargingCallee;
+    // The least that was left since the current recording began.
+    private int _lowest = int.MaxValue;
+
+    // How many requests for work were refused.
+    internal int Refusals { get; private set; }
 
     // How many times the usual budget each pool starts with.
     internal int Scale
@@ -27,8 +32,9 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (amount < 0 || amount > _remaining || !SpendTotal(amount))
-        { _remaining = 0; Exceeded = true; return false; }
+        { _remaining = 0; Exceeded = true; Refusals++; return false; }
         _remaining -= amount;
+        _lowest = Math.Min(_lowest, _remaining);
         return true;
     }
 
@@ -40,6 +46,35 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
         if (amount > 4 * Scale * RoslynTotalProgramLowerer.MaximumRegionSteps - _total)
         { return false; }
         _total += amount;
+        return true;
+    }
+
+    // Starts measuring the work one callee translation takes.
+    internal Recording Record()
+    {
+        var recording = new Recording(_remaining, _lowest, _total);
+        _lowest = _remaining;
+        return recording;
+    }
+
+    internal Cost Measure(Recording recording /* SPINT001: all values valid - any snapshot can be measured against */)
+    {
+        var cost = new Cost(recording.Remaining - _remaining, recording.Remaining - _lowest, _total - recording.Total);
+        _lowest = Math.Min(recording.Lowest, _lowest);
+        return cost;
+    }
+
+    // Charges what a recorded translation took, when doing it again could not
+    // run out of work anywhere on the way.
+    internal bool TryCharge(Cost cost /* SPINT001: all values valid - a cost is only compared and subtracted */)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (cost.Peak > _remaining || _chargingCallee && cost.Total > 4 * Scale * RoslynTotalProgramLowerer.MaximumRegionSteps - _total)
+        { return false; }
+        _lowest = Math.Min(_lowest, _remaining - cost.Peak);
+        _remaining -= cost.Spent;
+        if (_chargingCallee)
+        { _total += cost.Total; }
         return true;
     }
 
@@ -79,6 +114,11 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
             Exceeded = false;
         }
     }
+
+    internal readonly record struct Recording(int Remaining, int Lowest, int Total);
+
+    // Spent is what stayed spent; Peak is the most that was spent at once.
+    internal readonly record struct Cost(int Spent, int Peak, int Total);
 
     internal readonly struct Snapshot(int remaining, bool exceeded)
     {

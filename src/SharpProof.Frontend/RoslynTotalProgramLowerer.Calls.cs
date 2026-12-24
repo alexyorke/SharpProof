@@ -835,7 +835,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // An isolated call that takes writable arguments is expanded before
         // anything is emitted for it: if that fails, the call is bound again as
         // an unknown call, which needs another frame.
-        (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result)? trial = null;
+        (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result, CalleeCopy Copy)? trial = null;
         if (!expansionFailed && graph != null && writeBack == null &&
             _expressions.AllowOpaqueCalls && !(externalFilterSearch && awaited) &&
             !(detached && MaySuspend(callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken))))
@@ -1101,7 +1101,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 {
                     RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
                     unwind = RepositoryParameterGuard.NotNull(unwind, nameof(unwind));
-                    ImportExplicitThrowTypes(composed);
+                    ImportExplicitThrowTypes(composed, CalleeCopy.None);
                     return ContinueSourceException(callerRegion, callerFilter, kind, operation, unwind);
                 }));
             foreach (var binding in callee.Variables)
@@ -1130,7 +1130,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // retry may forget them. A mutating struct call still has no fallback.
         var fallback = _expressions.AllowOpaqueCalls && references == null && writeBack == null;
         var mark = _calls.Mark();
-        var (expanded, lowering) = trial ?? Expand(callee, graph!, externalFilterSearch, callAncestry);
+        var (expanded, lowering, copy) = trial ?? Expand(callee, graph!, externalFilterSearch, callAncestry);
         if (!lowering.IsExact || fallback && !HasRoomFor(lowering.Program))
         {
             if (fallback)
@@ -1166,7 +1166,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             _constructionLimitExceeded = true;
             throw new RegionIncompleteException();
         }
-        ImportExplicitThrowTypes(expanded);
+        ImportExplicitThrowTypes(expanded, copy);
         var continuation = _builder.CreateBlock("call:continued");
         var blocks = new Dictionary<IrBlockId, IrBlockId>(program.Blocks.Length);
         foreach (var source in program.Blocks)
@@ -1183,54 +1183,55 @@ internal sealed partial class RoslynTotalProgramLowerer
                 switch (instruction)
                 {
                     case IrAllocationInstruction allocation:
-                        _builder.Allocate(destination, allocation.Operation, allocation.AllocatedType, allocation.Target, allocation.Length, allocation.InitialValues);
+                        _builder.Allocate(destination, copy.Site(allocation.Operation), allocation.AllocatedType, copy.Variable(allocation.Target),
+                            copy.Optional(allocation.Length), copy.Terms(allocation.InitialValues));
                         break;
                     case IrLockInstruction synchronization:
-                        _builder.Lock(destination, synchronization.Operation, synchronization.Receiver);
+                        _builder.Lock(destination, copy.Site(synchronization.Operation), copy.Term(synchronization.Receiver));
                         break;
                     case IrWriteInstruction { Target: { } stored, Field: null, Index: { } index, Value: { } value } write:
-                        _builder.ElementStore(destination, write.Operation, stored, index, value, write.Length);
+                        _builder.ElementStore(destination, copy.Site(write.Operation), copy.Term(stored), copy.Term(index), copy.Term(value), copy.Optional(write.Length));
                         break;
                     case IrWriteInstruction { Target: { } storedReceiver, Field: { } field, Value: { } value } write:
-                        _builder.FieldStore(destination, write.Operation, write.Region, storedReceiver, field, value, write.Index);
+                        _builder.FieldStore(destination, copy.Site(write.Operation), write.Region, copy.Term(storedReceiver), field, copy.Term(value), copy.Optional(write.Index));
                         break;
                     case IrWriteInstruction { Target: { } named, Value: null } write:
-                        _builder.Write(destination, write.Operation, write.Region, named);
+                        _builder.Write(destination, copy.Site(write.Operation), write.Region, copy.Term(named));
                         break;
                     case IrWriteInstruction write:
-                        _builder.Write(destination, write.Operation, write.Region);
+                        _builder.Write(destination, copy.Site(write.Operation), write.Region);
                         break;
                     case IrHavocInstruction { Origin: IrHavocOrigin.Approximation } havoc:
-                        _builder.Havoc(destination, havoc.Operation, havoc.HavocKind, havoc.Origin, [.. havoc.Variables]);
+                        _builder.Havoc(destination, copy.Site(havoc.Operation), havoc.HavocKind, havoc.Origin, [.. copy.Variables(havoc.Variables)]);
                         break;
                     case IrCallInstruction { Receiver: null, Target: null } opaque:
-                        _builder.CallSnapshot(destination, opaque.Operation, null, opaque.Member, null, opaque.Arguments);
+                        _builder.CallSnapshot(destination, copy.Site(opaque.Operation), null, opaque.Member, null, copy.Terms(opaque.Arguments));
                         break;
                     case IrAssignInstruction assign:
-                        var copied = _builder.Assign(destination, assign.Operation, assign.Target, assign.Value);
+                        var copied = _builder.Assign(destination, copy.Site(assign.Operation), copy.Variable(assign.Target), copy.Term(assign.Value));
                         if (lowering.CallPreconditions.TryGetValue(assign, out var obligation))
                         { _callPreconditions.AddUnique(copied, obligation); }
                         break;
                     case IrBranchInstruction branch:
-                        _builder.Branch(destination, branch.Operation, branch.Condition, Target(branch.WhenTrue), Target(branch.WhenFalse));
+                        _builder.Branch(destination, copy.Site(branch.Operation), copy.Term(branch.Condition), Target(branch.WhenTrue), Target(branch.WhenFalse));
                         break;
                     case IrGotoInstruction go:
-                        _builder.Goto(destination, go.Operation, Target(go.Target));
+                        _builder.Goto(destination, copy.Site(go.Operation), Target(go.Target));
                         break;
                     case IrThrowInstruction thrown:
                         var exceptionTarget = program.GetBlock(thrown.Target).Terminator is IrExceptionalExitInstruction
                             ? callerFilter != null ? callerFilter.Rejected : callerRegion == null ? _ordinaryExceptionalExit
-                                : RegionExceptionTarget(callerRegion, Token(thrown.ExceptionKind, thrown.Operation))
+                                : RegionExceptionTarget(callerRegion, Token(thrown.ExceptionKind, copy.Site(thrown.Operation)))
                             : blocks[thrown.Target];
-                        _builder.Throw(destination, thrown.Operation, thrown.ExceptionKind, exceptionTarget);
+                        _builder.Throw(destination, copy.Site(thrown.Operation), thrown.ExceptionKind, exceptionTarget);
                         break;
                     case IrExceptionalExitInstruction exceptional:
-                        _builder.ExceptionalExit(destination, exceptional.Operation);
+                        _builder.ExceptionalExit(destination, copy.Site(exceptional.Operation));
                         break;
                     case IrReturnInstruction normal:
                         if (returned is { } resultTarget && normal.Value != null)
-                        { _builder.Assign(destination, normal.Operation, resultTarget, normal.Value); }
-                        _builder.Goto(destination, normal.Operation, continuation);
+                        { _builder.Assign(destination, copy.Site(normal.Operation), resultTarget, copy.Term(normal.Value)); }
+                        _builder.Goto(destination, copy.Site(normal.Operation), continuation);
                         break;
                     default:
                         throw new RegionIncompleteException();
@@ -1701,7 +1702,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         { _calls.Leave(_context.Target); }
     }
 
-    private void ImportExplicitThrowTypes(RoslynTotalProgramLowerer callee)
+    // Whether nothing but the program and its exception types has to be
+    // carried into the caller from this callee.
+    internal bool CanBeCopied(FrontendProgramLoweringResult result, TotalLoweringContext frame)
+    {
+        result = RepositoryParameterGuard.NotNull(result, nameof(result));
+        frame = RepositoryParameterGuard.NotNull(frame, nameof(frame));
+        return _frame == null && _sharedCapturedCells.Count == 0 && _callPreconditions.Count == 0 &&
+            result.CallPreconditions.IsEmpty && !frame.Variables.Any(binding => frame.HasForgottenCell(binding.Symbol));
+    }
+
+    private void ImportExplicitThrowTypes(RoslynTotalProgramLowerer callee, CalleeCopy copy)
     {
         foreach (var entry in callee._explicitThrowTypes)
         {
@@ -1709,7 +1720,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             // Source frames use declaration symbols. An unresolved generic
             // throw type cannot exclude a caller's constructed catch type.
             if (CompilerIdentityBridge.IsClosedReferenceType(entry.Value.Type, _cancellationToken))
-            { _explicitThrowTypes[entry.Key] = entry.Value; }
+            { _explicitThrowTypes[copy.Site(entry.Key)] = entry.Value; }
         }
     }
 

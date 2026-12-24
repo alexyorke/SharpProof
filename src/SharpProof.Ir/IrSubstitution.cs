@@ -137,6 +137,18 @@ internal static class IrSubstitution
         return result.ToImmutable();
     }
 
+    // One term with variables replaced, for a caller that rebuilds many in the
+    // order they were made. memo keeps what each became.
+    internal static IrTerm Replace(IrFactory factory, IrTerm term, ImmutableDictionary<IrVarId, IrTerm> replacements,
+        ref ImmutableDictionary<IrId, IrTerm> memo)
+    {
+        factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
+        term = RepositoryParameterGuard.NotNull(term, nameof(term));
+        replacements = RepositoryParameterGuard.NotNull(replacements, nameof(replacements));
+        memo = RepositoryParameterGuard.NotNull(memo, nameof(memo));
+        return Rewrite(factory, term, replacements, memo, allowedVariables: null, out _, out memo);
+    }
+
     private static ImmutableDictionary<IrVarId, IrTerm> CreateReplacementMap(
         IrFactory factory,
         IReadOnlyDictionary<IrVarId, IrTerm> replacements)

@@ -52,18 +52,28 @@ internal sealed partial class RoslynTotalProgramLowerer
         throw new RegionIncompleteException();
     }
 
-    // Lowers a callee into its own builder, which the caller may discard.
-    private (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result) Expand(TotalLoweringContext callee,
+    // Lowers a callee into its own builder, which the caller may discard, or
+    // copies the translation an earlier call of it made.
+    private (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result, CalleeCopy Copy) Expand(TotalLoweringContext callee,
         ControlFlowGraph graph, bool externalFilterSearch, ImmutableArray<TotalShadowCallHop> callAncestry)
     {
+        using var charge = _calls!.ChargeCallee();
+        var key = externalFilterSearch || _captureShadowCallAncestry ? null : callee.ReuseKey();
+        var bindings = callee.BindingVariables();
+        if (key != null && _calls.Recall(key) is { } kept &&
+            CalleeCopy.Create(_context.Factory, kept, bindings) is { } copy && _calls.TryCharge(kept))
+        { return (kept.Lowerer, kept.Result, copy); }
+        var recording = _calls.Record();
         var lowerer = new RoslynTotalProgramLowerer(callee, _cancellationToken, _calls, externalFilterSearch,
             shadowAncestry: callAncestry, captureShadowCallAncestry: _captureShadowCallAncestry)
         {
             // An inexact callee is discarded whole.
             StopAtFirstAbstention = true
         };
-        using var charge = _calls!.ChargeCallee();
-        return (lowerer, lowerer.Lower(graph));
+        var start = _context.Factory.Mark();
+        var lowered = lowerer.Lower(graph);
+        _calls.Finish(recording, key, lowerer, lowered, callee, bindings, start);
+        return (lowerer, lowered, CalleeCopy.None);
     }
 
     private bool HasRoomFor(IrProgram program)
