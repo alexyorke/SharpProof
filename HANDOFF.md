@@ -129,8 +129,8 @@ bind span `Length` in preconditions. String `+=` on properties and elements is d
 **Owner decisions:** delegate conversions of methods with `Requires` count as unchecked calls (#793). Refactor items
 3-4 are open (recommended: skip). Type-initialization policy unchanged.
 
-**Deferred, not done:** binding span `Length` in preconditions (no false proof; the calls are counted as unchecked; needs
-new modeling and its own audit) and refactor items 2-4. Neither is required; the owner can ask for them.
+**Owner decided 2026-12-24:** do not bind span `Length` in preconditions; those calls stay counted as unchecked.
+Refactor items 2-4 remain only if the owner asks.
 
 **Nightly:** the runs through 2026-12-22 had FalseProven hits from before #759; one replayed seed is now Unknown.
 
