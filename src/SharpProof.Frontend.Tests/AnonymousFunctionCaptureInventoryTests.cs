@@ -167,6 +167,20 @@ public sealed class AnonymousFunctionCaptureInventoryTests
         Assert.That(session.MayBeCaptured(symbol, call, static () => { }), Is.EqualTo(captured));
     }
 
+    [Test]
+    public void AVariableOfAFieldInitializerCountsAsCaptured()
+    {
+        var tree = CSharpSyntaxTree.ParseText("public static class C { public static int Target = int.TryParse(\"1\", out var x) ? x : 0; }",
+            new CSharpParseOptions(LanguageVersion.CSharp12));
+        var compilation = CSharpCompilation.Create("FieldVariable", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var call = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        var designation = tree.GetRoot().DescendantNodes().OfType<SingleVariableDesignationSyntax>().Single();
+        var session = new TotalSourceCallSession(compilation, null, null, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(session.MayBeCaptured(compilation.GetSemanticModel(tree).GetDeclaredSymbol(designation)!, call, static () => { }), Is.True);
+    }
+
     private static (CSharpCompilation Compilation, IMethodSymbol Owner) Subject(string source)
     {
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
