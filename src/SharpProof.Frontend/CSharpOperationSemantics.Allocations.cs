@@ -677,8 +677,6 @@ internal static partial class CSharpOperationSemantics
     internal static bool BoxMayBeErased(IOperation boxing, Compilation? compilation)
     {
         boxing = RepositoryParameterGuard.NotNull(boxing, nameof(boxing));
-        if (compilation == null || boxing is not IConversionOperation)
-        { return false; }
         SyntaxNode value = boxing.Syntax;
         while (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax or
                 Microsoft.CodeAnalysis.CSharp.Syntax.CastExpressionSyntax or
@@ -686,7 +684,7 @@ internal static partial class CSharpOperationSemantics
                 Microsoft.CodeAnalysis.CSharp.Syntax.IsPatternExpressionSyntax ||
             value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax conditional && conditional.Condition != value)
         { value = value.Parent; }
-        return IsDropped(value, compilation);
+        return compilation != null && boxing is IConversionOperation && IsDropped(value, compilation);
     }
 
     // Whether this value is only discarded or stored where nothing reads it.
