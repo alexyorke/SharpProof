@@ -42,7 +42,9 @@ internal sealed partial class ClaimManifestBuilder
                 if (model.GetOperation(node, cancellationToken) is not { } operation || !CallsPrecondition(operation, calls, preconditions))
                 { continue; }
                 sites.Add(CallSite(operation));
-                if (CallRoot(model, node) is { } root && !result.Targets.ContainsKey(root) && seen.Add(root) && IsCallRoot(root))
+                // Converting a method group calls nothing, so no claim can check it and its
+                // body needs no lowering for one.
+                if (operation is not IMethodReferenceOperation && CallRoot(model, node) is { } root && !result.Targets.ContainsKey(root) && seen.Add(root) && IsCallRoot(root))
                 { callers.Add(CreateContractCaller(root)); }
             }
         }
@@ -134,7 +136,7 @@ internal sealed partial class ClaimManifestBuilder
             ElementAccessExpressionSyntax => calls.Indexers,
             BinaryExpressionSyntax => !calls.BinaryOperators.IsEmpty,
             MemberAccessExpressionSyntax property => calls.Names.Contains(property.Name.Identifier.ValueText) && property.Parent is not InvocationExpressionSyntax,
-            IdentifierNameSyntax property => calls.Names.Contains(property.Identifier.ValueText) &&
+            SimpleNameSyntax property => calls.Names.Contains(property.Identifier.ValueText) &&
                 property.Parent is not (InvocationExpressionSyntax or MemberAccessExpressionSyntax),
             _ => false
         };
@@ -156,6 +158,8 @@ internal sealed partial class ClaimManifestBuilder
         return operation switch
         {
             IInvocationOperation invocation => Has(invocation.TargetMethod),
+            // A delegate made from the method can be invoked where no claim is raised.
+            IMethodReferenceOperation reference => Has(reference.Method),
             // Overloads share a token. Count only the bound member, including
             // a lifted use that lowering will leave unchecked.
             IBinaryOperation { OperatorMethod: { } method } => calls.BinaryOperators.Contains(method.OriginalDefinition),

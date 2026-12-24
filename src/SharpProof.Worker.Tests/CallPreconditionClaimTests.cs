@@ -547,6 +547,11 @@ public sealed class CallPreconditionClaimTests
     [TestCase("public static System.Func<int> Caller() { return () => F(-1); }", 1, TestName = "Lambda")]
     [TestCase("public static async System.Threading.Tasks.Task<int> Caller() { await System.Threading.Tasks.Task.Yield(); return F(1); }", 0, TestName = "AsyncCaller")]
     [TestCase("public static int First() { return F(1); } public static System.Func<int> Second() { return () => F(1) + F(2); }", 2, TestName = "CheckedAndUnchecked")]
+    [TestCase("public static System.Func<int, int> Caller() { return F; }", 1, TestName = "MethodGroup")]
+    [TestCase("public static System.Func<int, int> Caller() { return new System.Func<int, int>(Subject.F); }", 1, TestName = "ExplicitDelegate")]
+    [TestCase("public static int G<T>(int x) { Contract.Requires(x > 0); return x; } public static System.Func<int, int> Caller() { return G<string>; }", 1, TestName = "GenericMethodGroup")]
+    [TestCase("public static string Caller() { return nameof(F); }", 0, TestName = "NameOf")]
+    [TestCase("public static System.Func<int, int> Caller() { var x = F(1); return F; }", 1, TestName = "CheckedCallBesideAMethodGroup")]
     public void SummaryCountsVisibleCallsNoClaimChecks(string members, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);
