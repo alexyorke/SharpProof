@@ -185,6 +185,14 @@ public sealed class AnonymousFunctionCreationBranchTests
     }
 
     [Test]
+    public void ACapturingLocalFunctionBesideALambdaMayExposeTheFrame()
+    {
+        var (compilation, tree) = Compile("public static class C { public static int Target(int n) { int One() => n; System.Func<int> f = () => 0; return One() + f(); } }");
+        var body = compilation.GetSemanticModel(tree).GetOperation(MethodBody(tree, "Target"))!;
+        Assert.That(AnonymousFunctionCreation.FrameCapture(body, MethodOf(compilation, tree, "Target"), null, Token, includeAnonymous: false), Is.Not.Null);
+    }
+
+    [Test]
     public void LargeLocalFunctionExhaustsTheFrameCaptureBudget()
     {
         var declarations = string.Concat(Enumerable.Range(0, 1500).Select(static index => $"int x{index} = {index}; "));

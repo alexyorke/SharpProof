@@ -255,14 +255,16 @@ public sealed class BlockerCensusTests
     [TestCase("public static System.Collections.Generic.ICollection<int> M() => [];", "(lowers exactly)")]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M(int[] a) => [..a, 1];", "(lowers exactly)")]
     // An expression tree is an unknown call, admitted under the capture rules
-    // of a delegate: a scalar capture is, a reference read afterwards is not.
+    // of a delegate: a scalar capture is, and so is a reference read afterwards,
+    // which is forgotten after what may write. A string is not.
     [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M() => Use(x => x > 0);", "(lowers exactly)")]
     [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(int y) => Use(x => x > y);", "(lowers exactly)")]
     [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M() => Use(x => System.Linq.Enumerable.Any(new[] { 1 }, z => z > x));", "(lowers exactly)")]
-    [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(int[] a) { Use(x => x > a[0]); return a.Length; }", "UnsupportedOperationKind: AnonymousFunction")]
-    // A captured object in an async method, under the same condition as elsewhere: never read once captured.
+    [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(int[] a) { Use(x => x > a[0]); return a.Length; }", "(lowers exactly)")]
+    [TestCase("public static int Use(System.Linq.Expressions.Expression<System.Func<int, bool>> e) => 0; public static int M(string s) { Use(x => x > s.Length); return s.Length; }", "UnsupportedOperationKind: AnonymousFunction")]
+    // A captured object in an async method, under the same conditions as elsewhere.
     [TestCase("public static void Use(System.Func<int> f) { } public static async System.Threading.Tasks.Task M(int[] a) { Use(() => a[0]); await System.Threading.Tasks.Task.Yield(); }", "(lowers exactly)")]
-    [TestCase("public static void Use(System.Func<int> f) { } public static async System.Threading.Tasks.Task<int> M(int[] a) { Use(() => a[0]); await System.Threading.Tasks.Task.Yield(); return a.Length; }", "UnsupportedOperationKind: AnonymousFunction")]
+    [TestCase("public static void Use(System.Func<int> f) { } public static async System.Threading.Tasks.Task<int> M(int[] a) { Use(() => a[0]); await System.Threading.Tasks.Task.Yield(); return a.Length; }", "(lowers exactly)")]
     // A partial property is an unknown call to its implementing accessor, like a partial method.
     [TestCase("public sealed partial class C { public partial int V { get; } public partial int V => 1; public static int T(C c) => c.V; }", "(lowers exactly)")]
     [TestCase("public sealed partial class C { int _v; public partial int V { get; set; } public partial int V { get => _v; set => _v = value; } public static void T(C c) => c.V = 2; }", "(lowers exactly)")]
