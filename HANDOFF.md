@@ -132,8 +132,7 @@ bind span `Length` in preconditions. String `+=` on properties and elements is d
 **Owner decided 2026-12-24:** do not bind span `Length` in preconditions; those calls stay counted as unchecked.
 **Refactors, asked for 2026-12-24:** item 2 is moot (#768 removed the retry ladder). Item 3 is #794 (work budget
 and graph builders out of `TotalSourceCallSession`, identical audit rows; admission rules not split). Of item 4,
-#795 splits the two large package integration test files; the expression lowerer is untouched. Both PRs have
-auto-merge on.
+#795 splits the two large package integration test files; the expression lowerer is untouched. Both are merged.
 
 **Nightly:** the runs through 2026-12-22 had FalseProven hits from before #759; one replayed seed is now Unknown.
 
