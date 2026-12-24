@@ -101,10 +101,17 @@ groups, about 66 method rows), #777 (unbound extension method groups, about 390)
 rows; auto-merge on when written). The report of #779 is `artifacts/oss-audit-baseline` in the struct-field-stores
 checkout; `-baseline.prev` is #778's.
 
-**Next, no decision needed:** `lock` on System.Threading.Lock (about 292; Roslyn's control flow graph is Invalid when
-nullable annotations are enabled, so it needs a workaround); method groups with other receivers, framework targets
-and virtual or interface members (design on `codex/method-group-design`; virtual needs a NullReferenceException fix
-first).
+**Merged 2026-12-23/24:** #782 (instance receiver method groups), #784 (System.Threading.Lock: graph built from a
+model with nullable analysis off), #785 (volatile reads), #786 (string to `ReadOnlySpan<char>`), #787 (decimal
+operators), #790 (audit speed: about 11% less wall time on a five-repository sample, identical rows), #792
+(virtual and interface method groups: 0 lost, 1,889 method and 125 non-method rows).
+
+**Open with auto-merge:** #788 (foreach deconstruction), #789 (lambda reference captures), #793 (delegates over
+methods with `Requires` count as unchecked calls).
+
+**Next:** once those are merged, run one full audit of master (parallel branch audits cannot see each other) and make
+it the baseline. The stored baseline is #785's report. A further large audit speed-up would need one lowering per
+method across target frameworks; more workers or GC heaps did not help.
 
 **Decided 2026-12-23:** keep `[EnforcePure]` rejecting a method that can throw a default-message framework exception,
 even when it catches it (building the message takes a resource lock). Do not relax it.
@@ -117,8 +124,8 @@ gaps, not false refutations; fix in #781.
 counted in `UncheckedCallSites`, and the caller's postcondition came out Unknown in the probes. Possible follow-up:
 bind span `Length` in preconditions. String `+=` on properties and elements is done (#749).
 
-**Owner decisions open:** whether delegate conversions of methods with `Requires` count as unchecked calls
-(recommended); refactor items 3-4 (recommended: skip). Type-initialization policy unchanged.
+**Owner decisions:** delegate conversions of methods with `Requires` count as unchecked calls (#793). Refactor items
+3-4 are open (recommended: skip). Type-initialization policy unchanged.
 
 **Nightly:** the runs through 2026-12-22 had FalseProven hits from before #759; one replayed seed is now Unknown.
 
