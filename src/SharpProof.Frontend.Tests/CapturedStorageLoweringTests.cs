@@ -98,6 +98,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("var a = new int[1]; System.Func<int> f = () => { a = null; return 0; }; sink(f); return a.Length;")]
     [TestCase("object o = n; int One() => 1; System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode() + One();")]
     [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1; sink(f); return p.Item2;")]
+    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); if (s.Length > 0) { return 1; } else { return 0; }")]
     public void OtherReferenceCapturesReadAfterExposureAreRefused(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
