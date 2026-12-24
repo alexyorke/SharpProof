@@ -464,7 +464,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static class C { static readonly object O = new object(); static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "(lowers exactly)")]
     [TestCase("public sealed class C { int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(F); }", "(lowers exactly)")]
     [TestCase("public sealed class C { int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(this.F); }", "(lowers exactly)")]
-    [TestCase("public class C { public virtual int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(F); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public class C { public virtual int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(F); }", "(lowers exactly)")]
     [TestCase("public struct C { int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public int T() => G(F); }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public sealed class C { public int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T(C c) => G(c.F); }", "(lowers exactly)")]
     [TestCase("public static class C { static int F<T>(T x) => 1; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "(lowers exactly)")]

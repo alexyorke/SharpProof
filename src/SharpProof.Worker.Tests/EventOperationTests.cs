@@ -51,8 +51,8 @@ public sealed class EventOperationTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // A read whose receiver does not lower (an instance method group), and a read of a struct's event, keep their refusal.
-    [TestCase("public class Box { public event System.Action E; public virtual Box Self() { return this; } ", "public bool Has() { return ((System.Func<Box>)Self)().E != null; }")]
+    // A read whose receiver does not lower (a generic method group), and a read of a struct's event, keep their refusal.
+    [TestCase("public class Box { public event System.Action E; public Box Self<T>() { return this; } ", "public bool Has() { return ((System.Func<Box>)Self<int>)().E != null; }")]
     [TestCase("public struct Box { public event System.Action E; ", "public bool Has() { return E != null; }")]
     public async Task AnEventReadThatDoesNotLowerStaysUnknown(string type, string member)
     {
