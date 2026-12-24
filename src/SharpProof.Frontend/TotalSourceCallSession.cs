@@ -35,13 +35,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     private readonly HashSet<INamedTypeSymbol> _allocatingInitialization = new(SymbolEqualityComparer.Default);
     private readonly LoweringWorkBudget _budget = new(cancellationToken);
 
-    // How many times the usual budget this session starts with.
-    internal int BudgetScale
-    {
-        get { return _budget.Scale; }
-        init { _budget.Scale = value; }
-    }
-
     internal bool SourceInitializationEffectsComplete { get; private set; } = true;
     // A callee's type initialization the body reaches constructs fresh
     // values: an effect only claims that count allocation see.
@@ -324,14 +317,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
-        return new(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
+        var session = new TotalSourceCallSession(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
             opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
         {
             RefusesExpansion = refusesExpansion,
             RefusesOnlyPlainCalls = refusesOnlyPlainCalls,
-            BudgetScale = budgetScale,
             UnknownInitializerCalls = unknownInitializerCalls
         };
+        // How many times the usual budget this session starts with.
+        session._budget.Scale = budgetScale;
+        return session;
     }
 
     // A contract-only frame for a nonvirtual callee in another assembly: its
