@@ -16,76 +16,35 @@ internal sealed partial class TotalSourceCallSession
     // Whether any call that could have run as an unknown one was expanded.
     internal bool BoundExpansion { get; private set; }
 
-    private int _calleeRemaining = RoslynTotalProgramLowerer.MaximumRegionSteps;
-    private int _total;
-    private bool _chargingCallee;
-
     // Whether work charged to the callees has run out since this was cleared.
-    internal bool CalleeRanOut { get; set; }
-
-    private bool SpendTotal(int amount)
+    internal bool CalleeRanOut
     {
-        if (!_chargingCallee)
-        { return true; }
-        // All callee work, given back or not, is bounded, and so is its time.
-        if (amount > 4 * BudgetScale * RoslynTotalProgramLowerer.MaximumRegionSteps - _total)
-        { return false; }
-        _total += amount;
-        return true;
+        get { return _budget.CalleeRanOut; }
+        set { _budget.CalleeRanOut = value; }
     }
 
     // Gives back the work spent since the mark, when the expansion it paid
     // for produced nothing the caller keeps.
-    internal void Refund(BudgetMark mark)
+    internal void Refund(LoweringWorkBudget.Snapshot mark)
     {
         RepositoryParameterGuard.ThrowIfInvalid(mark.Remaining < 0, nameof(mark));
-        cancellationToken.ThrowIfCancellationRequested();
-        _remaining = mark.Remaining;
-        ConstructionLimitExceeded = mark.Exceeded;
+        _budget.Refund(mark);
         // An abandoned callee's inventory may have been paid after this mark.
         _capturedStorage.Clear();
     }
 
-    // Until disposed, work is charged to the callees' pool. Only a call the
-    // body itself makes switches pools: a callee's own calls are within it.
-    internal CalleeCharge ChargeCallee()
-    {
-        if (_active.Count != 1 || _chargingCallee)
-        { return default; }
-        _chargingCallee = true;
-        var charge = new CalleeCharge(this, _remaining, ConstructionLimitExceeded);
-        _remaining = _calleeRemaining;
-        ConstructionLimitExceeded = false;
-        return charge;
-    }
-
-    internal readonly struct CalleeCharge(TotalSourceCallSession? session, int remaining, bool exceeded) : IDisposable
-    {
-        public void Dispose()
-        {
-            if (session == null)
-            { return; }
-            session._chargingCallee = false;
-            session.CalleeRanOut |= session.ConstructionLimitExceeded;
-            session._calleeRemaining = session._remaining;
-            session._remaining = remaining;
-            session.ConstructionLimitExceeded = exceeded;
-        }
-    }
+    // Only a call the body itself makes switches pools: a callee's own calls
+    // are within it.
+    internal LoweringWorkBudget.CalleeCharge ChargeCallee()
+    { return _active.Count == 1 ? _budget.ChargeCallee() : default; }
 
     // What is left for callees, to give back after a discarded expansion.
     internal int ExpansionMark()
-    { return _active.Count == 1 && !_chargingCallee ? _calleeRemaining : _remaining; }
+    { return _budget.ExpansionMark(atBody: _active.Count == 1); }
 
     internal void DiscardExpansion(int mark)
     {
-        if (_active.Count == 1 && !_chargingCallee)
-        { _calleeRemaining = mark; }
-        else
-        {
-            _remaining = mark;
-            ConstructionLimitExceeded = false;
-        }
+        _budget.DiscardExpansion(mark, atBody: _active.Count == 1);
         _capturedStorage.Clear();
     }
 

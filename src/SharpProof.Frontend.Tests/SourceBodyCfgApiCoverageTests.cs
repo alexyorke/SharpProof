@@ -24,9 +24,9 @@ public sealed class SourceBodyCfgApiCoverageTests
         Assert.That(model.GetOperation(method.Body!)!.Parent, Is.Not.Null);
         Assert.That((Action)(() => { ControlFlowGraph.Create(method.Body!, model); }),
             Throws.TypeOf<ArgumentException>());
-        Assert.That(TotalSourceCallSession.CreateGraph(method.Body!, subject.Context.Target, model, default),
+        Assert.That(SourceBodyGraphs.CreateGraph(method.Body!, subject.Context.Target, model, default),
             Is.Null);
-        Assert.That(TotalSourceCallSession.CreateGraph(method, subject.Context.Target, model, default),
+        Assert.That(SourceBodyGraphs.CreateGraph(method, subject.Context.Target, model, default),
             Is.Not.Null);
         var lowered = subject.Lower();
         Assert.That(lowered.IsExact, Is.True);

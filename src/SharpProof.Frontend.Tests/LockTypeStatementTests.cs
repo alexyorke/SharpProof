@@ -90,7 +90,7 @@ public sealed class LockTypeStatementTests
         var model = CompilationModelProvider.GetSemanticModel(compilation, tree);
         var method = (IMethodSymbol)model.GetDeclaredSymbol(declaration, TestContext.CurrentContext.CancellationToken)!;
         return (compilation,
-            TotalSourceCallSession.CreateGraph(declaration, method, model, TestContext.CurrentContext.CancellationToken)!,
+            SourceBodyGraphs.CreateGraph(declaration, method, model, TestContext.CurrentContext.CancellationToken)!,
             new TotalLoweringContext(new SharpProof.Ir.IrFactory(), method));
     }
 }
