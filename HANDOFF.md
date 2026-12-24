@@ -107,7 +107,7 @@ operators), #790 (audit speed: about 11% less wall time on a five-repository sam
 (virtual and interface method groups: 0 lost, 1,889 method and 125 non-method rows).
 
 **Also merged 2026-12-24:** #788 (foreach deconstruction), #789 (lambda reference captures). #793 (delegates over
-methods with `Requires` count as unchecked calls) changes only that count.
+methods with `Requires` count as unchecked calls) changes only that count, and is merged too.
 
 **Baseline:** a combined audit of #788, #789 and #793 lost nothing (9,800 method and 729 other rows newly exact
 against #785's report) and is now `artifacts/oss-audit-baseline` in the struct-field-stores checkout; #785's is
