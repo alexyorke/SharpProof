@@ -1145,6 +1145,10 @@ A read of a volatile field stopped as an unsupported field reference. A claim bo
 
 A string literal or value passed where a `ReadOnlySpan<char>` is expected did not lower; the census labelled it `Literal of System_String`, because the implicit conversion shares its operand's span. In the body being verified, a by-value argument now lowers as its operand followed by an unknown span, with no allocation or fault. When the callee runs as an unknown call, this span needs no lifetime check: it refers to characters that nothing can write, so it does not matter what the call reaches through it or keeps. Other by-value ref-like arguments keep their rules. Spans held in variables, `in` arguments, operator operands and ref struct receivers remain refused. Worker tests (`StringSpanTests`) check that no claim about the span's length, a callee precondition on it, the call's writes or its exceptions is proved.
 
+## Method groups of dispatched methods
+
+A virtual, abstract, override or interface method used as a delegate stopped with `MethodReference`. It now lowers as an instance method group does, with a `NullReferenceException` for a null receiver, the exception `ldvirtftn` throws, and an unknown call where an interface method is read from an object that answers for interfaces at run time. Running the emitted code showed that a method C# does not dispatch still throws `ArgumentException`, even where it implements an interface. Struct and generic receivers and targets remain refused. Worker tests (`VirtualMethodGroupTests`) check that no claim about state an override changes or a null receiver's exception type is proved wrongly.
+
 ## Audit tool work
 
 Done:

@@ -46,6 +46,11 @@ public sealed class MethodGroupRefusalRegressionTests
     [TestCase("int Target(int x) { return Apply(new Box().Twice); } static int Apply(System.Func<int, int> f) { return 1; }")]
     [TestCase("int Target(Box box) { System.Func<int, int> f; f = box.Self.Twice; return 1; }")]
     [TestCase("int Target(Derived d) { System.Func<int, int> f = d.Twice; return 1; } public sealed class Derived : Base { }")]
+    [TestCase("int Target(Base b) { System.Func<int, int> f = b.Virtual; return 1; }")]
+    [TestCase("int Target(IShape s) { System.Func<int, int> f = s.Area; return 1; }")]
+    [TestCase("int Target(IShape s) { System.Func<int, int> f = new System.Func<int, int>(s.Area); return 1; }")]
+    [TestCase("System.Func<string> Target(object o) { return o.ToString; }")]
+    [TestCase("System.Func<int, int> Target(IShape s) { return s.Area; }")]
     public void InstanceMethodGroupConversionLowers(string members)
     {
         using var subject = TypedProgramSubject.Create(members, InstanceTargets);
@@ -54,24 +59,33 @@ public sealed class MethodGroupRefusalRegressionTests
     }
 
     [TestCase("int Target(string s) { return Apply(s.Ext); } static int Apply(System.Func<int> f) { return 1; } static int Ext(this string s) { return 1; }")]
-    [TestCase("int Target(Base b) { System.Func<int, int> f = b.Virtual; return 1; }")]
-    [TestCase("int Target(IShape s) { System.Func<int, int> f = s.Area; return 1; }")]
     [TestCase("int Target(Shape s) { System.Func<int, int> f = s.Twice; return 1; }")]
     [TestCase("int Target(Generic<int> g) { System.Func<int, int> f = g.Twice; return 1; }")]
     [TestCase("int Target(GenericDerived<int> g) { System.Func<int, int> f = g.Twice; return 1; }")]
     [TestCase("int Target(Box box) { System.Func<int, int> f = box.Identity<int>; return 1; }")]
     [TestCase("int Target(string s) { System.Func<string, bool> f = s.Contains; return 1; }")]
+    [TestCase("int Target(GenericBase<int> g) { System.Func<int, int> f = g.Virtual; return 1; }")]
+    [TestCase("int Target(IGeneric<int> g) { System.Func<int, int> f = g.Twice; return 1; }")]
     public void OtherMethodGroupsStillStop(string members)
     {
         using var subject = TypedProgramSubject.Create(members, InstanceTargets);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False, members);
     }
 
+    // Without unknown calls, an interface method cannot be read from an object that may answer at run time.
+    [Test]
+    public void AnInterfaceTargetNeedsUnknownCalls()
+    {
+        using var subject = TypedProgramSubject.Create("System.Func<int, int> Target(IShape s) { return s.Area; }", InstanceTargets);
+        Assert.That(subject.LowerSourceCalls(false).IsExact, Is.False);
+    }
+
     private const string InstanceTargets =
         " public class Base { public int Twice(int y) { return y; } public virtual int Virtual(int y) { return y; } }" +
         " public sealed class Box { public Box Self = null; public int Twice(int y) { return y; } public T Identity<T>(T y) { return y; } }" +
         " public interface IShape { int Area(int y); } public struct Shape { public int Twice(int y) { return y; } }" +
-        " public sealed class Generic<T> { public int Twice(int y) { return y; } } public sealed class GenericDerived<T> : Base { }";
+        " public sealed class Generic<T> { public int Twice(int y) { return y; } } public sealed class GenericDerived<T> : Base { }" +
+        " public class GenericBase<T> { public virtual int Virtual(int y) { return y; } } public interface IGeneric<T> { int Twice(int y); }";
 
     // Controls: the same mutation through a direct call lowers exactly, so the refusals above come from the
     // method-group conversion and not from the mutated state itself.
