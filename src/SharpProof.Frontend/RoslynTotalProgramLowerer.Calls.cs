@@ -743,6 +743,14 @@ internal sealed partial class RoslynTotalProgramLowerer
             a.Parameter?.RefKind is RefKind.Ref or RefKind.Out && a.Value is IFieldReferenceOperation or IArrayElementReferenceOperation);
         if (referencesHeap && (!unexpanded || dispatchedReferences || method.IsExtern))
         { return null; }
+        // A callee that runs can call a delegate that reads or writes a
+        // captured variable. The copy it would work on, and write back, is
+        // then not that variable, so only an unknown call, which forgets the
+        // variable, may take it by reference.
+        if (!unexpanded && (references != null && callArguments.Any(a =>
+                a.Parameter?.RefKind is RefKind.Ref or RefKind.Out && IsCapturedVariable(a.Value)) ||
+            liveReceiver != null && IsCapturedVariable(instance)))
+        { return null; }
         // Dispatch can select an implementation with a different contract.
         // Keep the call unchecked, with all effects and no inductive premise.
         if (unexpanded && dispatchedReferences)
@@ -1319,6 +1327,19 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return false; }
         }
         return true;
+    }
+
+    // Whether the operation names a local or parameter that some function captures.
+    private bool IsCapturedVariable(IOperation? value)
+    {
+        ISymbol? symbol = (value is IDeclarationExpressionOperation { Expression: var declared } ? declared : value) switch
+        {
+            ILocalReferenceOperation local => local.Local,
+            IParameterReferenceOperation parameter => parameter.Parameter,
+            IFlowCaptureReferenceOperation capture => _context.StorageCaptureSymbol(capture.Id),
+            _ => null
+        };
+        return symbol != null && _calls?.MayBeCaptured(symbol, SpendRegion) != false;
     }
 
     // Each ref or out argument names a caller variable passed once, or

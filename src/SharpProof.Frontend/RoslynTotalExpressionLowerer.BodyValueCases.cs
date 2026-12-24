@@ -185,6 +185,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         if (captures && !CSharpOperationSemantics.DelegateValueIsErased(creation, _context.Compilation))
         { return AllocateValue(operation, block); }
+        return MayAllocate(operation, creation.Type!, block, boundary);
+    }
+
+    // An unknown reference from code that may or may not allocate.
+    private TotalBodyValue MayAllocate(IOperation operation, ITypeSymbol type, IrBlockId block, string boundary)
+    {
         var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.Allocates, boundary);
         if (!ShadowCallSkeleton)
         {
@@ -192,7 +198,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
             _builder!.Call(block, site, null, member, null);
         }
-        var value = _context.Temporary(_context.Type(creation.Type));
+        var value = _context.Temporary(_context.Type(type));
         _builder!.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
         return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
     }

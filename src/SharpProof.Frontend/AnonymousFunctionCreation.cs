@@ -26,8 +26,9 @@ internal static partial class AnonymousFunctionCreation
     // shared frame. Even an unreachable sibling can share a frame with a
     // converted delegate and expose its fields through Delegate.Target.
     // Default means that complete capture analysis was not possible.
+    // With `nested`, also the captured locals that functions inside the owner declare.
     internal static ImmutableArray<ISymbol> OwnerCapturedStorage(IMethodSymbol owner, Compilation? compilation, Action spend,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool nested = false)
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
@@ -82,7 +83,7 @@ internal static partial class AnonymousFunctionCreation
                 spend();
                 if (capture is ILocalSymbol or IParameterSymbol { IsThis: false } &&
                     capture.ContainingSymbol is IMethodSymbol containing &&
-                    SymbolEqualityComparer.Default.Equals(containing.OriginalDefinition, owner.OriginalDefinition) && seen.Add(capture))
+                    (nested || SymbolEqualityComparer.Default.Equals(containing.OriginalDefinition, owner.OriginalDefinition)) && seen.Add(capture))
                 { captures.Add(capture); }
             }
         }
