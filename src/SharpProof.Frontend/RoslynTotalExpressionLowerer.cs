@@ -421,7 +421,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && operation is IDelegateCreationOperation delegateCreation &&
             (CSharpOperationSemantics.IsExplicitDelegateCreation(delegateCreation) ||
-                CSharpOperationSemantics.IsInstanceMethodGroupConversion(delegateCreation, _context.Target.ContainingAssembly)))
+                CSharpOperationSemantics.IsInstanceMethodGroupConversion(delegateCreation, _context.Target.ContainingAssembly) ||
+                CSharpOperationSemantics.IsDispatchedMethodGroupConversion(delegateCreation)))
         { return LowerExplicitDelegateCreation(operation, delegateCreation, block, depth); }
         // A static method group of the compilation. Its type's initializer, if any, must be one that the caller admits
         // for a static read: creating the delegate may run it.

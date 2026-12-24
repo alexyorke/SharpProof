@@ -324,7 +324,7 @@ internal sealed class NativeAllocationEffectTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task OverriddenDelegateTargetsRequireVirtualDispatchSemantics(bool sealedOverride)
+    public async Task OverriddenDelegateTargetsFaultOnANullReceiver(bool sealedOverride)
     {
         var source = "using SharpProof.Attributes; public class Base { public virtual void Sink() {} } " +
             "public class Receiver : Base { public " + (sealedOverride ? "sealed " : "") + "override void Sink() {} } " +
@@ -342,9 +342,7 @@ internal sealed class NativeAllocationEffectTests
         }
         finally { context.Unload(); }
         var native = await NativeExceptionEffectVerifier.VerifyAsync(Prepare(source), new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
-        Assert.That(native.Outcome, Is.Null);
-        Assert.That(native.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
-        Assert.That(native.ExceptionWitness, Is.Null);
+        Assert.That(native.Outcome, Is.TypeOf<RefutedOutcome>(), native.Reason.ToString());
     }
 
     [Test]
