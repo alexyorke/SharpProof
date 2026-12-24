@@ -149,7 +149,22 @@ public sealed class AnonymousFunctionCaptureInventoryTests
         var variable = declaration.DescendantNodes().OfType<VariableDeclaratorSyntax>().Single(item => item.Identifier.ValueText == name);
         var session = new TotalSourceCallSession(compilation, null, null, TestContext.CurrentContext.CancellationToken);
 
-        Assert.That(session.MayBeCaptured(model.GetDeclaredSymbol(variable)!, static () => { }), Is.EqualTo(captured));
+        Assert.That(session.MayBeCaptured(model.GetDeclaredSymbol(variable)!, declaration, static () => { }), Is.EqualTo(captured));
+    }
+
+    [TestCase("public static class C { public static System.Func<int> Target = () => { int x = 0; System.Threading.Interlocked.Increment(ref x); return x; }; }", false)]
+    [TestCase("public static class C { public static System.Func<int> Target = () => { int x = 0; System.Threading.Interlocked.Increment(ref x); System.Func<int> f = () => x; return f(); }; }", true)]
+    public void AVariableOfALambdaInAFieldInitializerHasNoMethodToScan(string source, bool captured)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
+        var compilation = CSharpCompilation.Create("FieldLambda", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var call = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().First();
+        var variable = tree.GetRoot().DescendantNodes().OfType<VariableDeclaratorSyntax>().Single(static item => item.Identifier.ValueText == "x");
+        var session = new TotalSourceCallSession(compilation, null, null, TestContext.CurrentContext.CancellationToken);
+        var symbol = compilation.GetSemanticModel(tree).GetDeclaredSymbol(variable)!;
+
+        Assert.That(session.MayBeCaptured(symbol, call, static () => { }), Is.EqualTo(captured));
     }
 
     private static (CSharpCompilation Compilation, IMethodSymbol Owner) Subject(string source)

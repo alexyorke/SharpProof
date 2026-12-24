@@ -56,12 +56,26 @@ public sealed class AliasedStorageSoundnessTests
         "Func<int> f = () => { var x = 0; G(ref x, () => x = 5); return x; }; return f();", 0)]
     [TestCase("static void G(ref int v, Action a) { a(); }",
         "int F() { var x = 0; G(ref x, () => x = 5); return x; } return F();", 0)]
+    [TestCase("static void G(ref int v, Action a) { if (a != null) a(); }",
+        "var x = 0; Action a = null; for (var i = 0; i < 2; i++) { G(ref x, a); a = () => x = 5; } return x;", 0)]
+    [TestCase("static void G(ref int v, Action a) { if (a != null) a(); }",
+        "var x = 0; var i = 0; Action a = null; again: G(ref x, a); a = () => x = 5; if (i++ == 0) goto again; return x;", 0)]
     public async Task ACapturedVariablePassedByReferenceIsNotACopy(string callee, string body, int copied)
     {
         var claim = await Single("public static class C { " + callee + " public static int M() { Contract.Ensures(Contract.Result<int>() == " +
             copied + "); " + body + " } }");
 
         Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [TestCase("static void G(out int v) { v = 1; }", "G(out var x); var r = x; Func<int> f = () => x; return r;")]
+    [TestCase("static void G(ref int v) { v++; }", "var x = 0; G(ref x); var r = x; Func<int> f = () => { x = 9; return x; }; return r;")]
+    public async Task AVariableCapturedOnlyAfterTheCallIsPassedByReference(string callee, string body)
+    {
+        var claim = await Single("public static class C { " + callee +
+            " public static int M() { Contract.Ensures(Contract.Result<int>() == 1); " + body + " } }");
+
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     [TestCase("public struct S { public int V; public void Run(Action a) { a(); } }",
