@@ -33,21 +33,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     private readonly Dictionary<IMethodSymbol, ImmutableArray<ISymbol>> _capturedStorage = new(SymbolEqualityComparer.Default);
     private readonly ImmutableDictionary<INamedTypeSymbol, bool>.Builder _typeInitialization = ImmutableDictionary.CreateBuilder<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
     private readonly HashSet<INamedTypeSymbol> _allocatingInitialization = new(SymbolEqualityComparer.Default);
-    private int _remaining = RoslynTotalProgramLowerer.MaximumRegionSteps;
-    private int _scale = 1;
-
-    // How many times the usual budget this session starts with.
-    internal int BudgetScale
-    {
-        get { return _scale; }
-        init { _scale = value; _remaining = _calleeRemaining = checked(RoslynTotalProgramLowerer.MaximumRegionSteps * value); }
-    }
+    private readonly LoweringWorkBudget _budget = new(cancellationToken);
 
     internal bool SourceInitializationEffectsComplete { get; private set; } = true;
     // A callee's type initialization the body reaches constructs fresh
     // values: an effect only claims that count allocation see.
     internal bool SourceInitializationAllocates { get; private set; }
-    internal bool ConstructionLimitExceeded { get; private set; }
+    internal bool ConstructionLimitExceeded => _budget.Exceeded;
     // Whether `method` is the body being verified, not a callee expanded in it.
     internal bool IsRoot(IMethodSymbol method)
     {
@@ -325,14 +317,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         ArgumentNullGuard.NotNull(prepareCallee, nameof(prepareCallee));
-        return new(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
+        var session = new TotalSourceCallSession(compilation, prepareCallee, resolveIl, cancellationToken, resolveScalarModel, prepareMetadata,
             opaqueCalls, opaqueEffects, approximateElementReads, pinElementReads, captureResourceLoopEntries, prepareMetadataCallee)
         {
             RefusesExpansion = refusesExpansion,
             RefusesOnlyPlainCalls = refusesOnlyPlainCalls,
-            BudgetScale = budgetScale,
             UnknownInitializerCalls = unknownInitializerCalls
         };
+        // How many times the usual budget this session starts with.
+        session._budget.Scale = budgetScale;
+        return session;
     }
 
     // A contract-only frame for a nonvirtual callee in another assembly: its
@@ -422,13 +416,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     }
 
     internal bool Spend(int amount = 1)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (amount < 0 || amount > _remaining || !SpendTotal(amount))
-        { _remaining = 0; ConstructionLimitExceeded = true; return false; }
-        _remaining -= amount;
-        return true;
-    }
+    { return _budget.Spend(amount); }
 
     // Each source owner is scanned once while its paid work is retained.
     internal ImmutableArray<ISymbol> CapturedStorage(IMethodSymbol owner, Action spend)
@@ -443,14 +431,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return captures;
     }
 
-    internal readonly struct BudgetMark(int remaining, bool exceeded)
-    {
-        internal int Remaining { get; } = remaining;
-        internal bool Exceeded { get; } = exceeded;
-    }
-
-    internal BudgetMark Mark()
-    { return new(_remaining, ConstructionLimitExceeded); }
+    internal LoweringWorkBudget.Snapshot Mark()
+    { return _budget.Mark(); }
 
     internal bool Enter(IMethodSymbol method)
     {
@@ -847,21 +829,21 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         {
             cancellationToken.ThrowIfCancellationRequested();
             var model = CompilationModelProvider.GetSemanticModel(_compilation, reference.SyntaxTree);
-            localGraph = CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken);
+            localGraph = SourceBodyGraphs.CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken);
             if (localGraph == null && SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingSymbol, caller.Target))
             {
                 // A class method's receiver is the same object throughout
                 // the call. A constructor can expose an object under
                 // construction and a struct receiver can change in place.
-                readsOwner = ReadsOnlyOwner(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken);
+                readsOwner = SourceBodyGraphs.ReadsOnlyOwner(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken);
                 if (!readsOwner && OpaqueCalls && UnknownInitializerCalls && !method.IsStatic && caller.Receiver != null &&
                     caller.Target.MethodKind == MethodKind.Ordinary && caller.Target.ContainingType.TypeKind == TypeKind.Class &&
-                    ReadsOnlyOwner(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken, allowReceiver: true))
+                    SourceBodyGraphs.ReadsOnlyOwner(localFunction, method.OriginalDefinition, caller.Target, model, cancellationToken, allowReceiver: true))
                 {
                     capturesReceiver = true;
                 }
                 if (readsOwner || capturesReceiver)
-                { localGraph = CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken, readOnlyCaptures: true); }
+                { localGraph = SourceBodyGraphs.CreateGraph(declaration, method.OriginalDefinition, model, cancellationToken, readOnlyCaptures: true); }
             }
             if (localGraph == null)
             { return false; }
@@ -1066,235 +1048,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         catch (ArgumentException)
         { frame = null; return false; }
         return graph != null;
-    }
-
-    // Declarations whose body the Total IR lowers: methods, operators,
-    // accessors, expression-bodied properties, constructors and local
-    // functions.
-    internal static bool IsBodyDeclaration(SyntaxNode? declaration)
-    {
-        return declaration is MethodDeclarationSyntax or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax or
-            AccessorDeclarationSyntax or ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax or IndexerDeclarationSyntax } or
-            ConstructorDeclarationSyntax or LocalFunctionStatementSyntax;
-    }
-
-    // The method a body declaration declares. An expression-bodied property or
-    // indexer declares its getter by the arrow clause, and an anonymous
-    // function declares no symbol of its own.
-    internal static IMethodSymbol? BodySymbol(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken)
-    {
-        declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
-        model = RepositoryParameterGuard.NotNull(model, nameof(model));
-        return declaration switch
-        {
-            ArrowExpressionClauseSyntax { Parent: BasePropertyDeclarationSyntax property } =>
-                (model.GetDeclaredSymbol(property, cancellationToken) as IPropertySymbol)?.GetMethod,
-            AnonymousFunctionExpressionSyntax => model.GetSymbolInfo(declaration, cancellationToken).Symbol as IMethodSymbol,
-            _ => model.GetDeclaredSymbol(declaration, cancellationToken) as IMethodSymbol
-        };
-    }
-
-    // The control flow graph of a body declaration or anonymous function, or
-    // null when its body does not run exactly as written: a constructor that
-    // also runs member initializers or a base constructor other than object's,
-    // a local or anonymous function that captures state, and an anonymous
-    // function that is an expression tree.
-    internal static ControlFlowGraph? CreateGraph(SyntaxNode declaration, IMethodSymbol method, SemanticModel model,
-        CancellationToken cancellationToken, bool readOnlyCaptures = false)
-    {
-        declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        model = RepositoryParameterGuard.NotNull(model, nameof(model));
-        model = CompilationModelProvider.GetGraphModel(model, declaration, cancellationToken);
-        try
-        {
-            switch (declaration)
-            {
-                case ConstructorDeclarationSyntax constructor:
-                    return CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken)
-                        ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
-                case LocalFunctionStatementSyntax local:
-                    if (model.GetOperation(local, cancellationToken) is not { } operation ||
-                        !readOnlyCaptures && Captures(operation, method, cancellationToken))
-                    { return null; }
-                    var owner = local.Ancestors().FirstOrDefault(node => node is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax ||
-                        IsBodyDeclaration(node));
-                    var ownerSymbol = owner == null ? null : model.GetDeclaredSymbol(owner, cancellationToken) as IMethodSymbol ??
-                        (owner.Parent?.Parent is BasePropertyDeclarationSyntax property
-                            ? (model.GetDeclaredSymbol(property, cancellationToken) as IPropertySymbol)?.GetMethod : null);
-                    return owner is null or AnonymousFunctionExpressionSyntax || ownerSymbol == null ? null
-                        : CreateGraph(owner, ownerSymbol, model, cancellationToken)?.GetLocalFunctionControlFlowGraph(method, cancellationToken);
-                case AnonymousFunctionExpressionSyntax anonymous:
-                    return CreateAnonymousFunctionGraph(anonymous, model, cancellationToken);
-                default:
-                    return ControlFlowGraph.Create(declaration, model, cancellationToken);
-            }
-        }
-        catch (ArgumentException)
-        { return null; }
-    }
-
-    // An anonymous function that captures nothing runs from its parameters
-    // alone, as such a local function does. One converted to an expression
-    // tree, or written inside one, is data rather than code that runs. Its
-    // graph is part of the graph of the outermost body that contains it.
-    private static ControlFlowGraph? CreateAnonymousFunctionGraph(AnonymousFunctionExpressionSyntax anonymous,
-        SemanticModel model, CancellationToken cancellationToken)
-    {
-        if (IsInExpressionTree(anonymous, model, cancellationToken) ||
-            model.GetOperation(anonymous, cancellationToken) is not IAnonymousFunctionOperation operation ||
-            Captures(operation, operation.Symbol, cancellationToken))
-        { return null; }
-        IOperation root = operation;
-        while (root.Parent is { } parent)
-        { root = parent; }
-        return FindAnonymousFunctionGraph(ControlFlowGraph.Create(root.Syntax, model, cancellationToken), anonymous, cancellationToken);
-    }
-
-    internal static bool IsInExpressionTree(SyntaxNode node, SemanticModel model, CancellationToken cancellationToken)
-    {
-        node = RepositoryParameterGuard.NotNull(node, nameof(node));
-        model = RepositoryParameterGuard.NotNull(model, nameof(model));
-        return node.AncestorsAndSelf().OfType<AnonymousFunctionExpressionSyntax>().Any(function =>
-            IsExpressionType(model.GetTypeInfo(function, cancellationToken).ConvertedType));
-    }
-
-    // System.Linq.Expressions.Expression or a type derived from it.
-    internal static bool IsExpressionType(ITypeSymbol? type)
-    {
-        for (; type != null; type = type.BaseType)
-        {
-            if (type is
-                {
-                    Name: "Expression",
-                    ContainingType: null,
-                    ContainingNamespace:
-                    {
-                        Name: "Expressions",
-                        ContainingNamespace: { Name: "Linq", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
-                    }
-                })
-            { return true; }
-        }
-        return false;
-    }
-
-    private static ControlFlowGraph? FindAnonymousFunctionGraph(ControlFlowGraph? graph, SyntaxNode anonymous,
-        CancellationToken cancellationToken)
-    {
-        // Only a function whose syntax contains the anonymous function can
-        // hold its graph.
-        foreach (var block in graph?.Blocks ?? [])
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            IEnumerable<IOperation> operations = block.BranchValue is { } value ? block.Operations.Append(value) : block.Operations;
-            foreach (var flow in operations.SelectMany(static operation => operation.DescendantsAndSelf()).OfType<IFlowAnonymousFunctionOperation>())
-            {
-                if (!flow.Syntax.Span.Contains(anonymous.Span))
-                { continue; }
-                var nested = graph!.GetAnonymousFunctionControlFlowGraph(flow, cancellationToken);
-                return flow.Syntax == anonymous ? nested : FindAnonymousFunctionGraph(nested, anonymous, cancellationToken);
-            }
-        }
-        var owner = graph?.LocalFunctions.FirstOrDefault(local => local.DeclaringSyntaxReferences.Any(reference =>
-            reference.SyntaxTree == anonymous.SyntaxTree && reference.Span.Contains(anonymous.Span)));
-        return owner == null ? null
-            : FindAnonymousFunctionGraph(graph!.GetLocalFunctionControlFlowGraph(owner, cancellationToken), anonymous, cancellationToken);
-    }
-
-    // A local function that reads an enclosing local, parameter or `this`, or
-    // nests another function, does not run from its own parameters alone.
-    // Neither does one that calls or takes a delegate to another local
-    // function that does: that callee's captures are the caller's too.
-    private static bool Captures(IOperation body, IMethodSymbol method, CancellationToken cancellationToken,
-        ImmutableHashSet<IMethodSymbol>.Builder? visited = null)
-    {
-        if (visited is null)
-        {
-            visited = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
-            visited.Add(method);
-        }
-        return body.Descendants().Any(operation => operation switch
-        {
-            ILocalReferenceOperation local => !SymbolEqualityComparer.Default.Equals(local.Local.ContainingSymbol, method),
-            IParameterReferenceOperation parameter => !SymbolEqualityComparer.Default.Equals(parameter.Parameter.ContainingSymbol, method),
-            // An object initializer's receiver and a property pattern's input
-            // are not `this`, so a lambda may read them. A local function may
-            // not: admitting one expands it into its callers, which can then
-            // run out of work.
-            IInstanceReferenceOperation instance => method.MethodKind != MethodKind.AnonymousFunction ||
-                instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance,
-            ILocalFunctionOperation or IAnonymousFunctionOperation => true,
-            IInvocationOperation invocation => LocalFunctionCaptures(body, invocation.TargetMethod, visited, cancellationToken),
-            IMethodReferenceOperation reference => LocalFunctionCaptures(body, reference.Method, visited, cancellationToken),
-            _ => false
-        });
-    }
-
-    // A local function whose only captures are reads of its owner's own
-    // locals and parameters and, on a separate attempt, its class receiver.
-    // No nested function, method group or write to a captured variable
-    // is allowed. A call to another local function must be capture-free.
-    internal static bool ReadsOnlyOwner(LocalFunctionStatementSyntax local, IMethodSymbol method, IMethodSymbol owner,
-        SemanticModel model, CancellationToken cancellationToken, bool allowReceiver = false)
-    {
-        local = RepositoryParameterGuard.NotNull(local, nameof(local));
-        method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
-        model = RepositoryParameterGuard.NotNull(model, nameof(model));
-        // A by-reference parameter could alias a captured variable, and the
-        // callee's copy of it is written back only on return, so a capture
-        // read would miss the write.
-        if (method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
-            model.GetOperation(local, cancellationToken) is not { } body)
-        { return false; }
-        var visited = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
-        visited.Add(method);
-        var captured = EmptySymbolSet.Default.ToBuilder();
-        var receiver = false;
-        var owned = true;
-        foreach (var operation in body.Descendants())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            switch (operation)
-            {
-                case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } when allowReceiver:
-                    receiver = true;
-                    break;
-                case IInstanceReferenceOperation or ILocalFunctionOperation or IAnonymousFunctionOperation:
-                    return false;
-                case IInvocationOperation invocation when LocalFunctionCaptures(body, invocation.TargetMethod, visited, cancellationToken):
-                    return false;
-                case IMethodReferenceOperation:
-                    return false;
-                case ILocalReferenceOperation reference when !SymbolEqualityComparer.Default.Equals(reference.Local.ContainingSymbol, method):
-                    owned &= SymbolEqualityComparer.Default.Equals(reference.Local.ContainingSymbol, owner) && reference.Local.RefKind == RefKind.None;
-                    captured.Add(reference.Local);
-                    break;
-                case IParameterReferenceOperation reference when !SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, method):
-                    owned &= SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, owner) && reference.Parameter.RefKind == RefKind.None;
-                    captured.Add(reference.Parameter);
-                    break;
-            }
-        }
-        SyntaxNode? region = local.Body ?? (SyntaxNode?)local.ExpressionBody?.Expression;
-        if (!owned || !receiver && captured.Count == 0 || region == null)
-        { return false; }
-        var flow = RegionDataFlow.Analyze(model, region);
-        return flow is { Succeeded: true } && !flow.WrittenInside.Any(captured.Contains);
-    }
-
-    private static bool LocalFunctionCaptures(IOperation body, IMethodSymbol target, ImmutableHashSet<IMethodSymbol>.Builder visited,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        target = target.OriginalDefinition;
-        if (target.MethodKind != MethodKind.LocalFunction || !visited.Add(target))
-        { return false; }
-        return target.DeclaringSyntaxReferences.Length != 1 ||
-            target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not LocalFunctionStatementSyntax declaration ||
-            body.SemanticModel is not { } model || declaration.SyntaxTree != model.SyntaxTree ||
-            model.GetOperation(declaration, cancellationToken) is not { } callee || Captures(callee, target, cancellationToken, visited);
     }
 
     internal bool CanBindDelegate(IMethodSymbol method)

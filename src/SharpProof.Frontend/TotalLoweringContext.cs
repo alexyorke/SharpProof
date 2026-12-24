@@ -135,7 +135,7 @@ internal sealed partial class TotalLoweringContext
     // IsAdmittedAsync holds; see RoslynTotalProgramLowerer.Async.cs.
     internal bool AdmitsAsync { get; init; }
     // An anonymous function lowered on its own captures nothing, which
-    // TotalSourceCallSession.CreateGraph checks, so it binds as a static one does.
+    // SourceBodyGraphs.CreateGraph checks, so it binds as a static one does.
     internal bool AdmitsAnonymousFunction { get; init; }
     internal bool AwaitsAsync { get; set; }
     // The frame of an async callee whose call is not awaited: its task is

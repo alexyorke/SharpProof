@@ -112,7 +112,7 @@ internal static class CompilerForkJoinResourceLowering
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var graph = TotalSourceCallSession.CreateGraph(declaration, child, model, cancellationToken);
+        var graph = SourceBodyGraphs.CreateGraph(declaration, child, model, cancellationToken);
         if (graph == null)
         { return new(null, "ForkJoinChildBodyUnavailable"); }
         return continuation(new(declaration, model, graph));

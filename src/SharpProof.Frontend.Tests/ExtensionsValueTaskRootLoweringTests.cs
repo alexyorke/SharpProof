@@ -70,7 +70,7 @@ public sealed class ExtensionsValueTaskRootLoweringTests
             Is.Empty);
         var method = compilation.GetTypeByMetadataName(typeName)!.GetMembers("Target").OfType<IMethodSymbol>().Single();
         var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
-        var graph = TotalSourceCallSession.CreateGraph(declaration, method, compilation.GetSemanticModel(tree), default)!;
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, compilation.GetSemanticModel(tree), default)!;
         var context = new TotalLoweringContext(new IrFactory(), method) { AdmitsAsync = true, AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();
         return RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);

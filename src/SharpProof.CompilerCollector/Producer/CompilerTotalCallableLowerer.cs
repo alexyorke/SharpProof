@@ -62,7 +62,7 @@ internal static class CompilerTotalCallableLowerer
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
         RepositoryParameterGuard.ThrowIfMissing(capturedTrees.IsDefault, nameof(capturedTrees));
         RepositoryParameterGuard.ThrowIfMissing(capturedReferences is { IsDefault: true }, nameof(capturedReferences));
-        if (!TotalSourceCallSession.IsBodyDeclaration(target.Declaration) || target.SemanticModel == null ||
+        if (!SourceBodyGraphs.IsBodyDeclaration(target.Declaration) || target.SemanticModel == null ||
             target.Method.Parameters.Length > CompilerArtifactLimits.MaximumInstructions)
         { return null; }
         var declaration = target.Declaration!;
@@ -125,7 +125,7 @@ internal static class CompilerTotalCallableLowerer
         { lowering = RoslynProgramLowering.LowerAutoAccessor(context, autoAccessor); }
         else
         {
-            graph = TotalSourceCallSession.CreateGraph(declaration, target.Method, target.SemanticModel, cancellationToken);
+            graph = SourceBodyGraphs.CreateGraph(declaration, target.Method, target.SemanticModel, cancellationToken);
             lowering = graph == null ? null : LowerBody(compilation, graph, context, capturedReferences, specificationPackAuthority,
                 cancellationToken, opaqueCalls: true, metadataCallees: true, contractExports: contractExports);
         }
