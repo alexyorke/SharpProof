@@ -110,7 +110,9 @@ operators), #790 (audit speed: about 11% less wall time on a five-repository sam
 methods with `Requires` count as unchecked calls).
 
 **Next:** once those are merged, run one full audit of master (parallel branch audits cannot see each other) and make
-it the baseline. The stored baseline is #785's report. A further large audit speed-up would need one lowering per
+it the baseline. The stored baseline is #785's report. A combined audit of master with #788, #789 and #793
+(2026-12-24) lost nothing: 9,800 method and 729 other rows newly exact against #785's report. Its report is in
+`D:\w\sp-castable\artifacts\oss-audit-report`; copy it over the baseline once all three are on master. A further large audit speed-up would need one lowering per
 method across target frameworks; more workers or GC heaps did not help.
 
 **Decided 2026-12-23:** keep `[EnforcePure]` rejecting a method that can throw a default-message framework exception,
