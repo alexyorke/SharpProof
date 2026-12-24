@@ -147,6 +147,13 @@ worker-seconds. Reusing a callee's lowering is designed but not started: high ri
 the owner decides. Also the owner's call: 12 workers (22% less wall on the sample, unmeasured on the full run) and
 skipping compile diagnostics (about 7% of worker time). Splitting into processes and workstation GC did not help.
 
+## Calls the census missed, 2026-12-24
+
+#797 (auto-merge on) checks or counts calls with preconditions that the source does not spell: operators,
+conversions, pattern members such as Dispose or Deconstruct, and conditional accesses. A foreach over an
+enumerator with preconditions stays counted even when claimed. A bug hunt is logging more to BUGS.md on the
+local branch codex/bug-reports (D:\w\sp-bughunt); nothing there is pushed or filed without the owner.
+
 ## Interlocked and Volatile calls on a variable, completed in #704
 
 Branch `codex/framework-atomic-references`, code `b6d5d766b`, a docs commit, the snapshot and a CI fix `a502fc47b`, on top of #703. Squash commit `1fc279214`, tree identical to the PR head, 26 checks passed and auto-merge fired.
