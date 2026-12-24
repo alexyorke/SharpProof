@@ -591,13 +591,13 @@ public sealed class ExportedCallPreconditionTests
 
     // Two exports for one assembly are ambiguous, so neither is trusted.
     // A call is found by the callee's name: through a conditional access, an indexer, a property setter.
-    [TestCase("public static int Caller(Bag bag) { return bag?.Add(0) ?? 0; }", 1)]
-    [TestCase("public static int Caller(Bag bag) { return bag[-1]; }", 1)]
-    [TestCase("public static int Caller(Bag bag) { bag.Capacity = 0; return 0; }", 1)]
-    [TestCase("public static int Caller(Bag bag) { return bag[1] + bag.Add(1); }", 2)]
-    // The name alone is not a call: a method group is not checked, and is not counted as a call site either.
-    [TestCase("public static int Caller() { System.Func<int, int> make = Bag.Make; return make(0); }", 0)]
-    public async Task ACallFoundThroughItsNameHasItsPreconditionChecked(string caller, int clauses)
+    [TestCase("public static int Caller(Bag bag) { return bag?.Add(0) ?? 0; }", 1, 0)]
+    [TestCase("public static int Caller(Bag bag) { return bag[-1]; }", 1, 0)]
+    [TestCase("public static int Caller(Bag bag) { bag.Capacity = 0; return 0; }", 1, 0)]
+    [TestCase("public static int Caller(Bag bag) { return bag[1] + bag.Add(1); }", 2, 0)]
+    // A method group is not a call, so no claim checks it; the delegate may be invoked, so it is counted.
+    [TestCase("public static int Caller() { System.Func<int, int> make = Bag.Make; return make(0); }", 0, 1)]
+    public async Task ACallFoundThroughItsNameHasItsPreconditionChecked(string caller, int clauses, int notChecked)
     {
         System.ArgumentNullException.ThrowIfNull(caller);
         using var directory = new TempDirectory("sharpproof-exported-call-");
@@ -606,7 +606,7 @@ public sealed class ExportedCallPreconditionTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(claims, Has.Length.EqualTo(clauses), () => string.Join("; ", claims.Select(static row => row.Result.Outcome + "/" + row.Result.Reason)));
-            Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
+            Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(notChecked));
         }
     }
 
