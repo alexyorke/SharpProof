@@ -138,6 +138,20 @@ public sealed class AnonymousFunctionCaptureInventoryTests
         Assert.That(string.Join(",", captured.Select(static symbol => symbol.Name).Order(StringComparer.Ordinal)), Is.EqualTo(expected));
     }
 
+    [TestCase("x", true)]
+    [TestCase("y", false)]
+    public void AVariableOfANestedFunctionIsCapturedWhenItsOwnLambdaUsesIt(string name, bool captured)
+    {
+        var (compilation, owner) = Subject("public static class C { public static void Target() { void Local() { int x = 0; int y = 0; " +
+            "System.Action a = () => System.GC.KeepAlive(x); } System.Action b = () => Local(); } }");
+        var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax();
+        var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+        var variable = declaration.DescendantNodes().OfType<VariableDeclaratorSyntax>().Single(item => item.Identifier.ValueText == name);
+        var session = new TotalSourceCallSession(compilation, null, null, TestContext.CurrentContext.CancellationToken);
+
+        Assert.That(session.MayBeCaptured(model.GetDeclaredSymbol(variable)!, static () => { }), Is.EqualTo(captured));
+    }
+
     private static (CSharpCompilation Compilation, IMethodSymbol Owner) Subject(string source)
     {
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
