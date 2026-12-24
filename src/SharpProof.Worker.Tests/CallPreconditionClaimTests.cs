@@ -601,6 +601,8 @@ public sealed class CallPreconditionClaimTests
         "var s = new S(); var v = s?.P;", TestName = "ConditionalProperty")]
     [TestCase("public sealed class S { public int this[int i] { set { Contract.Requires(i > 0); } } }",
         "var s = new S { [-1] = 0 };", TestName = "ElementInitializer")]
+    [TestCase("public sealed class S { public int Length => 1; public int this[int i] => 0; public S Slice(int start, int length) { Contract.Requires(length > 5); return this; } }",
+        "var x = new S() is [.. var rest];", TestName = "SlicePattern")]
     public void ACallTheSourceDoesNotSpellIsCheckedOrCounted(string types, string body)
     {
         var (_, artifact) = Census("using SharpProof.Attributes;\n" + types + "\npublic static class C { public static void M() { " + body + " } }\n");
@@ -617,6 +619,34 @@ public sealed class CallPreconditionClaimTests
     {
         var (_, artifact) = Census("using SharpProof.Attributes;\n" + types + "\npublic static class C { public static void M() { " + body + " } }\n");
         Assert.That(artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AnInterpolationHandlerConstructorWithAPreconditionIsCounted()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            [System.Runtime.CompilerServices.InterpolatedStringHandler]
+            public ref struct H {
+                public H(int literalLength, int formattedCount) { Contract.Requires(literalLength > 5); }
+                public void AppendLiteral(string s) { }
+            }
+            public static class C { static void Take(H h) { } public static void M() { Take($"ab"); } }
+            """);
+        var claimed = artifact.Manifest.Claims.Count(static claim => claim.Kind == WorkerClaimKind.CallPrecondition);
+        Assert.That(claimed + artifact.Manifest.UncheckedCallSites, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AUsingWhoseDisposeHasNoPreconditionIsNotCounted()
+    {
+        var (_, artifact) = Census("""
+            using SharpProof.Attributes;
+            public sealed class N { public static N operator -(N a) { Contract.Requires(a != null); return a; } }
+            public sealed class D : System.IDisposable { public void Dispose() { } }
+            public static class C { public static void M() { using (var d = new D()) { } } }
+            """);
+        Assert.That(artifact.Manifest.UncheckedCallSites, Is.Zero);
     }
 
     [Test]
