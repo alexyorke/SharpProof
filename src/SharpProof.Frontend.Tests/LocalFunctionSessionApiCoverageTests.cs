@@ -36,10 +36,10 @@ public sealed class LocalFunctionSessionApiCoverageTests
         // On its own, a capturing local function has no graph; called from its
         // owner, which it only reads, the session admits it over the owner's
         // variables.
-        Assert.That(TotalSourceCallSession.CreateGraph(local, invocation.TargetMethod, model, default) == null, Is.EqualTo(captures));
-        Assert.That(TotalSourceCallSession.ReadsOnlyOwner(local, invocation.TargetMethod, subject.Context.Target, model, default),
+        Assert.That(SourceBodyGraphs.CreateGraph(local, invocation.TargetMethod, model, default) == null, Is.EqualTo(captures));
+        Assert.That(SourceBodyGraphs.ReadsOnlyOwner(local, invocation.TargetMethod, subject.Context.Target, model, default),
             Is.EqualTo(captures));
-        var localGraph = TotalSourceCallSession.CreateGraph(local, invocation.TargetMethod, model, default, readOnlyCaptures: captures);
+        var localGraph = SourceBodyGraphs.CreateGraph(local, invocation.TargetMethod, model, default, readOnlyCaptures: captures);
         var preparations = 0;
         bool PrepareCallee(TotalLoweringContext candidate)
         {

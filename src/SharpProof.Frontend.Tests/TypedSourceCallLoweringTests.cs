@@ -822,7 +822,7 @@ public sealed class TypedSourceCallLoweringTests
             .Where(static diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error), Is.Empty);
         var method = compilation.GetTypeByMetadataName("B")!.GetMembers("Run").OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
         var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
-        var graph = TotalSourceCallSession.CreateGraph(declaration, method, compilation.GetSemanticModel(tree), default)!;
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, compilation.GetSemanticModel(tree), default)!;
         var factory = new IrFactory();
         var context = new TotalLoweringContext(factory, method) { AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();
@@ -1734,7 +1734,7 @@ public sealed class TypedSourceCallLoweringTests
         var method = subject.Compilation.GetTypeByMetadataName("B")!.GetMembers(name).OfType<Microsoft.CodeAnalysis.IMethodSymbol>().Single();
         var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
         var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
-        var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, default)!;
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
         var context = new TotalLoweringContext(subject.Factory, method) { AdmitsUnknownInitializerCalls = true };
         context.ModelReceiver();
         return RoslynProgramLowering.LowerCandidate(graph, context, admission ?? (static frame => frame.HasScalarSignature),

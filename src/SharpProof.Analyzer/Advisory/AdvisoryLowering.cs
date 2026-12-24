@@ -57,7 +57,7 @@ internal static class AdvisoryLowering
         { return (null, "SourceOwnership"); }
         // An anonymous function carries only effect claims, which this pass
         // checks; the worker does not verify it.
-        if (!TotalSourceCallSession.IsBodyDeclaration(declaration) && declaration is not AnonymousFunctionExpressionSyntax)
+        if (!SourceBodyGraphs.IsBodyDeclaration(declaration) && declaration is not AnonymousFunctionExpressionSyntax)
         { return (null, "UnsupportedCallable"); }
         var paths = documents.Paths;
         var context = new TotalLoweringContext(new IrFactory(), method,
@@ -78,7 +78,7 @@ internal static class AdvisoryLowering
             // an anonymous function's clauses are not assumed.
             if (declaration is AnonymousFunctionExpressionSyntax && !clauses.IsEmpty)
             { return (null, "UnsupportedCallable"); }
-            var graph = TotalSourceCallSession.CreateGraph(declaration, method,
+            var graph = SourceBodyGraphs.CreateGraph(declaration, method,
                 Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree), cancellationToken);
             lowering = graph == null ? null : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: stopAtFirstAbstention);
         }

@@ -314,7 +314,7 @@ internal static partial class AnonymousFunctionCreation
             IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
             _ => default((IMethodSymbol?, SyntaxNode?))
         };
-        if (tree.OperatorMethod != null || !TotalSourceCallSession.IsExpressionType(tree.Type))
+        if (tree.OperatorMethod != null || !SourceBodyGraphs.IsExpressionType(tree.Type))
         { return null; }
         var newShape = false;
         var writesCaptures = false;

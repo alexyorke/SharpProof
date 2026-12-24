@@ -45,7 +45,7 @@ public sealed class SourceCallApiCoverageTests
         }
         Assert.That(approximate, Is.False);
         var syntax = caller.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.CurrentContext.CancellationToken);
-        var callerGraph = SharpProof.Frontend.TotalSourceCallSession.CreateGraph(syntax, caller,
+        var callerGraph = SharpProof.Frontend.SourceBodyGraphs.CreateGraph(syntax, caller,
             compilation.GetSemanticModel(syntax.SyntaxTree), TestContext.CurrentContext.CancellationToken);
         var callerContext = new TotalLoweringContext(new IrFactory(), caller);
         var callerLowered = SharpProof.Compiler.Semantics.TotalBodyLowering.Lower(compilation, callerGraph!, callerContext,
@@ -163,7 +163,7 @@ public sealed class SourceCallApiCoverageTests
         var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
         var model = Compilation.GetSemanticModel(declaration.SyntaxTree);
         var exception = Assert.Throws<ArgumentNullException>((Action)(() =>
-            _ = TotalSourceCallSession.CreateGraph(missing == "declaration" ? null! : declaration,
+            _ = SourceBodyGraphs.CreateGraph(missing == "declaration" ? null! : declaration,
                 missing == "method" ? null! : method, missing == "model" ? null! : model, default)));
 
         Assert.That(exception!.ParamName, Is.EqualTo(missing));
