@@ -1512,7 +1512,7 @@ public sealed class TypedSourceCallLoweringTests
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member +
-            " static int Read(ref State state) => state.Value++; static void Write(System.Span<byte> s, out int n) { n = s[0]; decimal z = 2m; z *= z; }",
+            " static int Read(ref State state) => state.Value++; static void Write(System.Span<byte> s, out int n) { n = s[0]; decimal? z = 2m; z *= z; }",
             "public ref struct State { public int Value; } public interface I { int Read(ref State state); }");
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowered = LowerClaim(subject);

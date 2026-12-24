@@ -27,7 +27,7 @@ public sealed class CompilerFrontendInstructionBoundContractTests
                 Contract.Requires(x >= 0);
                 Contract.Ensures(Contract.Result<int>() == Contract.Result<int>());
                 Contract.Ensures(Contract.Result<int>() == x);
-                var unsupported = 1.5m * x;
+                var unsupported = (decimal?)1.5m * x;
                 throw null!;
             }
         }
@@ -37,7 +37,7 @@ public sealed class CompilerFrontendInstructionBoundContractTests
         public static class Subject { public static void Target() {
             Contract.Ensures(true);
             Contract.Ensures(false);
-            decimal scale = 1.5m; var unsupported = scale * scale;
+            decimal? scale = 1.5m; var unsupported = scale * scale;
             throw null!;
         } }
         """;

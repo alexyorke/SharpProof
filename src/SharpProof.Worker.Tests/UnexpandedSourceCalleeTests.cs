@@ -13,7 +13,7 @@ public sealed class UnexpandedSourceCalleeTests
 {
     // Decimal arithmetic does not lower, so a callee holding this is not
     // expanded.
-    private const string Opaque = "decimal z = 2m; z = z * z; ";
+    private const string Opaque = "decimal? z = 2m; z = z * z; ";
 
     [TestCase("", "public static int N; static void H() { N++; _ }", "int a = N; H(); return N == a;")]
     [TestCase("Box b", "public sealed class Box { public int X; } static void H(Box v) { v.X++; _ }", "int a = b.X; H(b); return b.X == a;")]
