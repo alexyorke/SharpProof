@@ -110,13 +110,22 @@ internal static partial class CSharpOperationSemantics
     // mutation; a mutation of a variable of a mutable one builds a new object
     // and assigns it to the variable, which is value semantics.
     internal static bool IsModeledStruct(ITypeSymbol? type)
-    { return IsModeledStruct(type, 0); }
+    {
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Struct } named &&
+            s_modeledStructs.GetValue(named, static asked => new(IsModeledStruct(asked, 0))).Value;
+    }
+
+    // The declaration alone decides it, and every read of a field and every
+    // call of a member asks. A nested field's answer depends on its depth, so
+    // only the answer for the type itself is kept.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<INamedTypeSymbol, System.Runtime.CompilerServices.StrongBox<bool>>
+        s_modeledStructs = new();
 
     // A modeled struct that is not readonly: a store into one of its fields,
     // or a call of one of its members that is not readonly, can change a
     // variable that holds it.
     internal static bool IsMutableModeledStruct(ITypeSymbol? type)
-    { return type is INamedTypeSymbol { IsReadOnly: false } && IsModeledStruct(type, 0); }
+    { return type is INamedTypeSymbol { IsReadOnly: false } && IsModeledStruct(type); }
 
     private static bool IsModeledStruct(ITypeSymbol? type, int depth)
     {
@@ -333,10 +342,18 @@ internal static partial class CSharpOperationSemantics
             property.IsAbstract || property.GetMethod is not { } getter || HasSynchronizedEntry(getter) ||
             !property.IsStatic && !property.ContainingType.IsReferenceType && !IsModeledStruct(property.ContainingType))
         { return null; }
-        var backing = property.ContainingType.GetMembers().OfType<IFieldSymbol>()
-            .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
-        return ReturnedField(property, getter, backing, admits);
+        return ReturnedField(property, getter, BackingField(property), admits);
     }
+
+    // Finding it reads every member of the type, and every read of the property asks.
+    private static IFieldSymbol? BackingField(IPropertySymbol property)
+    {
+        return s_backingFields.GetValue(property, static asked => new(asked.ContainingType.GetMembers().OfType<IFieldSymbol>()
+            .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, asked)))).Value;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPropertySymbol, System.Runtime.CompilerServices.StrongBox<IFieldSymbol?>>
+        s_backingFields = new();
 
     // The field a property's getter only returns: its backing field, or a
     // field of its own type that its whole body names.
@@ -379,9 +396,7 @@ internal static partial class CSharpOperationSemantics
                 Property: { IsStatic: false, IsIndexer: false, IsAbstract: false, IsExtern: false, GetMethod: { } getter } property
             } when HasUnmodeledContents(property.ContainingType) && !HasSynchronizedEntry(getter) &&
                 property.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
-                ReturnedField(property, getter, property.ContainingType.GetMembers().OfType<IFieldSymbol>()
-                    .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)),
-                    IsUnmodeledStructField) != null => receiver,
+                ReturnedField(property, getter, BackingField(property), IsUnmodeledStructField) != null => receiver,
             _ => null
         };
     }

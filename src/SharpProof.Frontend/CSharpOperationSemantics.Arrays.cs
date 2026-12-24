@@ -169,7 +169,7 @@ internal static partial class CSharpOperationSemantics
     {
         while (receiver is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
         { receiver = parenthesized.Expression; }
-        if (compilation == null || !compilation.SyntaxTrees.Contains(receiver.SyntaxTree))
+        if (compilation == null || !compilation.ContainsSyntaxTree(receiver.SyntaxTree))
         { return false; }
         var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, receiver.SyntaxTree);
         if (receiver is Microsoft.CodeAnalysis.CSharp.Syntax.BaseObjectCreationExpressionSyntax or

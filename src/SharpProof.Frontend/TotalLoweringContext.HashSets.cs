@@ -6,7 +6,7 @@ internal static partial class CSharpOperationSemantics
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var method = symbol as IMethodSymbol ?? (symbol as IPropertySymbol)?.GetMethod;
-        return method != null && IsFrameworkCollectionMember(method) &&
+        return method is { ContainingType.Name: "ICollection" } && IsFrameworkCollectionMember(method) &&
             symbol.OriginalDefinition.GetDocumentationCommentId() is
                 "M:System.Collections.Generic.ICollection`1.Add(`0)" or "M:System.Collections.Generic.ICollection`1.Contains(`0)" or
                 "M:System.Collections.Generic.ICollection`1.Remove(`0)" or "P:System.Collections.Generic.ICollection`1.Count";
@@ -16,7 +16,7 @@ internal static partial class CSharpOperationSemantics
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var method = symbol as IMethodSymbol ?? (symbol as IPropertySymbol)?.GetMethod;
-        return method != null && IsFrameworkCollectionMember(method) &&
+        return method is { ContainingType.Name: "HashSet" } && IsFrameworkCollectionMember(method) &&
             symbol.OriginalDefinition.GetDocumentationCommentId() is
                 "M:System.Collections.Generic.HashSet`1.#ctor" or "M:System.Collections.Generic.HashSet`1.#ctor(System.Int32)" or
                 "M:System.Collections.Generic.HashSet`1.Add(`0)" or "M:System.Collections.Generic.HashSet`1.Contains(`0)" or
