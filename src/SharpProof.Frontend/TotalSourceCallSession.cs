@@ -438,11 +438,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         variable = RepositoryParameterGuard.NotNull(variable, nameof(variable));
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
         var declaring = variable.ContainingSymbol as IMethodSymbol;
-        var owner = declaring;
-        while (owner is { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction })
-        { owner = owner.ContainingSymbol as IMethodSymbol; }
-        if (owner == null)
-        { return true; }
+        var owner = declaring!;
+        while (owner.MethodKind is MethodKind.AnonymousFunction or MethodKind.LocalFunction)
+        { owner = (IMethodSymbol)owner.ContainingSymbol; }
         var captures = SymbolEqualityComparer.Default.Equals(owner, declaring) ? CapturedStorage(owner, spend)
             : AnonymousFunctionCreation.OwnerCapturedStorage(owner, _compilation, spend, cancellationToken, nested: true);
         return captures.IsDefault || captures.Contains(variable, SymbolEqualityComparer.Default);

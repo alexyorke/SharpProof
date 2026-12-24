@@ -54,6 +54,8 @@ public sealed class AliasedStorageSoundnessTests
     [TestCase("static int G(ref int v, Func<int> f) { v = 5; return f(); }", "var x = 0; return G(ref x, () => x);", 0)]
     [TestCase("static void G(ref int v, Action a) { a(); }",
         "Func<int> f = () => { var x = 0; G(ref x, () => x = 5); return x; }; return f();", 0)]
+    [TestCase("static void G(ref int v, Action a) { a(); }",
+        "int F() { var x = 0; G(ref x, () => x = 5); return x; } return F();", 0)]
     public async Task ACapturedVariablePassedByReferenceIsNotACopy(string callee, string body, int copied)
     {
         var claim = await Single("public static class C { " + callee + " public static int M() { Contract.Ensures(Contract.Result<int>() == " +
@@ -68,6 +70,8 @@ public sealed class AliasedStorageSoundnessTests
         "var s = new S(); s.Run(() => s.V = 5); return s.V;", 1)]
     [TestCase("public readonly struct S { public readonly int V; public S(int v) { V = v; } public int Run(Action a) { a(); return V; } }",
         "var s = new S(0); return s.Run(() => s = new S(5));", 0)]
+    [TestCase("public struct S { public int V; public void Run(Action a) { a(); } }",
+        "var s = new S(); var c = true; s.Run(c ? () => s.V = 5 : null); return s.V;", 0)]
     public async Task ACapturedStructReceiverIsNotACopy(string type, string body, int copied)
     {
         var claim = await Single(type + "\npublic static class C { public static int M() { Contract.Ensures(Contract.Result<int>() == " +

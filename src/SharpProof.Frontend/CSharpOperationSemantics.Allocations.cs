@@ -677,16 +677,20 @@ internal static partial class CSharpOperationSemantics
     internal static bool BoxMayBeErased(IOperation boxing, Compilation? compilation)
     {
         boxing = RepositoryParameterGuard.NotNull(boxing, nameof(boxing));
-        if (compilation == null || boxing is not IConversionOperation)
-        { return false; }
-        SyntaxNode value = boxing.Syntax;
+        return compilation != null && boxing is IConversionOperation && IsDropped(BoxConsumer(boxing.Syntax), compilation);
+    }
+
+    // The outermost expression that only passes on or compares this one.
+    private static SyntaxNode BoxConsumer(SyntaxNode syntax)
+    {
+        SyntaxNode value = syntax;
         while (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax or
                 Microsoft.CodeAnalysis.CSharp.Syntax.CastExpressionSyntax or
                 Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax or
                 Microsoft.CodeAnalysis.CSharp.Syntax.IsPatternExpressionSyntax ||
             value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax conditional && conditional.Condition != value)
         { value = value.Parent; }
-        return IsDropped(value, compilation);
+        return value;
     }
 
     // Whether this value is only discarded or stored where nothing reads it.
