@@ -261,7 +261,8 @@ internal sealed class IrProgramBuilder(IrFactory factory)
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
         RepositoryParameterGuard.RequireInitialized(variables.IsDefault, nameof(variables), "Array must be initialized.");
-        var distinct = variables
+        // Most havocs name one variable, which needs no set or sort.
+        var distinct = variables.Length == 0 || variables.Length == 1 && !variables[0].IsDefault ? variables : variables
             .Distinct()
             .OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))
             .ToImmutableArray();
@@ -703,7 +704,8 @@ internal sealed class IrProgramBuilder(IrFactory factory)
     {
         internal IrBlockId Id { get; } = (id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : id);
         internal IrStringId? Name { get; } = name;
-        internal ImmutableArray<IrInstruction>.Builder Instructions { get; } = ImmutableArray.CreateBuilder<IrInstruction>();
+        // Most blocks hold a few instructions, fewer than a builder's default room.
+        internal ImmutableArray<IrInstruction>.Builder Instructions { get; } = ImmutableArray.CreateBuilder<IrInstruction>(4);
 
         internal IrBasicBlock Freeze()
         {
