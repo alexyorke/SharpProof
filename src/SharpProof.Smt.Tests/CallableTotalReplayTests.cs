@@ -237,6 +237,77 @@ internal sealed class CallableTotalReplayTests
         Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(AbstentionReason.UnrepresentedIdentity));
     }
 
+    // Replay takes an observed value where the solver chose one freely. A replay without the violation
+    // is unexplained only when the model's path made the same choice.
+    [TestCase("returns", true, true, AbstentionReason.CounterexampleNotReplayable)]
+    [TestCase("throws", true, true, AbstentionReason.CounterexampleNotReplayable)]
+    [TestCase("returns", true, false, AbstentionReason.CounterexampleReplayFailed)]
+    [TestCase("returns", false, true, AbstentionReason.CounterexampleReplayFailed)]
+    public async Task AChoiceTheReplayDidNotFollowCannotFailTheReplay(
+        string scenario, bool reached, bool chosen, AbstentionReason reason)
+    {
+        System.ArgumentNullException.ThrowIfNull(scenario);
+        var factory = new IrFactory();
+        var flag = factory.CreateVariable("flag", factory.BooleanType);
+        var choice = factory.CreateVariable("choice", factory.BooleanType);
+        var result = factory.CreateVariable("result", factory.IntegerType);
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var taken = builder.CreateBlock();
+        var observed = builder.CreateBlock();
+        var exit = builder.CreateBlock();
+        builder.Havoc(entry, factory.CreateOperation(), IrHavocKind.Variables, IrHavocOrigin.Approximation, flag);
+        builder.Branch(entry, factory.CreateOperation(), factory.Variable(flag), taken, observed);
+        builder.Return(taken, factory.CreateOperation(), factory.Integer(0));
+        if (scenario == "throws")
+        { builder.Throw(observed, factory.CreateOperation(), IrExceptionKind.Unknown, exit); }
+        else
+        { builder.Return(observed, factory.CreateOperation(), factory.Integer(1)); }
+        builder.ExceptionalExit(exit, factory.CreateOperation());
+
+        var outcome = await ReplayChoice(factory, builder.Build(), result, (factory.Boolean(reached), flag, choice),
+            factory.CreateBooleanValue(chosen), factory.CreateBooleanValue(false));
+
+        Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
+        Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(reason));
+    }
+
+    [TestCase(true, AbstentionReason.CounterexampleNotReplayable)]
+    [TestCase(false, AbstentionReason.CounterexampleReplayFailed)]
+    public async Task AnObservedReferenceTheModelTookForNullCannotFailTheReplay(bool modelNull, AbstentionReason reason)
+    {
+        var factory = new IrFactory();
+        var comparer = factory.CreateVariable("comparer", factory.ObjectType);
+        var choice = factory.CreateVariable("choice", factory.ObjectType);
+        var result = factory.CreateVariable("result", factory.IntegerType);
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        builder.Havoc(entry, factory.CreateOperation(), IrHavocKind.Variables, IrHavocOrigin.Approximation, comparer);
+        builder.Return(entry, factory.CreateOperation(), factory.Integer(1));
+
+        var outcome = await ReplayChoice(factory, builder.Build(), result, (factory.Boolean(true), comparer, choice),
+            modelNull ? factory.CreateNullValue(factory.ObjectType) : factory.CreateReferenceValue(factory.ObjectType, new object()),
+            factory.CreateReferenceValue(factory.ObjectType, new object()));
+
+        Assert.That(outcome, Is.TypeOf<UnknownOutcome>());
+        Assert.That(((UnknownOutcome)outcome).Reason, Is.EqualTo(reason));
+    }
+
+    // The postcondition `result == 1` holds on the observed path, which returns 1.
+    private static async Task<ProofOutcome> ReplayChoice(IrFactory factory, IrProgram program, IrVarId result,
+        (IrTerm Reach, IrVarId Variable, IrVarId Choice) havoc, IrValue chosen, IrValue observed)
+    {
+        var context = new CallableReplayContext(program, false, ImmutableDictionary<IrVarId, IrVarId>.Empty,
+            ImmutableDictionary<IrVarId, IrVarId?>.Empty, [result],
+            factory.Binary(IrBinaryOperator.Equal, factory.Variable(result), factory.Integer(1)),
+            ImmutableDictionary<IrVarId, (BigInteger, BigInteger)>.Empty, 100, [],
+            postconditionGuard: factory.Boolean(true),
+            replayOptions: new IrProgramReplayOptions(_ => null) { ConcreteHavocValueProvider = _ => observed })
+        { HavocChoices = [havoc] };
+        return await new ProofKernel(new StubBackend(new BackendModel([KeyValuePair.Create(havoc.Choice, chosen)])))
+            .VerifyCallableAsync(Query(factory, [havoc.Choice]), context, TestContext.CurrentContext.CancellationToken);
+    }
+
     private static VerificationQuery Query(IrFactory factory, ImmutableArray<IrVarId> variables)
     {
         if (variables.IsDefault)

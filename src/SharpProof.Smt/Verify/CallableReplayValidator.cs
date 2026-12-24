@@ -42,6 +42,10 @@ internal static class CallableReplayValidator
         var finalBuilder = model.ToBuilder();
         var approximationBuilder = ImmutableHashSet.CreateBuilder<IrVarId>();
         IrHeap? heap = null;
+        // The solver leaves an approximated choice free, but replay may take it from this runtime,
+        // as for a framework initialization it can observe. A candidate that chose otherwise was not
+        // the execution replayed, so a replay without the violation says nothing about it.
+        var otherPath = false;
         if (!context.IsTrivial)
         {
             if (context.Program is not { } program || !ReferenceEquals(program.Factory, factory) ||
@@ -56,6 +60,7 @@ internal static class CallableReplayValidator
                 initialBuffer[binding.Key] = GetRequiredValue(model, binding.Value);
             }
             var initial = initialBuffer.ToImmutable();
+            var concrete = context.ReplayOptions?.ConcreteHavocValueProvider;
             var replayOptions = new IrProgramReplayOptions(request =>
                 request.Origin switch
                 {
@@ -65,7 +70,13 @@ internal static class CallableReplayValidator
                 })
             {
                 SnapshotVariables = context.PreStateBindings.Keys.ToImmutableHashSet(),
-                ConcreteHavocValueProvider = context.ReplayOptions?.ConcreteHavocValueProvider,
+                ConcreteHavocValueProvider = concrete == null ? null : request =>
+                {
+                    var observed = concrete(request);
+                    otherPath |= observed != null &&
+                        ChoseOtherwise(factory, context, model, request.Variable, observed, cancellationToken);
+                    return observed;
+                },
                 ConcreteOpaqueValueProvider = context.ReplayOptions?.ConcreteOpaqueValueProvider,
                 ConcreteLockCompletionProvider = context.ReplayOptions?.ConcreteLockCompletionProvider
             };
@@ -80,7 +91,7 @@ internal static class CallableReplayValidator
             {
                 if (execution.Unsupported?.Reason == IrUnsupportedReason.UnknownStringIdentity)
                 { return AbstentionReason.UnrepresentedIdentity; }
-                return execution.Status == IrProgramExecutionStatus.Unsupported &&
+                return otherPath || execution.Status == IrProgramExecutionStatus.Unsupported &&
                     (execution.Instruction is IrLockInstruction ||
                         execution.Instruction is IrCallInstruction call && context.RegisteredCalls.Contains(call.Id))
                     ? AbstentionReason.CounterexampleNotReplayable
@@ -187,7 +198,21 @@ internal static class CallableReplayValidator
         return evaluated.Status == IrEvaluationStatus.Value &&
             evaluated.Value is { Kind: IrValueKind.Boolean, Boolean: false }
                 ? null
-                : AbstentionReason.CounterexampleReplayFailed;
+                : otherPath ? AbstentionReason.CounterexampleNotReplayable : AbstentionReason.CounterexampleReplayFailed;
+    }
+
+    // Whether the model's own path reaches this havoc and takes another branch of it: a Boolean
+    // of the other value, or a reference that is null where the observed one is not.
+    private static bool ChoseOtherwise(IrFactory factory, CallableReplayContext context,
+        ImmutableDictionary<IrVarId, IrValue> model, IrVarId variable, IrValue observed, CancellationToken cancellationToken)
+    {
+        var interpreter = new IrInterpreter(factory);
+        return context.HavocChoices.Any(choice => choice.Variable == variable &&
+            model.TryGetValue(choice.Choice, out var chosen) &&
+            (chosen.Kind == IrValueKind.Boolean ? chosen.Boolean != observed.Boolean :
+                (chosen.Kind == IrValueKind.Null) != (observed.Kind == IrValueKind.Null)) &&
+            interpreter.Evaluate(choice.Reach, model, cancellationToken: cancellationToken)
+                .Value is { Kind: IrValueKind.Boolean, Boolean: true });
     }
 
     private static IrValue GetRequiredValue(
