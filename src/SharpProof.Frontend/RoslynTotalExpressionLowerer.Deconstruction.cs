@@ -16,10 +16,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var targets = CSharpOperationSemantics.FrameworkDeconstruction(operation);
-        if (targets.IsDefault)
-        { return DeconstructCall(operation, block, depth); }
-        if (targets.Any(target => target is ILocalReferenceOperation local && !TryStorage(local, out _)))
-        { return null; }
+        if (targets.IsDefault || targets.Any(target => target is ILocalReferenceOperation local && !TryStorage(local, out _)))
+        { return targets.IsDefault ? DeconstructCall(operation, block, depth) : null; }
         var lowered = LowerBodyValue(operation.Value, block, depth + 1);
         if (!lowered.Classification.IsExact)
         { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
