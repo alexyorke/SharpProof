@@ -51,6 +51,10 @@ internal sealed class PassiveCallableVcBuilder
     private readonly ImmutableDictionary<ProofJustification, string>.Builder _labels = ImmutableDictionary.CreateBuilder<ProofJustification, string>();
     private readonly ImmutableDictionary<ProofJustification, OperationId>.Builder _assumes = ImmutableDictionary.CreateBuilder<ProofJustification, OperationId>();
     private readonly ImmutableArray<IrVarId>.Builder _model = ImmutableArray.CreateBuilder<IrVarId>();
+    // The model's value for each approximated havoc, and when its path reaches it.
+    private readonly ImmutableArray<(IrTerm Reach, IrVarId Variable, IrVarId Choice)>.Builder _havocChoices =
+        ImmutableArray.CreateBuilder<(IrTerm Reach, IrVarId Variable, IrVarId Choice)>();
+    internal ImmutableArray<(IrTerm Reach, IrVarId Variable, IrVarId Choice)> HavocChoices => _havocChoices.ToImmutable();
     private readonly ImmutableDictionary<IrBlockId, ImmutableArray<Edge>.Builder>.Builder _incoming = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableArray<Edge>.Builder>();
     private readonly ImmutableArray<Exit>.Builder _returns = ImmutableArray.CreateBuilder<Exit>();
     private readonly ImmutableArray<(IrTerm Reach, IrTerm Kind)>.Builder _exceptions = ImmutableArray.CreateBuilder<(IrTerm Reach, IrTerm Kind)>();
@@ -562,6 +566,8 @@ internal sealed class PassiveCallableVcBuilder
                             if (!Scalar(type))
                             { return null; }
                             var replacement = Fresh(type);
+                            if (havoc.Origin == IrHavocOrigin.Approximation)
+                            { _havocChoices.Add((reach, variable, replacement.Variable)); }
                             if (havoc.Origin == IrHavocOrigin.Input)
                             {
                                 if (!_inputBindings.TryGetValue(variable, out var input))

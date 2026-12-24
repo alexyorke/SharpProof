@@ -178,6 +178,7 @@ internal static partial class CSharpOperationSemantics
         if (receiver is not Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax name ||
             model.GetSymbolInfo(name).Symbol is not ILocalSymbol { RefKind: RefKind.None } local ||
             local.ContainingSymbol is not IMethodSymbol owner ||
+            !IsDeclaredByDeclarator(local) ||
             owner.DeclaringSyntaxReferences.Length != 1 ||
             model.GetOperation(owner.DeclaringSyntaxReferences[0].GetSyntax()) is not { } root)
         { return false; }
@@ -196,6 +197,17 @@ internal static partial class CSharpOperationSemantics
             }
         }
         return true;
+
+        // A pattern, catch or foreach variable is bound to an object that
+        // something else already holds. Only a local of a declaration
+        // statement gets every value from its initializer and assignments.
+        static bool IsDeclaredByDeclarator(ILocalSymbol local)
+        {
+            return local.DeclaringSyntaxReferences.Length == 1 &&
+                local.DeclaringSyntaxReferences[0].GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax declarator &&
+                declarator.Parent?.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LocalDeclarationStatementSyntax or
+                    Microsoft.CodeAnalysis.CSharp.Syntax.ForStatementSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.UsingStatementSyntax;
+        }
 
         static bool IsContainedUse(ILocalReferenceOperation use, SemanticModel model)
         {

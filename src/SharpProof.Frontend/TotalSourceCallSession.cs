@@ -431,6 +431,62 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return captures;
     }
 
+    // Whether an anonymous or local function that captures this local or
+    // parameter could exist while `call` runs. One that cannot be analyzed
+    // counts as captured.
+    internal bool MayBeCaptured(ISymbol variable, SyntaxNode call, Action spend)
+    {
+        variable = RepositoryParameterGuard.NotNull(variable, nameof(variable));
+        call = RepositoryParameterGuard.NotNull(call, nameof(call));
+        spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
+        var declaring = variable.ContainingSymbol as IMethodSymbol;
+        var owner = declaring;
+        // A lambda in a field initializer is contained in no method.
+        while (owner is { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction, ContainingSymbol: IMethodSymbol outer })
+        { owner = outer; }
+        if (owner == null)
+        { return true; }
+        var captures = SymbolEqualityComparer.Default.Equals(owner, declaring) ? CapturedStorage(owner, spend)
+            : AnonymousFunctionCreation.OwnerCapturedStorage(owner, _compilation, spend, cancellationToken, nested: true);
+        return captures.IsDefault || captures.Contains(variable, SymbolEqualityComparer.Default) &&
+            !IsCapturedOnlyAfter(variable, owner, call, spend);
+    }
+
+    // Whether every function that captures the variable is a lambda created
+    // after the call has returned.
+    private bool IsCapturedOnlyAfter(ISymbol variable, IMethodSymbol owner, SyntaxNode call, Action spend)
+    {
+        var declaration = owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
+        // A loop or a jump can bring control back to the call after a later
+        // lambda was created.
+        if (call.SyntaxTree != declaration.SyntaxTree || !declaration.Span.Contains(call.Span) ||
+            call.Ancestors().TakeWhile(node => node != declaration).Any(static node =>
+                node is ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax))
+        { return false; }
+        var model = CompilationModelProvider.GetSemanticModel(_compilation, declaration.SyntaxTree);
+        foreach (var node in declaration.DescendantNodes())
+        {
+            spend();
+            if (node is GotoStatementSyntax)
+            { return false; }
+            if (node is not IdentifierNameSyntax name || name.Identifier.ValueText != variable.Name)
+            { continue; }
+            SyntaxNode? lambda = null;
+            var local = false;
+            foreach (var enclosing in node.Ancestors().TakeWhile(ancestor => ancestor != declaration))
+            {
+                if (enclosing is AnonymousFunctionExpressionSyntax or QueryExpressionSyntax)
+                { lambda = enclosing; }
+                local |= enclosing is LocalFunctionStatementSyntax;
+            }
+            // A local function can be called or converted from anywhere.
+            if ((local || lambda != null && lambda.SpanStart < call.Span.End) &&
+                SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, variable))
+            { return false; }
+        }
+        return true;
+    }
+
     internal LoweringWorkBudget.Snapshot Mark()
     { return _budget.Mark(); }
 
