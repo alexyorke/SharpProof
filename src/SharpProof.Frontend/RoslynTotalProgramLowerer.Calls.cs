@@ -1160,16 +1160,18 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         ImportExplicitThrowTypes(expanded);
         var continuation = _builder.CreateBlock("call:continued");
-        var blocks = ImmutableDictionaryCapture.Create(program.Blocks, source => source.Id, source => _builder.CreateBlock("call:body"));
+        var blocks = new Dictionary<IrBlockId, IrBlockId>(program.Blocks.Length);
+        foreach (var source in program.Blocks)
+        { blocks.Add(source.Id, _builder.CreateBlock("call:body")); }
         foreach (var parameter in callee.Parameters)
         { _builder.Assign(block, site, parameter.Entry, arguments[parameter.Parameter.Ordinal]); }
         _builder.Goto(block, site, blocks[program.Entry]);
         foreach (var source in program.Blocks)
         {
+            var destination = blocks[source.Id];
             foreach (var instruction in source.Instructions)
             {
                 _cancellationToken.ThrowIfCancellationRequested();
-                var destination = blocks[source.Id];
                 switch (instruction)
                 {
                     case IrAllocationInstruction allocation:

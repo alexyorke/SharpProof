@@ -21,8 +21,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         if (_calls == null)
         { return; }
-        var calls = graph.Blocks.SelectMany(static block => block.BranchValue is { } value ? block.Operations.Add(value) : block.Operations)
-            .SelectMany(static operation => operation.DescendantsAndSelf()).OfType<IInvocationOperation>().Count();
+        var calls = TotalLoweringContext.InvocationsIn(graph);
         _inlinedLimit = Math.Min(CopyRoom, MaximumRegionSteps - OwnInstructions - InstructionsPerCall * calls);
     }
 
