@@ -139,6 +139,14 @@ and graph builders out of `TotalSourceCallSession`, identical audit rows; admiss
 **Approved refactor plan:** item 1 is done. Items 2-4 (retry table, splitting `TotalSourceCallSession`) only if the
 owner asks; the prototype may make item 2 moot.
 
+## Allocation and verification speed, 2026-12-24
+
+#796 (auto-merge on) cuts audit allocation about 12% with identical rows; audit wall time did not measurably change.
+Profiled ceiling: on an 8-repository, one-framework sample, repeat callee expansions took 230 of 456 classification
+worker-seconds. Reusing a callee's lowering is designed but not started: high risk of changing rows, weeks of work, and
+the owner decides. Also the owner's call: 12 workers (22% less wall on the sample, unmeasured on the full run) and
+skipping compile diagnostics (about 7% of worker time). Splitting into processes and workstation GC did not help.
+
 ## Interlocked and Volatile calls on a variable, completed in #704
 
 Branch `codex/framework-atomic-references`, code `b6d5d766b`, a docs commit, the snapshot and a CI fix `a502fc47b`, on top of #703. Squash commit `1fc279214`, tree identical to the PR head, 26 checks passed and auto-merge fired.
