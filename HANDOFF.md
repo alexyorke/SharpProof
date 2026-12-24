@@ -1296,3 +1296,17 @@ git diff --cached --stat
 ```
 
 After reviewing, commit the documentation, confirm a clean tree and unchanged master, then push the new implementation branch with `git push -u origin HEAD`. Make the ready PR against `master` with the audit counts, limitations and tests. Enable squash auto-merge and monitor CI plus CodeQL. If auto-merge stalls, confirm all checks passed and the PR is clean, then use `gh pr merge <number> --squash --match-head-commit <verified-full-PR-head>`. Fetch master and run `git diff --exit-code <verified-full-PR-head> origin/master --stat` before reusing that report. Fast-forward the clean main checkout with `git merge --ff-only origin/master`. If the trees match, archive the former baseline, copy the complete report to `artifacts/oss-audit-baseline/` and compare the file hashes before any rerun. If trees differ, inspect the changes and establish a new verified baseline. Update these notes on `handoff` separately.
+
+## Five bugs from the hunt, #798, 2026-12-24
+
+#798 (auto-merge on) fixes BUG-4 to BUG-8, including two false proofs (pattern, catch and foreach variables counted as
+new objects; captured variables copied for ref, out and struct receivers). #796 and #797 have merged. Full audit against
+the baseline: 0 exact lost or gained. BUGS.md stays local.
+
+## Callee translation reuse, started 2026-12-24
+
+The owner asked for it. Measured on the 8-repository sample: 92 of 559 processor seconds translate a callee again, so
+reuse saves at most 16%. Work is on codex/callee-replay (D:\w\sp-reuse3): a per-attempt cache, keyed on what the call
+sets on the callee's frame, that copies the translation with new variables and sites and charges the same budget. A
+temporary mode (SHARPPROOF_REUSE_COMPARE=1, ReuseCompare.cs, never commit it) translates again on every reuse and
+reports differences. Merge only with no differences, a clean full audit and a timing that shows a gain.
