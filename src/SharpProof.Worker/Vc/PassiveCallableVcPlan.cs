@@ -22,6 +22,7 @@ internal sealed class PassiveCallableVcPlan
     private readonly ImmutableArray<IrTerm> _reads;
     private readonly ImmutableArray<IrTerm> _ambientReads;
     private readonly ImmutableArray<IrVarId> _model;
+    private readonly ImmutableArray<(IrTerm Reach, IrVarId Variable, IrVarId Choice)> _havocChoices;
     private readonly ImmutableDictionary<ProofJustification, string> _labels;
     private readonly ImmutableDictionary<ProofJustification, OperationId> _assumes;
 
@@ -51,6 +52,7 @@ internal sealed class PassiveCallableVcPlan
         _ambientReads = builder.AmbientReads;
         HasUnmodeledAllocations = builder.HasUnmodeledAllocations;
         _model = builder.Model;
+        _havocChoices = builder.HavocChoices;
         _labels = builder.Labels;
         _assumes = builder.Assumes;
         LoopSearch = loopSearch;
@@ -736,7 +738,8 @@ internal sealed class PassiveCallableVcPlan
         return new(new CallableReplayContext(_candidate.Program, false, bindings.ToImmutable(), old.ToImmutable(),
             _candidate.Result is { } result ? [result] : [], value,
             ImmutableDictionary<IrVarId, (BigInteger, BigInteger)>.Empty, PassiveCallableVcBuilder.MaximumSteps, [],
-            postconditionGuard: safe, replayOptions: ReplayOptions()), _candidate.EntryConstraints);
+            postconditionGuard: safe, replayOptions: ReplayOptions())
+        { HavocChoices = _havocChoices }, _candidate.EntryConstraints);
     }
 
     internal ImmutableArray<string> CoreLabels(ProvenOutcome outcome)
