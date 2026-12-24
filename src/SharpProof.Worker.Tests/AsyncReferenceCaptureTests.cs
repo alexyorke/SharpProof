@@ -3,10 +3,9 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Worker.Test;
 
-// An async method may hand a delegate over a captured object to other code,
-// provided it never reads that variable once the delegate exists. The other
-// code may replace what the variable holds, so nothing is claimed of it, and
-// an await changes nothing the method derived before.
+// An async method may hand a delegate over a captured object to other code.
+// That code may replace what the variable holds, so a later read of it is
+// unknown, and an await changes nothing the method derived before.
 [TestFixture]
 public sealed class AsyncReferenceCaptureTests
 {
@@ -21,6 +20,11 @@ public sealed class AsyncReferenceCaptureTests
     [TestCase("var own = new Box { Value = 3 }; var before = own.Value; await Runner.Run(() => own.Value); return Positive(before);", "Proven")]
     // Another variable holding the same object: the awaited call may have written it.
     [TestCase("var own = new Box { Value = 3 }; var alias = own; await Runner.Run(() => own.Value); return Positive(alias.Value);", "Unknown")]
+    // The variable itself is unknown after the call.
+    [TestCase("var own = new Box { Value = 3 }; await Runner.Run(() => own.Value); return Positive(own.Value);", "Unknown")]
+    [TestCase("var own = new Box(); var first = own; await Runner.Run(() => own.Value); return Positive(own == first ? 1 : 0);", "Unknown")]
+    // Past the call a new copy of it is consistent.
+    [TestCase("var own = new Box(); await Runner.Run(() => own.Value); var first = own; var second = own; return Positive(first == second ? 1 : 0);", "Proven")]
     public async Task ClaimsAroundACapturedObject(string body, string outcome)
     {
         ArgumentNullException.ThrowIfNull(body);

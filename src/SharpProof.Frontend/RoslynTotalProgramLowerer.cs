@@ -105,6 +105,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _context.TrackFreshLists(graph);
         _context.TrackManagedValueReceivers(graph);
         _context.TrackStoreTargetCaptures(graph);
+        _context.PrepareCapturedReferences(graph, _calls, _cancellationToken);
         ReserveOwnInstructions(graph);
         var freshReceiver = _context.Target.MethodKind == MethodKind.Constructor &&
             KeepsConstructedReceiver(graph.OriginalOperation, _context.Compilation, 0, _cancellationToken);

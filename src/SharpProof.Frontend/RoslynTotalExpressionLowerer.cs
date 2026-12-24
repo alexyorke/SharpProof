@@ -402,9 +402,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             // reference-storage rules, which guard frames a capturing delegate
             // can expose, do not bear on it. An incomplete inventory still
             // refuses every conversion, as it does for capturing delegates.
-            // A lambda that writes a capture relies on every captured cell
-            // being forgotten after a write, which holds for scalars only.
-            if (storage.IsDefault || captures && !AdmitsCapturedStorage(storage) &&
+            // Otherwise every captured cell the owner reads once it is exposed
+            // is forgotten after a write, or the conversion is refused. A
+            // lambda that writes a capture relies on the forgetting too.
+            if (storage.IsDefault || captures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
                 (writesCaptures || !_context.ReferenceStorageUnreadAfterExposure(storage, Spend) &&
                     (newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(lambdaCreation, _context.Target, Spend, default))))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
@@ -414,7 +415,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             AnonymousFunctionCreation.Captures(tree, _context.Compilation, default) is { } treeCaptures)
         {
             var storage = _context.OwnerCapturedStorage(Spend, Calls);
-            if (storage.IsDefault || treeCaptures && !AdmitsCapturedStorage(storage) &&
+            if (storage.IsDefault || treeCaptures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
                 !_context.ReferenceStorageUnreadAfterExposure(storage, Spend))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             return LowerExpressionTree(tree, block);
@@ -913,10 +914,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
     }
 
-    // Reflection can replace reference-valued frame fields while specialized
-    // collection and call facts still describe the old value. Those facts are
-    // not invalidated, so scalar owner cells are admitted here; reference
-    // cells only when the owner never reads them after exposure.
+    // Reflection can replace reference-valued frame fields. Scalar owner cells
+    // are admitted here; reference cells need the owner never to read them
+    // after exposure, or to forget them (see CapturedReferencesCanBeForgotten).
     private static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
     {
         return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(

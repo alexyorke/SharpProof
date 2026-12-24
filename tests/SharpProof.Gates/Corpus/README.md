@@ -209,6 +209,8 @@ Once a built-in conversion from a reference to a type parameter lowered as a pos
 
 Once `lock` on a `System.Threading.Lock` lowered in nullable code (SEMANTICS.md), MoreLINQ `MemoizedEnumerable.Dispose` (OSS0229) stopped abstaining with SP0047 `Advisory:Lowering:InvalidOperation`. It stays Unknown, now with SP0002: it writes its own fields and disposes its enumerator, so it is not observably pure. The SP0047 ceiling fell by one and the SP0002 ceiling rose by one.
 
+Once a captured reference read after its delegate exists was forgotten after what may write (SEMANTICS.md), C-Sharp-Algorithms' `SieveOfAtkin.GeneratePrimesUpTo` (OSS0016) and `UndirectedWeightedSparseGraph._tryGetEdge` (OSS0053) began to lower. Neither has proven observable purity, so both stop at SP0002 instead of SP0047 and stay Unknown. The SP0047 ceiling fell by two (105 to 103) and the SP0002 ceiling rose by two (293 to 295).
+
 ## Contracts on real code
 
 The corpus above checks one purity claim per method. [oss-contracts.json](oss-contracts.json) adds hand-written postconditions and preconditions for 15 of those methods, so contracts are also tested on real code. Each entry is a `[ContractFor]` companion class, compiled beside the unchanged pinned source with no effect attribute (`OpenSourceCorpusRunner.PrepareContracts`). A type has at most one companion, so a second method of the same type names the first entry in `sharedWith`. Each expected verdict was checked against the method's body, and its `review` says why it holds or why it is not decided. Two contracts are deliberately false.

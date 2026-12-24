@@ -16,7 +16,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             _context.Target.MethodKind != MethodKind.Constructor &&
             CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType)
             ? [self.Current] : [];
-        var captured = _context.Variables.Where(binding => _context.HasCapturedScalarStorage(binding.Symbol))
+        var captured = _context.Variables.Where(binding => _context.HasForgottenCell(binding.Symbol))
             .Select(binding => binding.Variable).Concat(_sharedCapturedCells).ToImmutableArray();
         var references = _context.Parameters.Where(binding => binding.Parameter.RefKind is RefKind.Ref or RefKind.In &&
                 !(_context.WritesBackReferences && binding.Parameter.RefKind == RefKind.Ref) ||
