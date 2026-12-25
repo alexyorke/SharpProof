@@ -52,13 +52,13 @@ internal sealed class MacOsHostContract
     internal string ResolveZ3LibraryRequired()
     {
         var contract = ValidateRequired();
-        var tools = GetPackageToolsDirectory();
+        var (tools, runtimeFolder) = GetPackageToolsDirectory();
         var library = Path.GetFullPath(Path.Combine(tools, "native", contract.Platform, "libz3.dylib"));
         ValidatePayload(library, contract.Z3LibraryBytes, contract.Z3LibrarySha256, "native");
         using var catalog = ReadToolchain();
         var managed = catalog.RootElement.GetProperty("z3");
         ValidatePayload(
-            Path.Combine(tools, "net10", "Microsoft.Z3.dll"),
+            Path.Combine(tools, runtimeFolder, "Microsoft.Z3.dll"),
             managed.GetProperty("managedAssemblyBytes").GetInt64(),
             managed.GetProperty("managedAssemblySha256").GetString()!,
             "managed");
@@ -128,16 +128,17 @@ internal sealed class MacOsHostContract
         };
     }
 
-    private string GetPackageToolsDirectory()
+    private (string ToolsDirectory, string RuntimeFolder) GetPackageToolsDirectory()
     {
         var assemblyDirectory = Path.GetDirectoryName(assemblyLocation) ??
             throw new InvalidDataException("The SharpProof host assembly has no package path.");
-        if (Path.GetFileName(assemblyDirectory) != "net10" ||
+        var runtimeFolder = Path.GetFileName(assemblyDirectory);
+        if (runtimeFolder is not ("net8" or "net10") ||
             Path.GetFileName(Path.GetDirectoryName(assemblyDirectory)) != "tools")
         {
             throw new InvalidDataException("The SharpProof macOS host assembly is outside its package runtime closure.");
         }
-        return Path.GetDirectoryName(assemblyDirectory)!;
+        return (Path.GetDirectoryName(assemblyDirectory)!, runtimeFolder);
     }
 
     private static void ValidatePayload(string path, long bytes, string sha256, string kind)
@@ -146,8 +147,8 @@ internal sealed class MacOsHostContract
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (stream.Length != bytes ||
-                !string.Equals(Convert.ToHexStringLower(SHA256.HashData(stream)), sha256,
-                    StringComparison.Ordinal))
+                !string.Equals(Convert.ToHexString(SHA256.HashData(stream)), sha256,
+                    StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("The SharpProof macOS Z3 " + kind + " payload does not match its pinned digest.");
             }

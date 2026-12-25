@@ -26,20 +26,30 @@
                       TreatAsPackageReference="false" />
     <ProjectReference Include="..\SharpProof.Worker\SharpProof.Worker.csproj"
                       ReferenceOutputAssembly="false"
+                      SetTargetFramework="TargetFramework=net10.0"
                       SkipGetTargetFrameworkProperties="true"
                       PrivateAssets="all"
                       TreatAsPackageReference="false" />
     <ProjectReference Include="..\SharpProof.BuildTasks\SharpProof.BuildTasks.csproj"
                       ReferenceOutputAssembly="false"
+                      SetTargetFramework="TargetFramework=net10.0"
                       SkipGetTargetFrameworkProperties="true"
                       PrivateAssets="all"
                       TreatAsPackageReference="false" />
     <ProjectReference Include="..\SharpProof.Host\SharpProof.Host.csproj"
                       ReferenceOutputAssembly="false"
+                      SetTargetFramework="TargetFramework=net10.0"
                       SkipGetTargetFrameworkProperties="true"
                       PrivateAssets="all"
                       TreatAsPackageReference="false" />
   </ItemGroup>
+  <Target Name="_SharpProofBuildMultiTargetedPayloads"
+          BeforeTargets="Build"
+          Condition="'$(BuildProjectReferences)' != 'false'">
+    <MSBuild Projects="..\SharpProof.Host\SharpProof.Host.csproj;..\SharpProof.BuildTasks\SharpProof.BuildTasks.csproj;..\SharpProof.Worker\SharpProof.Worker.csproj"
+             Properties="TargetFramework=net8.0;Configuration=$(Configuration)"
+             BuildInParallel="false" />
+  </Target>
   <Target Name="_SharpProofPrepareVerifierNuspecProperties"
           BeforeTargets="GenerateNuspec"
           DependsOnTargets="_SharpProofPrepareCommonNuspecProperties">

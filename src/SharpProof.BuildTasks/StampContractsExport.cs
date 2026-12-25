@@ -126,6 +126,19 @@ public sealed class StampContractsExport : CancelableBuildTask
         { throw new BadImageFormatException("The produced assembly has no metadata.", path); }
         var reader = pe.GetMetadataReader();
         var mvid = reader.GetGuid(reader.GetModuleDefinition().Mvid).ToString("D");
-        return (role, mvid, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        return (role, mvid, FormatLowerHex(SHA256.HashData(bytes)));
+    }
+
+    private static string FormatLowerHex(byte[] hash)
+    {
+        return string.Create(hash.Length * 2, hash, static (span, bytes) =>
+        {
+            const string Hex = "0123456789abcdef";
+            for (var index = 0; index < bytes.Length; index++)
+            {
+                span[index * 2] = Hex[bytes[index] >> 4];
+                span[(index * 2) + 1] = Hex[bytes[index] & 0xF];
+            }
+        });
     }
 }

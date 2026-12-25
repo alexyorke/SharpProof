@@ -84,7 +84,7 @@ internal static class SetupDoctor
             Check(!profile.Equals("strict", StringComparison.OrdinalIgnoreCase) || verifyEnabled,
                 "Strict verification", "Strict requires SharpProofVerify=true.");
             Check(!container || verifyEnabled && !profileOff, "Verification activation", "Enable strict verification or advisory verification before requesting container proof.");
-            var minimumSdk = verifyEnabled && !profileOff || container ? new Version(10, 0, 100) : new Version(9, 0, 300);
+            var minimumSdk = container ? new Version(10, 0, 100) : new Version(9, 0, 300);
             Check(profileOff && !container || Version.TryParse(Property("NETCoreSdkVersion").Split('-')[0], out var version) && version >= minimumSdk,
                 "Compiler SDK", "Use .NET SDK " + minimumSdk + " or newer for the evaluated configuration; check global.json.");
             if (verifyEnabled && !profileOff)

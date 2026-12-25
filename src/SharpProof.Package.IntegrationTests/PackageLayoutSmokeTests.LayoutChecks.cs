@@ -160,6 +160,7 @@ public sealed partial class PackageLayoutSmokeTests
                 "SharpProof.Verifier.nuspec",
                 "THIRD-PARTY-NOTICES.txt",
                 .. ExpectedConditionalAnalyzerEntries,
+                .. ExpectedToolEntries.Select(static entry => entry.Replace("tools/net10/", "tools/net8/", StringComparison.Ordinal)),
                 .. ExpectedToolEntries,
                 .. ExpectedNativeZ3Entries
             ]);
@@ -503,6 +504,14 @@ public sealed partial class PackageLayoutSmokeTests
         Assert.That(
             toolEntries,
             Is.EquivalentTo(ExpectedToolEntries));
+        var net8ToolEntries = entries
+            .Where(entry => entry.StartsWith(
+                "tools/net8/",
+                StringComparison.Ordinal))
+            .ToImmutableArray();
+        Assert.That(
+            net8ToolEntries,
+            Is.EquivalentTo(ExpectedToolEntries.Select(static entry => entry.Replace("tools/net10/", "tools/net8/", StringComparison.Ordinal))));
         Assert.That(
             toolEntries,
             Does.Not.Contain(

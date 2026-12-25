@@ -409,7 +409,8 @@ public sealed class SetupInitializerConfigurationCoverageTests
         Assert.That(before.ExitCode, Is.Zero, before.Output);
         if (userLevel)
         {
-            var initialized = await RunDotnetAsync(typeof(SetupInitializer).Assembly.Location, "init", "--project", Path.Combine(app, "Consumer.csproj"), "--apply");
+            var runtimeConfig = Path.ChangeExtension(typeof(SetupInitializerConfigurationCoverageTests).Assembly.Location, ".runtimeconfig.json");
+            var initialized = await RunDotnetAsync("exec", "--runtimeconfig", runtimeConfig, typeof(SetupInitializer).Assembly.Location, "init", "--project", Path.Combine(app, "Consumer.csproj"), "--apply");
             Assert.That(initialized.ExitCode, Is.Zero, initialized.Output);
         }
         else
