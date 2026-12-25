@@ -740,11 +740,12 @@ public sealed partial class PackageLayoutSmokeTests
         var targets = XDocument.Parse(ReadArchiveText(archive, "build/SharpProof.Verifier.targets"));
         var root = targets.Root ?? throw new InvalidDataException("The verifier targets have no project root.");
         var registrations = root.Elements("UsingTask").ToImmutableArray();
-        Assert.That(registrations, Has.Length.EqualTo(10));
+        Assert.That(registrations, Has.Length.EqualTo(15));
         foreach (var taskName in ImmutableArray.Create("InvalidatePublishedResult", "RunVerifier", "ValidatePublishedVerificationResult", "ResetPublishedVerification",
             "StampContractsExport"))
         {
             var coreRegistrations = 0;
+            var fullNet472Registrations = 0;
             var fullRegistrations = 0;
             foreach (var registration in registrations)
             {
@@ -752,16 +753,27 @@ public sealed partial class PackageLayoutSmokeTests
                 {
                     continue;
                 }
-                Assert.That((string?)registration.Attribute("AssemblyFile"), Is.EqualTo("$(_SharpProofBuildTasksPath)"));
                 var condition = (string?)registration.Attribute("Condition");
                 if (condition == "'$(MSBuildRuntimeType)' == 'Core'")
                 {
+                    Assert.That((string?)registration.Attribute("AssemblyFile"), Is.EqualTo("$(_SharpProofBuildTasksPath)"));
                     Assert.That(registration.Attribute("Runtime"), Is.Null);
                     Assert.That(registration.Attribute("TaskFactory"), Is.Null);
                     coreRegistrations++;
                 }
+                else if ((string?)registration.Attribute("AssemblyFile") == "$(_SharpProofNet472BuildTasksPath)")
+                {
+                    Assert.That(condition, Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
+                        .And.Contain("'$(UsingMicrosoftNETSdk)' == 'true'")
+                        .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')")
+                        .And.Contain("VersionLessThan('$(MSBuildVersion)', '18.0')"));
+                    Assert.That(registration.Attribute("Runtime"), Is.Null);
+                    Assert.That(registration.Attribute("TaskFactory"), Is.Null);
+                    fullNet472Registrations++;
+                }
                 else
                 {
+                    Assert.That((string?)registration.Attribute("AssemblyFile"), Is.EqualTo("$(_SharpProofBuildTasksPath)"));
                     Assert.That(condition, Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
                         .And.Contain("'$(UsingMicrosoftNETSdk)' == 'true'")
                         .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '18.0')"));
@@ -771,6 +783,7 @@ public sealed partial class PackageLayoutSmokeTests
                 }
             }
             Assert.That(coreRegistrations, Is.EqualTo(1), taskName);
+            Assert.That(fullNet472Registrations, Is.EqualTo(1), taskName);
             Assert.That(fullRegistrations, Is.EqualTo(1), taskName);
         }
     }

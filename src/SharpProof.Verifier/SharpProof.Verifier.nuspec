@@ -57,6 +57,8 @@
     <file src="..\..\eng\branding\icon.png" target="" />
     <file src="..\..\LICENSE" />
     <file src="..\..\THIRD-PARTY-NOTICES.txt" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\SharpProof.BuildTasks.dll" target="tools\net472" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\SharpProof.BuildTasks.pdb" target="tools\net472" />
     <file src="$nativeroot$/z3/4.12.2/linux-x64/Microsoft.Z3.dll" target="tools/net8" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.*.pdb" target="tools\net8" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.CompilerArtifact.dll" target="tools\net8" />
