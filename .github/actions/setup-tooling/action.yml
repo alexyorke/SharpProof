@@ -36,12 +36,14 @@ runs:
       run: |
         docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
         echo "registry=ghcr.io/${OWNER,,}/sharpproof-tooling" >> "$GITHUB_OUTPUT"
-    - name: Key the Windows Z3 cross-build
+    - name: Key the native Z3 cross-builds
       id: key
       shell: bash
       run: |
         echo "key=$(./ci.sh image-key)" >> "$GITHUB_OUTPUT"
         echo "path=${RUNNER_TEMP}/sharpproof-windows-native" >> "$GITHUB_OUTPUT"
+        echo "musl-key=$(./ci.sh musl-image-key)" >> "$GITHUB_OUTPUT"
+        echo "musl-path=${RUNNER_TEMP}/sharpproof-musl-native" >> "$GITHUB_OUTPUT"
     - name: Restore the Windows Z3 cross-build
       id: cache
       if: inputs.from-source != 'true' && !startsWith(github.ref, 'refs/tags/')
@@ -49,12 +51,20 @@ runs:
       with:
         path: ${{ steps.key.outputs.path }}
         key: ${{ steps.key.outputs.key }}
+    - name: Restore the musl Linux Z3 cross-build
+      id: musl-cache
+      if: inputs.from-source != 'true' && !startsWith(github.ref, 'refs/tags/')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.key.outputs.musl-path }}
+        key: ${{ steps.key.outputs.musl-key }}
     - name: Pull or build the tooling image
       id: image
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         SHARPPROOF_WINDOWS_NATIVE_CACHE: ${{ steps.key.outputs.path }}
+        SHARPPROOF_MUSL_NATIVE_CACHE: ${{ steps.key.outputs.musl-path }}
         SHARPPROOF_IMAGE_REGISTRY: ${{ steps.registry.outputs.registry }}
         SHARPPROOF_IMAGE_PUSH: ${{ inputs.publish == 'true' && '1' || '' }}
       run: ./ci.sh image
@@ -67,3 +77,10 @@ runs:
       with:
         path: ${{ steps.key.outputs.path }}
         key: ${{ steps.key.outputs.key }}
+    - name: Save the musl Linux Z3 cross-build
+      if: steps.musl-cache.outputs.cache-hit != 'true' && !startsWith(github.ref, 'refs/tags/')
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.key.outputs.musl-path }}
+        key: ${{ steps.key.outputs.musl-key }}

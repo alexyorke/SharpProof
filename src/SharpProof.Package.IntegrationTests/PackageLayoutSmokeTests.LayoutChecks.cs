@@ -630,6 +630,18 @@ public sealed partial class PackageLayoutSmokeTests
             "tools/native/linux-arm64/libz3.so",
             linuxArm64.GetProperty("libraryBytes").GetInt64(),
             linuxArm64.GetProperty("librarySha256").GetString()!);
+        var linuxMuslX64 = z3.GetProperty("linuxMuslX64");
+        VerifyPackagePayload(
+            archive,
+            "tools/native/linux-musl-x64/libz3.so",
+            linuxMuslX64.GetProperty("libraryBytes").GetInt64(),
+            linuxMuslX64.GetProperty("librarySha256").GetString()!);
+        var linuxMuslArm64 = z3.GetProperty("linuxMuslArm64");
+        VerifyPackagePayload(
+            archive,
+            "tools/native/linux-musl-arm64/libz3.so",
+            linuxMuslArm64.GetProperty("libraryBytes").GetInt64(),
+            linuxMuslArm64.GetProperty("librarySha256").GetString()!);
         var windows = z3.GetProperty("windows");
         VerifyPackagePayload(
             archive,

@@ -25,7 +25,7 @@ public static class Counter
 
 The default is strict verification with `require-proven` and assumption policy `error`. Inspect selected claims, incomplete callable coverage, assumptions, and vacuity; diagnostic silence or a build with no selected claims is not a proof. Contracts are static declarations and do not replace runtime validation. Do not define `SHARPPROOF_CONTRACTS`.
 
-Full verification requires a compatible .NET 10 SDK/runtime and supported build host. Native payloads cover Windows, macOS, and glibc Linux on x64/ARM64; filesystem, ABI and build-host limits still apply. Windows payloads require no separate Visual C++ redistributable. musl and arbitrary OS/CPU combinations are unsupported. See the [support matrix](https://github.com/alexyorke/SharpProof/blob/master/docs/preview-support.md), including Visual Studio build-host and legacy-target qualification boundaries.
+Full verification requires a compatible .NET SDK 8.0.400+ or Visual Studio 2022 17.11+/2026 build host. Native payloads cover Windows, macOS, and Linux (glibc 2.17+ and Alpine/musl) on x64/ARM64; filesystem, ABI and build-host limits still apply. Windows and musl Linux payloads link their C++ runtime statically. See the [support matrix](https://github.com/alexyorke/SharpProof/blob/master/docs/preview-support.md), including Visual Studio build-host and legacy-target qualification boundaries.
 
 Keep this reference without `PrivateAssets="all"` when your application or packed library needs its transitive contract dependency. Explicit advisory/off profiles are advanced opt-outs; SDK 9 portable analysis requires deliberate advisory configuration and cannot run the default verifier.
 

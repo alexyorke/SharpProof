@@ -48,9 +48,14 @@
     "version": "4.12.2",
     "archiveUrl": "https://github.com/Z3Prover/z3/releases/download/z3-4.12.2/z3-4.12.2-x64-glibc-2.31.zip",
     "archiveSha256": "a198851a7403d8b25bab920bd4a4792efe1af5c28a5a932d840af0472d3a83eb",
-    "archiveLibraryPath": "z3-4.12.2-x64-glibc-2.31/bin/libz3.so",
-    "libraryBytes": 31553680,
-    "librarySha256": "b6cc142a234129de3e8aab68439d71751f16885e27aad4af962836b32d8b2980",
+    "libraryBytes": 30481648,
+    "librarySha256": "5ba701bbb32fc0923ee98b4adb1b246f7ef60c30fa62065514d8099955678101",
+    "linuxX64Wheel": {
+      "archiveUrl": "https://files.pythonhosted.org/packages/e7/88/d3c19c563acc7ed815b12ac6f9f0861498d0a42a38e458489eb9c81896d9/z3_solver-4.12.2.0-py2.py3-none-manylinux2014_x86_64.whl",
+      "sourceMetadataUrl": "https://pypi.org/pypi/z3-solver/4.12.2.0/json",
+      "archiveSha256": "03921d3021cb6e5dbeaeb94634132a5fbf5403748aa21774efac4047e633af1e",
+      "archiveLibraryPath": "z3/lib/libz3.so"
+    },
     "archiveManagedAssemblyPath": "z3-4.12.2-x64-glibc-2.31/bin/Microsoft.Z3.dll",
     "managedAssemblyBytes": 247808,
     "managedAssemblySha256": "8b3621ad5e57edb52302ff75d2cdc894a8e5a2e71a1d48d9f3ffbd8d49a7ebb3",
@@ -61,6 +66,40 @@
       "archiveLibraryPath": "z3/lib/libz3.so",
       "libraryBytes": 18632888,
       "librarySha256": "2813d0a498cfd56115f6104123454fd0953cefe90fa662aea5c2bf445c7e58ed"
+    },
+    "linuxMuslX64": {
+      "libraryBytes": 20469832,
+      "librarySha256": "6608094736580eedd331a8c5c3bcfe9b9d9753153d098a9604916466c318be90"
+    },
+    "linuxMuslArm64": {
+      "libraryBytes": 19057728,
+      "librarySha256": "85f9ad8fdb5353ec9672ce990f588be822061c5e857a9eadf5f1b1f6e2e63b2b"
+    },
+    "muslCrossBuild": {
+      "sourceUrl": "https://github.com/Z3Prover/z3/archive/z3-4.12.2.tar.gz",
+      "sourceArchiveSha256": "9f58f3710bd2094085951a75791550f547903d75fe7e2fcb373c5f03fc761b8f",
+      "sourceCommit": "e417f7d78509b2d0c9ebc911fee7632e6ef546b6",
+      "compilerUrl": "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz",
+      "compilerArchiveSha256": "d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea",
+      "compilerRelease": "0.13.0",
+      "llvmVersion": "18.1.6",
+      "sourceDateEpoch": 1683907200,
+      "sourceModified": false,
+      "cxxCompatibilityFlags": [
+        "-fdelayed-template-parsing",
+        "-include",
+        "vector",
+        "-include",
+        "malloc.h",
+        "-DHAS_MALLOC_USABLE_SIZE"
+      ],
+      "linkerFlags": [
+        "-Wl,--build-id=none",
+        "-Wl,--strip-all"
+      ],
+      "buildRoot": "/opt/sharpproof-musl-cross",
+      "runtimeDependency": "Host musl libc.so only; LLVM libc++, libc++abi, libunwind and compiler-rt are statically linked",
+      "recipe": "eng/container/musl-native/build.sh"
     },
     "windows": {
       "libraryBytes": 27948544,

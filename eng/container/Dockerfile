@@ -42,6 +42,27 @@ RUN mkdir -p /archives /output \
     && python3 /opt/sharpproof-windows-cross/verify-output.py \
         /opt/sharpproof-windows-cross/toolchain.json /output /payload
 
+FROM ${DOTNET_SDK_IMAGE} AS musl-native
+ARG TARGETOS
+ARG TARGETARCH
+RUN test "${TARGETOS}" = "linux" && test "${TARGETARCH}" = "amd64" \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends cmake ninja-build python3 xz-utils curl binutils \
+    && rm -rf /var/lib/apt/lists/*
+COPY eng/container/musl-native/ /opt/sharpproof-musl-cross/
+COPY eng/container/toolchain.json /opt/sharpproof-musl-cross/toolchain.json
+# Build unmodified Z3 4.12.2 for Alpine/musl x64 and ARM64 using pinned Zig 0.13.0.
+RUN mkdir -p /archives /output \
+    && curl --fail --location --retry 3 \
+        https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz \
+        --output /archives/zig-linux-x86_64-0.13.0.tar.xz \
+    && curl --fail --location --retry 3 \
+        https://github.com/Z3Prover/z3/archive/z3-4.12.2.tar.gz \
+        --output /archives/z3-4.12.2.tar.gz \
+    && /bin/bash /opt/sharpproof-musl-cross/build.sh \
+    && python3 /opt/sharpproof-musl-cross/verify-output.py \
+        /opt/sharpproof-musl-cross/toolchain.json /output /payload
+
 FROM ${DOTNET_SDK_IMAGE} AS toolchain
 ARG TARGETOS
 ARG TARGETARCH
@@ -97,6 +118,7 @@ RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/Install-ScriptTools.ps1 \
 
 COPY eng/container/Prepare-NativePayload.ps1 /opt/sharpproof/Prepare-NativePayload.ps1
 COPY --from=windows-native /payload/ /opt/sharpproof/windows-native/
+COPY --from=musl-native /payload/ /opt/sharpproof/musl-native/
 RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/Prepare-NativePayload.ps1 \
         -CatalogPath /opt/sharpproof/toolchain.json \
         -DestinationRoot /opt/sharpproof/native

@@ -9,8 +9,8 @@
     <readme>$readme$</readme>
     <icon>icon.png</icon>
     <projectUrl>$projecturl$</projectUrl>
-    <description>Complete one-package postcondition verifier for SharpProof on native Windows, macOS, and glibc Linux, each on x64 and ARM64. Includes automatic MSBuild integration, worker, launcher, and pinned native Z3 payloads.</description>
-    <releaseNotes>Automatic verification with one PackageReference on Windows, macOS, and glibc Linux x64/ARM64 using the .NET 10 SDK. Windows solver payloads include their C++ runtime.</releaseNotes>
+    <description>Complete one-package postcondition verifier for SharpProof on native Windows, macOS, and Linux (glibc and Alpine/musl), each on x64 and ARM64. Includes automatic MSBuild integration, worker, launcher, and pinned native Z3 payloads.</description>
+    <releaseNotes>Automatic verification with one PackageReference on Windows, macOS, and Linux (glibc and Alpine/musl) x64/ARM64 using .NET SDK 8.0.400+ or Visual Studio 2022 17.11+/2026. Windows and musl Linux solver payloads link their C++ runtime statically.</releaseNotes>
     <copyright>$copyright$</copyright>
     <tags>SharpProof Verifier Contracts SMT Z3 Windows Linux Container macOS ARM64 x64</tags>
     <repository type="$repositorytype$" url="$repositoryurl$" commit="$repositorycommit$" />
@@ -89,6 +89,8 @@
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Worker.runtimeconfig.json" target="tools\net10" />
     <file src="$nativeroot$/z3/4.12.2/linux-x64/libz3.so" target="tools/native/linux-x64" />
     <file src="$nativeroot$/z3/4.12.2/linux-arm64/libz3.so" target="tools/native/linux-arm64" />
+    <file src="$nativeroot$/z3/4.12.2/linux-musl-x64/libz3.so" target="tools/native/linux-musl-x64" />
+    <file src="$nativeroot$/z3/4.12.2/linux-musl-arm64/libz3.so" target="tools/native/linux-musl-arm64" />
     <file src="$nativeroot$/z3/4.12.2/win-x64/libz3.dll" target="tools/native/win-x64" />
     <file src="$nativeroot$/z3/4.12.2/win-arm64/libz3.dll" target="tools/native/win-arm64" />
     <file src="$nativeroot$/z3/4.12.2/osx-arm64/libz3.dylib" target="tools/native/osx-arm64" />
