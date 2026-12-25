@@ -877,7 +877,9 @@ try {
         Invoke-SharpProofRequiredDotnet -Arguments @('vstest', $testAssembly, '/ListFullyQualifiedTests', ('/Settings:' + $settings), ('/ListTestsTargetPath:' + (Join-Path $partitionEvidence 'discovered-tests.txt'))) -TimeoutSeconds $TimeoutSeconds -Quiet:$Quiet | Out-Host
         Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $testAssembly) ('Dump/D_' + [IO.Path]::GetFileName($testAssembly) + '.dump')) -Destination (Join-Path $partitionEvidence 'discovery.dump')
         $universe = @(Read-SharpProofPackageDiscovery -Dump (Join-Path $partitionEvidence 'discovery.dump') -Filter $TestFilter)
-        $partitionFilters = @(Get-SharpProofPackagePartitionFilters -Cases $universe -Partition $PackagePartition -Count $PackagePartitionCount)
+        $caseSeconds = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'package-test-seconds.json') -Raw |
+            ConvertFrom-Json -AsHashtable
+        $partitionFilters = @(Get-SharpProofPackagePartitionFilters -Cases $universe -Partition $PackagePartition -Count $PackagePartitionCount -Seconds $caseSeconds)
         if ($partitionFilters.Count -eq 0) { throw 'Package partition selected no cases.' }
         $partitionFilter = $partitionFilters -join '|'
         # List every shard's share of the partition at once; one listing is a
@@ -899,14 +901,24 @@ try {
         $listingRun = Invoke-SharpProofParallelDotnetTests -Tests $listings.ToImmutable() -RepositoryRoot $repositoryRoot `
             -Parallelism $parallelism -TimeoutSeconds $TimeoutSeconds -Prepare $prepareListing -Label 'Package listing' -Quiet
         if ($listingRun.Failures.Length -ne 0) { throw "Package partition listing failed: $($listingRun.Failures -join ' ')" }
+        $secondsByName = [Collections.Generic.Dictionary[string, long]]::new([StringComparer]::Ordinal)
+        foreach ($case in $universe) {
+            $secondsByName[$case.name] = Get-SharpProofPackageCaseSeconds $caseSeconds $case.method
+        }
         $partitionShards = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
         for ($index = 0; $index -lt $shardBuilder.Count; $index++) {
             $shard = $shardBuilder[$index]
-            $caseCount = @(Get-Content -LiteralPath $listings[$index].Listing).Count
+            $listed = @(Get-Content -LiteralPath $listings[$index].Listing)
+            $caseCount = $listed.Count
             if ($caseCount -eq 0) { continue }
             $copy = [ordered]@{}
             foreach ($entry in $shard.GetEnumerator()) { $copy[$entry.Key] = $entry.Value }
             $copy['Filter'] = $listings[$index].Filter
+            # The estimate only orders the start: the longest shards of this
+            # partition first, so none of them is left to run alone at the end.
+            $copy['EstimatedMilliseconds'] = 1000L * [long](@($listed | ForEach-Object {
+                        if ($secondsByName.ContainsKey($_)) { $secondsByName[$_] } else { 1L }
+                    }) | Measure-Object -Sum).Sum
             # A partition often holds one or two cases of a fixture whose slots
             # reserve a four-worker NUnit pool; such a shard would otherwise wait
             # for an idle container and then run nearly alone.
