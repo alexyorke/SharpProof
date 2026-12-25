@@ -12,19 +12,74 @@ using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Tool;
 
+internal enum RegressionTestFramework
+{
+    NUnit,
+    XUnit,
+    MSTest
+}
+
 internal static class NUnitExporter
 {
+    internal static RegressionTestFramework ParseTestFramework(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return RegressionTestFramework.NUnit;
+        }
+        return value.Trim().ToUpperInvariant() switch
+        {
+            "NUNIT" => RegressionTestFramework.NUnit,
+            "XUNIT" => RegressionTestFramework.XUnit,
+            "MSTEST" => RegressionTestFramework.MSTest,
+            _ => throw new ArgumentException("--test-framework must be nunit, xunit, or mstest.")
+        };
+    }
+
     internal static Task ExportAsync(string projectPath, EvidenceSet evidence, string claimId, string outputDirectory, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectPath);
         ArgumentNullException.ThrowIfNull(evidence);
         ArgumentException.ThrowIfNullOrEmpty(claimId);
         ArgumentException.ThrowIfNullOrEmpty(outputDirectory);
-        return ExportAsync(projectPath, evidence, claimId, outputDirectory, workspaceDirectory: null, cancellationToken);
+        return ExportAsync(projectPath, evidence, claimId, outputDirectory, workspaceDirectory: null, RegressionTestFramework.NUnit, cancellationToken);
+    }
+
+    internal static Task ExportAsync(string projectPath, EvidenceSet evidence, string claimId, string outputDirectory,
+        string? workspaceDirectory, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(projectPath);
+        ArgumentNullException.ThrowIfNull(evidence);
+        ArgumentException.ThrowIfNullOrEmpty(claimId);
+        ArgumentException.ThrowIfNullOrEmpty(outputDirectory);
+        return ExportAsync(projectPath, evidence, claimId, outputDirectory, workspaceDirectory, RegressionTestFramework.NUnit, cancellationToken);
+    }
+
+    internal static string ResolveTestHostTargetFramework(string consumerTargetFramework)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(consumerTargetFramework);
+        return consumerTargetFramework switch
+        {
+            "netstandard2.0" or "netstandard2.1" or "net6.0" or "net7.0" or "net8.0" => "net8.0",
+            "net9.0" => "net9.0",
+            "net10.0" => "net10.0",
+            "net461" or "net462" or "net472" or "net48" or "net481" => consumerTargetFramework,
+            _ => throw new InvalidOperationException("Regression export currently supports net461-net481, netstandard2.0/netstandard2.1, and net6.0-net10.0 consumers. Other test runtimes are not qualified.")
+        };
+    }
+
+    internal static string FormatFrameworkLabel(RegressionTestFramework framework)
+    {
+        return framework switch
+        {
+            RegressionTestFramework.XUnit => "xUnit",
+            RegressionTestFramework.MSTest => "MSTest",
+            _ => "NUnit"
+        };
     }
 
     internal static async Task ExportAsync(string projectPath, EvidenceSet evidence, string claimId, string outputDirectory,
-        string? workspaceDirectory, CancellationToken cancellationToken)
+        string? workspaceDirectory, RegressionTestFramework framework, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectPath);
         ArgumentNullException.ThrowIfNull(evidence);
@@ -147,15 +202,9 @@ internal static class NUnitExporter
 
         var call = ContainingTypeName(symbol.ContainingType) + ".@" + symbol.Name + "(" + string.Join(", ", Enumerable.Range(0, symbol.Parameters.Length).Select(static index => "_argument" + index.ToString(CultureInfo.InvariantCulture))) + ")";
         var checkedKeyword = snapshot.Options.CheckOverflow ? "checked" : "unchecked";
-        var source = "// Generated from validated SharpProof claim " + System.Text.Json.JsonSerializer.Serialize(claimId) + ".\n" + "// Expected to fail until the implementation satisfies its original contract.\n" + "using NUnit.Framework;\n\n[TestFixture]\npublic sealed class SharpProofRegression\n{\n    [Test]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + string.Join("\n", variables) + "\n        var _sharpProofResult = " + call + ";\n" + "        Assert.That(" + checkedKeyword + "(" + assertion + "), Is.True, \"The original postcondition must hold.\");\n    }\n}\n";
-        var testFramework = snapshot.TargetFramework switch
-        {
-            "netstandard2.0" or "netstandard2.1" or "net8.0" => "net8.0",
-            "net9.0" => "net9.0",
-            "net10.0" => "net10.0",
-            _ => throw new InvalidOperationException("NUnit export currently supports net8.0/net9.0/net10.0 consumers and netstandard2.0/netstandard2.1 libraries. Other test runtimes are not qualified.")
-        };
-        var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"), new XElement("PropertyGroup", new XElement("TargetFramework", testFramework), new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"), new XElement("ManagePackageVersionsCentrally", "false")), new XElement("ItemGroup", new XElement("ProjectReference", new XAttribute("Include", EscapeMsBuildPath(projectReference)), new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))), Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), Package("NUnit", ToolVersions.NUnit), Package("NUnit3TestAdapter", ToolVersions.NUnitAdapter))));
+        var source = RenderRegressionSource(claimId, variables, call, checkedKeyword, assertion, framework);
+        var testFramework = ResolveTestHostTargetFramework(snapshot.TargetFramework);
+        var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"), new XElement("PropertyGroup", new XElement("TargetFramework", testFramework), new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"), new XElement("ManagePackageVersionsCentrally", "false")), new XElement("ItemGroup", [new XElement("ProjectReference", new XAttribute("Include", EscapeMsBuildPath(projectReference)), new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))), Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), .. FrameworkPackages(framework)])));
         var parent = Path.GetDirectoryName(outputDirectory)!;
         if (!Directory.Exists(parent))
         {
@@ -183,6 +232,35 @@ internal static class NUnitExporter
                 Directory.Delete(temporary, recursive: true);
             }
         }
+    }
+
+    internal static string RenderRegressionSource(string claimId, IReadOnlyList<string> variables, string call,
+        string checkedKeyword, string assertion, RegressionTestFramework framework)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(claimId);
+        ArgumentNullException.ThrowIfNull(variables);
+        ArgumentException.ThrowIfNullOrEmpty(call);
+        ArgumentException.ThrowIfNullOrEmpty(checkedKeyword);
+        ArgumentException.ThrowIfNullOrEmpty(assertion);
+        var header = "// Generated from validated SharpProof claim " + System.Text.Json.JsonSerializer.Serialize(claimId) + ".\n" +
+            "// Expected to fail until the implementation satisfies its original contract.\n";
+        var body = string.Join("\n", variables) + "\n        var _sharpProofResult = " + call + ";\n";
+        return framework switch
+        {
+            RegressionTestFramework.XUnit => header + "using Xunit;\n\npublic sealed class SharpProofRegression\n{\n    [Fact]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        Assert.True(" + checkedKeyword + "(" + assertion + "), \"The original postcondition must hold.\");\n    }\n}\n",
+            RegressionTestFramework.MSTest => header + "using Microsoft.VisualStudio.TestTools.UnitTesting;\n\n[TestClass]\npublic sealed class SharpProofRegression\n{\n    [TestMethod]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        Assert.IsTrue(" + checkedKeyword + "(" + assertion + "), \"The original postcondition must hold.\");\n    }\n}\n",
+            _ => header + "using NUnit.Framework;\n\n[TestFixture]\npublic sealed class SharpProofRegression\n{\n    [Test]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        Assert.That(" + checkedKeyword + "(" + assertion + "), Is.True, \"The original postcondition must hold.\");\n    }\n}\n"
+        };
+    }
+
+    internal static XElement[] FrameworkPackages(RegressionTestFramework framework)
+    {
+        return framework switch
+        {
+            RegressionTestFramework.XUnit => [Package("xunit", ToolVersions.Xunit), Package("xunit.runner.visualstudio", ToolVersions.XunitAdapter)],
+            RegressionTestFramework.MSTest => [Package("MSTest.TestFramework", ToolVersions.MSTestFramework), Package("MSTest.TestAdapter", ToolVersions.MSTestAdapter)],
+            _ => [Package("NUnit", ToolVersions.NUnit), Package("NUnit3TestAdapter", ToolVersions.NUnitAdapter)]
+        };
     }
 
     private static XElement Package(string id, string version)

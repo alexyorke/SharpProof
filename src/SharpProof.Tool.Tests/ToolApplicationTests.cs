@@ -88,20 +88,26 @@ public sealed class ToolApplicationTests
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.That(await ToolApplication.RunAsync([], output, error, DiscoverSdk, TestContext.CurrentContext.CancellationToken), Is.Zero);
-        Assert.That(output.ToString(), Does.Contain("explain --result <result.json>").And.Contain("does not verify current source"));
+        Assert.That(output.ToString(), Does.Contain("explain [--result <result.json>]").And.Contain("does not verify current source"));
     }
 
-    [TestCase("-h")]
-    [TestCase("doctor --help")]
-    [TestCase("explain -h")]
-    public async Task CommandHelpPrintsUsageInsteadOfAnArgumentError(string command)
+    [TestCase("-h", "dotnet sharpproof doctor")]
+    [TestCase("doctor --help", "dotnet sharpproof doctor")]
+    [TestCase("explain -h", "dotnet sharpproof explain")]
+    [TestCase("init --help", "dotnet sharpproof init")]
+    [TestCase("compare --help", "dotnet sharpproof compare")]
+    [TestCase("export-test --help", "dotnet sharpproof export-test")]
+    [TestCase("conformance --help", "dotnet sharpproof conformance")]
+    [TestCase("unknown --help", "SharpProof optional diagnostics tool")]
+    public async Task CommandHelpPrintsUsageInsteadOfAnArgumentError(string command, string expectedSnippet)
     {
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(expectedSnippet);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.That(await ToolApplication.RunAsync([.. command.Split(' ')], output, error,
             static _ => throw new AssertionException("Discovery must not start."), TestContext.CurrentContext.CancellationToken), Is.Zero);
-        Assert.That(output.ToString(), Does.Contain("dotnet sharpproof doctor"));
+        Assert.That(output.ToString(), Does.Contain(expectedSnippet));
         Assert.That(error.ToString(), Is.Empty);
     }
 

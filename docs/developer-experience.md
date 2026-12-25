@@ -129,14 +129,25 @@ invented digest is not image authority. Preview the container plan before applyi
 
 ## Select a report format
 
-Named-option `doctor --project`, `explain --result`, `compare`, `export-test`, and
-`init` accept `--format text|json|markdown`; text is the default. For example:
+Named-option `doctor --project`, `explain`, `compare`, `export-test`, and
+`init` accept `--format text|json|markdown` (default text), `--option=value` syntax,
+and short aliases (`-p`, `-r`, `-f`, `-o`, `-c`, `-m`). Run `<command> --help` for
+per-command usage and examples. For example:
 
 ```sh
-dotnet sharpproof doctor --project src/MyLibrary/MyLibrary.csproj --format json
-dotnet sharpproof explain --result artifacts/sharpproof/result.json --format markdown
+dotnet sharpproof doctor -p src/MyLibrary/MyLibrary.csproj -f json
+dotnet sharpproof explain --only-failures -f markdown
 dotnet sharpproof compare --baseline baseline/result.json --current artifacts/sharpproof/result.json --format json
 ```
+
+When `--result` is omitted, `explain` and `export-test` auto-discover a unique
+`result.json` under `artifacts/sharpproof` or `obj`. `explain` also supports
+`--only-failures`, `--outcome <proven|refuted|unknown>`, and `--method <name>`
+filtering. `init` accepts `--local-feed <dir>` to configure a local directory NuGet
+source when trying locally packed preview packages. `export-test` accepts
+`--method <name>` as an alternative to `--claim <id>` when unambiguous, and
+`--test-framework nunit|xunit|mstest` (default `nunit`), supporting consumer targets
+`net461`-`net481`, `netstandard2.0`/`netstandard2.1`, and `net6.0`-`net10.0`.
 
 JSON/Markdown reports are one document on stdout, including setup/regression status 1.
 Invalid arguments or evidence return 2, leave stdout empty, and write the error to

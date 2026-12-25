@@ -83,8 +83,17 @@ It evaluates a trusted project's MSBuild imports without invoking build targets 
 does not restore, build, pull images, or run verification. Exit 1 means a setup check
 failed; it does not replace the SDK-only `doctor` mode without `--project`.
 
-Named-option `init`, `doctor --project`, `explain --result`, `compare`, and `export-test`
-accept `--format text|json|markdown`, defaulting to text:
+Named-option `init`, `doctor --project`, `explain`, `compare`, and `export-test`
+accept `--format text|json|markdown` (default text), `--option=value` syntax, and
+short aliases (`-p`, `-r`, `-f`, `-o`, `-c`, `-m`). Run `<command> --help` for
+per-command usage and examples.
+
+`explain` auto-discovers a unique `result.json` under `artifacts/sharpproof` or `obj`
+when `--result` is omitted, and supports `--only-failures`, `--outcome <proven|refuted|unknown>`,
+and `--method <name>` filtering. `init` accepts `--local-feed <dir>` to add a local
+directory NuGet source for trying locally packed preview packages. `export-test`
+accepts `--method <name>` as an alternative to `--claim <id>` when unambiguous, and
+`--test-framework nunit|xunit|mstest` (default `nunit`).
 
 ```sh
 dotnet sharpproof doctor --project MyLibrary.csproj --format json

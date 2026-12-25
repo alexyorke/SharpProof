@@ -7,7 +7,7 @@ are not qualified; a command-line SDK does not qualify an IDE.
 
 ## Safe fixes
 
-The packaged SP0024 code fix can correct the type argument of `Contract.Result<T>()` to the enclosing method's return type inside an `Ensures` clause, when it can identify the actual SharpProof contract API. Preview the diff and rebuild. It does not establish the postcondition's truth. Fix All uses the same eligible change across its selected scope. It must not add assumptions, weaken a predicate, or move contract clauses to manufacture success.
+The packaged SP0024 code fix can correct the type argument of `Contract.Result<T>()` to the enclosing method's return type inside an `Ensures` clause, when it can identify the actual SharpProof contract API. A companion SP0024 code fix can also move a misplaced contract clause into the contiguous method prologue when it does not reference locals declared after the prologue. Two additional refactorings help author and adopt contracts: **Add SharpProof contract prologue** scaffolds a starter prologue on a method, and **Mirror runtime guard as Contract.Requires** mirrors `ArgumentNullException.ThrowIfNull`, `ArgumentOutOfRangeException.ThrowIfNegative`, `ThrowIfNegativeOrZero`, or simple `if (...) throw ...` parameter guards into `Contract.Requires(...)` while preserving the runtime guard. Preview the diff and rebuild. None of these actions establish a postcondition's truth, add assumptions, or weaken predicates.
 
 The code-fix assembly is a design-time payload so command-line compilation does not acquire Roslyn Workspaces dependencies. If an editor offers no fix, check the actual diagnostic and editor compiler-host compatibility. A supported command-line SDK alone does not establish the editor's Roslyn version.
 

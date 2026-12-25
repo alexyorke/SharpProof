@@ -10,17 +10,18 @@ internal static class SetupInitializerConfiguration
     private static readonly string[] NuGetNames = ["NuGet.Config", "nuget.config", "NuGet.config"];
     private const string FeedName = "nuget.org";
     private const string FeedUrl = "https://api.nuget.org/v3/index.json";
+    private const string LocalFeedName = "SharpProofLocal";
 
-    internal static void Plan(SetupInitializerFiles files, string directory, string version)
+    internal static void Plan(SetupInitializerFiles files, string directory, string version, string? localFeedPath = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentException.ThrowIfNullOrEmpty(directory);
         ArgumentException.ThrowIfNullOrEmpty(version);
-        PlanFeed(files, directory);
+        PlanFeed(files, directory, localFeedPath);
         PlanManifest(files, directory, version);
     }
 
-    private static void PlanFeed(SetupInitializerFiles files, string directory)
+    private static void PlanFeed(SetupInitializerFiles files, string directory, string? localFeedPath)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
         string? path = null;
@@ -66,7 +67,6 @@ internal static class SetupInitializerConfiguration
         if (mappingSections.Length > 1)
         { throw new InvalidOperationException("Repeated NuGet configuration sections require manual initialization."); }
         var existingMapping = mappingSections.SingleOrDefault();
-        var feedMapping = existingMapping == null ? null : Entries(existingMapping, "packageSource", "key", FeedName).SingleOrDefault();
         foreach (var mapped in existingMapping?.Elements("packageSource") ?? [])
         {
             if (string.Equals((string?)mapped.Attribute("key"), FeedName, StringComparison.OrdinalIgnoreCase))
@@ -113,24 +113,34 @@ internal static class SetupInitializerConfiguration
         // project with <clear /> above it still restores SharpProof.
         if (source == null)
         { SetupInitializerFiles.Append(sources, new XElement("add", new XAttribute("key", FeedName), new XAttribute("value", FeedUrl))); }
+        if (localFeedPath != null)
+        {
+            var localSource = Entries(sources, "add", "key", LocalFeedName).SingleOrDefault();
+            if (localSource != null && !string.Equals((string?)localSource.Attribute("value"), localFeedPath, StringComparison.Ordinal))
+            { throw new InvalidOperationException("The existing SharpProofLocal source points to a different location."); }
+            if (localSource == null)
+            { SetupInitializerFiles.Append(sources, new XElement("add", new XAttribute("key", LocalFeedName), new XAttribute("value", localFeedPath))); }
+        }
         // Without source mapping, NuGet already searches nuget.org for every
         // package. With it, SharpProof packages must map there explicitly.
         if (effectiveMapping.IsEnabled)
         {
             var mapping = existingMapping ?? Section(root, "packageSourceMapping");
-            if (feedMapping == null)
+            var mappedSourceName = localFeedPath != null ? LocalFeedName : FeedName;
+            var targetMapping = Entries(mapping, "packageSource", "key", mappedSourceName).SingleOrDefault();
+            if (targetMapping == null)
             {
-                feedMapping = new XElement("packageSource", new XAttribute("key", FeedName));
-                SetupInitializerFiles.Append(mapping, feedMapping);
+                targetMapping = new XElement("packageSource", new XAttribute("key", mappedSourceName));
+                SetupInitializerFiles.Append(mapping, targetMapping);
             }
-            if (!feedMapping.Elements("package").Any(static package =>
+            if (!targetMapping.Elements("package").Any(static package =>
             {
                 ArgumentNullException.ThrowIfNull(package);
                 // Not "*": NuGet prefers a longer prefix such as Sharp* mapped
                 // elsewhere, and only an explicit SharpProof* outranks it.
                 return (string?)package.Attribute("pattern") == "SharpProof*";
             }))
-            { SetupInitializerFiles.Append(feedMapping, new XElement("package", new XAttribute("pattern", "SharpProof*"))); }
+            { SetupInitializerFiles.Append(targetMapping, new XElement("package", new XAttribute("pattern", "SharpProof*"))); }
         }
         files.Add(path, SetupInitializerFiles.Serialize(document));
     }

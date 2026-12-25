@@ -31,11 +31,25 @@ internal static class InvalidContractArgumentDiagnostics
         attributeName = RepositoryParameterGuard.NotNull(attributeName, nameof(attributeName));
         location = RepositoryParameterGuard.NotNull(location, nameof(location));
         reason = RepositoryParameterGuard.NotNull(reason, nameof(reason));
+        return Create(attributeName, argument, reason, location, ImmutableDictionary<string, string?>.Empty);
+    }
+
+    internal static Diagnostic Create(
+        string attributeName,
+        string argument,
+        string reason,
+        Location location,
+        ImmutableDictionary<string, string?> properties)
+    {
+        argument = RepositoryParameterGuard.NotNull(argument, nameof(argument));
+        attributeName = RepositoryParameterGuard.NotNull(attributeName, nameof(attributeName));
+        location = RepositoryParameterGuard.NotNull(location, nameof(location));
+        reason = RepositoryParameterGuard.NotNull(reason, nameof(reason));
+        properties = RepositoryParameterGuard.NotNull(properties, nameof(properties));
         return Diagnostic.Create(
                 GeneratedDiagnosticDescriptors.InvalidContractArgumentRule,
                 location,
-                attributeName,
-                argument,
-                reason);
+                properties: properties,
+                messageArgs: [attributeName, argument, reason]);
     }
 }

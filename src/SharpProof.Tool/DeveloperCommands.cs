@@ -45,9 +45,9 @@ internal static class DeveloperCommands
             switch (args[0])
             {
                 case "init":
-                    options.Allow("project", "verification", "apply", "consumer-image", "format");
+                    options.Allow("project", "verification", "apply", "consumer-image", "local-feed", "format");
                     var initialized = await SetupInitializer.InitializeAsync(options.Required("project"), options.Get("verification") ?? "portable",
-                        options.Has("apply"), options.Get("consumer-image"), cancellationToken).ConfigureAwait(false);
+                        options.Has("apply"), options.Get("consumer-image"), options.Get("local-feed"), cancellationToken).ConfigureAwait(false);
                     await rendered.WriteAsync(initialized.Message.AsMemory(), cancellationToken).ConfigureAwait(false);
                     var generated = initialized.Files.Select(static file =>
                     {
@@ -75,11 +75,14 @@ internal static class DeveloperCommands
                     presentation = CommandPresentation.CreateMessage("doctor", exitCode, rendered.ToString());
                     break;
                 case "explain":
-                    options.Allow("result", "request", "compiler-manifest", "claim", "format");
-                    var explained = EvidenceSet.LoadExplainable(options.Required("result"), options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
-                    VerificationReport.Write(rendered, explained, options.Get("claim"));
+                    options.Allow("result", "request", "compiler-manifest", "claim", "outcome", "only-failures", "method", "format");
+                    var explainResultPath = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
+                    var outcomes = ExplainFilter.ParseOutcomes(options.Get("outcome"), options.Has("only-failures"));
+                    var filter = new ExplainFilter(options.Get("claim"), outcomes.IsEmpty ? null : outcomes, options.Get("method"));
+                    var explained = EvidenceSet.LoadExplainable(explainResultPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
+                    VerificationReport.Write(rendered, explained, filter);
                     exitCode = 0;
-                    presentation = CommandPresentation.CreateExplain(explained, options.Get("claim"), exitCode, rendered.ToString());
+                    presentation = CommandPresentation.CreateExplainFiltered(explained, filter, exitCode, rendered.ToString());
                     break;
                 case "compare":
                     options.Allow("baseline", "current", "request", "compiler-manifest", "baseline-request", "baseline-compiler-manifest", "fail-on-regression", "format");
@@ -134,15 +137,17 @@ internal static class DeveloperCommands
                     presentation = CommandPresentation.CreateCompare(changes, notes, exitCode, rendered.ToString());
                     break;
                 case "export-test":
-                    options.Allow("project", "result", "request", "compiler-manifest", "claim", "output", "workspace", "format");
+                    options.Allow("project", "result", "request", "compiler-manifest", "claim", "method", "test-framework", "output", "workspace", "format");
                     var projectPath = options.Required("project");
-                    var resultPath = options.Required("result");
-                    var claimId = options.Required("claim");
+                    var resultPath = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
+                    var testFramework = NUnitExporter.ParseTestFramework(options.Get("test-framework"));
                     var outputPath = options.Required("output");
                     var exported = EvidenceSet.Load(resultPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
+                    var claimId = ResolveExportClaimId(exported.Response, options.Get("claim"), options.Get("method"));
                     var workspacePath = options.Get("workspace");
-                    await NUnitExporter.ExportAsync(projectPath, exported, claimId, outputPath, workspacePath, cancellationToken).ConfigureAwait(false);
-                    await rendered.WriteLineAsync("NUnit regression project exported. Consumer code was not executed. Run dotnet test in the canonical container.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                    await NUnitExporter.ExportAsync(projectPath, exported, claimId, outputPath, workspacePath, testFramework, cancellationToken).ConfigureAwait(false);
+                    var frameworkLabel = NUnitExporter.FormatFrameworkLabel(testFramework);
+                    await rendered.WriteLineAsync((frameworkLabel + " regression project exported. Consumer code was not executed. Run dotnet test in the canonical container.").AsMemory(), cancellationToken).ConfigureAwait(false);
                     var exportedFiles = new List<CommandGeneratedFile>
                     {
                         new(Path.GetFullPath(Path.Combine(outputPath, "Regression.cs"))),
@@ -168,6 +173,75 @@ internal static class DeveloperCommands
             return 2;
         }
     }
+
+    internal static string ResolveExportClaimId(SharpProof.Worker.Protocol.WorkerVerifyResponse response, string? claimId, string? methodFilter)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        if (claimId != null && methodFilter != null)
+        {
+            throw new ArgumentException("Specify either --claim or --method, not both.");
+        }
+        if (claimId != null)
+        {
+            return claimId;
+        }
+        if (string.IsNullOrWhiteSpace(methodFilter))
+        {
+            throw new ArgumentException("Required option --claim (or --method).");
+        }
+        var claims = response.Manifest.Claims.ToDictionary(static claim =>
+        {
+            global::SharpProof.Internal.InputValidation.Require(claim, nameof(claim));
+            return claim.ClaimId;
+        }, StringComparer.Ordinal);
+        var matches = response.ClaimResults.Where(result =>
+        {
+            global::SharpProof.Internal.InputValidation.Require(result, nameof(result));
+            if (result.Outcome != SharpProof.Worker.Protocol.WorkerClaimOutcome.Refuted)
+            {
+                return false;
+            }
+            var claim = claims[result.ClaimId];
+            var displayName = result.Presentation?.Name ?? claim.CallableId;
+            return displayName.Contains(methodFilter, StringComparison.OrdinalIgnoreCase) ||
+                claim.CallableId.Contains(methodFilter, StringComparison.OrdinalIgnoreCase);
+        }).Select(static result => result.ClaimId).ToArray();
+        return matches.Length switch
+        {
+            1 => matches[0],
+            0 => throw new ArgumentException("No refuted claim matched --method '" + methodFilter + "'."),
+            _ => throw new ArgumentException("Multiple refuted claims matched --method '" + methodFilter + "'; specify --claim: " + string.Join(", ", matches))
+        };
+    }
+
+    internal static string DiscoverUniqueResultPath(string rootDirectory)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(rootDirectory);
+        var candidates = new List<string>();
+        var artifactResult = Path.Combine(rootDirectory, "artifacts", "sharpproof", "result.json");
+        if (File.Exists(artifactResult))
+        {
+            candidates.Add(artifactResult);
+        }
+        var objDirectory = Path.Combine(rootDirectory, "obj");
+        if (Directory.Exists(objDirectory))
+        {
+            foreach (var file in Directory.EnumerateFiles(objDirectory, "result.json", SearchOption.AllDirectories))
+            {
+                var parent = Path.GetFileName(Path.GetDirectoryName(file));
+                if (string.Equals(parent, "SharpProof", StringComparison.OrdinalIgnoreCase))
+                {
+                    candidates.Add(file);
+                }
+            }
+        }
+        return candidates.Count switch
+        {
+            1 => candidates[0],
+            0 => throw new ArgumentException("Required option --result (no result.json was found under artifacts/sharpproof or obj/*/SharpProof)."),
+            _ => throw new ArgumentException("Multiple result.json files were found; specify one with --result: " + string.Join(", ", candidates.Order(StringComparer.Ordinal)))
+        };
+    }
 }
 
 internal sealed class CommandOptions
@@ -179,15 +253,53 @@ internal sealed class CommandOptions
         var options = new CommandOptions();
         for (var index = 1; index < args.Length; index++)
         {
-            var key = args[index];
-            if (!key.StartsWith("--", StringComparison.Ordinal) || key.Length == 2)
+            var raw = args[index];
+            string key;
+            string? inlineValue = null;
+            if (raw.StartsWith("--", StringComparison.Ordinal))
+            {
+                if (raw.Length == 2)
+                {
+                    throw new ArgumentException("Expected a named --option.");
+                }
+                var equals = raw.IndexOf('=', 2);
+                if (equals > 0)
+                {
+                    key = raw[2..equals];
+                    inlineValue = raw[(equals + 1)..];
+                }
+                else
+                {
+                    key = raw[2..];
+                }
+            }
+            else if (TryExpandShortOption(raw, out var expanded))
+            {
+                key = expanded;
+            }
+            else
             {
                 throw new ArgumentException("Expected a named --option.");
             }
 
-            key = key[2..];
             var value = "true";
-            if (key is not ("fail-on-regression" or "apply"))
+            var isSwitch = key is "fail-on-regression" or "apply" or "only-failures";
+            if (isSwitch)
+            {
+                if (inlineValue != null)
+                {
+                    throw new ArgumentException("Switch option --" + key + " does not take a value.");
+                }
+            }
+            else if (inlineValue != null)
+            {
+                if (inlineValue.Length == 0)
+                {
+                    throw new ArgumentException("Missing value for --" + key);
+                }
+                value = inlineValue;
+            }
+            else
             {
                 if (++index == args.Length || args[index].StartsWith("--", StringComparison.Ordinal))
                 {
@@ -206,6 +318,21 @@ internal sealed class CommandOptions
         return options;
     }
 
+    private static bool TryExpandShortOption(string raw, out string expanded)
+    {
+        expanded = raw switch
+        {
+            "-p" => "project",
+            "-r" => "result",
+            "-f" => "format",
+            "-o" => "output",
+            "-c" => "claim",
+            "-m" => "method",
+            _ => string.Empty
+        };
+        return expanded.Length > 0;
+    }
+
     internal void Allow(params string[] keys)
     {
         ArgumentNullException.ThrowIfNull(keys);
@@ -216,8 +343,47 @@ internal sealed class CommandOptions
         });
         if (unknown != null)
         {
-            throw new ArgumentException("Unknown option --" + unknown);
+            var suggestion = FindClosestOption(unknown, keys);
+            var suffix = suggestion != null ? " Did you mean --" + suggestion + "?" : string.Empty;
+            throw new ArgumentException("Unknown option --" + unknown + suffix);
         }
+    }
+
+    private static string? FindClosestOption(string unknown, string[] keys)
+    {
+        string? best = null;
+        var bestDistance = 4;
+        foreach (var candidate in keys)
+        {
+            var distance = EditDistance(unknown, candidate);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private static int EditDistance(string left, string right)
+    {
+        var previous = new int[right.Length + 1];
+        var current = new int[right.Length + 1];
+        for (var j = 0; j <= right.Length; j++)
+        {
+            previous[j] = j;
+        }
+        for (var i = 1; i <= left.Length; i++)
+        {
+            current[0] = i;
+            for (var j = 1; j <= right.Length; j++)
+            {
+                var cost = left[i - 1] == right[j - 1] ? 0 : 1;
+                current[j] = Math.Min(Math.Min(previous[j] + 1, current[j - 1] + 1), previous[j - 1] + cost);
+            }
+            (previous, current) = (current, previous);
+        }
+        return previous[right.Length];
     }
 
     internal string? Get(string key)

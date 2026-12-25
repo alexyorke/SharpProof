@@ -16,8 +16,16 @@ internal static class SetupInitializer
         return 0;
     }
 
-    internal static async Task<SetupInitializationResult> InitializeAsync(string projectPath, string verification, bool apply,
+    internal static Task<SetupInitializationResult> InitializeAsync(string projectPath, string verification, bool apply,
         string? consumerImage, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(projectPath);
+        ArgumentException.ThrowIfNullOrEmpty(verification);
+        return InitializeAsync(projectPath, verification, apply, consumerImage, localFeedPath: null, cancellationToken);
+    }
+
+    internal static async Task<SetupInitializationResult> InitializeAsync(string projectPath, string verification, bool apply,
+        string? consumerImage, string? localFeedPath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectPath);
         ArgumentException.ThrowIfNullOrEmpty(verification);
@@ -26,6 +34,13 @@ internal static class SetupInitializer
         { throw new ArgumentException("--verification must be portable, native, or container."); }
         if (verification != "container" && consumerImage != null)
         { throw new ArgumentException("--consumer-image applies only to container initialization."); }
+        string? resolvedLocalFeed = null;
+        if (localFeedPath != null)
+        {
+            resolvedLocalFeed = Path.GetFullPath(localFeedPath);
+            if (!Directory.Exists(resolvedLocalFeed))
+            { throw new ArgumentException("--local-feed must identify an existing directory."); }
+        }
         projectPath = Path.GetFullPath(projectPath);
         if (!File.Exists(projectPath) || !projectPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
         { throw new ArgumentException("--project must identify an existing C# project."); }
@@ -33,7 +48,7 @@ internal static class SetupInitializer
         var plan = new SetupInitializerFiles(cancellationToken);
         var version = PackageVersion;
         SetupInitializerProject.Plan(plan, projectPath, verification, version);
-        SetupInitializerConfiguration.Plan(plan, directory, version);
+        SetupInitializerConfiguration.Plan(plan, directory, version, resolvedLocalFeed);
         if (verification == "container")
         { SetupInitializerContainer.Plan(plan, directory, consumerImage); }
         if (apply)
