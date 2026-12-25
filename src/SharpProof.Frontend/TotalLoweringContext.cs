@@ -253,7 +253,7 @@ internal sealed partial class TotalLoweringContext
 
     internal void ModelReceiver()
     {
-        if (Receiver != null || Target.IsStatic || Target.ContainingType.IsExtension ||
+        if (Receiver != null || Target.IsStatic || RoslynVersionCompatibility.IsExtension(Target.ContainingType) ||
             !Target.ContainingType.IsReferenceType && !CSharpOperationSemantics.IsModeledStruct(Target.ContainingType))
         { return; }
         var ordinal = Parameters.Length.ToString(CultureInfo.InvariantCulture);
@@ -268,11 +268,10 @@ internal sealed partial class TotalLoweringContext
     internal static IParameterSymbol? ExtensionReceiver(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method is
-        {
-            IsStatic: false, MethodKind: MethodKind.Ordinary,
-            ContainingType: { IsExtension: true, TypeParameters.IsEmpty: true, ExtensionParameter: { RefKind: RefKind.None, Type.IsRefLikeType: false } receiver }
-        } ? receiver : null;
+        return method is { IsStatic: false, MethodKind: MethodKind.Ordinary, ContainingType: { TypeParameters.IsEmpty: true } owner } &&
+            RoslynVersionCompatibility.IsExtension(owner) &&
+            RoslynVersionCompatibility.ExtensionParameter(owner) is { RefKind: RefKind.None, Type.IsRefLikeType: false } receiver
+            ? receiver : null;
     }
 
     // Binds that receiver as one more input, after the method's own

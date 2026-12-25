@@ -59,9 +59,9 @@
           DependsOnTargets="_SharpProofValidateConsumerConfiguration"
           Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Code="SPB010" Condition="'$(_SharpProofProfileNormalized)' != 'off' AND '$(NETCoreSdkVersion)' == ''"
-           Text="SharpProof could not verify the compiler host because NETCoreSdkVersion is unset. SharpProof analysis requires .NET SDK 9.0.300 or newer (Roslyn 4.14 or newer). Set SharpProofProfile=off to omit the analyzer when the compiler host cannot be verified." />
-    <Error Code="SPB011" Condition="'$(_SharpProofProfileNormalized)' != 'off' AND '$(NETCoreSdkVersion)' != '' AND $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '9.0.300'))"
-           Text="SharpProof analysis requires .NET SDK 9.0.300 or newer (Roslyn 4.14 or newer). This build uses .NET SDK '$(NETCoreSdkVersion)'. Set SharpProofProfile=off to omit the analyzer on an older compiler host." />
+           Text="SharpProof could not verify the compiler host because NETCoreSdkVersion is unset. SharpProof analysis requires .NET SDK 8.0.400 or newer (Roslyn 4.11 or newer). Set SharpProofProfile=off to omit the analyzer when the compiler host cannot be verified." />
+    <Error Code="SPB011" Condition="'$(_SharpProofProfileNormalized)' != 'off' AND '$(NETCoreSdkVersion)' != '' AND $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '8.0.400'))"
+           Text="SharpProof analysis requires .NET SDK 8.0.400 or newer (Roslyn 4.11 or newer). This build uses .NET SDK '$(NETCoreSdkVersion)'. Set SharpProofProfile=off to omit the analyzer on an older compiler host." />
   </Target>
 
   <Target Name="_SharpProofRequireVerifierPackage"

@@ -800,8 +800,8 @@ public sealed partial class PackageLayoutSmokeTests
             "The package props import must not reject the host before the SDK initializes its version.");
     }
 
-    [TestCase("8.0.400")]
-    [TestCase("9.0.299")]
+    [TestCase("8.0.100")]
+    [TestCase("8.0.399")]
     public async Task VerifierPackageRejectsSdkThatOnlySupportsPortableAnalysis(string sdkVersion)
     {
         System.ArgumentNullException.ThrowIfNull(sdkVersion);
@@ -820,7 +820,7 @@ public sealed partial class PackageLayoutSmokeTests
 ]);
         Assert.That(verification.ExitCode, Is.Not.Zero, verification.Output);
         Assert.That(verification.Output,
-            Does.Contain("9.0.300 or newer")
+            Does.Contain("8.0.400 or newer")
                 .And.Contain("SharpProofProfile=advisory"));
     }
 

@@ -172,7 +172,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 : writesReferences && method.Parameters.Any(static p => p.RefKind == RefKind.In))
         { return false; }
         if ((writesReferences || readsReferences) && (!invokesDelegate && (method.MethodKind != MethodKind.Ordinary ||
-            method.ContainingType.TypeKind != TypeKind.Class && (instance == null || !method.ContainingType.IsExtension) &&
+            method.ContainingType.TypeKind != TypeKind.Class && (instance == null || !RoslynVersionCompatibility.IsExtension(method.ContainingType)) &&
                 !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface)) ||
             method.DeclaringSyntaxReferences.IsEmpty || method.Parameters.Any(static p => p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
         { return false; }
@@ -709,14 +709,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         // A C# extension block passes its receiver as the first argument
         // of a static method. Its containing class owns the initializer.
         // Do not infer a non-null receiver or bind a clause to a synthetic this.
-        var extension = opaqueMethod && instance != null && method.ContainingType.IsExtension;
+        var extension = opaqueMethod && instance != null && RoslynVersionCompatibility.IsExtension(method.ContainingType);
         if (extension && (!UnknownInitializerCalls || method.IsAsync || method.IsExtern ||
             method.ReturnType.IsRefLikeType || method.ReturnsByRef || method.ReturnsByRefReadonly ||
-            method.ContainingType is not
-            {
-                ContainingType: { TypeKind: TypeKind.Class, IsStatic: true } extensionClass,
-                ExtensionParameter: { RefKind: RefKind.None, Type.IsRefLikeType: false }
-            } || instance?.Type is not { IsRefLikeType: false } receiverType ||
+            method.ContainingType.ContainingType is not { TypeKind: TypeKind.Class, IsStatic: true } extensionClass ||
+            RoslynVersionCompatibility.ExtensionParameter(method.ContainingType) is not { RefKind: RefKind.None, Type.IsRefLikeType: false } ||
+            instance?.Type is not { IsRefLikeType: false } receiverType ||
             !CSharpOperationSemantics.IsValueDomain(receiverType) || receiverType is ITypeParameterSymbol { AllowsRefLikeType: true } ||
             !HasNoTypeInitialization(extensionClass)))
         { return false; }

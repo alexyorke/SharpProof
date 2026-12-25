@@ -621,7 +621,7 @@ internal static partial class SemanticClaimIdentity
              type != null;
              type = type.ContainingType)
         {
-            if (type.IsFileLocal || type.IsExtension)
+            if (type.IsFileLocal || SharpProof.Frontend.RoslynVersionCompatibility.IsExtension(type))
             {
                 return true;
             }
@@ -661,7 +661,7 @@ internal static partial class SemanticClaimIdentity
              type != null;
              type = type.ContainingType)
         {
-            if (type.IsFileLocal || type.IsExtension)
+            if (type.IsFileLocal || SharpProof.Frontend.RoslynVersionCompatibility.IsExtension(type))
             {
                 types.Add(type);
             }
@@ -672,8 +672,9 @@ internal static partial class SemanticClaimIdentity
         {
             var type = types[types.Count - 1];
             types.RemoveAt(types.Count - 1);
-            writer.Add(type.MetadataName).Add(type.IsFileLocal).Add(type.IsExtension);
-            if (type.IsExtension && type.ExtensionParameter?.Type is { } receiver)
+            var isExtension = SharpProof.Frontend.RoslynVersionCompatibility.IsExtension(type);
+            writer.Add(type.MetadataName).Add(type.IsFileLocal).Add(isExtension);
+            if (isExtension && SharpProof.Frontend.RoslynVersionCompatibility.ExtensionParameter(type)?.Type is { } receiver)
             {
                 writer.Add(DocumentationCommentId.CreateReferenceId(receiver));
             }
