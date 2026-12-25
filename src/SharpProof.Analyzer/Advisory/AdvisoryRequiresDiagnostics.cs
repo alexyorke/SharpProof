@@ -11,14 +11,16 @@ internal static class AdvisoryRequiresDiagnostics
     // A call site reached both in a local function's own body and inlined
     // into its caller is reported once.
     internal static AnalyzerSemanticOutcome Analyze(IMethodSymbol method, SyntaxNode declaration, AnalyzerSession session,
-        Action<Diagnostic> reportDiagnostic, CancellationToken cancellationToken, (AdvisoryLoweredBody? Body, string? Gap)? lowered = null)
+        Action<Diagnostic> reportDiagnostic, CancellationToken cancellationToken,
+        (AdvisoryLoweredBody? Body, string? Gap)? lowered = null,
+        ImmutableArray<IOperation> /* SPINT001: all values valid - default falls back to SemanticModel.GetOperation */ operationBlocks = default)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         reportDiagnostic = RepositoryParameterGuard.NotNull(reportDiagnostic, nameof(reportDiagnostic));
         if (session.Compilation is not CSharpCompilation compilation)
         { return AnalyzerSemanticOutcome.NotApplicable; }
-        if (lowered == null && !session.MayReachCallPrecondition(method, declaration, cancellationToken))
+        if (lowered == null && !session.MayReachCallPrecondition(method, declaration, cancellationToken, operationBlocks))
         { return AnalyzerSemanticOutcome.NotApplicable; }
         var reported = ImmutableHashSet.CreateBuilder<(Location Location, string Message)>();
         var report = reportDiagnostic;

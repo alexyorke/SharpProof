@@ -291,7 +291,7 @@ internal static class BlockerCensus
         // recorded at its whole statement stands for.
         var approximated = new List<IOperation>();
         FrontendProgramAbstention? beforeLimit = null;
-        var context = new TotalLoweringContext(new IrFactory(), method, tree => paths[tree])
+        var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), method, tree => paths[tree])
         {
             // The worker admits these; the analyzer, which alone lowers an
             // anonymous function, does not.

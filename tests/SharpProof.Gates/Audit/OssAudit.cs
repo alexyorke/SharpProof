@@ -632,6 +632,9 @@ internal static class OssAudit
 
         // Non-method callables go through the same classifier, but their
         // results stay apart from the method totals and labels.
+        var relativePath = RelativePath(tree.FilePath);
+        file.Others.EnsureCapacity(entries.Count);
+        file.Methods.EnsureCapacity(declarations.Count);
         using var budget = new MethodTimeBudget(cancellationToken);
         foreach (var (node, kind) in entries)
         {
@@ -643,7 +646,7 @@ internal static class OssAudit
             {
                 Repository = id,
                 Project = dump.DisplayName,
-                File = RelativePath(tree.FilePath),
+                File = relativePath,
                 Line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
                 Kind = kind,
                 Exact = entryFound is [BlockerCensus.Exact],
@@ -663,7 +666,7 @@ internal static class OssAudit
             {
                 Repository = id,
                 Project = dump.DisplayName,
-                File = RelativePath(tree.FilePath),
+                File = relativePath,
                 Line = declaration.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
                 Method = declaration.Identifier.ValueText,
                 Exact = found is [BlockerCensus.Exact],
@@ -829,6 +832,7 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(references);
         var parseOptions = new CSharpParseOptions(
             languageVersion: ParseLanguageVersion(dump.LanguageVersion),
+            documentationMode: DocumentationMode.None,
             preprocessorSymbols: dump.Defines)
             .WithFeatures(dump.Features);
         // A compile input the copy step did not capture is counted, not silently dropped.

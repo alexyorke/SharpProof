@@ -25,12 +25,12 @@ internal sealed class IrProgramBuilder(IrFactory factory)
         return id;
     }
 
-    internal IrBlockId CreateCallBodyBlock()
+    internal IrBlockId CreateCallBodyBlock(int instructionCapacity = 4)
     {
         EnsureMutable();
         var id = new IrBlockId(_scope, _blocks.Count);
         _callBodyName ??= _factory.InternString("call:body");
-        _blocks.Add(new BlockDraft(id, _callBodyName));
+        _blocks.Add(new BlockDraft(id, _callBodyName, instructionCapacity > 0 ? instructionCapacity : 4));
         _entry ??= id;
         return id;
     }
@@ -778,16 +778,18 @@ internal sealed class IrProgramBuilder(IrFactory factory)
         }
     }
 
-    private sealed class BlockDraft(IrBlockId id, IrStringId? name)
+    private sealed class BlockDraft(IrBlockId id, IrStringId? name, int capacity = 4)
     {
         internal IrBlockId Id { get; } = (id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : id);
         internal IrStringId? Name { get; } = name;
         // Most blocks hold a few instructions, fewer than a builder's default room.
-        internal ImmutableArray<IrInstruction>.Builder Instructions { get; } = ImmutableArray.CreateBuilder<IrInstruction>(4);
+        internal ImmutableArray<IrInstruction>.Builder Instructions { get; } = ImmutableArray.CreateBuilder<IrInstruction>(capacity);
 
         internal IrBasicBlock Freeze()
         {
-            return new(Id, Name, Instructions.ToImmutable());
+            return new(Id, Name, Instructions.Count == Instructions.Capacity
+                ? Instructions.MoveToImmutable()
+                : Instructions.ToImmutable());
         }
     }
 }

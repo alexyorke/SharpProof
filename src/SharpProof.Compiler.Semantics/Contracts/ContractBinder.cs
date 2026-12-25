@@ -275,6 +275,10 @@ internal sealed class ContractBinder
         bool intrinsicsAlreadyValidated,
         ImmutableArray<BoundContractClause>.Builder clauses)
     {
+        if (inventory.HasFastEmptyOwnedBody(inventory.Callable, out _))
+        {
+            return ContractBindingFailure.None;
+        }
         var body = inventory.ImplementationBody;
         if (body == null)
         {

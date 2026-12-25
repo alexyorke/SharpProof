@@ -442,7 +442,11 @@ internal static partial class AnonymousFunctionCreation
         // The scan below spends work and reports only for a function it finds. The functions a
         // body declares are a fact of its syntax alone, which every frame and attempt that
         // lowers the body would otherwise walk again. A body with none is settled at once.
-        var kinds = body.SemanticModel == null ? s_noFunctions : s_functionKinds.GetValue(body.Syntax, FunctionKindsIn);
+        var kinds = body.SemanticModel == null
+            ? s_noFunctions
+            : body.Syntax.Span.Length <= 512
+                ? FunctionKindsIn(body.Syntax)
+                : s_functionKinds.GetValue(body.Syntax, FunctionKindsIn);
         if (!kinds.CapturesFrame && (!includeAnonymous || !kinds.Anonymous))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -453,7 +457,7 @@ internal static partial class AnonymousFunctionCreation
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (node is LocalFunctionStatementSyntax local &&
-                !local.Modifiers.Any(static token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
+                !local.Modifiers.Any(SyntaxKind.StaticKeyword))
             {
                 if (IsElided(local))
                 { continue; }
@@ -545,24 +549,31 @@ internal static partial class AnonymousFunctionCreation
 
     private static FunctionKinds FunctionKindsIn(SyntaxNode syntax)
     {
-        var kinds = new FunctionKinds();
-        var functions = ImmutableArray.CreateBuilder<SyntaxNode>();
+        ImmutableArray<SyntaxNode>.Builder? functions = null;
+        var capturesFrame = false;
+        var anonymous = false;
         foreach (var node in syntax.DescendantNodes())
         {
             if (node is LocalFunctionStatementSyntax local &&
-                !local.Modifiers.Any(static token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword))
+                !local.Modifiers.Any(SyntaxKind.StaticKeyword))
             {
-                kinds.CapturesFrame = true;
-                functions.Add(node);
+                capturesFrame = true;
+                (functions ??= ImmutableArray.CreateBuilder<SyntaxNode>()).Add(node);
             }
             else if (node is AnonymousFunctionExpressionSyntax)
             {
-                kinds.Anonymous = true;
-                functions.Add(node);
+                anonymous = true;
+                (functions ??= ImmutableArray.CreateBuilder<SyntaxNode>()).Add(node);
             }
         }
-        kinds.Functions = functions.ToImmutable();
-        return kinds;
+        if (functions == null)
+        { return s_noFunctions; }
+        return new FunctionKinds
+        {
+            Functions = functions.ToImmutable(),
+            CapturesFrame = capturesFrame,
+            Anonymous = anonymous
+        };
     }
 
     private static bool IsAdmittedOwner(IMethodSymbol owner)

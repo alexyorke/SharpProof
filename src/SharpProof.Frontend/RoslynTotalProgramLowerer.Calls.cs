@@ -734,21 +734,18 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return null; }
         // Both resolved and dispatched opaque calls forget outputs
         // before a handler can observe a write followed by a throw.
-        if (protectedOutputs && (!unexpanded ||
-            method.IsExtern && method.Parameters.Any(static p => p.RefKind == RefKind.Ref)))
+        if (protectedOutputs && (!unexpanded || method.IsExtern && HasRefParameter(method.Parameters)))
         { return null; }
         // Only a resolved opaque source call may take a heap address.
         // It invalidates the storage and possible aliases on both exits.
-        var referencesHeap = references != null && callArguments.Any(static a =>
-            a.Parameter?.RefKind is RefKind.Ref or RefKind.Out && a.Value is IFieldReferenceOperation or IArrayElementReferenceOperation);
+        var referencesHeap = references != null && HasHeapReferenceArgument(callArguments);
         if (referencesHeap && (!unexpanded || dispatchedReferences || method.IsExtern))
         { return null; }
         // A callee that runs can call a delegate that reads or writes a
         // captured variable. The copy it would work on, and write back, is
         // then not that variable, so only an unknown call, which forgets the
         // variable, may take it by reference.
-        if (!unexpanded && (references != null && callArguments.Any(a =>
-                a.Parameter?.RefKind is RefKind.Ref or RefKind.Out && IsCapturedVariable(a.Value, invocation)) ||
+        if (!unexpanded && (references != null && HasCapturedReferenceArgument(callArguments, invocation) ||
             liveReceiver != null && IsCapturedVariable(instance, invocation)))
         { return null; }
         // Dispatch can select an implementation with a different contract.
@@ -761,8 +758,10 @@ internal sealed partial class RoslynTotalProgramLowerer
         }
         // An unknown call could change the variable a mutating call is on,
         // so only an expanded body may write it back.
-        ImmutableArray<(int Ordinal, IrVarId Storage)> sharedArguments = [.. (references ?? []).Concat(readOnly ?? [])
-            .Where(item => shared.Contains(item.Ordinal)).Select(static item => (item.Ordinal, item.Local!.Value))];
+        ImmutableArray<(int Ordinal, IrVarId Storage)> sharedArguments =
+            references == null && readOnly == null || shared.Count == 0
+                ? []
+                : CollectSharedArguments(references, readOnly, shared);
         // A class constructor that is not expanded, such as one of a class with
         // a base class from another assembly, runs as an unknown call with its
         // `in` arguments admitted as an unknown constructor of a generic class
@@ -957,7 +956,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 continue;
             }
             if (parameter.RefKind is RefKind.Ref or RefKind.Out && references != null ||
-                parameter.RefKind == RefKind.In && readOnly?.Any(item => item.Ordinal == parameter.Ordinal && item.Local != null) == true)
+                parameter.RefKind == RefKind.In && HasLocalReference(readOnly, parameter.Ordinal))
             { continue; }
             if (callee.UsesCallSiteArguments && (parameter.Type.TypeKind == TypeKind.Dynamic || TotalSourceCallSession.IsOmittedNullArray(parameter, argument)))
             {
@@ -1042,7 +1041,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // stored there, so it is forgotten unless no argument can store.
         if (receiver != null && !copiesReceiver && callee.Receiver is { } early &&
             CSharpOperationSemantics.IsModeledStruct(method.ContainingType) && !IsUnchangingPlace(instance!) &&
-            !(callArguments.All(argument => CannotStore(argument.Value)) && (assigned == null || CannotStore(assigned))))
+            !(AllArgumentsCannotStore(callArguments) && (assigned == null || CannotStore(assigned))))
         { _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, early.Entry); }
         if (liveReceiver is { } variable && callee.Receiver is { } entered)
         {
@@ -1207,7 +1206,12 @@ internal sealed partial class RoslynTotalProgramLowerer
         var continuation = _builder.CreateCallContinuedBlock();
         var blocks = new IrBlockId[program.Blocks.Length];
         for (var index = 0; index < program.Blocks.Length; index++)
-        { blocks[program.Blocks[index].Id.Value] = _builder.CreateCallBodyBlock(); }
+        {
+            var sourceBlock = program.Blocks[index];
+            var capacity = sourceBlock.Instructions.Length +
+                (returned != null && sourceBlock.Terminator is IrReturnInstruction { Value: not null } ? 1 : 0);
+            blocks[sourceBlock.Id.Value] = _builder.CreateCallBodyBlock(capacity);
+        }
         foreach (var parameter in callee.Parameters)
         { _builder.Assign(block, site, parameter.Entry, arguments[parameter.Parameter.Ordinal]); }
         _builder.Goto(block, site, blocks[program.Entry.Value]);
@@ -1755,4 +1759,92 @@ internal sealed partial class RoslynTotalProgramLowerer
         return false;
     }
 
+    private static bool HasRefParameter(ImmutableArray<IParameterSymbol> parameters)
+    {
+        for (var index = 0; index < parameters.Length; index++)
+        {
+            if (parameters[index].RefKind == RefKind.Ref)
+            { return true; }
+        }
+        return false;
+    }
+
+    private static bool HasHeapReferenceArgument(ImmutableArray<IArgumentOperation> arguments)
+    {
+        for (var index = 0; index < arguments.Length; index++)
+        {
+            var argument = arguments[index];
+            if (argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out &&
+                argument.Value is IFieldReferenceOperation or IArrayElementReferenceOperation)
+            { return true; }
+        }
+        return false;
+    }
+
+    private bool HasCapturedReferenceArgument(ImmutableArray<IArgumentOperation> arguments, IOperation invocation)
+    {
+        for (var index = 0; index < arguments.Length; index++)
+        {
+            var argument = arguments[index];
+            if (argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out &&
+                IsCapturedVariable(argument.Value, invocation))
+            { return true; }
+        }
+        return false;
+    }
+
+    private static ImmutableArray<(int Ordinal, IrVarId Storage)> CollectSharedArguments(
+        ImmutableArray<(int Ordinal, IrVarId? Local)>? references,
+        ImmutableArray<(int Ordinal, IrVarId? Local)>? readOnly,
+        HashSet<int> shared)
+    {
+        var builder = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId Storage)>();
+        if (references is { } refs)
+        {
+            for (var index = 0; index < refs.Length; index++)
+            {
+                var item = refs[index];
+                if (shared.Contains(item.Ordinal))
+                { builder.Add((item.Ordinal, item.Local!.Value)); }
+            }
+        }
+        if (readOnly is { } ins)
+        {
+            for (var index = 0; index < ins.Length; index++)
+            {
+                var item = ins[index];
+                if (shared.Contains(item.Ordinal))
+                { builder.Add((item.Ordinal, item.Local!.Value)); }
+            }
+        }
+        return builder.ToImmutable();
+    }
+
+    private static bool HasLocalReference(ImmutableArray<(int Ordinal, IrVarId? Local)>? readOnly, int ordinal)
+    {
+        var found = false;
+        if (readOnly is { } items)
+        {
+            for (var index = 0; index < items.Length; index++)
+            {
+                var item = items[index];
+                if (item.Ordinal == ordinal && item.Local != null)
+                {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        return found;
+    }
+
+    private bool AllArgumentsCannotStore(ImmutableArray<IArgumentOperation> arguments)
+    {
+        for (var index = 0; index < arguments.Length; index++)
+        {
+            if (!CannotStore(arguments[index].Value))
+            { return false; }
+        }
+        return true;
+    }
 }
