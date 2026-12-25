@@ -1307,19 +1307,19 @@ counted as new objects; captured variables copied for ref, out and struct receiv
 (ZeroAllocations is Unknown for it, not Refuted). Its package test case 2 needs a loop body whose boxes are kept. The
 box change was part of the branch when #798's full audit ran (14:38), before it was split out.
 
-## Callee translation reuse, started 2026-12-24: slower, not merged
+## Callee translation reuse, started 2026-12-24: slower, closed
 
-The owner asked for it. Draft PR #800 (codex/callee-replay, D:\w\sp-reuse3) keeps a callee's translation in a session
+The owner asked for it. PR #800 (codex/callee-replay, D:\w\sp-reuse3, closed unmerged by the owner's choice) keeps a callee's translation in a session
 and copies it for a later call that would translate it the same way. It gives identical results (every row of a full
 audit, also merged with master; a temporary compare mode saw 0 differences in 1,841,809 copies) but it is slower: full
 audit 561 s wall and 3918 s of processor time against master's 482 and 3418; 20-repository sample 294 and 314 s against
 258, 277 and 278. The cause was not profiled; probably a copy still builds all the IR, and keeping translations costs
-memory. Do not merge it as it is. Awaiting the owner: close #800, or try keeping a translation only from the second
-request for it.
+memory. Do not retry it without profiling first. For audit speed, look at allocation next: in master's full audit the
+collector paused every thread for 77 of 482 s (1158 GB allocated).
 
 ## Speed-ups asked for on 2026-12-24
 
 The owner asked for three. Shared audits: done in local scripts only. Loop service and -Fast: #802 merged (rebuild the
 tooling image to use the loop; a filtered test after a one-line edit took 15.6 s against 77.3 s). CI lanes: #801
-merged; its one run took 449 s against a median of 461 s, so no clear gain yet (gates-shards 250 s, was 334; one
-package lane took 348 s). Bazel was assessed and rejected: compiling is 6-7% of local job time.
+merged; two PR runs with it took 449 and 436 s against a median of 461 s, so any gain is within normal variation
+(gates-shards 250 and 286 s, was 334). Bazel was assessed and rejected: compiling is 6-7% of local job time.
