@@ -428,6 +428,16 @@ internal sealed class TypeInitializerAdmissionTests
         public sealed class Constrained<T> where T : struct { }
         """;
 
+    [TestCase("new BadLayout[0]")]
+    [TestCase("System.Array.Empty<BadLayout>()")]
+    [TestCase("[]")]
+    public void EmptyArrayStillRequiresLoadableElements(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        Assert.That(Classify(Layouts + "public static class C { private static readonly BadLayout[] Items = " + expression + "; }", "C"),
+            Is.EqualTo(InitializationEffect.Effectful));
+    }
+
     // A type the runtime may refuse to load: an explicit layout, directly,
     // in a field, an element or type argument, or an enclosing type; and a
     // violated generic constraint. A sequential struct loads.

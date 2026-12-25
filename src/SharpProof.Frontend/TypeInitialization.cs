@@ -200,6 +200,11 @@ internal static class TypeInitialization
         };
     }
 
+    internal static bool CanLoadArrayElement(CSharpCompilation compilation, ITypeSymbol elementType, CancellationToken cancellationToken)
+    {
+        return new TypeInitializerClassifier(compilation, cancellationToken).IsLoadedType(elementType);
+    }
+
     private static InitializationEffect Max(InitializationEffect left, InitializationEffect right)
     { return left >= right ? left : right; }
 
@@ -348,7 +353,8 @@ internal static class TypeInitialization
                 property.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is PropertyDeclarationSyntax
                 {
                     ExpressionBody: null, AccessorList: { } accessors
-                } && accessors.Accessors.All(static accessor => accessor.Body == null && accessor.ExpressionBody == null) &&
+                } declaration && !declaration.Modifiers.Any(SyntaxKind.PartialKeyword) &&
+                accessors.Accessors.All(static accessor => accessor.Body == null && accessor.ExpressionBody == null) &&
                 (property.GetMethod == null || !CSharpOperationSemantics.HasSynchronizedEntry(property.GetMethod)) &&
                 (property.SetMethod == null || !CSharpOperationSemantics.HasSynchronizedEntry(property.SetMethod));
         }
@@ -363,7 +369,10 @@ internal static class TypeInitialization
             {
                 if (!Spend())
                 { return InitializationEffect.Effectful; }
-                var clause = reference.GetSyntax(cancellationToken) switch
+                var syntax = reference.GetSyntax(cancellationToken);
+                if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                { return InitializationEffect.Effectful; }
+                var clause = syntax switch
                 {
                     VariableDeclaratorSyntax variable => variable.Initializer,
                     PropertyDeclarationSyntax property => property.Initializer,
@@ -534,13 +543,9 @@ internal static class TypeInitialization
                 case ICollectionExpressionOperation collection when !immutableValues &&
                     CSharpOperationSemantics.IsCallbackFreeStringSetExpression(collection):
                     return Elements(collection.Elements, owner, constructor);
-                case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 }, ConstructMethod: null } collection
-                    when !immutableValues && !collection.Elements.IsEmpty && collection.Elements.Length <= MaximumArrayLength:
+                case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null } collection
+                    when !immutableValues && collection.Elements.Length <= MaximumArrayLength && IsLoadedType(arrayType.ElementType):
                     return Elements(collection.Elements, owner, constructor);
-                // An empty array collection expression is `Array.Empty<T>()`.
-                case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 }, ConstructMethod: null, Elements.IsEmpty: true }
-                    when !immutableValues:
-                    return InitializationEffect.FreshValues;
                 // `typeof` loads a type handle and returns the runtime type
                 // object, which the runtime makes once per type; it runs no
                 // type initializer. A type of this assembly or of the core
@@ -564,8 +569,9 @@ internal static class TypeInitialization
                 case IInvocationOperation
                 {
                     Instance: null, Arguments.IsEmpty: true,
-                    TargetMethod: { Name: "Empty", IsGenericMethod: true, Parameters.IsEmpty: true, ContainingType.SpecialType: SpecialType.System_Array }
-                } when !immutableValues:
+                    TargetMethod: { Name: "Empty", IsGenericMethod: true, Parameters.IsEmpty: true, ContainingType.SpecialType: SpecialType.System_Array },
+                    Type: IArrayTypeSymbol emptyArray
+                } when !immutableValues && IsLoadedType(emptyArray.ElementType):
                     return InitializationEffect.FreshValues;
                 case IDelegateCreationOperation creation when constructor == null:
                     return creation.Target is IAnonymousFunctionOperation or IMethodReferenceOperation
@@ -640,7 +646,7 @@ internal static class TypeInitialization
         // static, and type arguments that meet the parameter's constraints
         // (only an unconstrained parameter, or a `struct` one given a
         // non-nullable value type, is checked to accept its argument).
-        private bool IsLoadedType(ITypeSymbol type)
+        internal bool IsLoadedType(ITypeSymbol type)
         {
             return !ContainsTypeParameter(type) && IsLoadedType(type, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
         }
@@ -771,7 +777,8 @@ internal static class TypeInitialization
 
         private InitializationEffect Array(IArrayCreationOperation array, INamedTypeSymbol owner, IMethodSymbol? constructor)
         {
-            if (array.DimensionSizes.Length != 1 || array.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: { } size } ||
+            if (array.Type is not IArrayTypeSymbol arrayType || !IsLoadedType(arrayType.ElementType) ||
+                array.DimensionSizes.Length != 1 || array.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: { } size } ||
                 size is not (int or long or uint or ulong or short or ushort or byte or sbyte) ||
                 Convert.ToDecimal(size, CultureInfo.InvariantCulture) is var length && (length < 0 || length > MaximumArrayLength))
             { return InitializationEffect.Effectful; }
@@ -1034,6 +1041,8 @@ internal static class TypeInitialization
                 foreach (var reference in member.DeclaringSyntaxReferences)
                 {
                     var syntax = reference.GetSyntax(cancellationToken);
+                    if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                    { return InitializationEffect.Effectful; }
                     var clause = syntax is VariableDeclaratorSyntax variable
                         ? variable.Initializer
                         : (syntax as PropertyDeclarationSyntax)?.Initializer;
