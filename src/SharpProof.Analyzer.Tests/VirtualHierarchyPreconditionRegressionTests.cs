@@ -5,6 +5,30 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class VirtualHierarchyPreconditionRegressionTests
 {
+    [TestCase("> 0", "< 0", 1)]
+    [TestCase("(> 0 and < 10) or (> 5 and < 15)", "(> 0 and < 10) and (> 5 and < 15)", 1)]
+    [TestCase("> 0 and < 10", "> 0 and < 10", 0)]
+    public async Task OverrideCannotChangePreconditionPatternOperators(string inherited, string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual void Read(int value) {
+                    Contract.Requires(value is {{inherited}});
+                }
+            }
+            public class Derived : Target {
+                public override void Read(int number) {
+                    Contract.Requires(number is {{local}});
+                }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
     [TestCase("x", 0)]
     [TestCase("y", 1)]
     public async Task InterfaceCompanionRequiresUseTheTargetParameterPositions(string operand, int expected)

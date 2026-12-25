@@ -1098,6 +1098,10 @@ internal sealed class ContractBinderTests
     [TestCase("receiver is null", "this is not null", false)]
     [TestCase("receiver is not null", "x is not null", false)]
     [TestCase("receiver.Count > 0", "this.Count > 0", true)]
+    [TestCase("first.Count is > 0", "x.Count is < 0", false)]
+    [TestCase("first.Count is > 0", "x.Count is >= 0", false)]
+    [TestCase("first.Count is >= 0 and < 10", "x.Count is >= 0 and < 10", true)]
+    [TestCase("first.Count is (> 0 and < 10) or (> 5 and < 15)", "x.Count is (> 0 and < 10) and (> 5 and < 15)", false)]
     [TestCase("Check(v => v)", "Check(w => w)", true)]
     public void InstanceCompanionRequiresCompareInTheOverriddenMethodFrame(
         string companionOperand, string overrideOperand, bool same)

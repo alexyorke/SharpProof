@@ -47,6 +47,12 @@ internal static class ContractStructuralKey
                 // between a companion receiver and an override's `this`.
                 builder.Append(" null)");
                 return;
+            case IRelationalPatternOperation relational:
+                builder.Append(' ').Append(relational.OperatorKind);
+                break;
+            case IBinaryPatternOperation pattern:
+                builder.Append(' ').Append(pattern.OperatorKind);
+                break;
             case IBinaryOperation binary:
                 builder.Append(' ').Append(binary.OperatorKind).Append(binary.IsChecked ? " checked" : string.Empty);
                 break;
