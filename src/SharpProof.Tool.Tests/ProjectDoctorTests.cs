@@ -44,9 +44,10 @@ public sealed class ProjectDoctorTests
         Assert.That(fixture.Output.ToString(), Does.Contain(expected));
     }
 
-    [TestCase("advisory", "false", "9.0.300", 0)]
-    [TestCase("advisory", "false", "9.0.299", 1)]
-    [TestCase("strict", "true", "9.0.299", 1)]
+    [TestCase("advisory", "false", "8.0.400", 0)]
+    [TestCase("advisory", "false", "8.0.399", 1)]
+    [TestCase("strict", "true", "8.0.399", 1)]
+    [TestCase("strict", "true", "8.0.400", 0)]
     [TestCase("strict", "true", "9.0.400", 0)]
     [TestCase("strict", "true", "10.0.100", 0)]
     public async Task CompilerRequirementUsesEvaluatedSdkAndVerification(string profile, string verify, string sdk, int expected)
