@@ -1086,8 +1086,9 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         if (array.Run != Current.Id ||
             // A covariant array store checks the element's runtime type: a
             // sealed element type takes null or exactly that type.
-            array.ElementType.IsReferenceType && array.ElementType.SpecialType != SpecialType.System_String &&
+            array.ElementType.IsReferenceType &&
             !(array.ElementType is INamedTypeSymbol { IsSealed: true } sealedType && (value is null ||
+                value is string && sealedType.SpecialType == SpecialType.System_String ||
                 value is ObjectValue stored && SymbolEqualityComparer.Default.Equals(stored.Type.OriginalDefinition, sealedType.OriginalDefinition))))
         { return false; }
         array.Items[index] = value;

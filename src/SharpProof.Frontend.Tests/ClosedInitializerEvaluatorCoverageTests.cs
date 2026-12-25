@@ -90,6 +90,11 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("array-negative-index", "static readonly int X; static C() { int[] a = new int[3]; int n = -1; X = a[n]; }");
         yield return ("array-copy", "static readonly int X; static C() { int[] a = Other.Table; X = a[0]; }");
         yield return ("array-copy-store", "static C() { int[] a = Other.Table; a[0] = 1; }");
+        yield return ("array-string-store-object", "static readonly int Done; static C() { object[] a = new string[1]; a[0] = new object(); Done = 1; }");
+        yield return ("array-string-store-string", "static C() { object[] a = new string[1]; a[0] = \"ok\"; }");
+        yield return ("array-string-store-null", "static C() { object[] a = new string[1]; a[0] = null; }");
+        yield return ("array-sealed-store-exact", "sealed class Item { } static C() { object[] a = new Item[1]; a[0] = new Item(); }");
+        yield return ("array-sealed-store-string", "sealed class Item { } static C() { object[] a = new Item[1]; a[0] = \"ok\"; }");
         yield return ("array-large", "static readonly int[] a = new int[1 << 20];");
         yield return ("array-negative", "static readonly int[] a; static C() { int n = -1; a = new int[n]; }");
         yield return ("array-initializer", "static readonly int[] a = new int[] { 1, 2, 3 }; static readonly int[,] b = new int[2, 2]; static readonly int[][] c = new int[2][];");
@@ -191,6 +196,11 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["array-length-null"] = InitializationEffect.Effectful,
         ["array-negative"] = InitializationEffect.Effectful,
         ["array-negative-index"] = InitializationEffect.Effectful,
+        ["array-sealed-store-exact"] = InitializationEffect.FreshValues,
+        ["array-sealed-store-string"] = InitializationEffect.Effectful,
+        ["array-string-store-null"] = InitializationEffect.FreshValues,
+        ["array-string-store-object"] = InitializationEffect.Effectful,
+        ["array-string-store-string"] = InitializationEffect.FreshValues,
         ["array-struct-elements"] = InitializationEffect.FreshValues,
         ["biginteger"] = InitializationEffect.FreshValues,
         ["biginteger-bits"] = InitializationEffect.Effectful,
