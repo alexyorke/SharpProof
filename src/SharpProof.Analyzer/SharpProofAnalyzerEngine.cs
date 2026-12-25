@@ -364,12 +364,13 @@ internal sealed partial class SharpProofAnalyzerEngine
 
             var character = text[index];
             if (character == '[' ||
+                character > 127 && char.GetUnicodeCategory(character) == System.Globalization.UnicodeCategory.Format ||
                 (character == '\\' &&
                  index + 1 < text.Length &&
                  text[index + 1] is 'u' or 'U'))
             {
-                // Unicode escapes can spell any identifier. The syntax scan
-                // compares decoded Identifier.ValueText before activation.
+                // C# decodes escapes and drops formatting characters from
+                // Identifier.ValueText. Leave those spellings to the syntax scan.
                 return true;
             }
             foreach (var candidate in
