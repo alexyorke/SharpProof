@@ -11,7 +11,14 @@ internal static partial class CallableVerificationPolicy
         ArgumentNullGuard.NotNull(target, nameof(target));
         ArgumentNullGuard.NotNull(budgets, nameof(budgets));
         ArgumentNullGuard.NotNull(projectBoundary, nameof(projectBoundary));
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfNegative(methodWallTimeMilliseconds);
+#else
+        if (methodWallTimeMilliseconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(methodWallTimeMilliseconds));
+        }
+#endif
         if (callerCancellation.IsCancellationRequested)
         { return Unknown(target, WorkerClaimReason.Canceled, WorkerCallableCoverageReason.Canceled); }
         using var methodBoundary = CancellationTokenSource.CreateLinkedTokenSource(projectBoundary.Token, callerCancellation);

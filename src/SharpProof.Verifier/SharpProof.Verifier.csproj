@@ -47,6 +47,9 @@
           BeforeTargets="Build"
           Condition="'$(BuildProjectReferences)' != 'false'">
     <MSBuild Projects="..\SharpProof.Host\SharpProof.Host.csproj;..\SharpProof.BuildTasks\SharpProof.BuildTasks.csproj;..\SharpProof.Worker\SharpProof.Worker.csproj"
+             Properties="TargetFramework=net6.0;Configuration=$(Configuration)"
+             BuildInParallel="false" />
+    <MSBuild Projects="..\SharpProof.Host\SharpProof.Host.csproj;..\SharpProof.BuildTasks\SharpProof.BuildTasks.csproj;..\SharpProof.Worker\SharpProof.Worker.csproj"
              Properties="TargetFramework=net8.0;Configuration=$(Configuration)"
              BuildInParallel="false" />
     <MSBuild Projects="..\SharpProof.BuildTasks\SharpProof.BuildTasks.csproj"

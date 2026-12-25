@@ -320,7 +320,8 @@ internal static class ContainerContract
                 throw new InvalidDataException(
                     "The SharpProof Z3 native payload is missing or has the wrong size.");
             }
-            var digest = Convert.ToHexString(SHA256.HashData(stream));
+            using var sha = SHA256.Create();
+            var digest = Convert.ToHexString(sha.ComputeHash(stream));
             if (!string.Equals(
                     digest,
                     contract.Z3LibrarySha256.ToUpperInvariant(),

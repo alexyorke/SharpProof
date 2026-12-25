@@ -37,7 +37,7 @@ internal static class CallableClaimResultAssembler
                 record = record with { Outcome = WorkerClaimOutcome.Proven, Diagnostic = null };
                 record = record with { Reason = WorkerClaimReason.None };
                 record = record with { Vacuity = check.Vacuity };
-                record = record with { ProofCore = [.. check.Evidence.Core.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)] };
+                record = record with { ProofCore = [.. check.Evidence.Core.Distinct(StringComparer.Ordinal).OrderBy(static item => item, StringComparer.Ordinal)] };
                 break;
             case RefutedOutcome when check.Vacuity == WorkerVacuityKind.None:
                 if (ProjectModel(total, check.Evidence.EntryModel) is not { } model)

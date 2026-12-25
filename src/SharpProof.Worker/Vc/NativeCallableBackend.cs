@@ -23,7 +23,14 @@ internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
     public Task<BackendCheckResult> CheckAsync(VerificationQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullGuard.NotNull(query, nameof(query));
+#if NET8_0_OR_GREATER
         ObjectDisposedException.ThrowIf(_disposed, this);
+#else
+        if (_disposed)
+        {
+            throw new ObjectDisposedException(GetType().FullName);
+        }
+#endif
         cancellationToken.ThrowIfCancellationRequested();
         if (!ReferenceEquals(query.Factory, _factory))
         {

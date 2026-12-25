@@ -34,6 +34,10 @@ internal static class NetFrameworkTaskHost
         var workerPath = Path.Combine(toolsRoot ?? assemblyDir, "net8", "SharpProof.Worker.dll");
         if (!File.Exists(workerPath))
         {
+            workerPath = Path.Combine(toolsRoot ?? assemblyDir, "net6", "SharpProof.Worker.dll");
+        }
+        if (!File.Exists(workerPath))
+        {
             workerPath = Path.Combine(toolsRoot ?? assemblyDir, "net10", "SharpProof.Worker.dll");
         }
         if (!File.Exists(workerPath))

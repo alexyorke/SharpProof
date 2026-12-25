@@ -26,7 +26,7 @@ internal sealed class PublicationLease : IDisposable
     internal static async Task<PublicationLease> AcquireAsync(IEnumerable<string> paths, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        var members = paths.Select(CanonicalMember).Distinct(PublicationPaths.Comparer).Order(PublicationPaths.Comparer).ToImmutableArray();
+        var members = paths.Select(CanonicalMember).Distinct(PublicationPaths.Comparer).OrderBy(static member => member, PublicationPaths.Comparer).ToImmutableArray();
         if (members.Length is < 1 or > 4)
         {
             throw new ArgumentException("A verification publication contains one to four stable members.", nameof(paths));
@@ -175,7 +175,7 @@ internal sealed class PublicationLease : IDisposable
         { return false; }
         for (var index = tilde + 1; index < stem.Length; index++)
         {
-            if (!char.IsAsciiDigit(stem[index]))
+            if (stem[index] is not (>= '0' and <= '9'))
             { return false; }
         }
         return true;
