@@ -9,6 +9,8 @@ internal sealed class IrProgramBuilder(IrFactory factory)
     private readonly List<BlockDraft> _blocks = [];
     private int _nextInstruction;
     private IrBlockId? _entry;
+    private IrStringId? _callBodyName;
+    private IrStringId? _callContinuedName;
     private bool _built;
 
     public IrBlockId CreateBlock(string? name = null)
@@ -19,6 +21,26 @@ internal sealed class IrProgramBuilder(IrFactory factory)
             ? (IrStringId?)null
             : _factory.InternString(name!);
         _blocks.Add(new BlockDraft(id, nameId));
+        _entry ??= id;
+        return id;
+    }
+
+    internal IrBlockId CreateCallBodyBlock()
+    {
+        EnsureMutable();
+        var id = new IrBlockId(_scope, _blocks.Count);
+        _callBodyName ??= _factory.InternString("call:body");
+        _blocks.Add(new BlockDraft(id, _callBodyName));
+        _entry ??= id;
+        return id;
+    }
+
+    internal IrBlockId CreateCallContinuedBlock()
+    {
+        EnsureMutable();
+        var id = new IrBlockId(_scope, _blocks.Count);
+        _callContinuedName ??= _factory.InternString("call:continued");
+        _blocks.Add(new BlockDraft(id, _callContinuedName));
         _entry ??= id;
         return id;
     }
@@ -323,6 +345,62 @@ internal sealed class IrProgramBuilder(IrFactory factory)
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
         return Append(block, new IrExceptionalExitInstruction(NextInstructionId(), operation));
+    }
+
+    internal IrAssignInstruction CloneValidatedAssign(IrBlockId block, OperationId operation, IrVarId target, IrTerm value)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation));
+        RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
+        value = RepositoryParameterGuard.NotNull(value, nameof(value));
+        EnsureMutable();
+        return AppendValidated(block, new IrAssignInstruction(NextInstructionId(), operation, target, value));
+    }
+
+    internal IrInstruction CloneValidatedInstruction(
+        IrBlockId block,
+        IrInstruction instruction,
+        IrBlockId /* SPINT001: all values valid - default for non-branching instructions */ targetBlock = default,
+        IrBlockId /* SPINT001: all values valid - default for non-branching instructions */ falseBlock = default)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        instruction = RepositoryParameterGuard.NotNull(instruction, nameof(instruction));
+        EnsureMutable();
+        var id = NextInstructionId();
+        IrInstruction cloned = instruction switch
+        {
+            IrAllocationInstruction allocation =>
+                new IrAllocationInstruction(id, allocation.Operation, allocation.AllocatedType, allocation.Target, allocation.Length, allocation.InitialValues),
+            IrLockInstruction synchronization =>
+                new IrLockInstruction(id, synchronization.Operation, synchronization.Receiver),
+            IrWriteInstruction { Target: { } stored, Field: null, Index: { } index, Value: { } value } write =>
+                new IrWriteInstruction(id, write.Operation, stored, index, value, write.Length),
+            IrWriteInstruction { Target: { } storedReceiver, Field: { } field, Value: { } value } write =>
+                new IrWriteInstruction(id, write.Operation, write.Region, storedReceiver, field, value, write.Index),
+            IrWriteInstruction { Target: { } named, Value: null } write =>
+                new IrWriteInstruction(id, write.Operation, write.Region, named),
+            IrWriteInstruction write =>
+                new IrWriteInstruction(id, write.Operation, write.Region),
+            IrHavocInstruction havoc =>
+                new IrHavocInstruction(id, havoc.Operation, havoc.HavocKind, havoc.Variables, havoc.Origin),
+            IrCallInstruction call => CloneCall(id, call),
+            IrBranchInstruction branch =>
+                new IrBranchInstruction(id, branch.Operation, branch.Condition, targetBlock, falseBlock),
+            IrGotoInstruction go =>
+                new IrGotoInstruction(id, go.Operation, targetBlock),
+            IrThrowInstruction thrown =>
+                new IrThrowInstruction(id, thrown.Operation, thrown.ExceptionKind, targetBlock),
+            IrExceptionalExitInstruction exceptional =>
+                new IrExceptionalExitInstruction(id, exceptional.Operation),
+            _ => throw new ArgumentException("Instruction kind cannot be cloned directly.", nameof(instruction))
+        };
+        return AppendValidated(block, cloned);
+
+        IrCallInstruction CloneCall(IrInstructionId instructionId, IrCallInstruction call)
+        {
+            HasCall = true;
+            return new IrCallInstruction(instructionId, call.Operation, call.Target, call.Member, call.Receiver, call.Arguments);
+        }
     }
 
     public IrProgram Build()

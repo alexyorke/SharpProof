@@ -81,19 +81,41 @@ internal sealed partial class TotalLoweringContext
     private readonly RoslynTypeMapper _types;
     private readonly Func<SyntaxTree, string> _document;
     private readonly bool _allowGenericContainer;
-    private readonly ImmutableDictionary<ISymbol, IrVarId>.Builder _locals = ImmutableDictionary.CreateBuilder<ISymbol, IrVarId>(SymbolEqualityComparer.Default);
-    private readonly ImmutableArray<ISymbol>.Builder _localOrder = ImmutableArray.CreateBuilder<ISymbol>();
-    private readonly ImmutableDictionary<CaptureId, IrVarId>.Builder _captures = ImmutableDictionary.CreateBuilder<CaptureId, IrVarId>();
-    private readonly ImmutableDictionary<CaptureId, ImmutableArray<IrTerm>>.Builder _concatenationOperands = ImmutableDictionary.CreateBuilder<CaptureId, ImmutableArray<IrTerm>>();
-    private readonly ImmutableHashSet<(SyntaxTree Tree, int Start, int Length)>.Builder _specificationCalls = ImmutableHashSet.CreateBuilder<(SyntaxTree Tree, int Start, int Length)>();
-    private readonly ImmutableDictionary<BasicBlock, ExactSpecificationContinuation>.Builder _exactSpecificationContinuations = ImmutableDictionary.CreateBuilder<BasicBlock, ExactSpecificationContinuation>();
+    private Dictionary<ISymbol, IrVarId>? _locals;
+    private List<ISymbol>? _localOrder;
+    private Dictionary<CaptureId, IrVarId>? _captures;
+    private Dictionary<CaptureId, ImmutableArray<IrTerm>>? _concatenationOperands;
+    private HashSet<(SyntaxTree Tree, int Start, int Length)>? _specificationCalls;
+    private Dictionary<BasicBlock, ExactSpecificationContinuation>? _exactSpecificationContinuations;
     private ControlFlowGraph? _exactSpecificationGraph;
     private Compilation? _exactSpecificationCompilation;
     // Array symbol reconstruction does not admit a frame for semantic lowering.
     private Compilation? _sourceTypeCompilation;
-    private readonly ImmutableDictionary<(SyntaxTree Tree, int Start, int Length), (IrTerm Condition, OperationId Site)>.Builder _assumptions = ImmutableDictionary.CreateBuilder<(SyntaxTree Tree, int Start, int Length), (IrTerm Condition, OperationId Site)>();
-    private readonly ImmutableArray<(IrTerm Condition, OperationId Site)>.Builder _entryAssumptions = ImmutableArray.CreateBuilder<(IrTerm Condition, OperationId Site)>();
+    private Dictionary<(SyntaxTree Tree, int Start, int Length), (IrTerm Condition, OperationId Site)>? _assumptions;
+    private List<(IrTerm Condition, OperationId Site)>? _entryAssumptions;
     private int _temporary;
+
+    private static readonly string[] s_entryNames = CreateIndexedNames("entry:", 32);
+    private static readonly string[] s_currentNames = CreateIndexedNames("current:", 32);
+    private static readonly string[] s_oldNames = CreateIndexedNames("old:", 32);
+    private static readonly string[] s_fastTemporaryNames = CreateIndexedNames("temp:", 128);
+
+    private static string[] CreateIndexedNames(string prefix, int count)
+    {
+        var names = new string[count];
+        for (var i = 0; i < count; i++)
+        { names[i] = prefix + i.ToString(CultureInfo.InvariantCulture); }
+        return names;
+    }
+
+    private static string EntryName(int ordinal)
+    { return (uint)ordinal < (uint)s_entryNames.Length ? s_entryNames[ordinal] : "entry:" + ordinal.ToString(CultureInfo.InvariantCulture); }
+
+    private static string CurrentName(int ordinal)
+    { return (uint)ordinal < (uint)s_currentNames.Length ? s_currentNames[ordinal] : "current:" + ordinal.ToString(CultureInfo.InvariantCulture); }
+
+    private static string OldName(int ordinal)
+    { return (uint)ordinal < (uint)s_oldNames.Length ? s_oldNames[ordinal] : "old:" + ordinal.ToString(CultureInfo.InvariantCulture); }
 
     public TotalLoweringContext(IrFactory factory, IMethodSymbol target)
         : this(factory, target, tree => string.IsNullOrEmpty(tree.FilePath) ? "source" : tree.FilePath)
@@ -118,15 +140,26 @@ internal sealed partial class TotalLoweringContext
         _document = ArgumentNullGuard.NotNull(document, nameof(document));
         _allowGenericContainer = allowGenericContainer;
         _types = new RoslynTypeMapper(factory, callerTypes);
-        Parameters = [.. target.Parameters.Skip(leadingParameters).Select(parameter =>
+        var sourceParameters = target.Parameters;
+        var count = sourceParameters.Length - leadingParameters;
+        if (count <= 0)
         {
-            parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-            var type = _types.GetTypeId(parameter.Type);
-            return new TotalParameterBinding(parameter,
-                factory.CreateVariable("entry:" + parameter.Ordinal, type),
-                factory.CreateVariable("current:" + parameter.Ordinal, type),
-                factory.CreateVariable("old:" + parameter.Ordinal, type));
-        })];
+            Parameters = [];
+        }
+        else
+        {
+            var bindings = ImmutableArray.CreateBuilder<TotalParameterBinding>(count);
+            for (var index = leadingParameters; index < sourceParameters.Length; index++)
+            {
+                var parameter = RepositoryParameterGuard.NotNull(sourceParameters[index], nameof(target));
+                var type = _types.GetTypeId(parameter.Type);
+                bindings.Add(new TotalParameterBinding(parameter,
+                    factory.CreateVariable(EntryName(parameter.Ordinal), type),
+                    factory.CreateVariable(CurrentName(parameter.Ordinal), type),
+                    factory.CreateVariable(OldName(parameter.Ordinal), type)));
+            }
+            Parameters = bindings.MoveToImmutable();
+        }
         Result = ReturnedType(target) is { } returned ? factory.CreateVariable("result", _types.GetTypeId(returned)) : null;
     }
 
@@ -256,10 +289,10 @@ internal sealed partial class TotalLoweringContext
         if (Receiver != null || Target.IsStatic || RoslynVersionCompatibility.IsExtension(Target.ContainingType) ||
             !Target.ContainingType.IsReferenceType && !CSharpOperationSemantics.IsModeledStruct(Target.ContainingType))
         { return; }
-        var ordinal = Parameters.Length.ToString(CultureInfo.InvariantCulture);
+        var ordinal = Parameters.Length;
         var type = Type(Target.ContainingType);
-        Receiver = new(Factory.CreateVariable("entry:" + ordinal, type), Factory.CreateVariable("current:" + ordinal, type),
-            Factory.CreateVariable("old:" + ordinal, type));
+        Receiver = new(Factory.CreateVariable(EntryName(ordinal), type), Factory.CreateVariable(CurrentName(ordinal), type),
+            Factory.CreateVariable(OldName(ordinal), type));
     }
 
     // The receiver an instance member of a C# 14 extension block declares:
@@ -283,10 +316,10 @@ internal sealed partial class TotalLoweringContext
     {
         if (ExtensionReceiver(Target) is not { } receiver || OwnsParameter(receiver))
         { return; }
-        var ordinal = Parameters.Length.ToString(CultureInfo.InvariantCulture);
+        var ordinal = Parameters.Length;
         var type = _types.GetTypeId(receiver.Type);
-        Parameters = Parameters.Add(new TotalParameterBinding(receiver, Factory.CreateVariable("entry:" + ordinal, type),
-            Factory.CreateVariable("current:" + ordinal, type), Factory.CreateVariable("old:" + ordinal, type)));
+        Parameters = Parameters.Add(new TotalParameterBinding(receiver, Factory.CreateVariable(EntryName(ordinal), type),
+            Factory.CreateVariable(CurrentName(ordinal), type), Factory.CreateVariable(OldName(ordinal), type)));
     }
 
     internal IrTerm? ReceiverValue(TotalParameterState state = TotalParameterState.Current)
@@ -317,9 +350,21 @@ internal sealed partial class TotalLoweringContext
     internal bool MutatesOwnReceiver => CopiesReceiver && Receiver != null && !Target.IsStatic && !Target.IsReadOnly &&
         Target.MethodKind != MethodKind.Constructor && CSharpOperationSemantics.IsMutableModeledStruct(Target.ContainingType);
 
-    internal ImmutableArray<TotalInputBinding> Inputs =>
-        Receiver == null ? [.. Parameters.Select(parameter => parameter.Input)]
-            : [.. Parameters.Select(parameter => parameter.Input), Receiver];
+    internal ImmutableArray<TotalInputBinding> Inputs
+    {
+        get
+        {
+            var count = Parameters.Length + (Receiver == null ? 0 : 1);
+            if (count == 0)
+            { return []; }
+            var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(count);
+            for (var index = 0; index < Parameters.Length; index++)
+            { inputs.Add(Parameters[index].Input); }
+            if (Receiver != null)
+            { inputs.Add(Receiver); }
+            return inputs.MoveToImmutable();
+        }
+    }
     internal ImmutableArray<TotalMetadataPrecondition> MetadataCallPreconditions { get; set; } = [];
     internal ImmutableArray<TotalSourcePrecondition> SourceCallPreconditions { get; set; } = [];
     // Developer evidence: told of each operation this frame's body
@@ -427,12 +472,12 @@ internal sealed partial class TotalLoweringContext
     // caller's own by-reference parameter: the caller passed its storage on,
     // not a copy. A store to it is a store to that parameter, which the
     // root's final pass treats as a write to argument state.
-    private readonly HashSet<IParameterSymbol> _sharedReferences = new(SymbolEqualityComparer.Default);
+    private HashSet<IParameterSymbol>? _sharedReferences;
 
     internal bool IsSharedReference(IParameterSymbol parameter)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return _sharedReferences.Contains(parameter);
+        return _sharedReferences != null && _sharedReferences.Contains(parameter);
     }
 
     // A by-reference parameter whose cell is storage of this frame's caller,
@@ -448,9 +493,9 @@ internal sealed partial class TotalLoweringContext
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         RepositoryParameterGuard.ThrowIfInvalid(storage.IsDefault, nameof(storage));
-        _ = _sharedReferences.Add(parameter);
+        _ = (_sharedReferences ??= new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default)).Add(parameter);
         Parameters = [.. Parameters.Select(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)
-            ? new TotalParameterBinding(parameter, storage, storage, Factory.CreateVariable("old:" + parameter.Ordinal, Factory.GetVariableInfo(storage).Type))
+            ? new TotalParameterBinding(parameter, storage, storage, Factory.CreateVariable(OldName(parameter.Ordinal), Factory.GetVariableInfo(storage).Type))
             : binding)];
     }
 
@@ -570,6 +615,11 @@ internal sealed partial class TotalLoweringContext
                 CaptureOwner?.HasCapturedScalarStorage(symbol) == true);
     }
 
+    internal bool HasAnyForgottenCells =>
+        _capturedScalarStorage is { Count: > 0 } ||
+        _forgottenReferences is { Count: > 0 } ||
+        CaptureOwner?.HasAnyForgottenCells == true;
+
     internal bool OwnsParameter(IParameterSymbol parameter)
     { parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter)); return Parameters.Any(binding => SymbolEqualityComparer.Default.Equals(binding.Parameter, parameter)); }
 
@@ -593,68 +643,68 @@ internal sealed partial class TotalLoweringContext
                 _ => binding.Current
             };
         }
-        if (!_locals.TryGetValue(symbol, out var variable))
+        if (_locals == null || !_locals.TryGetValue(symbol, out var variable))
         {
             var local = symbol as ILocalSymbol ?? throw new ArgumentException("Variable symbol must be a parameter or local.", nameof(symbol));
-            var type = Type(_arrayReceivers.TryGetValue(local, out var array) ? array : local.Type);
+            var type = Type(_arrayReceivers != null && _arrayReceivers.TryGetValue(local, out var array) ? array : local.Type);
             variable = string.IsNullOrEmpty(local.Name) && local.IsImplicitlyDeclared
                 ? Temporary(type) : Factory.CreateVariable(local.Name, type);
-            _locals.AddUnique(symbol, variable);
-            _localOrder.Add(symbol);
+            (_locals ??= new Dictionary<ISymbol, IrVarId>(SymbolEqualityComparer.Default)).Add(symbol, variable);
+            (_localOrder ??= []).Add(symbol);
         }
         return variable;
     }
 
     internal ImmutableArray<IrTerm> ConcatenationOperands(CaptureId capture)
-    { return _concatenationOperands.TryGetValue(capture, out var operands) ? operands : default; }
+    { return _concatenationOperands != null && _concatenationOperands.TryGetValue(capture, out var operands) ? operands : default; }
 
     internal void RecordConcatenationOperands(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, ImmutableArray<IrTerm> operands)
     {
         if (operands.IsDefault)
-        { _concatenationOperands.Remove(capture); }
+        { _concatenationOperands?.Remove(capture); }
         else
-        { _concatenationOperands[capture] = operands; }
+        { (_concatenationOperands ??= [])[capture] = operands; }
     }
 
     // Roslyn captures `this` to keep evaluation order around a branching
     // right-hand side; such a capture stands for the never-null receiver.
-    private readonly ImmutableHashSet<CaptureId>.Builder _thisCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
+    private HashSet<CaptureId>? _thisCaptures;
     internal void RecordThisCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */)
-    { _thisCaptures.Add(capture); }
+    { (_thisCaptures ??= []).Add(capture); }
     internal bool IsThisCapture(CaptureId capture)
-    { return _thisCaptures.Contains(capture); }
+    { return _thisCaptures != null && _thisCaptures.Contains(capture); }
 
     // Roslyn also captures a field of `this` used as an assignment target. A
     // read through it is a fresh approximate field read, which
     // over-approximates the value at capture time.
-    private readonly ImmutableDictionary<CaptureId, IFieldReferenceOperation>.Builder _fieldCaptures = ImmutableDictionary.CreateBuilder<CaptureId, IFieldReferenceOperation>();
+    private Dictionary<CaptureId, IFieldReferenceOperation>? _fieldCaptures;
     internal void RecordFieldCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, IFieldReferenceOperation field)
-    { field = RepositoryParameterGuard.NotNull(field, nameof(field)); _fieldCaptures[capture] = field; }
+    { field = RepositoryParameterGuard.NotNull(field, nameof(field)); (_fieldCaptures ??= [])[capture] = field; }
     internal IFieldReferenceOperation? CapturedField(IOperation operation)
-    { operation = RepositoryParameterGuard.NotNull(operation, nameof(operation)); return operation is IFlowCaptureReferenceOperation reference && _fieldCaptures.TryGetValue(reference.Id, out var field) ? field : null; }
+    { operation = RepositoryParameterGuard.NotNull(operation, nameof(operation)); return operation is IFlowCaptureReferenceOperation reference && _fieldCaptures != null && _fieldCaptures.TryGetValue(reference.Id, out var field) ? field : null; }
 
     // A capture of a local or parameter, as an assignment target, is that
     // variable's storage.
-    private readonly ImmutableDictionary<CaptureId, ISymbol>.Builder _storageCaptures = ImmutableDictionary.CreateBuilder<CaptureId, ISymbol>();
+    private Dictionary<CaptureId, ISymbol>? _storageCaptures;
     internal void RecordStorageCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, ISymbol variable)
-    { variable = RepositoryParameterGuard.NotNull(variable, nameof(variable)); _storageCaptures[capture] = variable; }
+    { variable = RepositoryParameterGuard.NotNull(variable, nameof(variable)); (_storageCaptures ??= [])[capture] = variable; }
     internal IrVarId? CapturedStorage(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return operation is IFlowCaptureReferenceOperation reference && _storageCaptures.TryGetValue(reference.Id, out var variable)
+        return operation is IFlowCaptureReferenceOperation reference && _storageCaptures != null && _storageCaptures.TryGetValue(reference.Id, out var variable)
             ? Variable(variable) : null;
     }
 
     // The local or parameter every capture of this id names.
     internal ISymbol? StorageCaptureSymbol(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)
-    { return _storageCaptures.TryGetValue(capture, out var variable) ? variable : null; }
+    { return _storageCaptures != null && _storageCaptures.TryGetValue(capture, out var variable) ? variable : null; }
 
     internal IrVarId Capture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, ITypeSymbol? type)
     {
-        if (!_captures.TryGetValue(capture, out var variable))
+        if (_captures == null || !_captures.TryGetValue(capture, out var variable))
         {
-            variable = Temporary(Type(_arrayCaptures.TryGetValue(capture, out var array) ? array : type));
-            _captures.AddUnique(capture, variable);
+            variable = Temporary(Type(_arrayCaptures != null && _arrayCaptures.TryGetValue(capture, out var array) ? array : type));
+            (_captures ??= []).Add(capture, variable);
         }
         return variable;
     }
@@ -671,7 +721,9 @@ internal sealed partial class TotalLoweringContext
 
     private static string TemporaryName(int ordinal)
     {
-        return s_temporaryNames.GetOrAdd(ordinal, static value => "temp:" + value.ToString(CultureInfo.InvariantCulture));
+        return (uint)ordinal < (uint)s_fastTemporaryNames.Length
+            ? s_fastTemporaryNames[ordinal]
+            : s_temporaryNames.GetOrAdd(ordinal, static value => "temp:" + value.ToString(CultureInfo.InvariantCulture));
     }
 
     internal OperationId Site(IOperation operation)
@@ -796,9 +848,9 @@ internal sealed partial class TotalLoweringContext
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         var syntax = invocation.Syntax;
         var key = (syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length);
-        if (_specificationCalls.Add(key))
+        if ((_specificationCalls ??= []).Add(key))
         {
-            _exactSpecificationContinuations.Clear();
+            _exactSpecificationContinuations?.Clear();
         }
     }
 
@@ -807,9 +859,9 @@ internal sealed partial class TotalLoweringContext
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         var syntax = invocation.Syntax;
         var key = (syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length);
-        if (_specificationCalls.Remove(key))
+        if (_specificationCalls != null && _specificationCalls.Remove(key))
         {
-            _exactSpecificationContinuations.Clear();
+            _exactSpecificationContinuations?.Clear();
         }
     }
 
@@ -836,11 +888,14 @@ internal sealed partial class TotalLoweringContext
         if (!ReferenceEquals(_exactSpecificationGraph, graph) ||
             !ReferenceEquals(_exactSpecificationCompilation, compilation))
         {
-            _exactSpecificationContinuations.Clear();
+            _exactSpecificationContinuations?.Clear();
             _exactSpecificationGraph = graph;
             _exactSpecificationCompilation = compilation;
         }
-        return _exactSpecificationContinuations.TryGetValue(source, out continuation);
+        if (_exactSpecificationContinuations != null)
+        { return _exactSpecificationContinuations.TryGetValue(source, out continuation); }
+        continuation = default;
+        return false;
     }
 
     internal void CacheExactSpecificationContinuation(ControlFlowGraph graph, Compilation? compilation,
@@ -851,19 +906,20 @@ internal sealed partial class TotalLoweringContext
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         if (ReferenceEquals(_exactSpecificationGraph, graph) &&
             ReferenceEquals(_exactSpecificationCompilation, compilation))
-        { _exactSpecificationContinuations[source] = continuation; }
+        { (_exactSpecificationContinuations ??= [])[source] = continuation; }
     }
 
-    internal ImmutableArray<(IrTerm Condition, OperationId Site)> EntrySpecificationAssumptions => _entryAssumptions.ToImmutable();
+    internal ImmutableArray<(IrTerm Condition, OperationId Site)> EntrySpecificationAssumptions =>
+        _entryAssumptions == null || _entryAssumptions.Count == 0 ? [] : [.. _entryAssumptions];
 
-    internal bool HasSpecificationCalls => _specificationCalls.Count != 0;
+    internal bool HasSpecificationCalls => _specificationCalls is { Count: > 0 };
 
     // Whether the target has any bound contract clause or assumption: a
     // Requires, Ensures or Assume prologue call, or a companion or closed
     // attribute fact.
     internal bool HasSpecifications
     {
-        get { return _specificationCalls.Count != 0 || _assumptions.Count != 0 || _entryAssumptions.Count != 0; }
+        get { return _specificationCalls is { Count: > 0 } || _assumptions is { Count: > 0 } || _entryAssumptions is { Count: > 0 }; }
     }
 
     internal void RegisterSpecificationAssumption(IInvocationOperation invocation, IrTerm condition, OperationId site, bool atEntry = false)
@@ -874,28 +930,31 @@ internal sealed partial class TotalLoweringContext
         if (atEntry)
         {
             // A companion prologue has no executable source site in the target body.
-            _entryAssumptions.Add((condition, site));
+            (_entryAssumptions ??= []).Add((condition, site));
             return;
         }
         var syntax = invocation.Syntax;
-        _assumptions.AddUnique((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length), (condition, site));
+        (_assumptions ??= []).Add((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length), (condition, site));
     }
 
     internal void DiscardSpecificationAssumptions()
     {
-        _assumptions.Clear();
-        _entryAssumptions.Clear();
+        _assumptions?.Clear();
+        _entryAssumptions?.Clear();
     }
 
     internal bool TryGetSpecificationAssumption(IOperation operation, out IrTerm condition, out OperationId site)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        var syntax = (operation is IExpressionStatementOperation statement ? statement.Operation : operation).Syntax;
-        if (_assumptions.TryGetValue((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length), out var assumption))
+        if (_assumptions is { Count: > 0 })
         {
-            condition = assumption.Condition;
-            site = assumption.Site;
-            return true;
+            var syntax = (operation is IExpressionStatementOperation statement ? statement.Operation : operation).Syntax;
+            if (_assumptions.TryGetValue((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length), out var assumption))
+            {
+                condition = assumption.Condition;
+                site = assumption.Site;
+                return true;
+            }
         }
         condition = null!;
         site = default;
@@ -911,19 +970,52 @@ internal sealed partial class TotalLoweringContext
     internal bool IsExcludedSpecificationSyntax(SyntaxNode syntax)
     {
         syntax = RepositoryParameterGuard.NotNull(syntax, nameof(syntax));
-        return _specificationCalls.Contains((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length));
+        return _specificationCalls != null && _specificationCalls.Contains((syntax.SyntaxTree, syntax.SpanStart, syntax.Span.Length));
     }
     internal bool IsSpecificationOperation(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        if (_specificationCalls == null || _specificationCalls.Count == 0)
+        { return false; }
         var syntax = operation.Syntax;
         // Every operation of every body asks this, and few bodies have clauses.
-        return _specificationCalls.Count != 0 && _specificationCalls.Any(call => call.Tree == syntax.SyntaxTree &&
-            call.Start <= syntax.SpanStart && syntax.Span.End <= call.Start + call.Length);
+        foreach (var call in _specificationCalls)
+        {
+            if (call.Tree == syntax.SyntaxTree &&
+                call.Start <= syntax.SpanStart && syntax.Span.End <= call.Start + call.Length)
+            { return true; }
+        }
+        return false;
     }
 
-    internal ImmutableArray<FrontendVariableBinding> Variables =>
-        [.. Parameters.Select(binding => new FrontendVariableBinding(binding.Parameter, binding.Current))
-            .Concat(_localOrder.Select(symbol => new FrontendVariableBinding(symbol, _locals[symbol])))];
-    internal ImmutableArray<IrVarId> Captures => [.. _captures.Values.OrderBy(value => value.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(value)) : (value.Value))];
+    internal ImmutableArray<FrontendVariableBinding> Variables
+    {
+        get
+        {
+            var localCount = _localOrder?.Count ?? 0;
+            var total = Parameters.Length + localCount;
+            if (total == 0)
+            { return []; }
+            var builder = ImmutableArray.CreateBuilder<FrontendVariableBinding>(total);
+            for (var index = 0; index < Parameters.Length; index++)
+            {
+                var binding = Parameters[index];
+                builder.Add(new FrontendVariableBinding(binding.Parameter, binding.Current));
+            }
+            if (_localOrder != null && _locals != null)
+            {
+                for (var index = 0; index < _localOrder.Count; index++)
+                {
+                    var symbol = _localOrder[index];
+                    builder.Add(new FrontendVariableBinding(symbol, _locals[symbol]));
+                }
+            }
+            return builder.MoveToImmutable();
+        }
+    }
+
+    internal ImmutableArray<IrVarId> Captures =>
+        _captures == null || _captures.Count == 0
+            ? []
+            : [.. _captures.Values.OrderBy(value => value.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(value)) : value.Value)];
 }

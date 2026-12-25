@@ -23,16 +23,50 @@ internal static class TotalBodyLowering
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         context = RepositoryParameterGuard.NotNull(context, nameof(context));
+        if (!opaqueCalls)
+        {
+            return LowerOnce(compilation, graph, context, resolveIl, resolveScalarModel,
+                initializationFree, prepareMetadata, opaqueCalls: false, approximateElementReads: false,
+                pinElementReads: false, stopAtFirstAbstention, prepareMetadataCallee, cancellationToken);
+        }
+        // Every read is captured where it executes in a single pass so mutating
+        // bodies never re-lower; fall back to unpinned only if pinning pushed a
+        // non-mutating body past the construction limit.
         var lowering = LowerOnce(compilation, graph, context, resolveIl, resolveScalarModel,
-            initializationFree, prepareMetadata, opaqueCalls, approximateElementReads: false, pinElementReads: false, stopAtFirstAbstention, prepareMetadataCallee, cancellationToken);
-        if (!opaqueCalls || !lowering.IsExact || !MutatesElements(lowering.Program) ||
-            !ReadsElements(context.Factory, BodyTerms(lowering.Program)))
+            initializationFree, prepareMetadata, opaqueCalls: true, approximateElementReads: false,
+            pinElementReads: true, stopAtFirstAbstention, prepareMetadataCallee, cancellationToken);
+        if (lowering.IsExact || !lowering.ConstructionLimitExceeded)
         { return lowering; }
-        // Every read is captured where it executes. The native heap records
-        // unknown writes at their own reach, rather than erasing earlier reads.
-        return LowerOnce(compilation, graph, context, resolveIl, resolveScalarModel,
-            initializationFree, prepareMetadata, opaqueCalls, approximateElementReads: false, pinElementReads: true, stopAtFirstAbstention, prepareMetadataCallee, cancellationToken);
+        var unpinned = LowerOnce(compilation, graph, context, resolveIl, resolveScalarModel,
+            initializationFree, prepareMetadata, opaqueCalls: true, approximateElementReads: false,
+            pinElementReads: false, stopAtFirstAbstention, prepareMetadataCallee, cancellationToken);
+        return unpinned.IsExact && (!MutatesElements(unpinned.Program) ||
+            !ReadsElements(context.Factory, BodyTerms(unpinned.Program)))
+            ? unpinned : lowering;
     }
+
+    private sealed class LoweringServices
+    {
+        private LoweringServices(CSharpCompilation compilation)
+        {
+            compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
+            ApiSpecs = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
+            Contracts = new ExternalEffectResolver(compilation, ApiSpecs);
+            InvocationEmission = new InvocationEmissionPolicy(compilation);
+        }
+
+        internal ResolvedApiSpecTable ApiSpecs { get; }
+        internal ExternalEffectResolver Contracts { get; }
+        internal InvocationEmissionPolicy InvocationEmission { get; }
+
+        internal static LoweringServices Create(CSharpCompilation compilation)
+        {
+            compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+            return new(compilation);
+        }
+    }
+
+    private static readonly ConditionalWeakTable<CSharpCompilation, LoweringServices> s_loweringServices = new();
 
     // Whether each source callee without clauses has a body of at most MaximumWork operations.
     private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<SyntaxNode, bool>> s_boundedDeclarations = new();
@@ -50,9 +84,10 @@ internal static class TotalBodyLowering
         bool pinElementReads, bool stopAtFirstAbstention, Func<TotalLoweringContext, bool>? prepareMetadataCallee,
         CancellationToken cancellationToken)
     {
-        var apiSpecs = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
-        var contracts = new ExternalEffectResolver(compilation, apiSpecs);
-        var invocationEmission = new InvocationEmissionPolicy(compilation);
+        var services = s_loweringServices.GetValue(compilation, static value => LoweringServices.Create(value));
+        var apiSpecs = services.ApiSpecs;
+        var contracts = services.Contracts;
+        var invocationEmission = services.InvocationEmission;
         // Every frame shares this lowering's factory, and total binding keeps
         // no per-call state, so one binder serves all inlined callees.
         TotalContractBinder? binder = null;

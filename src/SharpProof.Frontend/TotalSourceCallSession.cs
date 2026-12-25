@@ -493,11 +493,21 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal bool Enter(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        if (!Spend() || _active.Count >= 256)
+        if (!Spend())
         { return false; }
+        if (_active.Count >= 256)
+        {
+            SawActiveRecursion = true;
+            return false;
+        }
         if (_active.Count == 0)
         { Root ??= method; }
-        return _active.Add(method);
+        if (!_active.Add(method))
+        {
+            SawActiveRecursion = true;
+            return false;
+        }
+        return true;
     }
 
     // The callable this session lowers: the first one entered.
@@ -721,8 +731,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         var referenceCopy = opaqueMethod && copyResult && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
             method.IsStatic && !method.IsExtern &&
             method.ContainingType.TypeKind == TypeKind.Class && !method.ReturnType.IsRefLikeType;
-        if (!contractOnly && IsActive(method) ||
-            method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor or
+        if (!contractOnly && IsActive(method))
+        {
+            SawActiveRecursion = true;
+            return false;
+        }
+        if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or MethodKind.Constructor or
                 MethodKind.LocalFunction) && !(sourceOperator && !operands.IsDefault) ||
             assigned != (method.MethodKind == MethodKind.PropertySet) ||
             (method.MethodKind == MethodKind.Constructor

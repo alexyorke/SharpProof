@@ -6,20 +6,46 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     TotalSourceCallSession? calls = null, bool externalFilterSearch = false,
     Func<IMethodSymbol, bool>? preserveSourceCall = null, ImmutableArray<TotalShadowCallHop> shadowAncestry = default, bool? captureShadowCallAncestry = null)
 {
+    private static readonly string[] s_cfgBlockNames = CreateCfgBlockNames();
+
+    private static string[] CreateCfgBlockNames()
+    {
+        var names = new string[64];
+        for (var i = 0; i < names.Length; i++)
+        { names[i] = "cfg:" + i.ToString(CultureInfo.InvariantCulture); }
+        return names;
+    }
+
+    private static string CfgBlockName(int ordinal)
+    {
+        return (uint)ordinal < (uint)s_cfgBlockNames.Length
+            ? s_cfgBlockNames[ordinal]
+            : "cfg:" + ordinal.ToString(CultureInfo.InvariantCulture);
+    }
+
     private readonly TotalLoweringContext _context = context ?? throw new ArgumentNullException(nameof(context));
     private readonly ImmutableArray<TotalShadowCallHop> _shadowAncestry = shadowAncestry.IsDefault ? [] : shadowAncestry;
     private readonly bool _captureShadowCallAncestry = captureShadowCallAncestry ?? context.CaptureShadowCallAncestry;
     private IrProgramBuilder _builder = new(context.Factory);
     private readonly ImmutableArray<FrontendProgramAbstention>.Builder _abstentions = ImmutableArray.CreateBuilder<FrontendProgramAbstention>(0);
-    private readonly ImmutableDictionary<BasicBlock, IrBlockId>.Builder _blocks = ImmutableDictionary.CreateBuilder<BasicBlock, IrBlockId>();
+    private Dictionary<BasicBlock, IrBlockId> _blocks = null!;
     private RoslynTotalExpressionLowerer _expressions = null!;
     private readonly CancellationToken _cancellationToken = cancellationToken;
     private readonly TotalSourceCallSession? _calls = calls;
     private readonly bool _externalFilterSearch = externalFilterSearch;
     private readonly Func<IMethodSymbol, bool>? _preserveSourceCall = preserveSourceCall;
-    private readonly ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Builder _preservedSourceCalls = ImmutableDictionary.CreateBuilder<IrCallInstruction, IMethodSymbol>();
-    private readonly ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Builder _callPreconditions = ImmutableDictionary.CreateBuilder<IrAssignInstruction, TotalCallPrecondition>();
-    private readonly HashSet<IrVarId> _sharedCapturedCells = [];
+    private ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Builder? _preservedSourceCalls;
+    private ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Builder? _callPreconditions;
+    private HashSet<IrVarId>? _sharedCapturedCells;
+
+    private void AddPreservedSourceCall(IrCallInstruction call, IMethodSymbol method)
+    { (_preservedSourceCalls ??= ImmutableDictionary.CreateBuilder<IrCallInstruction, IMethodSymbol>()).AddUnique(call, method); }
+
+    private void AddCallPrecondition(IrAssignInstruction marker, TotalCallPrecondition obligation)
+    { (_callPreconditions ??= ImmutableDictionary.CreateBuilder<IrAssignInstruction, TotalCallPrecondition>()).AddUnique(marker, obligation); }
+
+    private void AddSharedCapturedCell(IrVarId variable)
+    { (_sharedCapturedCells ??= []).Add(variable); }
     private SourceCallFrame? _frame;
     private OperationId? _regionStructural;
     private IrBlockId _ordinaryExceptionalExit;
@@ -114,18 +140,39 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // ref or out parameter of a frame that models it as a variable is
         // such a variable too: a store through the capture is the store to the
         // parameter, which the final pass reports as a write the caller sees.
-        foreach (var captures in graph.Blocks.SelectMany(block => block.Operations).OfType<IFlowCaptureOperation>().GroupBy(capture => capture.Id))
+        Dictionary<CaptureId, (ISymbol? Symbol, bool Conflict)>? storageCaptures = null;
+        foreach (var block in graph.Blocks)
         {
-            var symbols = captures.Select(capture => capture.Value switch
+            foreach (var operation in block.Operations)
             {
-                IParameterReferenceOperation parameter when _context.OwnsParameter(parameter.Parameter) &&
-                    (parameter.Parameter.RefKind == RefKind.None || _context.IsWritableRootReference(parameter.Parameter)) =>
-                    (ISymbol)parameter.Parameter,
-                ILocalReferenceOperation { Local.RefKind: RefKind.None } local => local.Local,
-                _ => null
-            }).Distinct(SymbolEqualityComparer.Default).ToImmutableArray();
-            if (symbols.Length == 1 && symbols[0] is { } symbol)
-            { _context.RecordStorageCapture(captures.Key, symbol); }
+                if (operation is not IFlowCaptureOperation capture)
+                { continue; }
+                ISymbol? symbol = capture.Value switch
+                {
+                    IParameterReferenceOperation parameter when _context.OwnsParameter(parameter.Parameter) &&
+                        (parameter.Parameter.RefKind == RefKind.None || _context.IsWritableRootReference(parameter.Parameter)) =>
+                        parameter.Parameter,
+                    ILocalReferenceOperation { Local.RefKind: RefKind.None } local => local.Local,
+                    _ => null
+                };
+                storageCaptures ??= [];
+                if (!storageCaptures.TryGetValue(capture.Id, out var existing))
+                {
+                    storageCaptures[capture.Id] = (symbol, symbol == null);
+                }
+                else if (!existing.Conflict && (symbol == null || !SymbolEqualityComparer.Default.Equals(existing.Symbol, symbol)))
+                {
+                    storageCaptures[capture.Id] = (null, true);
+                }
+            }
+        }
+        if (storageCaptures != null)
+        {
+            foreach (var captureEntry in storageCaptures)
+            {
+                if (!captureEntry.Value.Conflict && captureEntry.Value.Symbol is { } symbol)
+                { _context.RecordStorageCapture(captureEntry.Key, symbol); }
+            }
         }
         if (graph.Blocks.Length > MaximumRegionSteps || _context.Parameters.Length > MaximumRegionSteps / 2)
         { _constructionLimitExceeded = true; throw new RegionIncompleteException(); }
@@ -152,9 +199,10 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             _builder.Assign(entry, structural, binding.PreState, _context.Factory.Variable(binding.Entry));
         }
         EmitEntrySpecificationAssumptions(entry);
+        _blocks = new Dictionary<BasicBlock, IrBlockId>(selected.Length);
         foreach (var block in selected)
         {
-            _blocks.AddUnique(block, _builder.CreateBlock("cfg:" + block.Ordinal.ToString(CultureInfo.InvariantCulture)));
+            _blocks.Add(block, _builder.CreateBlock(CfgBlockName(block.Ordinal)));
         }
         var exceptionalExit = _builder.CreateBlock("exceptional:exit");
         _ordinaryExceptionalExit = exceptionalExit;
@@ -649,8 +697,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             SourceInitializationEffectsComplete = _calls?.SourceInitializationEffectsComplete ?? true,
             SourceInitializationAllocates = _calls?.SourceInitializationAllocates ?? false,
             IsShadowCallSkeleton = _preserveSourceCall != null,
-            PreservedSourceCalls = _preservedSourceCalls.ToImmutable(),
-            CallPreconditions = _callPreconditions.ToImmutable()
+            PreservedSourceCalls = _preservedSourceCalls == null ? ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Empty : _preservedSourceCalls.ToImmutable(),
+            CallPreconditions = _callPreconditions == null ? ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Empty : _callPreconditions.ToImmutable()
         };
     }
 
