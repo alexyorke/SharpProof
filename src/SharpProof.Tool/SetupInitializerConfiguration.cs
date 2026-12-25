@@ -44,23 +44,33 @@ internal static class SetupInitializerConfiguration
         path ??= Path.Combine(directory, "NuGet.Config");
         var document = SetupInitializerFiles.Xml(files.Read(path), "configuration");
         var root = document.Root!;
-        if (root.Element("packageSourceCredentials")?.Elements().Any(static element =>
-        {
-            ArgumentNullException.ThrowIfNull(element);
-            return element.Name.LocalName.Equals(FeedName, StringComparison.OrdinalIgnoreCase);
-        }) == true)
-        { throw new InvalidOperationException("Keep nuget.org credentials in a credential provider or environment, outside the generated configuration."); }
+        var plannedSources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [FeedName] = FeedUrl };
+        if (localFeedPath != null)
+        { plannedSources.Add(LocalFeedName, localFeedPath); }
         var sources = Section(root, "packageSources");
-        var source = Entries(sources, "add", "key", FeedName).SingleOrDefault();
-        if (source != null && !string.Equals((string?)source.Attribute("value"), FeedUrl, StringComparison.Ordinal))
-        { throw new InvalidOperationException("The existing nuget.org source points to a different location."); }
         var disabled = root.Element("disabledPackageSources");
-        if (disabled != null && Entries(disabled, "add", "key", FeedName).Any(static element =>
+        foreach (var (name, location) in plannedSources)
         {
-            ArgumentNullException.ThrowIfNull(element);
-            return ((string?)element.Attribute("value"))?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
-        }))
-        { throw new InvalidOperationException("The nuget.org source is explicitly disabled."); }
+            if (root.Element("packageSourceCredentials")?.Elements().Any(element =>
+            {
+                ArgumentNullException.ThrowIfNull(element);
+                return element.Name.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase);
+            }) == true)
+            { throw new InvalidOperationException($"Keep {name} credentials in a credential provider or environment, outside the generated configuration."); }
+            var source = Entries(sources, "add", "key", name).SingleOrDefault();
+            if (source != null && !string.Equals((string?)source.Attribute("value"), location, StringComparison.Ordinal))
+            { throw new InvalidOperationException($"The existing {name} source points to a different location."); }
+            if (disabled != null && Entries(disabled, "add", "key", name).Any(static element =>
+            {
+                ArgumentNullException.ThrowIfNull(element);
+                return ((string?)element.Attribute("value"))?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
+            }))
+            { throw new InvalidOperationException($"The {name} source is explicitly disabled."); }
+            // Name each source locally even when user settings provide it, so a
+            // project with <clear /> above it still restores SharpProof.
+            if (source == null)
+            { SetupInitializerFiles.Append(sources, new XElement("add", new XAttribute("key", name), new XAttribute("value", location))); }
+        }
         // Read an existing mapping without creating one: a section added and
         // then removed would leave whitespace behind and break repeat runs.
         var mappingSections = root.Elements("packageSourceMapping").ToArray();
@@ -69,7 +79,7 @@ internal static class SetupInitializerConfiguration
         var existingMapping = mappingSections.SingleOrDefault();
         foreach (var mapped in existingMapping?.Elements("packageSource") ?? [])
         {
-            if (string.Equals((string?)mapped.Attribute("key"), FeedName, StringComparison.OrdinalIgnoreCase))
+            if (mapped.Attribute("key") is { } key && plannedSources.ContainsKey(key.Value))
             { continue; }
             if (mapped.Elements("package").Any(static package =>
             {
@@ -87,16 +97,16 @@ internal static class SetupInitializerConfiguration
         var effectiveMapping = NuGet.Configuration.PackageSourceMapping.GetPackageSourceMapping(settings);
         foreach (var inheritedSource in effectiveSources)
         {
-            if (!inheritedSource.Name.Equals(FeedName, StringComparison.OrdinalIgnoreCase))
+            if (!plannedSources.TryGetValue(inheritedSource.Name, out var location))
             { continue; }
-            if (inheritedSource.Source != FeedUrl)
-            { throw new InvalidOperationException("The existing nuget.org source points to a different location."); }
+            if (inheritedSource.Source != location)
+            { throw new InvalidOperationException($"The existing {inheritedSource.Name} source points to a different location."); }
             if (!inheritedSource.IsEnabled)
-            { throw new InvalidOperationException("The nuget.org source is explicitly disabled."); }
+            { throw new InvalidOperationException($"The {inheritedSource.Name} source is explicitly disabled."); }
         }
         foreach (var inheritedMapping in new NuGet.Configuration.PackageSourceMappingProvider(settings).GetPackageSourceMappingItems())
         {
-            if (!inheritedMapping.Key.Equals(FeedName, StringComparison.OrdinalIgnoreCase) &&
+            if (!plannedSources.ContainsKey(inheritedMapping.Key) &&
                 effectiveSources.Any(packageSource =>
                 {
                     ArgumentNullException.ThrowIfNull(packageSource);
@@ -109,20 +119,7 @@ internal static class SetupInitializerConfiguration
                 }))
             { throw new InvalidOperationException("SharpProof packages are already mapped to another package source."); }
         }
-        // Name the source locally even when user settings have it, so a
-        // project with <clear /> above it still restores SharpProof.
-        if (source == null)
-        { SetupInitializerFiles.Append(sources, new XElement("add", new XAttribute("key", FeedName), new XAttribute("value", FeedUrl))); }
-        if (localFeedPath != null)
-        {
-            var localSource = Entries(sources, "add", "key", LocalFeedName).SingleOrDefault();
-            if (localSource != null && !string.Equals((string?)localSource.Attribute("value"), localFeedPath, StringComparison.Ordinal))
-            { throw new InvalidOperationException("The existing SharpProofLocal source points to a different location."); }
-            if (localSource == null)
-            { SetupInitializerFiles.Append(sources, new XElement("add", new XAttribute("key", LocalFeedName), new XAttribute("value", localFeedPath))); }
-        }
-        // Without source mapping, NuGet already searches nuget.org for every
-        // package. With it, SharpProof packages must map there explicitly.
+        // Without source mapping, NuGet already searches all enabled sources.
         if (effectiveMapping.IsEnabled)
         {
             var mapping = existingMapping ?? Section(root, "packageSourceMapping");
