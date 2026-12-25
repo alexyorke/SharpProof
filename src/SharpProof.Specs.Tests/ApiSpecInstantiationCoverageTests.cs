@@ -11,6 +11,114 @@ internal sealed class ApiSpecInstantiationCoverageTests
     private static readonly SpecEvidence Evidence =
         new(SpecEvidenceKind.Observed, "instantiation-coverage");
 
+    [TestCase(64, true, long.MaxValue)]
+    [TestCase(64, true, 0L)]
+    [TestCase(32, false, (long)uint.MaxValue)]
+    [TestCase(16, true, (long)short.MinValue)]
+    [TestCase(8, false, (long)byte.MaxValue)]
+    public void IntegerLiteralsMatchTheWidthAndSignednessOfTheirPeer(
+        int width, bool signed, long value)
+    {
+        var parameter = Variable(SpecVariableRole.Parameter, 0, IrTypeKind.Integer);
+        var literal = Integer(value);
+        var template = CreateTemplate(true, null, [IrTypeKind.Integer], null, [
+            Equal(parameter, literal),
+            Binary(IrBinaryOperator.LessThanOrEqual, literal, parameter, IrTypeKind.Boolean)
+        ]);
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateIntegerType(width, signed);
+        var variable = factory.Variable(factory.CreateVariable("input", type));
+        var result = ApiSpecInstantiator.InstantiatePostconditions(template, factory,
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty.Add(template.Parameters[0], variable));
+
+        Assert.That(result.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded), result.Failure?.Detail);
+        var expected = factory.Integer(type, value);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(((IrBinaryTerm)result.Postconditions[0]).Right, Is.SameAs(expected));
+            Assert.That(((IrBinaryTerm)result.Postconditions[1]).Left, Is.SameAs(expected));
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ClosedIntegerArithmeticPreservesTheValidatedInt64Result(bool conditional)
+    {
+        SpecTermDeclaration maximum = Integer(int.MaxValue);
+        if (conditional)
+        {
+            maximum = new SpecConditionalDeclaration(new SpecBooleanDeclaration(true), maximum,
+                Variable(SpecVariableRole.Parameter, 0, IrTypeKind.Integer), IrTypeKind.Integer);
+        }
+        var sum = Binary(IrBinaryOperator.Add, maximum, Integer(1), IrTypeKind.Integer);
+        var template = CreateTemplate(true, null, [IrTypeKind.Integer], null, [
+            Binary(IrBinaryOperator.GreaterThan, sum, Integer(int.MaxValue), IrTypeKind.Boolean)
+        ]);
+        var factory = new IrFactory();
+        if (conditional)
+        {
+            var missing = ApiSpecInstantiator.InstantiatePostconditions(template, factory,
+                ImmutableDictionary<SpecVarId, IrTerm>.Empty);
+            AssertFailure(missing, SpecInstantiationFailureKind.MissingSubstitution);
+        }
+        var result = ApiSpecInstantiator.InstantiatePostconditions(template, factory,
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty.Add(template.Parameters[0], factory.Integer(0)));
+
+        Assert.That(result.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded));
+        Assert.That(new IrInterpreter(factory).Evaluate(result.Postconditions.Single()).Value!.Boolean, Is.True);
+    }
+
+    [Test]
+    public void ConditionalIntegerConstantsTakeTheirTypeFromTheConcreteBranch()
+    {
+        var flag = Variable(SpecVariableRole.Parameter, 0, IrTypeKind.Boolean);
+        var parameter = Variable(SpecVariableRole.Parameter, 1, IrTypeKind.Integer);
+        var sum = Binary(IrBinaryOperator.Add, Integer(240), Integer(15), IrTypeKind.Integer);
+        var constants = new SpecConditionalDeclaration(flag, Integer(0), sum, IrTypeKind.Integer);
+        var choice = new SpecConditionalDeclaration(flag, constants, parameter, IrTypeKind.Integer);
+        var template = CreateTemplate(true, null, [IrTypeKind.Boolean, IrTypeKind.Integer], null, [
+            Equal(Integer(0), choice)
+        ]);
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateIntegerType(8, signed: false);
+        var guard = factory.Variable(factory.CreateVariable("guard", factory.BooleanType));
+        var input = factory.Variable(factory.CreateVariable("input", type));
+        var result = ApiSpecInstantiator.InstantiatePostconditions(template, factory,
+            ImmutableDictionary<SpecVarId, IrTerm>.Empty
+                .Add(template.Parameters[0], guard)
+                .Add(template.Parameters[1], input));
+
+        Assert.That(result.Status, Is.EqualTo(SpecInstantiationStatus.Succeeded), result.Failure?.Detail);
+        var expectedConstants = factory.Conditional(guard, factory.Integer(type, 0), factory.Integer(type, 255));
+        var expectedChoice = factory.Conditional(guard, expectedConstants, input);
+        Assert.That(result.Postconditions.Single(), Is.SameAs(
+            factory.Binary(IrBinaryOperator.Equal, factory.Integer(type, 0), expectedChoice)));
+    }
+
+    [Test]
+    public void IntegerContextDoesNotTruncateConstantsOrCoerceSubstitutions()
+    {
+        var first = Variable(SpecVariableRole.Parameter, 0, IrTypeKind.Integer);
+        var second = Variable(SpecVariableRole.Parameter, 1, IrTypeKind.Integer);
+        var factory = new IrFactory();
+        var type = factory.GetOrCreateIntegerType(8, signed: false);
+        var sum = Binary(IrBinaryOperator.Add, Integer(255), Integer(1), IrTypeKind.Integer);
+        SpecTermDeclaration[] operands = [Integer(-1), Integer(256), sum, second];
+        foreach (var operand in operands)
+        {
+            var template = CreateTemplate(true, null, [IrTypeKind.Integer, IrTypeKind.Integer], null,
+                [Equal(first, operand)]);
+            var result = ApiSpecInstantiator.InstantiatePostconditions(template, factory,
+                ImmutableDictionary<SpecVarId, IrTerm>.Empty
+                    .Add(template.Parameters[0], factory.Integer(type, 0))
+                    .Add(template.Parameters[1], factory.Integer(0)));
+
+            AssertFailure(result, operand == second
+                ? SpecInstantiationFailureKind.TypeMismatch
+                : SpecInstantiationFailureKind.InvalidExpression);
+        }
+    }
+
     [Test]
     public void EveryTotalExpressionShapeInstantiatesIntoDestinationIr()
     {
