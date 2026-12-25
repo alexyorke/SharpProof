@@ -503,11 +503,7 @@ internal static partial class AnalyzerFeaturePipeline
         session = RepositoryParameterGuard.NotNull(session, nameof(session));
         context.CancellationToken.ThrowIfCancellationRequested();
         var initializer = context.Node as EqualsValueClauseSyntax;
-        if (initializer == null)
-        {
-            return;
-        }
-        SyntaxNode? ownerSyntax = initializer.Parent switch
+        SyntaxNode? ownerSyntax = initializer?.Parent switch
         {
             VariableDeclaratorSyntax
             {
@@ -519,7 +515,7 @@ internal static partial class AnalyzerFeaturePipeline
             PropertyDeclarationSyntax property => property,
             _ => null
         };
-        if (ownerSyntax == null)
+        if (initializer == null || ownerSyntax == null)
         {
             return;
         }
