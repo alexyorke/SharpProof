@@ -60,7 +60,7 @@ internal static class AdvisoryLowering
         if (!SourceBodyGraphs.IsBodyDeclaration(declaration) && declaration is not AnonymousFunctionExpressionSyntax)
         { return (null, "UnsupportedCallable"); }
         var paths = documents.Paths;
-        var context = new TotalLoweringContext(new IrFactory(), method,
+        var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), method,
             tree => paths.TryGetValue(tree, out var path) ? path : throw new InvalidOperationException("The syntax tree is not part of the compilation."))
         { AdmitsAnonymousFunction = declaration is AnonymousFunctionExpressionSyntax };
         FrontendProgramLoweringResult? lowering;
@@ -87,6 +87,7 @@ internal static class AdvisoryLowering
         { return (null, "UnsupportedCallable"); }
         if (!lowering.IsExact)
         { return (null, "Lowering:" + lowering.Classification.Abstention); }
+        context.Factory.EnableThreadSafety();
         return (new(lowering, clauses, documents.Trees), null);
     }
 }

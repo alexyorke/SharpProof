@@ -62,7 +62,8 @@ internal static partial class AnalyzerFeaturePipeline
             declaration,
             session,
             context.ReportDiagnostic,
-            context.CancellationToken);
+            context.CancellationToken,
+            operationBlocks: context.OperationBlocks);
         session.RecordSemanticOutcome(method, outcome);
     }
 
@@ -353,7 +354,8 @@ internal static partial class AnalyzerFeaturePipeline
                     session,
                     context.ReportDiagnostic,
                     context.CancellationToken,
-                    lowered));
+                    lowered,
+                    context.OperationBlocks));
         }
 
         session.RecordSemanticOutcome(method, outcome);
@@ -501,7 +503,11 @@ internal static partial class AnalyzerFeaturePipeline
         session = RepositoryParameterGuard.NotNull(session, nameof(session));
         context.CancellationToken.ThrowIfCancellationRequested();
         var initializer = context.Node as EqualsValueClauseSyntax;
-        var declaredOwner = initializer?.Parent switch
+        if (initializer == null || !MayContainContractIntrinsicToken(initializer.Value))
+        {
+            return;
+        }
+        var declaredOwner = initializer.Parent switch
         {
             VariableDeclaratorSyntax
             {
@@ -758,15 +764,37 @@ internal static partial class AnalyzerFeaturePipeline
             reason));
     }
 
+    private static bool MayContainContractIntrinsicToken(SyntaxNode node)
+    {
+        foreach (var token in node.DescendantTokens())
+        {
+            if (token.IsKind(SyntaxKind.IdentifierToken) &&
+                token.ValueText is "Result" or "Old" or "ValueAtReturn")
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static SyntaxNode? FindDeclaration(
         IMethodSymbol method,
         ImmutableArray<IOperation> operationBlocks,
         CancellationToken cancellationToken)
     {
         RepositoryParameterGuard.RequireInitialized(operationBlocks.IsDefault, nameof(operationBlocks), "Array must be initialized.");
-        var operationSyntax = operationBlocks
-            .OrderByDescending(static operation => operation.Syntax.Span.Length)
-            .FirstOrDefault()?.Syntax;
+        SyntaxNode? operationSyntax = null;
+        var longestSpan = -1;
+        for (var index = 0; index < operationBlocks.Length; index++)
+        {
+            var syntax = operationBlocks[index].Syntax;
+            var length = syntax.Span.Length;
+            if (length > longestSpan)
+            {
+                longestSpan = length;
+                operationSyntax = syntax;
+            }
+        }
         foreach (var reference in method.DeclaringSyntaxReferences)
         {
             cancellationToken.ThrowIfCancellationRequested();

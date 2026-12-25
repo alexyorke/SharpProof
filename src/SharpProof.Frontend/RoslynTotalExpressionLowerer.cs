@@ -1240,26 +1240,43 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
             !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
-            method.Parameters.Any(parameter => parameter.RefKind != RefKind.None &&
-                (parameter.RefKind != RefKind.Out && !(parameter.RefKind is RefKind.Ref or RefKind.In && !validatedReferences.IsDefault ||
-                    parameter.RefKind == RefKind.RefReadOnlyParameter && !validatedReferences.IsDefault &&
-                        validatedReferences.Any(item => item.Ordinal == parameter.Ordinal)) ||
-                    !CSharpOperationSemantics.IsValueDomain(parameter.Type))) ||
-            arguments.Any(argument => argument.Parameter == null ||
-                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !IsExpandedArray(argument)) ||
-            assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type) ||
-            MayMutateStructPlace(method, instance))
+            assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type))
+        { return null; }
+        var hasOutParameter = false;
+        foreach (var parameter in method.Parameters)
+        {
+            if (parameter.RefKind == RefKind.None)
+            { continue; }
+            if (parameter.RefKind == RefKind.Out)
+            { hasOutParameter = true; }
+            var admittedRef = parameter.RefKind == RefKind.Out ||
+                parameter.RefKind is RefKind.Ref or RefKind.In && !validatedReferences.IsDefault ||
+                parameter.RefKind == RefKind.RefReadOnlyParameter && !validatedReferences.IsDefault &&
+                    ContainsOrdinal(validatedReferences, parameter.Ordinal);
+            if (!admittedRef || !CSharpOperationSemantics.IsValueDomain(parameter.Type))
+            { return null; }
+        }
+        var hasExpandedArray = false;
+        foreach (var argument in arguments)
+        {
+            var expanded = IsExpandedArray(argument);
+            if (argument.Parameter == null ||
+                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !expanded)
+            { return null; }
+            hasExpandedArray |= expanded;
+        }
+        if (MayMutateStructPlace(method, instance))
         { return null; }
         // A clause over a `params` parameter could read the elements, which
         // are not stored.
-        if (arguments.Any(IsExpandedArray) &&
+        if (hasExpandedArray &&
             (IsForkJoinJoin(method) ||
                 !dispatched && MetadataCallee?.Invoke(method) != null))
         { return null; }
         // The dispatch retry already checked every reference argument, including
         // forwarded reference cells. Ordinary out calls require isolated storage.
         var outputs = validatedReferences.IsDefault ? ImmutableArray<(int Ordinal, IrVarId? Local)>.Empty : validatedReferences;
-        if (validatedReferences.IsDefault && method.Parameters.Any(static parameter => parameter.RefKind == RefKind.Out))
+        if (validatedReferences.IsDefault && hasOutParameter)
         {
             if (OutArgumentStorage?.Invoke(arguments) is not { } storage)
             { return null; }
@@ -1280,20 +1297,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         values.Count = arguments.Length + (assigned != null ? 1 : 0);
         // The elements of an expanded `params` array come after every other
         // argument, though the compiler gives the array the whole call's syntax.
-        foreach (var argument in arguments.OrderBy(IsExpandedArray).ThenBy(argument => argument.Syntax.SpanStart))
+        var ordered = OrderOpaqueArguments(arguments);
+        for (var step = 0; step < arguments.Length; step++)
         {
+            var index = ordered == null ? step : ordered[step];
+            var argument = arguments[index];
             // The callee never reads an out argument: it gets a placeholder.
             if (argument.Parameter!.RefKind == RefKind.Out)
             {
-                values[arguments.IndexOf(argument)] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
+                values[index] = CSharpOperationSemantics.DefaultValue(_factory, _context.Type(argument.Parameter.Type));
                 continue;
             }
             // Read a ref or in variable after later arguments have run.
             // A temporary or readonly field is evaluated here as usual.
             if (argument.Parameter.RefKind is RefKind.Ref or RefKind.In or RefKind.RefReadOnlyParameter &&
-                outputs.Single(item => item.Ordinal == argument.Parameter.Ordinal).Local is { } variable)
+                FindOutputLocal(outputs, argument.Parameter.Ordinal) is { } variable)
             {
-                values[arguments.IndexOf(argument)] = _factory.Variable(variable);
+                values[index] = _factory.Variable(variable);
                 continue;
             }
             var lowered = IsExpandedArray(argument)
@@ -1301,7 +1321,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
-            values[arguments.IndexOf(argument)] = preconditions == null && validatedReferences.IsDefault
+            values[index] = preconditions == null && validatedReferences.IsDefault
                 ? lowered.Value : Pin(argument.Value, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
@@ -1319,22 +1339,89 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (receiver != null && _context.SpecializeSourceType(instance!.Type) is { } receiverType &&
             (receiverType.IsReferenceType || validatedReferences.IsDefault && receiverType is ITypeParameterSymbol { IsValueType: false }))
         { block = CheckReceiver(operation, receiver, block); }
+        var loweredValues = values.MoveToImmutable();
         // The callee checks its clauses on entry, after the receiver check.
         if (preconditions != null &&
-            ByParameter(method, arguments, values.ToImmutable(), assigned != null) is { } byParameter)
+            ByParameter(method, arguments, loweredValues, assigned != null) is { } byParameter)
         { MetadataPreconditions!(operation, preconditions, byParameter, block); }
         // A source dispatch may write through an alias and then throw.
         // Forget validated storage before either exit can reach a handler.
         if (!validatedReferences.IsDefault)
         {
-            return EmitOpaqueCall(operation, method, values.ToImmutable(), block, null, IrOpaqueCallEffects.All,
+            return EmitOpaqueCall(operation, method, loweredValues, block, null, IrOpaqueCallEffects.All,
                 exposedOutputs: validatedReferences);
         }
         // A dispatched call may run an override the specification does not describe.
-        var call = EmitOpaqueCall(operation, method, values.ToImmutable(), block, assigned != null ? values[values.Count - 1] : null,
+        var call = EmitOpaqueCall(operation, method, loweredValues, block, assigned != null ? loweredValues[loweredValues.Length - 1] : null,
             (dispatched || compilerAccessor ? null : OpaqueEffects?.Invoke(method)) ?? IrOpaqueCallEffects.All);
         ForgetOutputs(operation, call.Continuation, outputs);
         return call;
+    }
+
+    private static bool ContainsOrdinal(ImmutableArray<(int Ordinal, IrVarId? Local)> references, int ordinal)
+    {
+        var found = false;
+        for (var index = 0; index < references.Length; index++)
+        {
+            if (references[index].Ordinal == ordinal)
+            {
+                found = true;
+                break;
+            }
+        }
+        return found;
+    }
+
+    private static IrVarId? FindOutputLocal(ImmutableArray<(int Ordinal, IrVarId? Local)> outputs, int ordinal)
+    {
+        IrVarId? local = null;
+        for (var index = 0; index < outputs.Length; index++)
+        {
+            if (outputs[index].Ordinal == ordinal)
+            {
+                local = outputs[index].Local;
+                break;
+            }
+        }
+        return local;
+    }
+
+    private static int[]? OrderOpaqueArguments(ImmutableArray<IArgumentOperation> arguments)
+    {
+        if (arguments.Length <= 1)
+        { return null; }
+        var inOrder = true;
+        var previousExpanded = IsExpandedArray(arguments[0]);
+        var previousStart = arguments[0].Syntax.SpanStart;
+        for (var index = 1; index < arguments.Length; index++)
+        {
+            var currentExpanded = IsExpandedArray(arguments[index]);
+            var currentStart = arguments[index].Syntax.SpanStart;
+            if (previousExpanded && !currentExpanded ||
+                previousExpanded == currentExpanded && previousStart > currentStart)
+            {
+                inOrder = false;
+                break;
+            }
+            previousExpanded = currentExpanded;
+            previousStart = currentStart;
+        }
+        if (inOrder)
+        { return null; }
+        var order = new int[arguments.Length];
+        for (var index = 0; index < order.Length; index++)
+        { order[index] = index; }
+        Array.Sort(order, (left, right) =>
+        {
+            var leftExpanded = IsExpandedArray(arguments[left]);
+            var rightExpanded = IsExpandedArray(arguments[right]);
+            var byExpanded = leftExpanded.CompareTo(rightExpanded);
+            if (byExpanded != 0)
+            { return byExpanded; }
+            var bySpan = arguments[left].Syntax.SpanStart.CompareTo(arguments[right].Syntax.SpanStart);
+            return bySpan != 0 ? bySpan : left.CompareTo(right);
+        });
+        return order;
     }
 
     internal TotalBodyValue? LowerDispatchedReferenceCall(IInvocationOperation invocation,

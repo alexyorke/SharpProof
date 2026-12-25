@@ -339,22 +339,40 @@ internal static partial class CSharpOperationSemantics
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
             if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                declaration.ParameterList != null || !includeInitializers && declaration.Members.Any(static member => member switch
-                {
-                    Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field => !IsStatic(field.Modifiers) &&
-                        field.Declaration.Variables.Any(static variable => variable is null ? throw new System.ArgumentNullException(nameof(variable)) : (variable.Initializer != null)),
-                    Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax property => !IsStatic(property.Modifiers) &&
-                        property.Initializer != null,
-                    Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField => !IsStatic(eventField.Modifiers) &&
-                        eventField.Declaration.Variables.Any(static variable => variable is null ? throw new System.ArgumentNullException(nameof(variable)) : (variable.Initializer != null)),
-                    _ => false
-                }))
+                declaration.ParameterList != null || !includeInitializers && HasInstanceMemberInitializer(declaration.Members))
             { return false; }
         }
         return true;
 
-        static bool IsStatic(SyntaxTokenList modifiers)
-        { return modifiers.Any(static modifier => modifier.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword)); }
+        static bool HasInstanceMemberInitializer(SyntaxList<Microsoft.CodeAnalysis.CSharp.Syntax.MemberDeclarationSyntax> members)
+        {
+            foreach (var member in members)
+            {
+                switch (member)
+                {
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax field
+                        when !field.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
+                        foreach (var variable in field.Declaration.Variables)
+                        {
+                            if (variable.Initializer != null)
+                            { return true; }
+                        }
+                        break;
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax property
+                        when !property.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) && property.Initializer != null:
+                        return true;
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.EventFieldDeclarationSyntax eventField
+                        when !eventField.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword):
+                        foreach (var variable in eventField.Declaration.Variables)
+                        {
+                            if (variable.Initializer != null)
+                            { return true; }
+                        }
+                        break;
+                }
+            }
+            return false;
+        }
     }
 
     // Every base class of a class down to object is a class declared in the

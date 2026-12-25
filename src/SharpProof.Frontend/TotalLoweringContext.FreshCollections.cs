@@ -14,14 +14,41 @@ internal sealed partial class TotalLoweringContext
         internal GraphFacts(ControlFlowGraph graph)
         {
             graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-            Original = [.. graph.OriginalOperation.DescendantsAndSelf()];
-            Flow = [.. graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue == null ? ImmutableArray<IOperation>.Empty : ImmutableArray.Create(block.BranchValue)))
-                .SelectMany(operation => operation.DescendantsAndSelf())];
+            var originalBuilder = ImmutableArray.CreateBuilder<IOperation>();
+            CollectOperations(graph.OriginalOperation, originalBuilder);
+            Original = originalBuilder.ToImmutable();
+            var flowBuilder = ImmutableArray.CreateBuilder<IOperation>();
+            var invocations = 0;
+            for (var index = 0; index < graph.Blocks.Length; index++)
+            {
+                var block = graph.Blocks[index];
+                for (var opIndex = 0; opIndex < block.Operations.Length; opIndex++)
+                { CollectFlowOperations(block.Operations[opIndex], flowBuilder, ref invocations); }
+                if (block.BranchValue != null)
+                { CollectFlowOperations(block.BranchValue, flowBuilder, ref invocations); }
+            }
+            Flow = flowBuilder.ToImmutable();
             All = Original.AddRange(Flow);
             Bases = BasesOf(All);
             StoreTargets = StoreTargetCapturesOf(graph);
             BlockOrder = BlockOrderOf(graph);
-            Invocations = Flow.Count(static operation => operation is IInvocationOperation);
+            Invocations = invocations;
+        }
+
+        private static void CollectOperations(IOperation operation, ImmutableArray<IOperation>.Builder destination)
+        {
+            destination.Add(operation);
+            foreach (var child in operation.ChildOperations)
+            { CollectOperations(child, destination); }
+        }
+
+        private static void CollectFlowOperations(IOperation operation, ImmutableArray<IOperation>.Builder destination, ref int invocations)
+        {
+            destination.Add(operation);
+            if (operation is IInvocationOperation)
+            { invocations++; }
+            foreach (var child in operation.ChildOperations)
+            { CollectFlowOperations(child, destination, ref invocations); }
         }
 
         // The calls in the blocks, each of which keeps room to run unexpanded.
@@ -91,9 +118,10 @@ internal sealed partial class TotalLoweringContext
 
     private static (ImmutableArray<BasicBlock> Selected, int Steps) BlockOrderOf(ControlFlowGraph graph)
     {
+        var count = graph.Blocks.Length;
         var visited = new HashSet<BasicBlock>();
-        var order = new List<BasicBlock>();
-        var pending = new Stack<(BasicBlock Block, bool Exit)>();
+        var order = new List<BasicBlock>(count);
+        var pending = new Stack<(BasicBlock Block, bool Exit)>(count);
         pending.Push((graph.Blocks[0], false));
         var steps = 0;
         while (pending.Count != 0)
@@ -111,18 +139,23 @@ internal sealed partial class TotalLoweringContext
             { continue; }
             pending.Push((block, true));
             // LIFO reproduces the old fall-through-then-conditional DFS order.
-            foreach (var branch in ImmutableArray.Create(block.ConditionalSuccessor, block.FallThroughSuccessor))
-            {
-                if (branch == null)
-                { continue; }
-                if (!branch.FinallyRegions.IsEmpty || branch.Semantics is not (ControlFlowBranchSemantics.Regular or ControlFlowBranchSemantics.Return))
-                { return (default, steps); }
-                if (branch.Destination is { } destination)
-                { pending.Push((destination, false)); }
-            }
+            if (!PushBranch(block.ConditionalSuccessor, pending) ||
+                !PushBranch(block.FallThroughSuccessor, pending))
+            { return (default, steps); }
         }
         order.Reverse();
         return ([.. order], steps);
+
+        static bool PushBranch(ControlFlowBranch? branch, Stack<(BasicBlock Block, bool Exit)> stack)
+        {
+            if (branch == null)
+            { return true; }
+            if (!branch.FinallyRegions.IsEmpty || branch.Semantics is not (ControlFlowBranchSemantics.Regular or ControlFlowBranchSemantics.Return))
+            { return false; }
+            if (branch.Destination is { } destination)
+            { stack.Push((destination, false)); }
+            return true;
+        }
     }
 
     // Only the presence of possible inputs depends on the graph alone.

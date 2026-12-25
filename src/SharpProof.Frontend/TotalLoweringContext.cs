@@ -547,24 +547,31 @@ internal sealed partial class TotalLoweringContext
             CSharpOperationSemantics.ModeledNullableUnderlying(type) == null;
     }
 
+    private IOperation? _lastOwnedBody;
+    private bool _lastOwnedBodyResult;
+
     internal bool OwnsBody(IOperation body)
     {
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
+        if (ReferenceEquals(body, _lastOwnedBody))
+        { return _lastOwnedBodyResult; }
         // An anonymous function declares no symbol, and its syntax starts
         // outside its own body, so its operation names it. The same operation
         // can also be the expression body of the method around it.
+        bool owns;
         if (body is IAnonymousFunctionOperation anonymous && SymbolEqualityComparer.Default.Equals(Target, anonymous.Symbol))
-        { return true; }
-        return SymbolEqualityComparer.Default.Equals(Target, s_bodyMethods.GetValue(body, static owned =>
+        { owns = true; }
+        else
         {
-            var model = owned.SemanticModel;
-            return new(model?.GetDeclaredSymbol(owned.Syntax) as IMethodSymbol ??
-                model?.GetEnclosingSymbol(owned.Syntax.SpanStart) as IMethodSymbol);
-        }).Value);
+            var model = body.SemanticModel;
+            var owner = model?.GetDeclaredSymbol(body.Syntax) as IMethodSymbol ??
+                model?.GetEnclosingSymbol(body.Syntax.SpanStart) as IMethodSymbol;
+            owns = SymbolEqualityComparer.Default.Equals(Target, owner);
+        }
+        _lastOwnedBody = body;
+        _lastOwnedBodyResult = owns;
+        return owns;
     }
-
-    // The method each body belongs to, which every frame of it asks several times.
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IOperation, System.Runtime.CompilerServices.StrongBox<IMethodSymbol?>> s_bodyMethods = new();
 
     internal IrTypeId Type(ITypeSymbol? type)
     {
