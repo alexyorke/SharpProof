@@ -557,6 +557,16 @@ internal sealed class IrInterpreter(IrFactory factory)
             return InvalidValue("Equality requires values with the same type.");
         }
 
+        // Different text rules out identity. Equal text does not establish whether
+        // a computed string reused an allocation, even for the same cached term.
+        if (left.Kind == IrValueKind.String && right.Kind == IrValueKind.String &&
+            (IrValue.HasUnknownStringIdentity(left) || IrValue.HasUnknownStringIdentity(right)) &&
+            string.Equals(left.String, right.String, StringComparison.Ordinal))
+        {
+            return Unsupported(IrUnsupportedReason.UnknownStringIdentity,
+                "Computed string allocation identity is not represented.");
+        }
+
         bool? equal = (left.Kind, right.Kind) switch
         {
             (IrValueKind.Null, _) or (_, IrValueKind.Null) =>
