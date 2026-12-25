@@ -28,9 +28,9 @@ param(
 
     # Coverage may split the original corpus selection into snapshot workflows
     # and its complete complement. ProjectsA and ProjectsB partition the
-    # Projects group, and WorkerA1 and WorkerA4 partition WorkerA.
+    # Projects group, and WorkerA4 and WorkerB partition Worker.
     # Legacy groups and All preserve the existing local task selections.
-    [ValidateSet('All', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'Worker', 'WorkerA', 'WorkerA1', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB')]
+    [ValidateSet('All', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards', 'Worker', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB')]
     [string]$TaskGroup = 'All'
 )
 
@@ -451,22 +451,16 @@ if ($architectureShardingEnabled) {
 }
 if ($TaskGroup -ne 'All') {
     $workerTaskNameBuilder = $workerRemainderTaskNames.ToBuilder()
+    $workerTaskNameBuilder.Add('worker-claim-manifest')
+    $workerTaskNameBuilder.Add('worker-compiler-manifest')
+    $workerTaskNameBuilder.Add('worker-core')
     $workerTaskNameBuilder.Add('worker-fixed-checksum')
     $workerTaskNames = $workerTaskNameBuilder.ToImmutable()
-    # WorkerB takes two measured-balanced remainder shards; WorkerA takes every
-    # other Worker task, so a new remainder shard still runs exactly once.
-    $workerBTaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
-        'worker-remainder-2', 'worker-remainder-3')
     # WorkerA4 takes the Native classes that worker-remainder-4 selects and the
-    # complement shard, which run side by side.
+    # complement shard, which run side by side. WorkerB takes every other Worker
+    # task, so a new worker shard still runs exactly once.
     $workerA4TaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
         'worker-remainder-4', 'worker-remainder-5')
-    # A coverage run hands the Gates complement shard to WorkerA1, which would
-    # otherwise finish minutes before the other lanes. In GatesShards it ran
-    # alone after the two prefix shards, which each take half of the slots.
-    # Without coverage, GatesShards keeps all of the remainder shards.
-    $lentGatesTaskNames = [Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(
-            if ($coverageEnabled) { $gatesRemainderTaskNames[$gatesRemainderTaskNames.Length - 1] }))
     # ProjectsA takes the four slowest suites outside Worker and Gates;
     # ProjectsB takes the rest of Projects, so a new suite runs exactly once.
     $projectsATaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
@@ -480,11 +474,10 @@ if ($TaskGroup -ne 'All') {
                     'GatesCorpus' { $taskName -ceq 'gates-corpus' }
                     'GatesCorpusA' { $taskName -ceq 'gates-corpus' }
                     'GatesCorpusB' { $taskName -ceq 'gates-corpus' }
-                    'GatesShards' { $taskName -cin $gatesRemainderTaskNames -and $taskName -cnotin $lentGatesTaskNames }
+                    'GatesShards' { $taskName -cin $gatesRemainderTaskNames }
                     'Worker' { $taskName -cin $workerTaskNames }
-                    'WorkerA' { $taskName -cin $lentGatesTaskNames -or ($taskName -cin $workerTaskNames -and $taskName -cnotin $workerBTaskNames) }
-                    'WorkerB' { $taskName -cin $workerBTaskNames }
-                    'WorkerA1' { $taskName -cin $lentGatesTaskNames -or ($taskName -cin $workerTaskNames -and $taskName -cnotin $workerBTaskNames -and $taskName -cnotin $workerA4TaskNames) }
+                    'WorkerA' { $taskName -cin $workerA4TaskNames }
+                    'WorkerB' { $taskName -cin $workerTaskNames -and $taskName -cnotin $workerA4TaskNames }
                     'WorkerA4' { $taskName -cin $workerA4TaskNames }
                     'Projects' { $taskName -cne 'gates-corpus' -and $taskName -cnotin $gatesRemainderTaskNames -and $taskName -cnotin $workerTaskNames }
                     'ProjectsA' { $taskName -cin $projectsATaskNames }
