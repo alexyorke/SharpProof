@@ -78,7 +78,7 @@ image_key() {
     awk '/^FROM / { stage = ($0 == "FROM ${DOTNET_SDK_IMAGE} AS windows-native") } stage' \
       eng/container/Dockerfile
     git ls-files --stage eng/container/windows-native
-    jq --sort-keys --compact-output '{version: .z3.version, windows: .z3.windows, windowsArm64: .z3.windowsArm64, windowsCrossBuild: .z3.windowsCrossBuild}' eng/container/toolchain.json
+    jq --sort-keys --compact-output '{version: .z3.version, windows: .z3.windows, windowsArm64: .z3.windowsArm64, windowsX86: .z3.windowsX86, windowsCrossBuild: .z3.windowsCrossBuild}' eng/container/toolchain.json
   } | sha256sum | cut -c1-64 | sed 's/^/sharpproof-windows-native-/'
 }
 
@@ -92,22 +92,36 @@ musl_image_key() {
   } | sha256sum | cut -c1-64 | sed 's/^/sharpproof-musl-native-/'
 }
 
-# Compiling Z3 for Windows or musl Linux is the bulk of an uncached build.
-# With SHARPPROOF_WINDOWS_NATIVE_CACHE / SHARPPROOF_MUSL_NATIVE_CACHE set to a
-# directory, reuse its payload or save the freshly built one there. The
-# toolchain stage re-verifies all binaries against their pinned digests either way.
+freebsd_image_key() {
+  {
+    grep '^ARG DOTNET_SDK_IMAGE=' eng/container/Dockerfile
+    awk '/^FROM / { stage = ($0 == "FROM ${DOTNET_SDK_IMAGE} AS freebsd-native") } stage' \
+      eng/container/Dockerfile
+    git ls-files --stage eng/container/freebsd-native
+    jq --sort-keys --compact-output '{version: .z3.version, freebsdX64: .z3.freebsdX64, freebsdArm64: .z3.freebsdArm64, freebsdCrossBuild: .z3.freebsdCrossBuild}' eng/container/toolchain.json
+  } | sha256sum | cut -c1-64 | sed 's/^/sharpproof-freebsd-native-/'
+}
+
+# Compiling Z3 for Windows, musl Linux, or FreeBSD is the bulk of an uncached build.
+# With SHARPPROOF_WINDOWS_NATIVE_CACHE / SHARPPROOF_MUSL_NATIVE_CACHE /
+# SHARPPROOF_FREEBSD_NATIVE_CACHE set to a directory, reuse its payload or save
+# the freshly built one there. The toolchain stage re-verifies all binaries
+# against their pinned digests either way.
 build_image() {
-  local cache="${SHARPPROOF_WINDOWS_NATIVE_CACHE:-}" musl_cache="${SHARPPROOF_MUSL_NATIVE_CACHE:-}"
-  local native_context=() musl_context=()
-  if [[ -n "$cache" && -f "$cache/payload/win-x64/libz3.dll" && -f "$cache/payload/win-arm64/libz3.dll" ]]; then
+  local cache="${SHARPPROOF_WINDOWS_NATIVE_CACHE:-}" musl_cache="${SHARPPROOF_MUSL_NATIVE_CACHE:-}" freebsd_cache="${SHARPPROOF_FREEBSD_NATIVE_CACHE:-}"
+  local native_context=() musl_context=() freebsd_context=()
+  if [[ -n "$cache" && -f "$cache/payload/win-x64/libz3.dll" && -f "$cache/payload/win-arm64/libz3.dll" && -f "$cache/payload/win-x86/libz3.dll" ]]; then
     native_context=(--build-context "windows-native=$cache")
   fi
   if [[ -n "$musl_cache" && -f "$musl_cache/payload/linux-musl-x64/libz3.so" && -f "$musl_cache/payload/linux-musl-arm64/libz3.so" ]]; then
     musl_context=(--build-context "musl-native=$musl_cache")
   fi
+  if [[ -n "$freebsd_cache" && -f "$freebsd_cache/payload/freebsd-x64/libz3.so" && -f "$freebsd_cache/payload/freebsd-arm64/libz3.so" ]]; then
+    freebsd_context=(--build-context "freebsd-native=$freebsd_cache")
+  fi
   docker buildx build --platform linux/amd64 --file eng/container/Dockerfile --target toolchain \
     --load --tag "$image" --build-arg USER_UID=1000 --build-arg USER_GID=1000 \
-    "${native_context[@]}" "${musl_context[@]}" --progress plain .
+    "${native_context[@]}" "${musl_context[@]}" "${freebsd_context[@]}" --progress plain .
   local container=""
   if [[ -n "$cache" && ${#native_context[@]} -eq 0 ]]; then
     rm -rf "$cache" && mkdir -p "$cache"
@@ -118,6 +132,11 @@ build_image() {
     rm -rf "$musl_cache" && mkdir -p "$musl_cache"
     if [[ -z "$container" ]]; then container="$(docker create "$image")"; fi
     docker cp "$container:/opt/sharpproof/musl-native" "$musl_cache/payload"
+  fi
+  if [[ -n "$freebsd_cache" && ${#freebsd_context[@]} -eq 0 ]]; then
+    rm -rf "$freebsd_cache" && mkdir -p "$freebsd_cache"
+    if [[ -z "$container" ]]; then container="$(docker create "$image")"; fi
+    docker cp "$container:/opt/sharpproof/freebsd-native" "$freebsd_cache/payload"
   fi
   if [[ -n "$container" ]]; then docker rm "$container" > /dev/null; fi
 }
@@ -392,6 +411,7 @@ run_lane() {
     image) pull_or_build_image ;;
     image-key) image_key ;;
     musl-image-key) musl_image_key ;;
+    freebsd-image-key) freebsd_image_key ;;
     # The floor applies to the merged total only; a single shard never sees it.
     coverage) pwsh -NoLogo -NoProfile -File eng/scripts/Invoke-SharpProofCoverage.ps1 -Part Merge -MinimumLinePercent 100 ;;
     *)

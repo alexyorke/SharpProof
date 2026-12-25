@@ -129,8 +129,11 @@ public sealed partial class PackageLayoutSmokeTests
         "tools/native/linux-arm64/libz3.so",
         "tools/native/linux-musl-x64/libz3.so",
         "tools/native/linux-musl-arm64/libz3.so",
+        "tools/native/freebsd-x64/libz3.so",
+        "tools/native/freebsd-arm64/libz3.so",
         "tools/native/win-x64/libz3.dll",
         "tools/native/win-arm64/libz3.dll",
+        "tools/native/win-x86/libz3.dll",
         "tools/native/osx-arm64/libz3.dylib",
         "tools/native/osx-x64/libz3.dylib"
     ];
