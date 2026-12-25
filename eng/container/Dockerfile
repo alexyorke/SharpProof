@@ -63,6 +63,33 @@ RUN mkdir -p /archives /output \
     && python3 /opt/sharpproof-musl-cross/verify-output.py \
         /opt/sharpproof-musl-cross/toolchain.json /output /payload
 
+FROM ${DOTNET_SDK_IMAGE} AS freebsd-native
+ARG TARGETOS
+ARG TARGETARCH
+RUN test "${TARGETOS}" = "linux" && test "${TARGETARCH}" = "amd64" \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends cmake ninja-build python3 xz-utils curl binutils \
+    && rm -rf /var/lib/apt/lists/*
+COPY eng/container/freebsd-native/ /opt/sharpproof-freebsd-cross/
+COPY eng/container/toolchain.json /opt/sharpproof-freebsd-cross/toolchain.json
+# Build unmodified Z3 4.12.2 for FreeBSD x64 and ARM64 using pinned LLVM and FreeBSD 14.4-RELEASE base sysroots.
+RUN mkdir -p /archives /output \
+    && curl --fail --location --retry 3 \
+        https://github.com/mstorsjo/llvm-mingw/releases/download/20261006/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64.tar.xz \
+        --output /archives/llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64.tar.xz \
+    && curl --fail --location --retry 3 \
+        https://github.com/Z3Prover/z3/archive/z3-4.12.2.tar.gz \
+        --output /archives/z3-4.12.2.tar.gz \
+    && curl --fail --location --retry 3 \
+        https://download.freebsd.org/releases/amd64/14.4-RELEASE/base.txz \
+        --output /archives/freebsd-14.4-amd64-base.txz \
+    && curl --fail --location --retry 3 \
+        https://download.freebsd.org/releases/arm64/14.4-RELEASE/base.txz \
+        --output /archives/freebsd-14.4-arm64-base.txz \
+    && /bin/bash /opt/sharpproof-freebsd-cross/build.sh \
+    && python3 /opt/sharpproof-freebsd-cross/verify-output.py \
+        /opt/sharpproof-freebsd-cross/toolchain.json /output /payload
+
 FROM ${DOTNET_SDK_IMAGE} AS toolchain
 ARG TARGETOS
 ARG TARGETARCH
@@ -119,6 +146,7 @@ RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/Install-ScriptTools.ps1 \
 COPY eng/container/Prepare-NativePayload.ps1 /opt/sharpproof/Prepare-NativePayload.ps1
 COPY --from=windows-native /payload/ /opt/sharpproof/windows-native/
 COPY --from=musl-native /payload/ /opt/sharpproof/musl-native/
+COPY --from=freebsd-native /payload/ /opt/sharpproof/freebsd-native/
 RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/Prepare-NativePayload.ps1 \
         -CatalogPath /opt/sharpproof/toolchain.json \
         -DestinationRoot /opt/sharpproof/native
