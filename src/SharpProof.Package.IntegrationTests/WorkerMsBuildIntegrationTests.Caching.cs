@@ -443,6 +443,8 @@ public sealed partial class WorkerMsBuildIntegrationTests
             .ToImmutableArray();
         var coreRunnerTask = runnerTasks.Single(static task => task.Attribute("Condition")?.Value ==
             "'$(MSBuildRuntimeType)' == 'Core'");
+        var fullNet472RunnerTask = runnerTasks.Single(static task => task.Attribute("AssemblyFile")?.Value ==
+            "$(_SharpProofNet472BuildTasksPath)");
         var fullRunnerTask = runnerTasks.Single(static task => task.Attribute("Runtime")?.Value ==
             "NET");
         var verifierExitError = verifyCore.Descendants("Error")
@@ -557,13 +559,16 @@ public sealed partial class WorkerMsBuildIntegrationTests
                 Does.Contain(
                     "'$(_SharpProofVerifierHasStructuredError)' != 'true'"));
             Assert.That(verifyCore.Descendants("Exec"), Is.Empty);
-            Assert.That(runnerTasks, Has.Length.EqualTo(2));
-            foreach (var runnerTask in runnerTasks)
-            {
-                Assert.That(
-                    runnerTask.Attribute("AssemblyFile")?.Value,
-                    Is.EqualTo("$(_SharpProofBuildTasksPath)"));
-            }
+            Assert.That(runnerTasks, Has.Length.EqualTo(3));
+            Assert.That(coreRunnerTask.Attribute("AssemblyFile")?.Value, Is.EqualTo("$(_SharpProofBuildTasksPath)"));
+            Assert.That(fullRunnerTask.Attribute("AssemblyFile")?.Value, Is.EqualTo("$(_SharpProofBuildTasksPath)"));
+            Assert.That(fullNet472RunnerTask.Attribute("Runtime"), Is.Null);
+            Assert.That(fullNet472RunnerTask.Attribute("TaskFactory"), Is.Null);
+            Assert.That(fullNet472RunnerTask.Attribute("Condition")?.Value,
+                Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
+                    .And.Contain("'$(UsingMicrosoftNETSdk)' == 'true'")
+                    .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')")
+                    .And.Contain("VersionLessThan('$(MSBuildVersion)', '18.0')"));
             Assert.That(coreRunnerTask.Attribute("Runtime"), Is.Null);
             Assert.That(coreRunnerTask.Attribute("TaskFactory"), Is.Null);
             Assert.That(fullRunnerTask.Attribute("TaskFactory")?.Value, Is.EqualTo("TaskHostFactory"));

@@ -32,6 +32,8 @@ Change the body to `low + (high - low) / 2` and the build succeeds, with the cla
 
 **Status:** early preview. Version `1.0.0-preview.2` is not on nuget.org yet, so [pack this checkout](#try-it-today) to try it. `Unknown` is a normal answer outside the supported C# subset; see [coverage and limits](docs/coverage-and-limits.md).
 
+SharpProof is developed against a pinned corpus of 100 popular C# repositories; see the [audit status](docs/audit-status.md).
+
 ## Is it for you?
 
 It fits if you want to:
@@ -71,7 +73,7 @@ Each claim ends as `Proven`, `Refuted` (with a replayable violation) or `Unknown
 
 ## Requirements
 
-- **Build machine:** .NET SDK 8.0.400 or newer (including .NET 8 LTS, .NET 9, and .NET 10+) for Core MSBuild full verification, or Visual Studio 2026 / MSBuild 18+ with .NET SDK 10.0.100+. The application itself can target an older framework (`.NET Framework 4.6.1+`, `.NET Standard 2.0+`, `.NET Core 2.0+`, `.NET 5+`).
+- **Build machine:** .NET SDK 8.0.400 or newer (including .NET 8 LTS, .NET 9, and .NET 10+) for Core MSBuild full verification, or Visual Studio 2022 17.11+ / Visual Studio 2026 (`MSBuild.exe` 17.11+). The application itself can target an older framework (`.NET Framework 4.6.1+`, `.NET Standard 2.0+`, `.NET Core 2.0+`, `.NET 5+`).
 - **Operating system:** Windows, macOS or glibc Linux, on x64 or ARM64. musl Linux (Alpine) is not supported.
 - **Windows paths:** the project must be on a fixed local NTFS volume.
 
