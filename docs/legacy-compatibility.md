@@ -48,9 +48,9 @@ This includes qualifying Windows 10 releases; it is not a claim about every Wind
 
 | Windows version | Running the verifier locally | Deploying an application built elsewhere |
 | --- | --- | --- |
-| Supported Windows 10/11 releases | Subject to the host prerequisites and native qualification | Depends on the application's own target and dependencies |
-| Windows 7 / 8 / 8.1 | Unsupported: the required .NET 10 host is unavailable | Some Framework targets fit historical runtime limits; old-OS execution is unqualified |
-| Windows XP | Unsupported | The current package cannot target XP's Framework generation |
+| Windows 10 / 11 / Server 2016+ (x64, ARM64, x86) | Native `dotnet build` or Visual Studio 2022 17.11+ / 2026 (`win-x64`, `win-arm64`, `win-x86` Z3 payloads with static C++ runtime) | Depends on the application's own target and dependencies |
+| Windows 7 SP1 / 8.1 / Server 2012 R2 (with KB2999226 UCRT) | Supported via `tools/net6` worker/tasks payload on .NET 6 runtime and UCRT-only `win-x64`/`win-x86` Z3 payloads | `SharpProof.Attributes` ships `net35`, `net40`, `net45`, and `netstandard2.0` with zero runtime dependencies |
+| Windows XP SP3 / Server 2003 | Cross-build on a modern host or CI container; local verifier requires UCRT | `SharpProof.Attributes` targets `net35`/`net40` with zero runtime dependencies |
 
 Microsoft's [historical Framework table](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server#windows-81-8-7-vista-xp)
 lists Framework 4.8 for Windows 7/8.1, 4.6.1 for Windows 8, and 4.0.3 for XP SP3.
@@ -107,6 +107,14 @@ establish interactive Visual Studio diagnostic discovery, code-fix menus, or typ
 Installing a newer command-line SDK does not replace an IDE's embedded compiler or
 establish that its analyzer/code-fix loader works. Those interactive workflows have
 not been manually qualified by this matrix.
+
+## JetBrains Rider, VS Code, zero-invasion CLI, and pre-VS 2019 hosts
+
+- **JetBrains Rider**: Install `SharpProof` as a normal `<PackageReference>`. Rider's bundled Roslyn analyzer host loads `SharpProof.Analyzer` and `SharpProof.CodeFixes` automatically for live diagnostics and quick fixes, and runs full verification on build.
+- **VS Code (C# Dev Kit / OmniSharp)**: With C# Dev Kit (.NET SDK 8.0.400+), live diagnostics and code fixes work out of the box. Under legacy OmniSharp, live analyzers load if OmniSharp's Roslyn version is 4.11+; full proofs always run on `dotnet build`.
+- **Zero-invasion legacy CLI verification**: Run `dotnet sharpproof verify --project Legacy.csproj` to verify a project without modifying its `.csproj` or `Directory.Build.props` (temporary props injection is cleaned up automatically).
+- **Pre-VS 2019, .NET 6/7 SDK, Mono `mcs`, and locked-down build servers**: Set `-p:SharpProofOutOfProcessCollector=true` (or invoke `dotnet sharpproof collect @collect.rsp`) to run the out-of-process modern Roslyn 4.14 collector while keeping full Z3 4.12.2 proofs.
+- **Zero-dependency bundled worker fallback**: Build a compressed single-file self-contained worker with `eng/scripts/Publish-BundledWorker.ps1 -RuntimeIdentifier <rid>` and place it under `tools/standalone/<rid>/` (or set `SHARPPROOF_BUNDLED_WORKER_PATH`). Classic Full/Mono MSBuild automatically falls back to it when no host `dotnet` runtime is installed.
 
 ## Work required to extend the boundary
 
