@@ -8,11 +8,11 @@ This document describes the implemented verifier host/filesystem boundary and th
 | --- | --- | --- |
 | Attributes API | netstandard2.0-compatible application targets | Application target is separate from compiler SDK |
 | Older application targets | SDK-style Framework 4.6.1/4.6.2/4.7.2/4.8/4.8.1, Standard 2.0, Core 2.0/3.1, .NET 5-10 | Actual default proof/refutation tests on a modern build host; see [legacy compatibility and qualification limits](legacy-compatibility.md) |
-| Explicit advisory-only analyzer consumers | Windows, macOS and Linux, x64 or ARM64; SDK 9.0.300+ / Roslyn 4.14+ | Portable diagnostics without running the SMT worker |
+| Explicit advisory-only analyzer consumers | Windows, macOS and Linux, x64 or ARM64; SDK 8.0.400+ / Roslyn 4.11+ | Portable diagnostics without running the SMT worker |
 | Full verification | Canonical Linux amd64 container | Pinned .NET 10 SDK/runtime, payload, Docker resource isolation |
-| Full verification | Native Windows x64/ARM64, fixed local NTFS; SDK 9.0.300+ | Multi-targeted worker/tasks (`tools/net8` on .NET 9 SDK with major roll-forward, `tools/net10` on .NET 10+ SDK); architecture-matched solver with static C++ runtime |
-| Full verification | Native macOS ARM64/x64; SDK 9.0.300+ | Multi-targeted worker/tasks (`tools/net8` / `tools/net10`); architecture-matched packaged solver |
-| Full verification | Native Linux x64/ARM64; SDK 9.0.300+ | Multi-targeted worker/tasks (`tools/net8` / `tools/net10`); solver payload requires glibc 2.31+ on x64 or glibc 2.17+ on ARM64, plus compatible native runtime dependencies |
+| Full verification | Native Windows x64/ARM64, fixed local NTFS; SDK 8.0.400+ | Multi-targeted worker/tasks (`tools/net8` on .NET 8 LTS / .NET 9 SDK, `tools/net10` on .NET 10+ SDK); architecture-matched solver with static C++ runtime |
+| Full verification | Native macOS ARM64/x64; SDK 8.0.400+ | Multi-targeted worker/tasks (`tools/net8` / `tools/net10`); architecture-matched packaged solver |
+| Full verification | Native Linux x64/ARM64; SDK 8.0.400+ | Multi-targeted worker/tasks (`tools/net8` / `tools/net10`); solver payload requires glibc 2.31+ on x64 or glibc 2.17+ on ARM64, plus compatible native runtime dependencies |
 | Visual Studio command-line build host | Windows x64 full-framework MSBuild 18+ with .NET 10 SDK/runtime | Verifier tasks use the out-of-process .NET task host; implemented bridge with package/host-selection tests; no actual MSBuild.exe job in the current release workflow |
 | Older Visual Studio command-line build host | MSBuild 17.14 with SDK 9.0.300 and Roslyn 4.14 | Explicit advisory-only eligibility; no current native CI matrix for this host; default strict verification is unsupported |
 | Repository build/test/pack/acceptance | Canonical Linux amd64 container only | Includes repository PowerShell commands |

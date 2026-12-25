@@ -480,7 +480,7 @@ internal static partial class CSharpOperationSemantics
         {
             Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null } => true,
             Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax => true,
-            var syntax => ReturnedExpression(syntax) is Microsoft.CodeAnalysis.CSharp.Syntax.FieldExpressionSyntax
+            var syntax => RoslynVersionCompatibility.IsFieldExpression(ReturnedExpression(syntax))
         });
     }
 
