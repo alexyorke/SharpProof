@@ -1303,20 +1303,24 @@ After reviewing, commit the documentation, confirm a clean tree and unchanged ma
 counted as new objects; captured variables copied for ref, out and struct receivers). Full audit against the baseline:
 0 exact lost or gained. BUGS.md stays local.
 
-Boxing is #799: the owner decided that a box the compiler drops in Release no longer counts as an allocation
-(ZeroAllocations is Unknown for it, not Refuted). Its package test case 2 needs a loop body whose boxes are kept.
+#799 merged (013fa5ae1): the owner decided that a box the compiler drops in Release no longer counts as an allocation
+(ZeroAllocations is Unknown for it, not Refuted). Its package test case 2 needs a loop body whose boxes are kept. The
+box change was part of the branch when #798's full audit ran (14:38), before it was split out.
 
 ## Callee translation reuse, started 2026-12-24
 
 The owner asked for it. Measured on the 8-repository sample: 92 of 559 processor seconds translate a callee again, so
-reuse saves at most 16%. Commit 004394e48 on codex/callee-replay (D:\w\sp-reuse3, not pushed): a per-session cache,
-keyed on what the call sets on the callee's frame, that copies the translation with new variables, sites, runtime types
-and concatenation evaluations and charges the same budget. A temporary compare mode translated again on every reuse in
-a full audit: 8,289,305 expansions had a key, 1,841,809 copies were compared, 0 differed and no audit row changed. The
-compare mode is removed. Still to do: clean full audit, tests, coverage, and a timing that shows a gain.
+reuse saves at most 16%. Draft PR #800 (codex/callee-replay, D:\w\sp-reuse3), auto-merge off until a timing shows a
+gain: a per-session cache, keyed on what the call sets on the callee's frame, that copies the translation with new
+variables, sites and runtime types and charges the same budget. A translation that evaluated anything is not kept. A
+temporary compare mode translated again on every reuse in a full audit: 8,289,305 expansions had a key, 1,841,809
+copies were compared and 0 differed; the mode is removed. A clean full audit of 004394e48 matched the baseline in all
+rows, labels included. 6a365cfdf (tests, one unreachable branch removed) passed CI; 02a928839 merges master with #799.
+Still to do: a timing, and a full audit of the merged head against one of master.
 
 ## Speed-ups asked for on 2026-12-24
 
-The owner asked for three: let an audit that is not being timed share the machine with one test run (local scripts
-only), add -Fast to filtered test runs and fix the compose loop service (codex/loop-speed), and rebalance the slow CI
-lanes (codex/ci-lanes). Bazel was assessed and rejected: compiling is 6-7% of local job time.
+The owner asked for three: let an audit that is not being timed share the machine with one test run (done, local
+scripts only), add -Fast to filtered test runs and fix the compose loop service (codex/loop-speed, being timed), and
+rebalance the slow CI lanes (#801, auto-merge on; an 18-25 s shorter run is simulated, not measured, so compare a real
+run's lane times with a median of 461 s). Bazel was assessed and rejected: compiling is 6-7% of local job time.
