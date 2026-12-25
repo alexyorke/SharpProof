@@ -261,13 +261,16 @@ internal sealed partial class TotalLoweringContext
             { Exclude(argument.Value); }
             if (operation is ISimpleAssignmentOperation { IsRef: true } referenceAssignment)
             { Exclude(referenceAssignment.Value); }
+            if (operation is IConditionalOperation { IsRef: true } conditional)
+            { Exclude(conditional); }
             if (operation is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None, Initializer: { } initializer })
             { Exclude(initializer.Value); }
             if (operation is IDeconstructionAssignmentOperation deconstruction)
             {
                 Exclude(deconstruction.Target);
-                // A `Deconstruct` method receives the value and may keep it.
-                if (deconstruction.Value.Type?.IsTupleType != true)
+                // A tuple can introduce aliases outside the tracked definitions.
+                // Keep allocation lineage, but relinquish exclusive ownership.
+                if (!identityOnly || deconstruction.Value.Type?.IsTupleType != true)
                 { Exclude(deconstruction.Value); }
             }
             if (operation is IAnonymousFunctionOperation || operation is ILocalFunctionOperation local &&

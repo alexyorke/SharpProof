@@ -68,6 +68,7 @@ public sealed class DictionaryDomainBoundaryTests
     [TestCase("var alias = data;", true)]
     [TestCase("publish(data);", false)]
     [TestCase("var alias = data; publish(alias);", false)]
+    [TestCase("var (alias, _) = (data, 0); publish(alias);", false)]
     [TestCase("System.Collections.Generic.Dictionary<int, int> alias = null; alias ??= data; publish(alias);", false)]
     [TestCase("var holder = new object[1]; holder[0] ??= data;", false)]
     [TestCase("var first = data; var second = first; publish(second);", false)]
@@ -84,6 +85,7 @@ public sealed class DictionaryDomainBoundaryTests
 
     [TestCase("publish(data[17]);", true)]
     [TestCase("var value = data[17]; publish(value);", true)]
+    [TestCase("var (value, _) = (data[17], 0); publish(value);", true)]
     [TestCase("var value = data[17]; System.Action callback = () => publish(value);", true)]
     [TestCase("publish(new object[] { data[17] });", true)]
     [TestCase("var alias = data; publish(alias[17]);", true)]

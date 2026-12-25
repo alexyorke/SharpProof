@@ -6,6 +6,14 @@ namespace SharpProof.Worker.Test;
 internal sealed partial class NativeSpecifiedCallTests
 {
     [Test]
+    public async Task ConditionalRefAssignmentReplacesTheFreshCollection()
+    {
+        await CheckInterfaceArrayContract("bool choose, System.Collections.Generic.ICollection<int> incoming",
+            "Contract.Ensures(Contract.Result<int>() == 0); System.Collections.Generic.ICollection<int> data = new System.Collections.Generic.HashSet<int>(); " +
+            "(choose ? ref data : ref data) = incoming; return data.Count - data.Count;", WorkerClaimOutcome.Unknown);
+    }
+
+    [Test]
     public async Task HashSetCollectionInterfaceSharesStateWithConcreteAliases()
     {
         const string body = "var data = new System.Collections.Generic.HashSet<int>(); System.Collections.Generic.ICollection<int> alias = data; " +
