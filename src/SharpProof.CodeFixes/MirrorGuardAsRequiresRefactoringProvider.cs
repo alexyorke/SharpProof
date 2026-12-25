@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CodeRefactorings;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace SharpProof.CodeFixes;
 
@@ -61,18 +62,18 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         model = model ?? throw new ArgumentNullException(nameof(model));
 
         if (statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax invocation } &&
-            invocation.ArgumentList.Arguments.Count >= 1 &&
-            model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol method &&
-            method.IsStatic &&
+            model.GetOperation(invocation, cancellationToken) is IInvocationOperation { TargetMethod: { IsStatic: true } method } call &&
             method.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
         {
-            var firstArg = invocation.ArgumentList.Arguments[0].Expression;
-            if (model.GetSymbolInfo(firstArg, cancellationToken).Symbol is not IParameterSymbol)
+            // A named paramName can precede the value being checked.
+            var guarded = call.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 0);
+            if (guarded?.Syntax is not ArgumentSyntax argument ||
+                model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is not IParameterSymbol)
             {
                 return null;
             }
 
-            var cleanArg = firstArg.WithoutTrivia();
+            var cleanArg = argument.Expression.WithoutTrivia();
             return (method.ContainingType.Name, method.Name) switch
             {
                 ("ArgumentNullException", "ThrowIfNull") =>
@@ -93,7 +94,7 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
                 return null;
             }
 
-            return NegateCondition(ifStatement.Condition);
+            return NegateCondition(ifStatement.Condition, model, cancellationToken);
         }
 
         return null;
@@ -105,9 +106,14 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             (statement is BlockSyntax block && block.Statements.Count == 1 && block.Statements[0] is ThrowStatementSyntax);
     }
 
-    private static ExpressionSyntax NegateCondition(ExpressionSyntax condition)
+    private static ExpressionSyntax NegateCondition(ExpressionSyntax condition, SemanticModel model, CancellationToken cancellationToken)
     {
-        if (condition is BinaryExpressionSyntax binary)
+        // Opposite relational operators can both be false for null or NaN.
+        // Check the promoted operand type and never assume overloaded operators are complements.
+        if (condition is BinaryExpressionSyntax binary &&
+            model.GetOperation(binary, cancellationToken) is IBinaryOperation { OperatorMethod: null, Type.SpecialType: SpecialType.System_Boolean } operation &&
+            (operation.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals ||
+             (!operation.IsLifted && operation.LeftOperand.Type?.SpecialType is not (SpecialType.System_Single or SpecialType.System_Double))))
         {
             var negatedKind = binary.Kind() switch
             {

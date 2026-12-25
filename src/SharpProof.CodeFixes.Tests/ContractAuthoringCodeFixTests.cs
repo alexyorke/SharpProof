@@ -102,20 +102,39 @@ public sealed class ContractAuthoringCodeFixTests
     }
 
     [TestCase("ArgumentNullException.ThrowIfNull(text);", "Contract.Requires(text != null);")]
+    [TestCase("ArgumentNullException.ThrowIfNull(paramName: name, argument: text);", "Contract.Requires(text != null);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(count);", "Contract.Requires(count >= 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(paramName: name, value: count);", "Contract.Requires(count >= 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);", "Contract.Requires(count > 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(paramName: nameof(count), value: count);", "Contract.Requires(count > 0);")]
     [TestCase("if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count >= 0);")]
     [TestCase("if (count <= 0) { throw new ArgumentOutOfRangeException(nameof(count)); }", "Contract.Requires(count > 0);")]
     [TestCase("if (count > 10) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count <= 10);")]
     [TestCase("if (count >= 10) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count < 10);")]
     [TestCase("if (count == 0) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count != 0);")]
     [TestCase("if (count != 0) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count == 0);")]
+    [TestCase("if (optional < 0) throw new ArgumentException();", "Contract.Requires(!(optional < 0));")]
+    [TestCase("if (optional == 0) throw new ArgumentException();", "Contract.Requires(optional != 0);")]
+    [TestCase("if (amount >= 1) throw new ArgumentException();", "Contract.Requires(!(amount >= 1));")]
+    [TestCase("if (amount != 0) throw new ArgumentException();", "Contract.Requires(amount == 0);")]
+    [TestCase("if (count > ratio) throw new ArgumentException();", "Contract.Requires(!(count > ratio));")]
+    [TestCase("if (half <= Half.Zero) throw new ArgumentException();", "Contract.Requires(!(half <= Half.Zero));")]
     [TestCase("if (count < 0 || count > 10) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(!(count < 0 || count > 10));")]
     public async Task MirrorGuardAsRequiresPreservesGuardAndAddsPrologueClause(string guardStatement, string expectedRequires)
     {
         ArgumentNullException.ThrowIfNull(guardStatement);
         ArgumentNullException.ThrowIfNull(expectedRequires);
-        var source = "using System;\npublic static class Sample\n{\n    public static int Run(string text, int count)\n    {\n        " + guardStatement + "\n        return count;\n    }\n}\n";
+        var source = $$"""
+            using System;
+            public static class Sample
+            {
+                public static int Run(string text, int count, string name, int? optional, double amount, float ratio, Half half)
+                {
+                    {{guardStatement}}
+                    return count;
+                }
+            }
+            """;
         using var workspace = new AdhocWorkspace();
         var document = CreateDocument(workspace, source);
         var root = (await document.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
@@ -153,6 +172,7 @@ public sealed class ContractAuthoringCodeFixTests
                     ArgumentException.ThrowIfNullOrEmpty(text);
                     if (local < 0) throw new InvalidOperationException();
                     if (x < 0) return 0;
+                    ArgumentNullException.ThrowIfNull(paramName: text, argument: local);
                     return x;
                 }
             }
@@ -184,7 +204,7 @@ public sealed class ContractAuthoringCodeFixTests
         Assert.That(actions, Is.Empty);
 
         // Non-guard, non-parameter ThrowIfNull, unsupported ThrowIfNullOrEmpty, local-reading if-throw, non-throw if -> all declined
-        for (var i = 2; i <= 6; i++)
+        for (var i = 2; i <= 7; i++)
         {
             await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, method.Body.Statements[i].Span, actions.Add, TestContext.CurrentContext.CancellationToken));
             Assert.That(actions, Is.Empty);
