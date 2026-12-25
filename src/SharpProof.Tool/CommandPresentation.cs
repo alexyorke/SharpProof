@@ -89,14 +89,22 @@ internal sealed class CommandPresentation
     {
         ArgumentNullException.ThrowIfNull(response);
         ArgumentNullException.ThrowIfNull(text);
+        return CreateExplainFiltered(response, new ExplainFilter(ClaimId: claimId), exitCode, text);
+    }
+
+    internal static CommandPresentation CreateExplainFiltered(WorkerVerifyResponse response, ExplainFilter filter, int exitCode, string text)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(filter);
+        ArgumentNullException.ThrowIfNull(text);
         var claims = response.Manifest.Claims.ToDictionary(static claim =>
         {
             ArgumentNullException.ThrowIfNull(claim);
             return claim.ClaimId;
         }, StringComparer.Ordinal);
-        if (claimId != null && !claims.ContainsKey(claimId))
+        if (filter.ClaimId != null && !claims.ContainsKey(filter.ClaimId))
         {
-            throw new ArgumentException("The requested claim is absent from this result.", nameof(claimId));
+            throw new ArgumentException("The requested claim is absent from this result.", nameof(filter));
         }
         var callables = response.Manifest.Callables.ToDictionary(static callable =>
         {
@@ -111,14 +119,16 @@ internal sealed class CommandPresentation
             new("cacheStatus", response.Summary.CacheStatus.ToString()),
             new("elapsedMilliseconds", response.Summary.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture))
         ]));
+        var matchedCallables = new HashSet<string>(StringComparer.Ordinal);
         foreach (var result in response.ClaimResults)
         {
             ArgumentNullException.ThrowIfNull(result);
-            if (claimId != null && result.ClaimId != claimId)
+            var claim = claims[result.ClaimId];
+            if (!filter.Matches(claim, result))
             {
                 continue;
             }
-            var claim = claims[result.ClaimId];
+            matchedCallables.Add(claim.CallableId);
             var location = CommandLocation.From(claim.Location);
             var details = ImmutableArray.CreateBuilder<CommandDetail>();
             details.Add(new("callableId", claim.CallableId));
@@ -184,7 +194,7 @@ internal sealed class CommandPresentation
         foreach (var result in response.CallableResults)
         {
             ArgumentNullException.ThrowIfNull(result);
-            if (claimId != null && claims[claimId].CallableId != result.CallableId)
+            if (filter.HasFilter && !matchedCallables.Contains(result.CallableId))
             {
                 continue;
             }

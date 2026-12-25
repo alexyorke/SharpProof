@@ -1,6 +1,6 @@
 # Contributing
 
-Use the canonical Linux amd64 container for repository .NET, PowerShell, test, packaging, and acceptance work. Read [AGENTS.md](AGENTS.md) and [container development](docs/container-development.md) before running commands.
+Use the canonical Linux amd64 container for repository .NET, PowerShell, test, packaging, and acceptance work. Read [AGENTS.md](AGENTS.md) and [container development](docs/container-development.md) before running commands. Run `docker compose run --rm tooling help`, or `make help` with the root [Makefile](Makefile), for a categorized command quick-reference. `-Target` accepts either a relative `.csproj` path or a short project name such as `SharpProof.Tool.Tests`.
 
 ## Start a change
 

@@ -356,7 +356,7 @@ public sealed class NUnitExportCoverageTests
     [Test]
     public void UnsupportedRuntimesAndMissingOutputParentsLeaveNoFiles()
     {
-        using var unsupported = new ExportFixture(targetFramework: "net7.0");
+        using var unsupported = new ExportFixture(targetFramework: "netcoreapp3.1");
         AssertExportRejected<InvalidOperationException>(unsupported, "Other test runtimes are not qualified");
         using var missingParent = new ExportFixture();
         missingParent.OutputPath = Path.Combine(missingParent.Root, "missing", "Regression");

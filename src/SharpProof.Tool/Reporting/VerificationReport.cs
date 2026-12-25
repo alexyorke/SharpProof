@@ -1,7 +1,67 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using SharpProof.Worker.Protocol;
 
 namespace SharpProof.Tool;
+
+internal sealed record ExplainFilter(
+    string? ClaimId = null,
+    ImmutableHashSet<WorkerClaimOutcome>? Outcomes = null,
+    string? MethodFilter = null)
+{
+    internal bool HasFilter => ClaimId != null || Outcomes != null || !string.IsNullOrWhiteSpace(MethodFilter);
+
+    internal bool Matches(WorkerClaimManifestEntry claim, WorkerClaimResult result)
+    {
+        ArgumentNullException.ThrowIfNull(claim);
+        ArgumentNullException.ThrowIfNull(result);
+        if (ClaimId != null && result.ClaimId != ClaimId)
+        {
+            return false;
+        }
+        if (Outcomes != null && !Outcomes.Contains(result.Outcome))
+        {
+            return false;
+        }
+        if (!string.IsNullOrWhiteSpace(MethodFilter))
+        {
+            var displayName = result.Presentation?.Name ?? claim.CallableId;
+            if (!displayName.Contains(MethodFilter, StringComparison.OrdinalIgnoreCase) &&
+                !claim.CallableId.Contains(MethodFilter, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    internal static ImmutableHashSet<WorkerClaimOutcome> ParseOutcomes(string? outcomeOption, bool onlyFailures)
+    {
+        if (onlyFailures && outcomeOption != null)
+        {
+            throw new ArgumentException("Cannot combine --only-failures with --outcome.");
+        }
+        if (onlyFailures)
+        {
+            return [WorkerClaimOutcome.Refuted, WorkerClaimOutcome.Unknown];
+        }
+        if (string.IsNullOrWhiteSpace(outcomeOption))
+        {
+            return [];
+        }
+        var builder = ImmutableHashSet.CreateBuilder<WorkerClaimOutcome>();
+        foreach (var raw in outcomeOption.Split(',', StringSplitOptions.TrimEntries))
+        {
+            if (!Enum.TryParse<WorkerClaimOutcome>(raw, ignoreCase: true, out var parsed) ||
+                parsed is not (WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted or WorkerClaimOutcome.Unknown))
+            {
+                throw new ArgumentException("Option --outcome must be a comma-separated list of proven, refuted, or unknown.");
+            }
+            builder.Add(parsed);
+        }
+        return builder.ToImmutable();
+    }
+}
 
 internal static class VerificationReport
 {
@@ -47,25 +107,42 @@ internal static class VerificationReport
     internal static void Write(TextWriter writer, WorkerVerifyResponse response, string? claimId = null)
     {
         ArgumentNullException.ThrowIfNull(writer);
-
         ArgumentNullException.ThrowIfNull(response);
+        Write(writer, response, new ExplainFilter(ClaimId: claimId));
+    }
+
+    internal static void Write(TextWriter writer, WorkerVerifyResponse response, ExplainFilter filter)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(filter);
 
         var claims = response.Manifest.Claims.ToDictionary(static claim =>
         {
             global::SharpProof.Internal.InputValidation.Require(claim, nameof(claim));
             return claim.ClaimId;
         }, StringComparer.Ordinal);
-        if (claimId != null && !claims.ContainsKey(claimId))
+        if (filter.ClaimId != null && !claims.ContainsKey(filter.ClaimId))
         {
-            throw new ArgumentException("The requested claim is absent from this result.", nameof(claimId));
+            throw new ArgumentException("The requested claim is absent from this result.", nameof(filter));
         }
 
         writer.WriteLine(Summary(response));
-        foreach (var result in response.ClaimResults.Where(result =>
+        var matched = response.ClaimResults.Where(result =>
         {
             global::SharpProof.Internal.InputValidation.Require(result, nameof(result));
-            return claimId == null || result.ClaimId == claimId;
-        }))
+            return filter.Matches(claims[result.ClaimId], result);
+        }).ToArray();
+        if (filter.Outcomes != null || !string.IsNullOrWhiteSpace(filter.MethodFilter))
+        {
+            writer.WriteLine(string.Format(CultureInfo.InvariantCulture, "Filter: showing {0} of {1} claims.", matched.Length, response.ClaimResults.Length));
+        }
+        var matchedCallables = matched.Select(result =>
+        {
+            global::SharpProof.Internal.InputValidation.Require(result, nameof(result));
+            return claims[result.ClaimId].CallableId;
+        }).ToHashSet(StringComparer.Ordinal);
+        foreach (var result in matched)
         {
             var claim = claims[result.ClaimId];
             var displayName = claim.CallableId.StartsWith("M:", StringComparison.Ordinal) ? claim.CallableId[2..].Replace("~", " -> ", StringComparison.Ordinal) : claim.CallableId;
@@ -124,7 +201,7 @@ internal static class VerificationReport
         {
             global::SharpProof.Internal.InputValidation.Require(result, nameof(result));
             if (result.Coverage != WorkerCallableCoverage.Incomplete ||
-                (claimId != null && claims[claimId].CallableId != result.CallableId))
+                (filter.HasFilter && !matchedCallables.Contains(result.CallableId)))
             {
                 continue;
             }

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('lint', 'doctor', 'quick', 'pr', 'nightly', 'security', 'layout', 'restore', 'build', 'self-apply', 'check', 'pr-gates', 'test', 'test-changed', 'semantic-tests', 'portable-tests', 'worker-tests', 'package-tests', 'samples', 'corpus', 'corpus-update', 'oss-census', 'oss-audit', 'effect-oracles', 'perf-baseline', 'perf-self', 'library-build', 'coverage', 'coverage-changed', 'fuzz-nightly', 'dependency-audit', 'pack', 'pack-tool', 'format-check', 'docs')]
+    [ValidateSet('help', 'lint', 'doctor', 'quick', 'pr', 'nightly', 'security', 'layout', 'restore', 'build', 'self-apply', 'check', 'pr-gates', 'test', 'test-changed', 'semantic-tests', 'portable-tests', 'worker-tests', 'package-tests', 'samples', 'corpus', 'corpus-update', 'oss-census', 'oss-audit', 'effect-oracles', 'perf-baseline', 'perf-self', 'library-build', 'coverage', 'coverage-changed', 'fuzz-nightly', 'dependency-audit', 'pack', 'pack-tool', 'format-check', 'docs')]
     [string]$Command,
 
     [ValidateSet('Debug', 'Release')]
@@ -126,10 +126,24 @@ else {
     , [Collections.Immutable.ImmutableArray[string]]::Empty
 }
 
+if (-not [string]::IsNullOrWhiteSpace($Target) -and
+    $Target -notmatch '[/\\]' -and
+    -not $Target.EndsWith('.csproj', [StringComparison]::OrdinalIgnoreCase) -and
+    -not $Target.EndsWith('.slnx', [StringComparison]::OrdinalIgnoreCase) -and
+    -not $Target.EndsWith('.slnf', [StringComparison]::OrdinalIgnoreCase)) {
+    foreach ($rootName in @('src', 'tests')) {
+        $candidate = "$rootName/$Target/$Target.csproj"
+        if (Test-Path -LiteralPath (Join-Path $repositoryRoot $candidate) -PathType Leaf) {
+            $Target = $candidate
+            break
+        }
+    }
+}
+
 # Build the repository-only analyzer once before any project builds. The
 # solution can build projects in parallel, so individual projects must not
 # race to write its bin/obj directories.
-if ($Command -notin @('doctor', 'layout', 'restore', 'dependency-audit', 'format-check', 'lint', 'docs') -and
+if ($Command -notin @('help', 'doctor', 'layout', 'restore', 'dependency-audit', 'format-check', 'lint', 'docs') -and
     -not $NoBuild -and -not $Fast) {
     $defensiveAnalyzerProject = Join-Path $repositoryRoot `
         'src/DefensiveCodingAnalyzer/DefensiveCodingAnalyzer.csproj'
@@ -498,6 +512,28 @@ function Invoke-PerfSelf {
 }
 
 switch ($Command) {
+    'help' {
+        Write-Host @'
+SharpProof canonical container commands
+  Daily feedback:
+    test -Target <project> [-TestFilter <filter>] [-Fast]   Run one test project (short name or .csproj path)
+    test-changed [-Fast]                                    Run tests impacted by current Git changes
+    quick                                                   Debug + -Fast changed-test feedback
+    coverage-changed [-Target <project>]                    Check 100% line coverage on changed src/ lines
+    doctor                                                  Verify container SDK and environment
+  Quality & formatting:
+    format-check                                            Check C#, PowerShell, and shell formatting
+    docs                                                    Verify local Markdown links and anchors
+    layout                                                  Validate repository structure and project layout
+    lint                                                    Run repository lint, spelling, and link gates
+  Packaging & qualification:
+    pack -Configuration Release                             Pack product NuGet packages (clean commit)
+    pack-tool -Configuration Release                        Pack Tool, CodeFixes, and Templates packages
+    samples -Configuration Release                          Validate package-backed consumer samples
+    pr                                                      Run full Release PR qualification gates
+    coverage -Configuration Release                         Run full Cobertura line coverage report
+'@
+    }
     'lint' {
         & (Join-Path $PSScriptRoot 'Invoke-SharpProofLint.ps1')
     }

@@ -37,6 +37,10 @@
     <MicrosoftZ3Version>4.12.2</MicrosoftZ3Version>
     <NUnitVersion>4.6.1</NUnitVersion>
     <NUnit3TestAdapterVersion>6.2.0</NUnit3TestAdapterVersion>
+    <XunitVersion>2.9.3</XunitVersion>
+    <XunitRunnerVisualStudioVersion>3.0.2</XunitRunnerVisualStudioVersion>
+    <MSTestTestFrameworkVersion>3.8.3</MSTestTestFrameworkVersion>
+    <MSTestTestAdapterVersion>3.8.3</MSTestTestAdapterVersion>
     <NETStandardLibraryVersion>2.0.3</NETStandardLibraryVersion>
     <NuGetConfigurationVersion>6.14.0</NuGetConfigurationVersion>
     <SystemCollectionsImmutableVersion>9.0.18</SystemCollectionsImmutableVersion>

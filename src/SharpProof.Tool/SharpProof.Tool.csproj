@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <RollForward>Major</RollForward>
     <IsPackable Condition="'$(SharpProofPackTool)' != 'true'">false</IsPackable>
     <IsPackable Condition="'$(SharpProofPackTool)' == 'true' Or '$(SharpProofDeveloperPackages)' == 'true'">true</IsPackable>
     <PackAsTool>true</PackAsTool>
@@ -28,6 +29,10 @@
     <AssemblyMetadata Include="SharpProof.TestSdk" Value="$(MicrosoftNETTestSdkVersion)" />
     <AssemblyMetadata Include="SharpProof.NUnit" Value="$(NUnitVersion)" />
     <AssemblyMetadata Include="SharpProof.NUnitAdapter" Value="$(NUnit3TestAdapterVersion)" />
+    <AssemblyMetadata Include="SharpProof.Xunit" Value="$(XunitVersion)" />
+    <AssemblyMetadata Include="SharpProof.XunitAdapter" Value="$(XunitRunnerVisualStudioVersion)" />
+    <AssemblyMetadata Include="SharpProof.MSTestFramework" Value="$(MSTestTestFrameworkVersion)" />
+    <AssemblyMetadata Include="SharpProof.MSTestAdapter" Value="$(MSTestTestAdapterVersion)" />
     <Compile Include="../Shared/InputValidation.cs" Link="Reporting/InputValidation.cs" />
     <EmbeddedResource Include="../SharpProof.Templates/content/container/compose.yaml.template"
                       LogicalName="SharpProof.Tool.compose.yaml.template" />
