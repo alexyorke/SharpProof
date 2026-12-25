@@ -39,7 +39,7 @@
           BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun;GenerateMSBuildEditorConfigFile;CoreCompile">
     <PropertyGroup>
       <_SharpProofVerifyActive>false</_SharpProofVerifyActive>
-      <_SharpProofVerifyActive Condition="'$(SharpProofVerify)' == 'true' AND '$(_SharpProofProfileNormalized)' != 'off' AND '$(DesignTimeBuild)' != 'true' AND '$(BuildingProject)' != 'false'">true</_SharpProofVerifyActive>
+      <_SharpProofVerifyActive Condition="'$(SharpProofVerify)' == 'true' AND '$(_SharpProofProfileNormalized)' != 'off' AND '$(DesignTimeBuild)' != 'true' AND '$(BuildingProject)' != 'false' AND ('$(Language)' == '' OR '$(Language)' == 'C#')">true</_SharpProofVerifyActive>
     </PropertyGroup>
   </Target>
   <UsingTask TaskName="SharpProof.BuildTasks.InvalidatePublishedResult"
