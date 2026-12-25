@@ -45,6 +45,14 @@ internal static class Program
     {
         cancellationToken.ThrowIfCancellationRequested();
         RepositoryParameterGuard.ThrowIfMissing(args.IsDefault, nameof(args));
+        if (args.Length == 4 && string.Equals(args[0], "--msbuild-task", StringComparison.Ordinal))
+        {
+            var tasksPath = Path.Combine(AppContext.BaseDirectory, "SharpProof.BuildTasks.dll");
+            var tasksAssembly = System.Reflection.Assembly.LoadFrom(tasksPath);
+            var bridgeType = tasksAssembly.GetType("SharpProof.BuildTasks.OutOfProcessTaskBridge", throwOnError: true)!;
+            var runMethod = bridgeType.GetMethod("Run", [typeof(string), typeof(string), typeof(string)])!;
+            return (int)runMethod.Invoke(null, [args[1], args[2], args[3]])!;
+        }
         if (!LauncherArguments.TryParse(args, out var arguments))
         {
             Log.Error(
