@@ -2,6 +2,29 @@ namespace SharpProof.Analyzer;
 
 internal static class AnalyzerSyntaxHelpers
 {
+    // Roslyn lists arguments in evaluation order. Read the first two parameters
+    // in declaration order, skipping the implicit receiver of an extension call.
+    internal static (IArgumentOperation? First, IArgumentOperation? Second) FirstTwoArguments(IInvocationOperation invocation)
+    {
+        invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
+        var offset = invocation.TargetMethod.IsExtensionMethod && invocation.Arguments.FirstOrDefault() is { IsImplicit: true } ? 1 : 0;
+        IArgumentOperation? first = null;
+        IArgumentOperation? second = null;
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.Parameter?.Ordinal == offset)
+            {
+                first = argument;
+            }
+            else if (argument.Parameter?.Ordinal == offset + 1)
+            {
+                second = argument;
+            }
+        }
+
+        return (first, second);
+    }
+
     internal static Location GetCallableDeclarationLocation(SyntaxNode node)
     {
         node = RepositoryParameterGuard.NotNull(node, nameof(node));

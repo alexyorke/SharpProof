@@ -328,10 +328,10 @@ internal static class HttpEntryCatalog
             return null;
         }
 
-        var arguments = invocation.ArgumentList.Arguments;
-        if (arguments.Count < 2 ||
-            model.GetConstantValue(arguments[0].Expression, cancellationToken).Value is not string pattern ||
-            HandlerSymbol(model, arguments[1].Expression, cancellationToken) is not { } handler)
+        if (model.GetOperation(invocation, cancellationToken) is not IInvocationOperation operation ||
+            AnalyzerSyntaxHelpers.FirstTwoArguments(operation) is not ({ Syntax: ArgumentSyntax route }, { Syntax: ArgumentSyntax target }) ||
+            model.GetConstantValue(route.Expression, cancellationToken).Value is not string pattern ||
+            HandlerSymbol(model, target.Expression, cancellationToken) is not { } handler)
         {
             return null;
         }

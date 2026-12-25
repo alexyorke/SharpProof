@@ -66,6 +66,12 @@ public sealed class DocumentedValidationRouteTests
     }
 
     [Test]
+    public async Task MapGetBindsAHandlerBeforeTheNamedPattern()
+    {
+        await AssertRoute("app.MapGet(handler: Handlers.Act, pattern: \"/items/{id}\");", "get", "/items/{id}", "GET /items/{id}");
+    }
+
+    [Test]
     public async Task MapPutWithAMethodGroupIsAnEntry()
     {
         await AssertRoute("app.MapPut(\"/items/{id}\", Handlers.Act);", "put", "/items/{id}", "PUT /items/{id}");
