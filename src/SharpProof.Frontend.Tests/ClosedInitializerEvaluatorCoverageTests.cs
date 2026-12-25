@@ -117,6 +117,10 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("volatile", "static volatile int v = 1; static readonly int a = v;");
         yield return ("conversions", "static readonly int back; static C() { int i = 7; long l = i; byte b = unchecked((byte)i); double d = i; float f = i; decimal m = i; char c = (char)i; System.Int128 w = i; System.UInt128 u = (System.UInt128)i; back = (int)d; }");
         yield return ("conversions-floating", "static readonly double R; static C() { double d = 1.5; float f = (float)d; double e = f * d + 2; R = System.Math.Sqrt(e); }");
+        yield return ("checked-uint128-negative", "static readonly int Done; static C() { int x = -1; var u = checked((System.UInt128)x); Done = 1; }");
+        yield return ("checked-uint128-zero", "static C() { long x = 0; var u = checked((System.UInt128)x); }");
+        yield return ("unchecked-uint128-negative", "static C() { long x = long.MinValue; var u = unchecked((System.UInt128)x); }");
+        yield return ("checked-int128-negative", "static C() { long x = long.MinValue; var i = checked((System.Int128)x); }");
         yield return ("null-deref", "static readonly int x; static C() { int[] a = null; x = a[0]; }");
         yield return ("static-field-write-other", "static C() { Other.Table = null; }");
         yield return ("local-capture", "static readonly int R; static C() { int x = 1; System.Func<int> f = () => x; R = f(); }");
@@ -196,6 +200,9 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["biginteger-rem-zero"] = InitializationEffect.Effectful,
         ["bool"] = InitializationEffect.Effectful,
         ["boxing"] = InitializationEffect.Effectful,
+        ["checked-int128-negative"] = InitializationEffect.None,
+        ["checked-uint128-negative"] = InitializationEffect.Effectful,
+        ["checked-uint128-zero"] = InitializationEffect.None,
         ["conditional"] = InitializationEffect.Effectful,
         ["conditional-and"] = InitializationEffect.Effectful,
         ["const"] = InitializationEffect.None,
@@ -395,6 +402,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["switch-expression"] = InitializationEffect.Effectful,
         ["throw"] = InitializationEffect.None,
         ["try-catch"] = InitializationEffect.Effectful,
+        ["unchecked-uint128-negative"] = InitializationEffect.None,
         ["user-conversion"] = InitializationEffect.Effectful,
         ["user-operators"] = InitializationEffect.Effectful,
         ["virtual-call"] = InitializationEffect.Effectful,

@@ -642,9 +642,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return Call(method, null, [operand], out value); }
         if (operand == null)
         { return false; }
-        // Integral into BigInteger, decimal or a 128-bit integer is exact.
+        // Only the checked conversion to UInt128 can overflow for these
+        // integral operands. Its unchecked counterpart wraps negative values.
         if (IsIntegralValue(operand) && (IsBigInteger(target) || IsWideInteger(target) || target.SpecialType == SpecialType.System_Decimal))
         {
+            if (target.Name == "UInt128" && method.Name == WellKnownMemberNames.CheckedExplicitConversionName && ToBig(operand).Sign < 0)
+            { return false; }
             Current.Allocates |= IsBigInteger(target);
             value = IsBigInteger(target) ? ToBig(operand) : new Opaque(target);
             return true;
