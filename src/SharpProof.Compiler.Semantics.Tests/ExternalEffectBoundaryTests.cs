@@ -186,6 +186,19 @@ internal sealed class ExternalEffectBoundaryTests
     }
 
     [Test]
+    public void MissingContractAttributeReferenceResolvesAsMissing()
+    {
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "NoEffectContractAttribute",
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("public class C { public void M() { } }")],
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        var method = compilation.GetTypeByMetadataName("C")!.GetMembers("M").OfType<IMethodSymbol>().Single();
+        var emptySpecs = new ResolvedApiSpecTable(ImmutableDictionary<ISymbol, ResolvedApiSpec>.Empty, []);
+        var resolver = new ExternalEffectResolver(compilation, emptySpecs);
+        Assert.That(resolver.ResolveContract(method).Kind, Is.EqualTo(EffectContractResolutionKind.Missing));
+    }
+
+    [Test]
     public void UnknownThrowsCannotCarryAnApparentlyExactExceptionList()
     {
         var template = ApiSpecTable.Default.Templates[0];
