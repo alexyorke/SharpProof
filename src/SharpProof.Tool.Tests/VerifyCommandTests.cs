@@ -29,14 +29,14 @@ public sealed class VerifyCommandTests
                 assumptionPolicy: "Fail",
                 noRestore: true,
                 packageVersion: "1.2.3-test",
-                (command, _, _, _, args) =>
+                async (command, _, _, token, args) =>
                 {
                     Assert.That(command, Is.EqualTo("dotnet"));
                     capturedArgs = args;
                     var injectArg = args.Single(a => a.StartsWith("-p:CustomBeforeMicrosoftCommonProps=", StringComparison.Ordinal));
                     capturedPropsPath = injectArg["-p:CustomBeforeMicrosoftCommonProps=".Length..];
-                    capturedPropsContent = File.ReadAllText(capturedPropsPath);
-                    return Task.FromResult((0, "Build succeeded."));
+                    capturedPropsContent = await File.ReadAllTextAsync(capturedPropsPath, token);
+                    return (0, "Build succeeded.");
                 },
                 ct);
 
