@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using SharpProof.Ir;
 
 namespace SharpProof.Frontend.Test;
 
@@ -9,6 +10,49 @@ namespace SharpProof.Frontend.Test;
 public sealed class InterpolatedStringLoweringTests
 {
     private const string Enums = "public enum Color { Red, Green }";
+
+    [TestCase("$\"{value}\"")]
+    [TestCase("\"x\" + value")]
+    public void ASourceGuidCanWriteStateWhenFormatted(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        const string declarations = """
+            namespace System
+            {
+                public struct Guid
+                {
+                    public override string ToString() { Subject.Count++; return "guid"; }
+                }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.Guid value) { var before = Count; var text = " + expression +
+            "; return Count - before; } public static int Count;", declarations);
+        Assert.That(subject.Invoke([null!]), Is.EqualTo(1));
+        Assert.That(FormattingEffects(subject), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [TestCase("System.Guid")]
+    [TestCase("System.DateTime")]
+    [TestCase("System.DateTimeOffset")]
+    [TestCase("System.TimeSpan")]
+    [TestCase("System.Guid?")]
+    public void FrameworkValuesKeepTheirFormattingEffects(string type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        using var subject = TypedProgramSubject.Create("string Target(" + type + " value) => $\"{value}\";");
+        Assert.That(FormattingEffects(subject),
+            Is.EqualTo(IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates));
+    }
+
+    private static IrOpaqueCallEffects FormattingEffects(TypedProgramSubject subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var call = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        return IrOpaqueCallSite.Effects(subject.Factory, call.Operation);
+    }
 
     [TestCase("string Target(Color c) => $\"{c}\";", Enums)]
     [TestCase("string Target(Color c, int x) => $\"{c}:{x}\";", Enums)]
@@ -59,6 +103,7 @@ public sealed class InterpolatedStringLoweringTests
     // padded or formatted text is not modeled.
     [TestCase("string Target(System.ReadOnlySpan<char> s) => $\"{s}\";", "")]
     [TestCase("string Target(P? p) => $\"{p}\";", "public struct P { public override string ToString() => \"p\"; }")]
+    [TestCase("string Target(System.Box.TimeSpan? p) => $\"{p}\";", "namespace System { public class Box { public struct TimeSpan { } } }")]
     [TestCase("string Target(string s) => $\"{s,5}\";", "")]
     [TestCase("string Target(string s) => $\"{s:X}\";", "")]
     [TestCase("string Target(char c) => $\"{c,3}\";", "")]
