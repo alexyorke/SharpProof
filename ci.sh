@@ -328,6 +328,7 @@ run_lane() {
     # format-check relies on for everything beyond whitespace.
     build) tooling security -Configuration Release && tooling format-check ;;
     # Each pair below partitions one task group, split to keep lanes near 5 minutes.
+    # worker-a1 has time to spare, so it also runs the last Gates remainder shard.
     worker-a1) coverage_shard -CoveragePart Semantic -TaskGroup WorkerA1 ;;
     worker-a4) coverage_shard -CoveragePart Semantic -TaskGroup WorkerA4 ;;
     worker-b) coverage_shard -CoveragePart Semantic -TaskGroup WorkerB ;;
