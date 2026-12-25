@@ -196,5 +196,9 @@ public sealed class PreconditionReachabilityTests
 
         var (create2, create2Syntax) = FindMethod(compilation, tree, "CreateSecond");
         Assert.That(session.MayReachCallPrecondition(create2, create2Syntax, token), Is.True);
+
+        var model = compilation.GetSemanticModel(tree);
+        var methodOp = model.GetOperation(caller1Syntax, token)!;
+        Assert.That(session.GetMemberInitializerContractIntrinsicViolations(methodOp), Is.Empty);
     }
 }

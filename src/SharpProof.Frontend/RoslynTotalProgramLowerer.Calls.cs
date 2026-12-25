@@ -1822,15 +1822,20 @@ internal sealed partial class RoslynTotalProgramLowerer
 
     private static bool HasLocalReference(ImmutableArray<(int Ordinal, IrVarId? Local)>? readOnly, int ordinal)
     {
-        if (readOnly is not { } items)
-        { return false; }
-        for (var index = 0; index < items.Length; index++)
+        var found = false;
+        if (readOnly is { } items)
         {
-            var item = items[index];
-            if (item.Ordinal == ordinal && item.Local != null)
-            { return true; }
+            for (var index = 0; index < items.Length; index++)
+            {
+                var item = items[index];
+                if (item.Ordinal == ordinal && item.Local != null)
+                {
+                    found = true;
+                    break;
+                }
+            }
         }
-        return false;
+        return found;
     }
 
     private bool AllArgumentsCannotStore(ImmutableArray<IArgumentOperation> arguments)

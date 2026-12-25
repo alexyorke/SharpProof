@@ -503,11 +503,11 @@ internal static partial class AnalyzerFeaturePipeline
         session = RepositoryParameterGuard.NotNull(session, nameof(session));
         context.CancellationToken.ThrowIfCancellationRequested();
         var initializer = context.Node as EqualsValueClauseSyntax;
-        if (initializer == null || !MayContainContractIntrinsicToken(initializer.Value))
+        if (initializer == null)
         {
             return;
         }
-        var declaredOwner = initializer.Parent switch
+        SyntaxNode? ownerSyntax = initializer.Parent switch
         {
             VariableDeclaratorSyntax
             {
@@ -515,14 +515,17 @@ internal static partial class AnalyzerFeaturePipeline
                 {
                     Parent: FieldDeclarationSyntax or EventFieldDeclarationSyntax
                 }
-            } variable => context.SemanticModel.GetDeclaredSymbol(
-                    variable, context.CancellationToken),
-            PropertyDeclarationSyntax property =>
-                context.SemanticModel.GetDeclaredSymbol(
-                    property, context.CancellationToken),
+            } variable => variable,
+            PropertyDeclarationSyntax property => property,
             _ => null
         };
-        if (initializer == null || declaredOwner is not (IFieldSymbol or IPropertySymbol or IEventSymbol))
+        if (ownerSyntax == null)
+        {
+            return;
+        }
+        var declaredOwner = context.SemanticModel.GetDeclaredSymbol(
+            ownerSyntax, context.CancellationToken);
+        if (declaredOwner is not (IFieldSymbol or IPropertySymbol or IEventSymbol))
         {
             return;
         }
@@ -535,7 +538,8 @@ internal static partial class AnalyzerFeaturePipeline
         {
             owner = backingField.AssociatedSymbol;
         }
-        if (!SymbolEqualityComparer.Default.Equals(owner, declaredOwner))
+        if (!SymbolEqualityComparer.Default.Equals(owner, declaredOwner) ||
+            !MayContainContractIntrinsicToken(initializer.Value))
         {
             return;
         }

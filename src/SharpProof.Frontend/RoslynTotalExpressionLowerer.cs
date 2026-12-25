@@ -1257,15 +1257,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return null; }
         }
         var hasExpandedArray = false;
+        var invalidArgument = false;
         foreach (var argument in arguments)
         {
             var expanded = IsExpandedArray(argument);
-            if (argument.Parameter == null ||
-                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !expanded)
-            { return null; }
+            invalidArgument |= argument.Parameter == null ||
+                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !expanded;
             hasExpandedArray |= expanded;
         }
-        if (MayMutateStructPlace(method, instance))
+        if (invalidArgument || MayMutateStructPlace(method, instance))
         { return null; }
         // A clause over a `params` parameter could read the elements, which
         // are not stored.
