@@ -119,7 +119,7 @@ internal sealed partial class TotalLoweringContext
     private static (ImmutableArray<BasicBlock> Selected, int Steps) BlockOrderOf(ControlFlowGraph graph)
     {
         var count = graph.Blocks.Length;
-        var visited = new HashSet<BasicBlock>();
+        var visited = new bool[count];
         var order = new List<BasicBlock>(count);
         var pending = new Stack<(BasicBlock Block, bool Exit)>(count);
         pending.Push((graph.Blocks[0], false));
@@ -135,8 +135,9 @@ internal sealed partial class TotalLoweringContext
             }
             // Ordinary scalar cycles remain owned original IR. The worker
             // derives loop proof/search encodings; region cycles stay closed.
-            if (!visited.Add(block))
+            if (visited[block.Ordinal])
             { continue; }
+            visited[block.Ordinal] = true;
             pending.Push((block, true));
             // LIFO reproduces the old fall-through-then-conditional DFS order.
             if (!PushBranch(block.ConditionalSuccessor, pending) ||

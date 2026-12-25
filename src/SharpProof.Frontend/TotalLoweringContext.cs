@@ -98,7 +98,15 @@ internal sealed partial class TotalLoweringContext
     private static readonly string[] s_entryNames = CreateIndexedNames("entry:", 32);
     private static readonly string[] s_currentNames = CreateIndexedNames("current:", 32);
     private static readonly string[] s_oldNames = CreateIndexedNames("old:", 32);
-    private static readonly string[] s_fastTemporaryNames = CreateIndexedNames("temp:", 128);
+    private static readonly string?[] s_temporaryNames = CreateTemporaryNames(4096, 128);
+
+    private static string?[] CreateTemporaryNames(int capacity, int eagerCount)
+    {
+        var names = new string?[capacity];
+        for (var i = 0; i < eagerCount; i++)
+        { names[i] = "temp:" + i.ToString(CultureInfo.InvariantCulture); }
+        return names;
+    }
 
     private static string[] CreateIndexedNames(string prefix, int count)
     {
@@ -724,13 +732,21 @@ internal sealed partial class TotalLoweringContext
     }
 
     // Every body numbers its temporaries from zero.
-    private static readonly ConcurrentDictionary<int, string> s_temporaryNames = new();
-
     private static string TemporaryName(int ordinal)
     {
-        return (uint)ordinal < (uint)s_fastTemporaryNames.Length
-            ? s_fastTemporaryNames[ordinal]
-            : s_temporaryNames.GetOrAdd(ordinal, static value => "temp:" + value.ToString(CultureInfo.InvariantCulture));
+        if ((uint)ordinal < (uint)s_temporaryNames.Length)
+        {
+            return Volatile.Read(ref s_temporaryNames[ordinal]) ??
+                PopulateTemporaryName(ordinal);
+        }
+        return "temp:" + ordinal.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static string PopulateTemporaryName(int ordinal)
+    {
+        var name = "temp:" + ordinal.ToString(CultureInfo.InvariantCulture);
+        Volatile.Write(ref s_temporaryNames[ordinal], name);
+        return name;
     }
 
     internal OperationId Site(IOperation operation)

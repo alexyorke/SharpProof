@@ -366,4 +366,22 @@ public sealed class PerformanceOptimizationCoverageTests
             Assert.That(result, Is.Not.Null);
         }
     }
+
+    [Test]
+    public void TemporaryNamesCoverLazySlotsAndOverflow()
+    {
+        var compilation = CreateCompilation("public static class TempSubject { public static int M(int x) => x; }");
+        var tree = compilation.SyntaxTrees[0];
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var symbol = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
+        var factory = new IrFactory(singleThreaded: true);
+        var context = new TotalLoweringContext(factory, symbol);
+        IrVarId last = default;
+        for (var i = 0; i <= 4096; i++)
+        {
+            last = context.Temporary(factory.IntegerType);
+        }
+        Assert.That(factory.GetString(factory.GetVariableInfo(last).Name), Is.EqualTo("temp:4096"));
+    }
 }

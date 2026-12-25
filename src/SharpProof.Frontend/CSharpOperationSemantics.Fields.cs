@@ -345,15 +345,32 @@ internal static partial class CSharpOperationSemantics
         return ReturnedField(property, getter, BackingField(property), admits);
     }
 
-    // Finding it reads every member of the type, and every read of the property asks.
+    // Build the backing-field map for a type in one O(N) pass so types with
+    // thousands of properties do not scan GetMembers() quadratically.
     private static IFieldSymbol? BackingField(IPropertySymbol property)
     {
-        return s_backingFields.GetValue(property, static asked => new(asked.ContainingType.GetMembers().OfType<IFieldSymbol>()
-            .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, asked)))).Value;
+        var map = s_typeBackingFields.GetValue(property.ContainingType, static type =>
+        {
+            Dictionary<IPropertySymbol, IFieldSymbol>? fields = null;
+            var members = type.GetMembers();
+            for (var index = 0; index < members.Length; index++)
+            {
+                if (members[index] is IFieldSymbol { AssociatedSymbol: IPropertySymbol owner } field)
+                {
+                    fields ??= new Dictionary<IPropertySymbol, IFieldSymbol>(SymbolEqualityComparer.Default);
+                    if (!fields.ContainsKey(owner))
+                    { fields.Add(owner, field); }
+                }
+            }
+            return fields ?? s_emptyBackingFields;
+        });
+        return map.TryGetValue(property, out var backing) ? backing : null;
     }
 
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPropertySymbol, System.Runtime.CompilerServices.StrongBox<IFieldSymbol?>>
-        s_backingFields = new();
+    private static readonly Dictionary<IPropertySymbol, IFieldSymbol> s_emptyBackingFields = new(SymbolEqualityComparer.Default);
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<INamedTypeSymbol, Dictionary<IPropertySymbol, IFieldSymbol>>
+        s_typeBackingFields = new();
 
     // The field a property's getter only returns: its backing field, or a
     // field of its own type that its whole body names.
@@ -490,8 +507,7 @@ internal static partial class CSharpOperationSemantics
     {
         getter = RepositoryParameterGuard.NotNull(getter, nameof(getter));
         return getter.AssociatedSymbol is IPropertySymbol property && !ReturnsItsBackingField(getter) &&
-            property.ContainingType.GetMembers().OfType<IFieldSymbol>()
-                .Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+            BackingField(property) != null;
     }
 
     // The expression a getter's whole body returns.
