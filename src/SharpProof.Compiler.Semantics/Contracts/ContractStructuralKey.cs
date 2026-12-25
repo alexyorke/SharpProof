@@ -7,27 +7,46 @@ namespace SharpProof.Compiler.Semantics;
 // differently named parameters compare equal when their operations match.
 internal static class ContractStructuralKey
 {
-    internal static string Create(IOperation operation)
+    internal static string Create(IOperation operation, IMethodSymbol? instanceCompanion)
     {
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
         var builder = new StringBuilder();
-        Append(builder, operation);
+        Append(builder, operation, instanceCompanion);
         return builder.ToString();
     }
 
-    private static void Append(StringBuilder builder, IOperation operation)
+    private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion)
     {
         builder = ArgumentNullGuard.NotNull(builder, nameof(builder));
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
+        // Only the companion's own parameters have an explicit receiver
+        // before the target parameters. A nested lambda has its own ordinals.
+        var offset = 0;
+        if (instanceCompanion != null && operation is IParameterReferenceOperation reference &&
+            reference.Parameter.ContainingSymbol is IMethodSymbol owner &&
+            ContractClauseInventoryBuilder.HaveSameDefinition(owner, instanceCompanion))
+        {
+            if (reference.Parameter.Ordinal == 0)
+            {
+                builder.Append('(').Append(OperationKind.InstanceReference).Append(')');
+                return;
+            }
+            offset = 1;
+        }
         builder.Append('(').Append(operation.Kind);
         switch (operation)
         {
             case IParameterReferenceOperation parameter:
-                builder.Append(" p").Append(parameter.Parameter.Ordinal);
+                builder.Append(" p").Append(parameter.Parameter.Ordinal - offset);
                 break;
             case ILocalReferenceOperation local:
                 builder.Append(" l:").Append(local.Local.Name);
                 break;
+            case IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } }:
+                // Roslyn converts the null to the input type, which differs
+                // between a companion receiver and an override's `this`.
+                builder.Append(" null)");
+                return;
             case IBinaryOperation binary:
                 builder.Append(' ').Append(binary.OperatorKind).Append(binary.IsChecked ? " checked" : string.Empty);
                 break;
@@ -52,7 +71,7 @@ internal static class ContractStructuralKey
         }
         foreach (var child in operation.ChildOperations)
         {
-            Append(builder, child);
+            Append(builder, child, instanceCompanion);
         }
         builder.Append(')');
     }
