@@ -88,6 +88,21 @@ public sealed class ContractApiPolicyBoundaryTests
     }
 
     [Test]
+    public void AdditionalPayloadMetadataAcceptsAlternateTfmAndIgnoresMalformedEntries()
+    {
+        const string additionalKey = "SharpProof.Attributes.AdditionalPayload";
+        var policy = CreatePolicy(
+        [
+            (ShaKey, OtherAssemblyHash()),
+            (MvidKey, OtherAssemblyMvid()),
+            (additionalKey, "missing-separator"),
+            (additionalKey, "short:not-a-guid"),
+            (additionalKey, AttributesHash() + ":" + AttributesMvid())
+        ]);
+        AssertPayloadAccepted(policy);
+    }
+
+    [Test]
     public void ActualRuntimeOwnerAcceptsItsFileAndImage()
     {
         var policy = ActualPolicy();

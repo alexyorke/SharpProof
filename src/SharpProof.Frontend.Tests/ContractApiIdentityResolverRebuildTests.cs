@@ -150,7 +150,7 @@ public sealed class ContractApiIdentityResolverRebuildTests
                 {
                     var target = PrivatePath(privateRoot, ["packages", suffix, Path.GetRelativePath(source, file)]);
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.Copy(file, target);
+                    File.Copy(file, target, overwrite: true);
                 }
             }
         }

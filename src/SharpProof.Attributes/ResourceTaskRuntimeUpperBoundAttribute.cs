@@ -58,7 +58,7 @@ public sealed class ResourceTaskRuntimeUpperBoundAttribute : Attribute
         { throw new ArgumentOutOfRangeException(nameof(quantity)); }
         if (upperBound < 0)
         { throw new ArgumentOutOfRangeException(nameof(upperBound)); }
-        if (string.IsNullOrWhiteSpace(evidence) || evidence.Length > 1024 || evidence.Any(static character => char.IsControl(character)))
+        if (SharpProofAttributeValidation.IsNullOrWhiteSpace(evidence) || evidence.Length > 1024 || evidence.Any(static character => char.IsControl(character)))
         { throw new ArgumentException("Printable runtime quantity evidence is required.", nameof(evidence)); }
         Quantity = quantity;
         UpperBound = upperBound;
