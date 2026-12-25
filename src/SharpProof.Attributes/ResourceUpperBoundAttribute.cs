@@ -55,7 +55,7 @@ public sealed class ResourceUpperBoundAttribute : Attribute
         { throw new ArgumentOutOfRangeException(nameof(constant)); }
         if (coefficient < 0)
         { throw new ArgumentOutOfRangeException(nameof(coefficient)); }
-        if (sizeParameter is null ? coefficient != 0 : string.IsNullOrWhiteSpace(sizeParameter) || coefficient == 0)
+        if (sizeParameter is null ? coefficient != 0 : SharpProofAttributeValidation.IsNullOrWhiteSpace(sizeParameter) || coefficient == 0)
         { throw new ArgumentException("A linear bound requires a size name and a positive coefficient.", nameof(sizeParameter)); }
         Metric = metric;
         Constant = constant;

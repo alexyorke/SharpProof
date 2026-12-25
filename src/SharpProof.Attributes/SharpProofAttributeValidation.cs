@@ -42,11 +42,17 @@ internal static class SharpProofAttributeValidation
         return union;
     }
 
+    internal static bool IsNullOrWhiteSpace(
+        /* SPINT001: all values valid - Null, empty, and whitespace values are explicitly classified here. */ string? value)
+    {
+        return string.IsNullOrEmpty(value) || value!.Trim().Length == 0;
+    }
+
     internal static string RequireReason(
         string reason,
         /* SPINT001: all values valid - Every message, including null, is accepted by ArgumentException. */ string message)
     {
-        return string.IsNullOrWhiteSpace(reason)
+        return IsNullOrWhiteSpace(reason)
             ? throw new ArgumentException(message, nameof(reason))
             : reason;
     }

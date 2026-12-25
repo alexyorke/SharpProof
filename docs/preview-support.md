@@ -6,7 +6,7 @@ This document describes the implemented verifier host/filesystem boundary and th
 
 | Workflow | Supported environment | Boundary/evidence |
 | --- | --- | --- |
-| Attributes API | netstandard2.0-compatible application targets | Application target is separate from compiler SDK |
+| Attributes API | `net35`, `net40`, `net45`, and `netstandard2.0`-compatible application targets (`.NET Framework 3.5–4.8.1`, `.NET Standard 2.0/2.1`, `.NET Core 2.0+`, `.NET 5–10+`) | Application target is separate from compiler SDK; zero external runtime dependencies |
 | Older application targets | SDK-style Framework 4.6.1/4.6.2/4.7.2/4.8/4.8.1, Standard 2.0, Core 2.0/3.1, .NET 5-10 | Actual default proof/refutation tests on a modern build host; see [legacy compatibility and qualification limits](legacy-compatibility.md) |
 | Explicit advisory-only analyzer consumers | Windows, macOS and Linux, x64 or ARM64; SDK 8.0.400+ / Roslyn 4.11+ | Portable diagnostics without running the SMT worker |
 | Full verification | Canonical Linux amd64 container | Pinned .NET 10 SDK/runtime, payload, Docker resource isolation |

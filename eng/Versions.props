@@ -35,6 +35,9 @@
     <MicrosoftBuildUtilitiesCoreVersion>17.7.2</MicrosoftBuildUtilitiesCoreVersion>
     <MicrosoftIORedistVersion>6.1.0</MicrosoftIORedistVersion>
     <MicrosoftNETTestSdkVersion>18.11.0</MicrosoftNETTestSdkVersion>
+    <MicrosoftNETFrameworkReferenceAssembliesnet35Version>1.0.3</MicrosoftNETFrameworkReferenceAssembliesnet35Version>
+    <MicrosoftNETFrameworkReferenceAssembliesnet40Version>1.0.3</MicrosoftNETFrameworkReferenceAssembliesnet40Version>
+    <MicrosoftNETFrameworkReferenceAssembliesnet45Version>1.0.3</MicrosoftNETFrameworkReferenceAssembliesnet45Version>
     <MicrosoftNETFrameworkReferenceAssembliesnet472Version>1.0.3</MicrosoftNETFrameworkReferenceAssembliesnet472Version>
     <MicrosoftZ3Version>4.12.2</MicrosoftZ3Version>
     <NUnitVersion>4.6.1</NUnitVersion>

@@ -113,6 +113,12 @@ public sealed partial class PackageLayoutSmokeTests
             [
                 "_rels/.rels",
                 "[Content_Types].xml",
+                "lib/net35/SharpProof.Attributes.dll",
+                "lib/net35/SharpProof.Attributes.xml",
+                "lib/net40/SharpProof.Attributes.dll",
+                "lib/net40/SharpProof.Attributes.xml",
+                "lib/net45/SharpProof.Attributes.dll",
+                "lib/net45/SharpProof.Attributes.xml",
                 "lib/netstandard2.0/SharpProof.Attributes.dll",
                 "lib/netstandard2.0/SharpProof.Attributes.xml",
                 "LICENSE",
@@ -181,10 +187,11 @@ public sealed partial class PackageLayoutSmokeTests
                 entry.FullName.EndsWith(
                     "/SharpProof.Attributes.dll",
                     StringComparison.OrdinalIgnoreCase)),
-            Is.EqualTo([
-                (
-                    PackagedProductFeed.AttributesPackageId,
-                    "lib/netstandard2.0/SharpProof.Attributes.dll")
+            Is.EquivalentTo([
+                (PackagedProductFeed.AttributesPackageId, "lib/net35/SharpProof.Attributes.dll"),
+                (PackagedProductFeed.AttributesPackageId, "lib/net40/SharpProof.Attributes.dll"),
+                (PackagedProductFeed.AttributesPackageId, "lib/net45/SharpProof.Attributes.dll"),
+                (PackagedProductFeed.AttributesPackageId, "lib/netstandard2.0/SharpProof.Attributes.dll")
             ]));
         Assert.That(
             allEntries.Where(static entry =>
