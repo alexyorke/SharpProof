@@ -424,29 +424,12 @@
     <PropertyGroup>
       <_SharpProofOutOfProcessCollectorTool Condition="'$(SharpProofOutOfProcessCollectorTool)' != ''">$(SharpProofOutOfProcessCollectorTool)</_SharpProofOutOfProcessCollectorTool>
       <_SharpProofOutOfProcessCollectorTool Condition="'$(_SharpProofOutOfProcessCollectorTool)' == ''">dotnet sharpproof</_SharpProofOutOfProcessCollectorTool>
-      <_SharpProofOutOfProcessResponseFile>$([System.IO.Path]::Combine('$(_SharpProofVerifyDirectory)', 'collect-oop.rsp'))</_SharpProofOutOfProcessResponseFile>
+      <_SharpProofOopCaptureArg Condition="Exists('$(_SharpProofCompilerCaptureRequestPath)')"> --capture-request &quot;$(_SharpProofCompilerCaptureRequestPath)&quot;</_SharpProofOopCaptureArg>
+      <_SharpProofOopDefineArg Condition="'$(DefineConstants)' != ''"> --define &quot;$(DefineConstants)&quot;</_SharpProofOopDefineArg>
+      <_SharpProofOopSourcesArg>@(Compile->'--source &quot;%(FullPath)&quot;', ' ')</_SharpProofOopSourcesArg>
+      <_SharpProofOopRefsArg>@(ReferencePath->'--reference &quot;%(FullPath)&quot;', ' ')</_SharpProofOopRefsArg>
     </PropertyGroup>
-    <ItemGroup>
-      <_SharpProofOopCollectorArgs Include="--output" />
-      <_SharpProofOopCollectorArgs Include="$(_SharpProofCompilerManifestStagingPath)" />
-      <_SharpProofOopCollectorArgs Include="--assembly-name" />
-      <_SharpProofOopCollectorArgs Include="$(AssemblyName)" />
-      <_SharpProofOopCollectorArgs Include="--target-framework" />
-      <_SharpProofOopCollectorArgs Include="$(TargetFramework)" />
-      <_SharpProofOopCollectorArgs Include="--project-directory" />
-      <_SharpProofOopCollectorArgs Include="$(MSBuildProjectDirectory)" />
-      <_SharpProofOopCollectorArgs Include="--capture-request" Condition="Exists('$(_SharpProofCompilerCaptureRequestPath)')" />
-      <_SharpProofOopCollectorArgs Include="$(_SharpProofCompilerCaptureRequestPath)" Condition="Exists('$(_SharpProofCompilerCaptureRequestPath)')" />
-      <_SharpProofOopCollectorArgs Include="--define" Condition="'$(DefineConstants)' != ''" />
-      <_SharpProofOopCollectorArgs Include="$(DefineConstants)" Condition="'$(DefineConstants)' != ''" />
-      <_SharpProofOopCollectorArgs Include="@(Compile->'--source%0a%(FullPath)')" />
-      <_SharpProofOopCollectorArgs Include="@(ReferencePath->'--reference%0a%(FullPath)')" />
-    </ItemGroup>
-    <WriteLinesToFile File="$(_SharpProofOutOfProcessResponseFile)"
-                      Lines="@(_SharpProofOopCollectorArgs)"
-                      Overwrite="true"
-                      Encoding="UTF-8" />
-    <Exec Command="$(_SharpProofOutOfProcessCollectorTool) collect &quot;@$(_SharpProofOutOfProcessResponseFile)&quot;"
+    <Exec Command="$(_SharpProofOutOfProcessCollectorTool) collect --output &quot;$(_SharpProofCompilerManifestStagingPath)&quot; --assembly-name &quot;$(AssemblyName)&quot; --target-framework &quot;$(TargetFramework)&quot; --project-directory &quot;$(MSBuildProjectDirectory)&quot;$(_SharpProofOopCaptureArg)$(_SharpProofOopDefineArg) $(_SharpProofOopSourcesArg) $(_SharpProofOopRefsArg)"
           WorkingDirectory="$(MSBuildProjectDirectory)" />
   </Target>
 
