@@ -100,6 +100,38 @@ public sealed class DeveloperErgonomicsTests
     }
 
     [Test]
+    public void ExportMethodCannotSelectAnUnrelatedClaimBySignatureType()
+    {
+        var response = CreateSampleResponse();
+        var error = Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.ResolveExportClaimId(response, null, "Int32")));
+        Assert.That(error!.Message, Does.Contain("No refuted claim matched"));
+        Assert.That(DeveloperCommands.ResolveExportClaimId(response, null, "search.mid"), Is.EqualTo("claim-refuted"));
+    }
+
+    [TestCase("M:Example.Search.Find(System.Int32)~System.Boolean", "Int32")]
+    [TestCase("M:Example.Search.Find~System.Boolean", "Boolean")]
+    [TestCase("M:Search.Find", "M")]
+    public void ExplainMethodMatchesTheQualifiedNameWithoutPresentation(string callableId, string unrelated)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(callableId);
+        ArgumentException.ThrowIfNullOrEmpty(unrelated);
+        var claim = new WorkerClaimManifestEntry { CallableId = callableId };
+        var result = new WorkerClaimResult();
+        Assert.That(new ExplainFilter(MethodFilter: unrelated).Matches(claim, result), Is.False);
+        Assert.That(new ExplainFilter(MethodFilter: "search.fin").Matches(claim, result), Is.True);
+        Assert.That(new ExplainFilter(MethodFilter: callableId).Matches(claim, result), Is.True);
+    }
+
+    [Test]
+    public void ExplainMethodUsesPresentationForOpaqueCallableIds()
+    {
+        var claim = new WorkerClaimManifestEntry { CallableId = "spm1:" + new string('a', 64) };
+        var result = new WorkerClaimResult { Presentation = new() { Name = "Search.Find" } };
+        Assert.That(new ExplainFilter(MethodFilter: "find").Matches(claim, result), Is.True);
+        Assert.That(new ExplainFilter(MethodFilter: "aaaa").Matches(claim, result), Is.False);
+    }
+
+    [Test]
     public void ExportClaimResolutionAndMultiFrameworkRenderingWork()
     {
         var response = CreateSampleResponse();
