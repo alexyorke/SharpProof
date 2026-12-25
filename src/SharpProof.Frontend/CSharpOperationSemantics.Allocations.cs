@@ -648,14 +648,14 @@ internal static partial class CSharpOperationSemantics
                 named.ContainingType != null && MentionsTypeParameter(named.ContainingType));
     }
 
-    internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrTerm? mayCheckNull = null)
+    internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrExceptionKind exception, IrTerm? mayCheckNull = null)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
         var isNull = factory.Binary(IrBinaryOperator.Equal, receiver, factory.Null(receiver.Type));
         var fails = mayCheckNull == null ? isNull : factory.Binary(IrBinaryOperator.AndAlso, isNull, mayCheckNull);
         return new(receiver,
-            [new(IrExceptionKind.Argument, fails)],
+            [new(exception, fails)],
             FrontendSubsetClassification.Exact);
     }
 
@@ -664,10 +664,33 @@ internal static partial class CSharpOperationSemantics
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         if (compilation == null)
         { return false; }
-        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, creation.Syntax.SyntaxTree);
         SyntaxNode value = creation.Syntax;
         while (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax parenthesized)
         { value = parenthesized; }
+        return IsDropped(value, compilation);
+    }
+
+    // Whether the compiler may leave out a boxing conversion, because what
+    // it feeds is never read: `_ = (object)x;` or `var b = (object)x == null;`
+    // with an unread `b` emits no `box`. The expressions climbed here are
+    // those that only pass on or compare the box.
+    internal static bool BoxMayBeErased(IOperation boxing, Compilation? compilation)
+    {
+        boxing = RepositoryParameterGuard.NotNull(boxing, nameof(boxing));
+        SyntaxNode value = boxing.Syntax;
+        while (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax or
+                Microsoft.CodeAnalysis.CSharp.Syntax.CastExpressionSyntax or
+                Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax or
+                Microsoft.CodeAnalysis.CSharp.Syntax.IsPatternExpressionSyntax ||
+            value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalExpressionSyntax conditional && conditional.Condition != value)
+        { value = value.Parent; }
+        return compilation != null && boxing is IConversionOperation && IsDropped(value, compilation);
+    }
+
+    // Whether this value is only discarded or stored where nothing reads it.
+    private static bool IsDropped(SyntaxNode value, Compilation compilation)
+    {
+        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, value.SyntaxTree);
         ILocalSymbol? local = null;
         if (value.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax assignment &&
             assignment.Right == value && assignment.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionStatementSyntax &&

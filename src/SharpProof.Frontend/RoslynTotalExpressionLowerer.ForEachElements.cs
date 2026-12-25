@@ -12,6 +12,8 @@ namespace SharpProof.Frontend;
 // element is not the array's content, which the enumerator's unknown calls hide, so it is an unknown value of that type.
 // A loop over a collection that is not an array (an `ArrayList`) casts a value that can have any type, and keeps its
 // refusal, and so does a loop variable of another type than the array's element type.
+// `foreach (var (a, b) in a)` over an array of structs unboxes each `Current` to the element's type, which cannot
+// fail either: no element of the array is null.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     private TotalBodyValue? ForEachArrayElement(IOperation operation, IrBlockId block, int depth)
@@ -19,15 +21,18 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (operation is not IConversionOperation
             {
-                IsImplicit: true, IsTryCast: false, OperatorMethod: null, Conversion: { IsReference: true, IsUserDefined: false },
+                IsImplicit: true, IsTryCast: false, OperatorMethod: null, Conversion: { IsUserDefined: false } conversion,
                 Operand: IPropertyReferenceOperation
                 {
                     IsImplicit: true, Property: { Name: "Current", ContainingType.SpecialType: SpecialType.System_Collections_IEnumerator }
                 },
                 Type: { } elementType
             } cast ||
-            !(elementType.SpecialType == SpecialType.System_String ||
-                elementType is { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object }) ||
+            !(conversion.IsReference && (elementType.SpecialType == SpecialType.System_String ||
+                    elementType is { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object }) ||
+                !conversion.IsReference && cast.Syntax.Parent is ForEachVariableStatementSyntax &&
+                    elementType is { TypeKind: TypeKind.Struct, SpecialType: SpecialType.None, IsRefLikeType: false } &&
+                    !CSharpOperationSemantics.IsModeledStruct(elementType) && CSharpOperationSemantics.IsValueDomain(elementType)) ||
             !IsArrayLoopElement(cast, elementType))
         { return null; }
         var current = LowerBodyValue(cast.Operand, block, depth + 1);
@@ -40,7 +45,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     private bool IsArrayLoopElement(IConversionOperation cast, ITypeSymbol elementType)
     {
-        return cast.Syntax.Parent is ForEachStatementSyntax loop && _context.Compilation is { } compilation &&
+        return cast.Syntax.Parent is CommonForEachStatementSyntax loop && _context.Compilation is { } compilation &&
             CompilationModelProvider.GetSemanticModel(compilation, loop.SyntaxTree).GetTypeInfo(loop.Expression).Type is IArrayTypeSymbol { IsSZArray: true } array &&
             SymbolEqualityComparer.Default.Equals(array.ElementType, elementType);
     }

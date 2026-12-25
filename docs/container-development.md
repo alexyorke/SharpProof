@@ -40,7 +40,19 @@ sp pr
 
 Intentional source-writing maintenance such as `sp corpus-update -Configuration Release` belongs in a persistent container workspace. Review and commit those changes there. Finite task copies are disposable.
 
-The `loop` service uses a separate named workspace with read-only host source input and exported artifacts. Its source input cannot accept golden expectation writes.
+## Edit-test loop
+
+The `loop` service keeps one container, a named workspace and the compiler servers between runs, for editing on the host and testing repeatedly:
+
+```text
+docker compose up -d loop
+docker compose exec loop sharpproof-loop test -Target src/SharpProof.Analyzer.Tests/SharpProof.Analyzer.Tests.csproj -TestFilter FullyQualifiedName~DocumentationSnippetTests -Fast
+docker compose rm -sf loop
+```
+
+Each command first brings the workspace up to date with the checkout, writing only the files whose content changed, so MSBuild rebuilds only what they affect. `bin` and `obj` stay in the volume; other artifacts are exported to `artifacts/`. A project that a `-Fast` run built is not analyzed again until it is recompiled, so use `tooling` to see analyzer results. One command runs at a time.
+
+The checkout is mounted read-only, so golden expectation writes fail. A linked Git worktree also needs its metadata mounted, which `up` does not do. The loop script is part of the tooling image: rebuild it after a change.
 
 ## Command reference
 

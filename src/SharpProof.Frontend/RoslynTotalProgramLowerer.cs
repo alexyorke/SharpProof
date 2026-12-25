@@ -10,7 +10,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private readonly ImmutableArray<TotalShadowCallHop> _shadowAncestry = shadowAncestry.IsDefault ? [] : shadowAncestry;
     private readonly bool _captureShadowCallAncestry = captureShadowCallAncestry ?? context.CaptureShadowCallAncestry;
     private IrProgramBuilder _builder = new(context.Factory);
-    private readonly ImmutableArray<FrontendProgramAbstention>.Builder _abstentions = ImmutableArray.CreateBuilder<FrontendProgramAbstention>();
+    private readonly ImmutableArray<FrontendProgramAbstention>.Builder _abstentions = ImmutableArray.CreateBuilder<FrontendProgramAbstention>(0);
     private readonly ImmutableDictionary<BasicBlock, IrBlockId>.Builder _blocks = ImmutableDictionary.CreateBuilder<BasicBlock, IrBlockId>();
     private RoslynTotalExpressionLowerer _expressions = null!;
     private readonly CancellationToken _cancellationToken = cancellationToken;
@@ -105,6 +105,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _context.TrackFreshLists(graph);
         _context.TrackManagedValueReceivers(graph);
         _context.TrackStoreTargetCaptures(graph);
+        _context.PrepareCapturedReferences(graph, _calls, _cancellationToken);
         ReserveOwnInstructions(graph);
         var freshReceiver = _context.Target.MethodKind == MethodKind.Constructor &&
             KeepsConstructedReceiver(graph.OriginalOperation, _context.Compilation, 0, _cancellationToken);
@@ -221,6 +222,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             ShadowCallSkeleton = _preserveSourceCall != null,
             OpaqueEffects = _calls?.OpaqueEffects,
             MetadataCallee = _preserveSourceCall == null ? PrepareMetadataCallee : null,
+            HasNoPreconditions = (method, caller) => _calls?.HasNoPreconditions(caller, method) == true,
             MetadataPreconditions = RecordMetadataCallPreconditions,
             OutArgumentStorage = ReferenceArguments,
             ReceiverAfterArguments = ReceiverAfterArguments,
@@ -522,6 +524,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             // `await using` runs there.
             case IAwaitOperation { IsImplicit: true } implicitAwait:
                 return Value(implicitAwait, block).Continuation;
+            // And the assignment a deconstructing foreach makes to its variables.
+            case IDeconstructionAssignmentOperation { IsImplicit: true } implicitDeconstruction:
+                return Value(implicitDeconstruction, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture

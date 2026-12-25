@@ -270,16 +270,16 @@ internal static class BlockerCensus
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
         var anonymous = declaration is AnonymousFunctionExpressionSyntax;
-        if (!anonymous && !TotalSourceCallSession.IsBodyDeclaration(declaration))
+        if (!anonymous && !SourceBodyGraphs.IsBodyDeclaration(declaration))
         {
             return (["UnsupportedCallable"], []);
         }
         var model = CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
-        if (anonymous && TotalSourceCallSession.IsInExpressionTree(declaration, model, cancellationToken))
+        if (anonymous && SourceBodyGraphs.IsInExpressionTree(declaration, model, cancellationToken))
         {
             return (["UnsupportedCallable: expression tree"], []);
         }
-        if (TotalSourceCallSession.BodySymbol(declaration, model, cancellationToken) is not { } method)
+        if (SourceBodyGraphs.BodySymbol(declaration, model, cancellationToken) is not { } method)
         {
             return (["UnsupportedCallable"], []);
         }
@@ -335,7 +335,7 @@ internal static class BlockerCensus
         }
         else
         {
-            var graph = TotalSourceCallSession.CreateGraph(declaration, method, model, cancellationToken);
+            var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken);
             lowering = graph == null
                 ? null
                 : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: false);

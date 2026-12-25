@@ -98,6 +98,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // A nondispatched callee in another assembly: the contract-only frame of
     // its checked clauses, and the recorder of those clauses at one call.
     internal Func<IMethodSymbol, TotalLoweringContext?>? MetadataCallee { get; init; }
+    // Whether a source method has no precondition a call would have to check.
+    internal Func<IMethodSymbol, TotalLoweringContext, bool>? HasNoPreconditions { get; init; }
     // The caller variable each ref or out argument of a call writes to (none
     // for a discard), when every one is a local or parameter of the caller
     // passed once outside every try region; null otherwise.
@@ -400,9 +402,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             // reference-storage rules, which guard frames a capturing delegate
             // can expose, do not bear on it. An incomplete inventory still
             // refuses every conversion, as it does for capturing delegates.
-            // A lambda that writes a capture relies on every captured cell
-            // being forgotten after a write, which holds for scalars only.
-            if (storage.IsDefault || captures && !AdmitsCapturedStorage(storage) &&
+            // Otherwise every captured cell the owner reads once it is exposed
+            // is forgotten after a write, or the conversion is refused. A
+            // lambda that writes a capture relies on the forgetting too.
+            if (storage.IsDefault || captures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
                 (writesCaptures || !_context.ReferenceStorageUnreadAfterExposure(storage, Spend) &&
                     (newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(lambdaCreation, _context.Target, Spend, default))))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
@@ -412,14 +415,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             AnonymousFunctionCreation.Captures(tree, _context.Compilation, default) is { } treeCaptures)
         {
             var storage = _context.OwnerCapturedStorage(Spend, Calls);
-            if (storage.IsDefault || treeCaptures && !AdmitsCapturedStorage(storage) &&
+            if (storage.IsDefault || treeCaptures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
                 !_context.ReferenceStorageUnreadAfterExposure(storage, Spend))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             return LowerExpressionTree(tree, block);
         }
         if (depth < 256 && operation is IDelegateCreationOperation delegateCreation &&
             (CSharpOperationSemantics.IsExplicitDelegateCreation(delegateCreation) ||
-                CSharpOperationSemantics.IsInstanceMethodGroupConversion(delegateCreation, _context.Target.ContainingAssembly)))
+                CSharpOperationSemantics.IsInstanceMethodGroupConversion(delegateCreation, _context.Target.ContainingAssembly) ||
+                CSharpOperationSemantics.IsDispatchedMethodGroupConversion(delegateCreation)))
         { return LowerExplicitDelegateCreation(operation, delegateCreation, block, depth); }
         // A static method group of the compilation. Its type's initializer, if any, must be one that the caller admits
         // for a static read: creating the delegate may run it.
@@ -496,6 +500,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             opaqueBoxing.Parent is IArgumentOperation &&
             CSharpOperationSemantics.IsImplicitOpaqueBoxing(opaqueBoxing, _context.Compilation))
         { return LowerOpaqueBoxing(operation, opaqueBoxing, block, depth); }
+        if (depth < 256 && operation is IConversionOperation spanned && StringSpanArgument(spanned, block, depth) is { } span)
+        { return span; }
         if (depth < 256 && operation is IConversionOperation generic && TypeParameterConversion(generic, block, depth) is { } genericValue)
         { return genericValue; }
         // `typeof(X)` loads the runtime's Type object for X. It has no effect,
@@ -724,6 +730,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IFieldReferenceOperation fieldRead &&
             CSharpOperationSemantics.IsSupportedFieldRead(fieldRead.Field))
         { return FieldRead(operation, fieldRead.Field, fieldRead.Instance, block, depth); }
+        if (depth < 256 && operation is IFieldReferenceOperation { Field.IsVolatile: true } volatileField &&
+            VolatileFieldRead(volatileField, block, depth) is { } acquired)
+        { return acquired; }
         // A static of a type whose initializer is admitted. The read runs that
         // initializer, which has no effect a body can observe, and then reads
         // the static as it would in a type with no initializer.
@@ -905,10 +914,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
     }
 
-    // Reflection can replace reference-valued frame fields while specialized
-    // collection and call facts still describe the old value. Those facts are
-    // not invalidated, so scalar owner cells are admitted here; reference
-    // cells only when the owner never reads them after exposure.
+    // Reflection can replace reference-valued frame fields. Scalar owner cells
+    // are admitted here; reference cells need the owner never to read them
+    // after exposure, or to forget them (see CapturedReferencesCanBeForgotten).
     private static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
     {
         return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(
@@ -2342,6 +2350,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (IsAdmittedFloatingOperator(operation))
         { return new(Unknown(operation, block, _context.Type(operation.Type)), block, FrontendSubsetClassification.Exact); }
+        if (DecimalOperator(operation, block) is { } computed)
+        { return computed; }
         if (operation is IConversionOperation conversion && CSharpOperationSemantics.IsOpaqueFloatingConversion(conversion))
         {
             var unknown = _context.Temporary(_context.Type(conversion.Type));

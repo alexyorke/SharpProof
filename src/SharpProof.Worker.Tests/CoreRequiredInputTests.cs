@@ -23,18 +23,18 @@ public sealed class CoreRequiredInputTests
 
         AssertArgumentNull(
             "declaration",
-            () => TotalSourceCallSession.CreateGraph(
+            () => SourceBodyGraphs.CreateGraph(
                 null!, fixture.Method, fixture.Model, TestContext.CurrentContext.CancellationToken));
         AssertArgumentNull(
             "method",
-            () => TotalSourceCallSession.CreateGraph(
+            () => SourceBodyGraphs.CreateGraph(
                 fixture.Declaration, null!, fixture.Model, TestContext.CurrentContext.CancellationToken));
         AssertArgumentNull(
             "model",
-            () => TotalSourceCallSession.CreateGraph(
+            () => SourceBodyGraphs.CreateGraph(
                 fixture.Declaration, fixture.Method, null!, TestContext.CurrentContext.CancellationToken));
 
-        var graph = TotalSourceCallSession.CreateGraph(
+        var graph = SourceBodyGraphs.CreateGraph(
             fixture.Declaration, fixture.Method, fixture.Model, TestContext.CurrentContext.CancellationToken);
         Assert.That(graph, Is.Not.Null);
     }

@@ -74,11 +74,82 @@ public sealed class CapturedStorageLoweringTests
         Assert.That(Lower(body).Lowered, Is.False);
     }
 
+    // The owner reads a captured reference after its delegate escapes, so the
+    // variable is forgotten as a captured scalar is.
+    [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); return a.Length;", "a")]
+    [TestCase("object o = n; System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode();", "o")]
+    [TestCase("int x = n; object o = n; System.Func<int> f = () => x++ + o.GetHashCode(); sink(f); return x + o.GetHashCode();", "o,x")]
+    [TestCase("System.Threading.CancellationToken t = default; System.Func<int> f = () => t.GetHashCode(); sink(f); return t.GetHashCode();", "t")]
+    [TestCase("var o = new object(); for (var i = 0; i < 2; i++) { sink(() => o.GetHashCode()); } return o.GetHashCode();", "o")]
+    public void AnEscapedDelegateForgetsCapturedReferences(string body, string expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        System.ArgumentNullException.ThrowIfNull(expected);
+        var (lowered, forgotten) = Lower(body);
+        Assert.That(lowered, Is.True);
+        Assert.That(forgotten, Is.EquivalentTo(expected.Split(',')));
+    }
+
+    // A string's characters can change in place, a by-reference use hands out
+    // the variable, a lambda that assigns a reference is not admitted, a local
+    // function runs by direct call, and a mutable struct can change in place.
+    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); return s.Length;")]
+    [TestCase("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); System.Array.Resize(ref a, 2); return a.Length;")]
+    [TestCase("var a = new int[1]; System.Func<int> f = () => { a = null; return 0; }; sink(f); return a.Length;")]
+    [TestCase("object o = n; int One() => 1; System.Func<int> f = () => o.GetHashCode(); sink(f); return o.GetHashCode() + One();")]
+    [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1; sink(f); return p.Item2;")]
+    [TestCase("var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); if (s.Length > 0) { return 1; } else { return 0; }")]
+    public void OtherReferenceCapturesReadAfterExposureAreRefused(string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        Assert.That(Lower(body).Lowered, Is.False);
+    }
+
+    // A by-reference parameter may be an alias of the frame's storage.
+    [Test]
+    public void AnOwnerWithAByReferenceParameterKeepsTheRefusal()
+    {
+        Assert.That(Lower("var a = new int[1]; System.Func<int> f = () => a[0]; sink(f); return a.Length;", ", ref int r").Lowered, Is.False);
+    }
+
+    // A property's accessor owns its captures like a method does.
+    [TestCase("public static int P { get { var a = new int[1]; System.Func<int> f = () => a[0]; Keep(f); return a.Length; } }")]
+    [TestCase("public static int this[int[] a] => Keep(() => a[0]) + a.Length;")]
+    public void AnAccessorForgetsCapturedReferences(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText("public sealed class C { static int Keep(System.Func<int> f) => 0; " +
+            member.Replace("public static int this", "public int this", StringComparison.Ordinal) + " }",
+            new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
+        var compilation = CSharpCompilation.Create("CapturedStorage", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var model = compilation.GetSemanticModel(tree);
+        SyntaxNode body = tree.GetRoot(token).DescendantNodes().OfType<AccessorDeclarationSyntax>().SingleOrDefault() is { } accessor
+            ? accessor
+            : tree.GetRoot(token).DescendantNodes().OfType<ArrowExpressionClauseSyntax>().Last();
+        var owner = (IMethodSymbol)(body is AccessorDeclarationSyntax declared
+            ? model.GetDeclaredSymbol(declared, token)!
+            : ((IPropertySymbol)model.GetDeclaredSymbol(body.Parent!, token)!).GetMethod!);
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(body, model, token)!, context, static _ => true, null,
+            token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    // An expression tree takes the same rules, so a captured string stays refused.
+    [Test]
+    public void AnExpressionTreeOverAStringReadLaterIsRefused()
+    {
+        Assert.That(Lower("var s = n.ToString(); System.Linq.Expressions.Expression<System.Func<int>> e = () => s.Length; return s.Length;").Lowered, Is.False);
+    }
+
     // The names of the variables that receive an unknown value after a call.
-    private static (bool Lowered, string[] Forgotten) Lower(string body)
+    private static (bool Lowered, string[] Forgotten) Lower(string body, string parameters = "")
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var tree = CSharpSyntaxTree.ParseText("public static class C { public static int Target(int n, System.Action<System.Func<int>> sink) { " +
+        var tree = CSharpSyntaxTree.ParseText("public static class C { public static int Target(int n, System.Action<System.Func<int>> sink" + parameters + ") { " +
             body + " } }", new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
         var compilation = CSharpCompilation.Create("CapturedStorage", [tree], TestMetadataReferences.Platform,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));

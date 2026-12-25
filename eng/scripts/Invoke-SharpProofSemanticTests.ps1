@@ -461,6 +461,12 @@ if ($TaskGroup -ne 'All') {
     # complement shard, which run side by side.
     $workerA4TaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
         'worker-remainder-4', 'worker-remainder-5')
+    # A coverage run hands the Gates complement shard to WorkerA1, which would
+    # otherwise finish minutes before the other lanes. In GatesShards it ran
+    # alone after the two prefix shards, which each take half of the slots.
+    # Without coverage, GatesShards keeps all of the remainder shards.
+    $lentGatesTaskNames = [Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(
+            if ($coverageEnabled) { $gatesRemainderTaskNames[$gatesRemainderTaskNames.Length - 1] }))
     # ProjectsA takes the four slowest suites outside Worker and Gates;
     # ProjectsB takes the rest of Projects, so a new suite runs exactly once.
     $projectsATaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
@@ -474,11 +480,11 @@ if ($TaskGroup -ne 'All') {
                     'GatesCorpus' { $taskName -ceq 'gates-corpus' }
                     'GatesCorpusA' { $taskName -ceq 'gates-corpus' }
                     'GatesCorpusB' { $taskName -ceq 'gates-corpus' }
-                    'GatesShards' { $taskName -cin $gatesRemainderTaskNames }
+                    'GatesShards' { $taskName -cin $gatesRemainderTaskNames -and $taskName -cnotin $lentGatesTaskNames }
                     'Worker' { $taskName -cin $workerTaskNames }
-                    'WorkerA' { $taskName -cin $workerTaskNames -and $taskName -cnotin $workerBTaskNames }
+                    'WorkerA' { $taskName -cin $lentGatesTaskNames -or ($taskName -cin $workerTaskNames -and $taskName -cnotin $workerBTaskNames) }
                     'WorkerB' { $taskName -cin $workerBTaskNames }
-                    'WorkerA1' { $taskName -cin $workerTaskNames -and $taskName -cnotin $workerBTaskNames -and $taskName -cnotin $workerA4TaskNames }
+                    'WorkerA1' { $taskName -cin $lentGatesTaskNames -or ($taskName -cin $workerTaskNames -and $taskName -cnotin $workerBTaskNames -and $taskName -cnotin $workerA4TaskNames) }
                     'WorkerA4' { $taskName -cin $workerA4TaskNames }
                     'Projects' { $taskName -cne 'gates-corpus' -and $taskName -cnotin $gatesRemainderTaskNames -and $taskName -cnotin $workerTaskNames }
                     'ProjectsA' { $taskName -cin $projectsATaskNames }

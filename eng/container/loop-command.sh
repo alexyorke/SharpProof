@@ -45,6 +45,7 @@ if ! flock --nonblock "${loop_lock_fd}"; then
   echo "Another SharpProof loop command owns the private build workspace." >&2
   exit 125
 fi
+# shellcheck disable=SC2329 # A trap calls it.
 release_lock() {
   exec {loop_lock_fd}<&-
 }
@@ -61,17 +62,6 @@ trust_git_directory() {
   fi
 }
 
-validate_relative_path() {
-  local path="$1"
-  local inventory="$2"
-  case "${path}" in
-    "" | /* | ../* | */../*)
-      echo "Invalid path in the SharpProof loop ${inventory} inventory." >&2
-      exit 125
-      ;;
-  esac
-}
-
 trust_git_directory "${source_root}"
 if ! git -C "${source_root}" rev-parse --is-inside-work-tree \
   > /dev/null 2>&1; then
@@ -82,56 +72,30 @@ source_git_directory="$(git -C "${source_root}" rev-parse --absolute-git-dir)"
 trust_git_directory "${source_git_directory}"
 source_head="$(git -C "${source_root}" rev-parse HEAD)"
 
-source_patch_temp="$(mktemp /tmp/sharpproof-loop-source-patch.XXXXXXXX)"
-source_manifest_temp="$(mktemp /tmp/sharpproof-loop-source-files.XXXXXXXX)"
-source_patch="${source_patch_temp}"
-source_manifest="${source_manifest_temp}"
-source_files_root="${source_root}"
-target_manifest="$(mktemp /tmp/sharpproof-loop-target-files.XXXXXXXX)"
+work_root="$(mktemp -d /tmp/sharpproof-loop.XXXXXXXX)"
+# shellcheck disable=SC2329 # A trap calls it.
 cleanup() {
-  rm -f -- \
-    "${source_patch_temp}" \
-    "${source_manifest_temp}" \
-    "${target_manifest}"
+  rm -rf -- "${work_root}"
   release_lock
 }
 trap cleanup EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
-snapshot_root="${SHARPPROOF_LOOP_SNAPSHOT_ROOT:-}"
-if [[ -n "${snapshot_root}" ]]; then
-  snapshot_root="$(realpath -e "${snapshot_root}")"
-  case "${snapshot_root}" in
-    "${artifacts_root}"/.sharpproof-loop-input-*) ;;
-    *)
-      echo "SharpProof loop snapshot escaped the artifacts input root." >&2
-      exit 125
-      ;;
-  esac
-  snapshot_head="$(tr -d '\r\n' < "${snapshot_root}/head")"
-  if [[ "${snapshot_head}" != "${source_head}" ]]; then
-    echo "SharpProof loop snapshot does not match the host HEAD." >&2
-    exit 2
-  fi
-  source_patch="${snapshot_root}/source.patch"
-  source_manifest="${snapshot_root}/source-files"
-  source_files_root="${snapshot_root}/files"
-  if [[ ! -f "${source_patch}" ||
-    ! -f "${source_manifest}" ||
-    ! -d "${source_files_root}" ]]; then
-    echo "SharpProof loop snapshot is incomplete." >&2
-    exit 125
-  fi
-else
-  git -C "${source_root}" diff \
-    --binary --full-index --no-ext-diff HEAD -- . > "${source_patch}"
-  git -C "${source_root}" ls-files -z \
-    --others --exclude-standard -- > "${source_manifest}"
-  git -C "${source_root}" ls-files -z \
-    --others --ignored --exclude-standard -- nupkgs/ >> "${source_manifest}"
-fi
+# List the source paths that can differ from HEAD. The host wrote the index, and
+# a bind mount does not reproduce the host's inode, owner or change time, so a
+# plain diff reads every file: about a minute on Docker Desktop for Windows. Size
+# and modification time find the edits. An edit that keeps both is missed.
+# The untracked files are listed meanwhile: each walk takes seconds on the mount.
+source_manifest="${work_root}/source-files"
+git -C "${source_root}" -c core.checkStat=minimal -c core.trustctime=false diff \
+  --name-only --no-renames --no-ext-diff --ignore-submodules=all -z HEAD -- . \
+  > "${source_manifest}.tracked" &
+tracked_listing=$!
+git -C "${source_root}" ls-files -z \
+  --others --exclude-standard -- > "${source_manifest}"
+git -C "${source_root}" ls-files -z \
+  --others --ignored --exclude-standard -- nupkgs/ >> "${source_manifest}"
+wait "${tracked_listing}"
+cat -- "${source_manifest}.tracked" >> "${source_manifest}"
 
 if [[ ! -d "${target_root}/.git" ]]; then
   if [[ -d "${target_root}" ]] &&
@@ -151,55 +115,56 @@ else
   git -C "${target_root}" remote add origin "${origin_url}"
 fi
 # Unlike the Docker Desktop bind-mounted source, this private Linux volume
-# preserves executable bits. Keep its tracked modes canonical so applying a
-# host-captured patch does not warn about 100755 script inputs appearing 0644.
+# preserves executable bits. Keep its tracked modes canonical.
 git -C "${target_root}" config core.filemode true
 
-if [[ -e "${target_root}/artifacts" &&
-  ! -L "${target_root}/artifacts" ]]; then
-  if find "${target_root}/artifacts" -mindepth 1 -print -quit |
-    grep -q .; then
-    echo "SharpProof loop artifacts path is unexpectedly nonempty." >&2
-    exit 125
-  fi
-  rmdir "${target_root}/artifacts"
+# Build output stays in this volume, because writing bin/ and obj/ to the host
+# mount is slow. Evidence is exported after the command.
+if [[ -L "${target_root}/artifacts" ]]; then
+  rm -f -- "${target_root}/artifacts"
 fi
-if [[ ! -L "${target_root}/artifacts" ]]; then
-  ln -s "${artifacts_root}" "${target_root}/artifacts"
-fi
+mkdir -p -- "${target_root}/artifacts"
+# Evidence left by an earlier command must not overwrite newer host files.
+find "${target_root}/artifacts" -mindepth 1 -maxdepth 1 \
+  ! -name bin ! -name obj ! -name toolset ! -name tmp -exec rm -rf -- {} +
 if ! grep -Fxq '/artifacts' "${target_root}/.git/info/exclude"; then
   printf '/artifacts\n' >> "${target_root}/.git/info/exclude"
 fi
 
-git -C "${target_root}" ls-files -z \
-  --others --exclude-standard -- > "${target_manifest}"
-git -C "${target_root}" ls-files -z \
-  --others --ignored --exclude-standard -- nupkgs/ >> "${target_manifest}"
-git -C "${target_root}" reset --hard --quiet
-while IFS= read -r -d '' relative_path; do
-  validate_relative_path "${relative_path}" target
-  if ! grep -Fzxq -- "${relative_path}" "${source_manifest}"; then
-    rm -f -- "${target_root}/${relative_path}"
-  fi
-done < "${target_manifest}"
-
-git -C "${target_root}" checkout --quiet --detach "${source_head}"
-
-if [[ -s "${source_patch}" ]]; then
-  git -C "${target_root}" apply \
-    --binary --whitespace=nowarn "${source_patch}"
-fi
-while IFS= read -r -d '' relative_path; do
-  validate_relative_path "${relative_path}" source
-  source_path="${source_files_root}/${relative_path}"
-  target_path="${target_root}/${relative_path}"
-  mkdir -p -- "$(dirname "${target_path}")"
-  if [[ -d "${target_path}" && ! -L "${target_path}" ]]; then
-    rm -rf -- "${target_path}"
-  fi
-  cp -a -- "${source_path}" "${target_path}"
-done < "${source_manifest}"
+# Build the wanted tree, then write only the files whose content differs, so the
+# other timestamps still tell MSBuild that nothing changed. The loop index
+# records what the previous command wrote.
+wanted_index="${work_root}/index"
+loop_index="${target_root}/.git/sharpproof-loop-index"
+GIT_INDEX_FILE="${wanted_index}" git -C "${target_root}" read-tree "${source_head}"
+GIT_INDEX_FILE="${wanted_index}" git -C "${source_root}" \
+  --git-dir="${target_root}/.git" --work-tree="${source_root}" \
+  -c core.filemode=false \
+  update-index --add --remove --replace -z --stdin < "${source_manifest}"
+wanted_tree="$(GIT_INDEX_FILE="${wanted_index}" git -C "${target_root}" write-tree)"
+GIT_INDEX_FILE="${loop_index}" git -C "${target_root}" \
+  read-tree --reset -u "${wanted_tree}"
+GIT_INDEX_FILE="${loop_index}" git -C "${target_root}" clean -fdq
+# Present the edits as the finite tasks do: uncommitted changes against HEAD.
+git -C "${target_root}" update-ref --no-deref HEAD "${source_head}"
+git -C "${target_root}" reset --quiet
+git -C "${target_root}" add --intent-to-add --all -- .
+echo "SharpProof loop: workspace synchronized after ${SECONDS}s." >&2
 
 export SHARPPROOF_REPO_ROOT="${target_root}"
+if [[ "$1" == oss-audit ]]; then
+  export SHARPPROOF_OSS_AUDIT_INPUT_ROOT="${artifacts_root}/oss-audit"
+fi
 cd "${target_root}"
-sp "$@"
+set +e
+# Compiler servers outlive the command, so they must not inherit the lock.
+(
+  exec {loop_lock_fd}<&-
+  exec sp "$@"
+)
+command_status=$?
+set -e
+tar -C "${target_root}/artifacts" \
+  --exclude='./bin' --exclude='./obj' --exclude='./toolset' --exclude='./tmp' \
+  -cf - . | tar -C "${artifacts_root}" --no-overwrite-dir -xf -
+exit "${command_status}"

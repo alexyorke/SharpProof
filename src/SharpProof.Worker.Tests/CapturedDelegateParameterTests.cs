@@ -35,7 +35,7 @@ public sealed class CapturedDelegateParameterTests
     }
 
     // Creating a delegate from a method group and comparing delegates with `==` do not lower, so their controls are not Proven.
-    [TestCase("public int Run() { return ((System.Func<int>)GetHashCode)(); }", "int")]
+    [TestCase("public int Run() { return ((System.Func<int>)limit.GetHashCode)(); }", "int")]
     [TestCase("public bool Run() { return source == source; }", "bool")]
     public async Task AMemberThatDoesNotLowerFailsItsControl(string member, string returns)
     {

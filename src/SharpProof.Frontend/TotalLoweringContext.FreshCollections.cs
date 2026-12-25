@@ -21,7 +21,11 @@ internal sealed partial class TotalLoweringContext
             Bases = BasesOf(All);
             StoreTargets = StoreTargetCapturesOf(graph);
             BlockOrder = BlockOrderOf(graph);
+            Invocations = Flow.Count(static operation => operation is IInvocationOperation);
         }
+
+        // The calls in the blocks, each of which keeps room to run unexpanded.
+        internal int Invocations { get; }
 
         // The blocks an ordinary body runs, in order, or default when one needs
         // the region route, and the region steps finding this costs each frame.
@@ -71,6 +75,12 @@ internal sealed partial class TotalLoweringContext
             }
         }
         return false;
+    }
+
+    internal static int InvocationsIn(ControlFlowGraph graph)
+    {
+        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+        return FactsOf(graph).Invocations;
     }
 
     internal static (ImmutableArray<BasicBlock> Selected, int Steps) OrdinaryBlockOrder(ControlFlowGraph graph)
@@ -195,7 +205,12 @@ internal sealed partial class TotalLoweringContext
                 publication.Target is not IFlowCaptureReferenceOperation && !CSharpOperationSemantics.IsScalar(publication.Value.Type))
             { Exclude(publication.Value); }
             if (operation is IDeconstructionAssignmentOperation deconstruction)
-            { Exclude(deconstruction.Target); }
+            {
+                Exclude(deconstruction.Target);
+                // A `Deconstruct` method receives the value and may keep it.
+                if (deconstruction.Value.Type?.IsTupleType != true)
+                { Exclude(deconstruction.Value); }
+            }
             if (operation is IAnonymousFunctionOperation || operation is ILocalFunctionOperation local &&
                 !SymbolEqualityComparer.Default.Equals(local.Symbol, Target))
             { Exclude(operation, capturesReceiver: true); }

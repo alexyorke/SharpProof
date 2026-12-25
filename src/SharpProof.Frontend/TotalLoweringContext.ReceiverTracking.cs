@@ -10,8 +10,8 @@ internal sealed partial class TotalLoweringContext
     private readonly ImmutableDictionary<CaptureId, IArrayTypeSymbol>.Builder _arrayCaptures = ImmutableDictionary.CreateBuilder<CaptureId, IArrayTypeSymbol>();
     private readonly ImmutableDictionary<ITypeSymbol, ITypeSymbol>.Builder _receiverElements = ImmutableDictionary.CreateBuilder<ITypeSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
 
-    private readonly ImmutableArray<ISymbol>.Builder _entryNullableDefaultComparerOrder = ImmutableArray.CreateBuilder<ISymbol>();
-    private readonly ImmutableArray<ITypeSymbol>.Builder _receiverElementOrder = ImmutableArray.CreateBuilder<ITypeSymbol>();
+    private readonly ImmutableArray<ISymbol>.Builder _entryNullableDefaultComparerOrder = ImmutableArray.CreateBuilder<ISymbol>(0);
+    private readonly ImmutableArray<ITypeSymbol>.Builder _receiverElementOrder = ImmutableArray.CreateBuilder<ITypeSymbol>(0);
 
     // These are representation facts, not interface contracts. Every definition
     // must have the same scalar SZ-array representation. Joins with an unknown
@@ -396,6 +396,13 @@ internal sealed partial class TotalLoweringContext
             Type(named.TypeArguments[0]) == Type(array.ElementType);
     }
 
+    // Outside Substitute: a lambda over its argument there would allocate on each call.
+    private static INamedTypeSymbol SameMember(INamedTypeSymbol owner, INamedTypeSymbol member)
+    {
+        return owner.GetTypeMembers(member.Name, member.Arity).Single(candidate =>
+            SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, member.OriginalDefinition));
+    }
+
     internal ITypeSymbol? SpecializeSourceType(ITypeSymbol? type)
     {
         var remaining = 4096;
@@ -419,8 +426,7 @@ internal sealed partial class TotalLoweringContext
                 if (named.ContainingType is { } owner && Substitute(owner, depth + 1) is INamedTypeSymbol actualOwner &&
                     !SymbolEqualityComparer.Default.Equals(owner, actualOwner))
                 {
-                    definition = actualOwner.GetTypeMembers(named.Name, named.Arity).Single(candidate =>
-                        SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, named.OriginalDefinition));
+                    definition = SameMember(actualOwner, named);
                 }
                 // An argument that substitutes to itself is the same symbol, so nothing is allocated
                 // for a type none of whose arguments change.

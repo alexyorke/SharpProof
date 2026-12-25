@@ -1117,9 +1117,47 @@ unknown answers (SEMANTICS.md). A generic method that stores a `T` into a list, 
 makes such a call unless `T` cannot be an interface, and, as after any unknown
 call, nothing is then known of the contents.
 
+## Locks on `System.Threading.Lock`
+
+A method with `lock` on a `System.Threading.Lock` did not lower in a nullable
+project. Roslyn (4.14 and 5.12) builds the statement as
+`using (value.EnterScope())` only if the type that declares `Lock.Scope` equals
+the locked value's type with nullability compared. Nullable analysis annotates
+the value, the comparison fails, and the control flow graph holds an invalid
+operation instead of the statement. The graph of a member with such a lock now
+comes from a semantic model without nullable analysis
+(`CompilationModelProvider.GetGraphModel`). No other member changes. Both calls
+are ordinary calls (SEMANTICS.md).
+
 ## Method groups bound to another receiver
 
 `value.M` used as a delegate stopped with `MethodReference` although `new D(value.M)` was already lowered. The implicit conversion compiles to the same delegate constructor over the receiver, so it now takes the same lowering, for an ordinary non-virtual method of the compilation on a class without type parameters. The receiver is evaluated once, a null receiver throws `ArgumentException`, and the delegate keeps the receiver reachable. Virtual, interface, struct and generic receivers remain refused. Worker tests (`InstanceMethodGroupTests`) check that no claim about state the target changes, the identity of two conversions, or a null receiver's exception type is proved wrongly.
+
+## Volatile field reads
+
+A read of a volatile field stopped as an unsupported field reference. A claim body now lowers it as the receiver's null check, a synchronization site, a heap havoc and a fresh value (SEMANTICS.md), the same things a `Volatile.Read` call records apart from a write effect. Stores, increments and references to volatile fields remain refused. Worker tests (`VolatileFieldReadTests`) check that two reads, a read and an earlier store, a heap fact from before a read, and purity are not proved over one.
+
+## Decimal operators
+
+`price * quantity` over `decimal` was refused: unlike `float` and `double`, a decimal operator can throw. Built-in comparisons, unary `+` and `-` and constant or relational patterns now lower as unknown values after their operands. `+`, `-`, `*`, `/`, `%`, `++`, `--` and compound assignment lower as an unknown value that may instead throw `OverflowException`, whatever the checked context, and `/` and `%` may also throw `DivideByZeroException` unless the divisor is a nonzero constant. Lifted operators stay refused, and so does a compound assignment to a property with an explicit, virtual or framework accessor. Worker tests (`DecimalOperatorTests`) check that no claim about a result, a possible exception or a written field is proved wrongly.
+
+## Strings given to span parameters
+
+A string literal or value passed where a `ReadOnlySpan<char>` is expected did not lower; the census labelled it `Literal of System_String`, because the implicit conversion shares its operand's span. In the body being verified, a by-value argument now lowers as its operand followed by an unknown span, with no allocation or fault. When the callee runs as an unknown call, this span needs no lifetime check: it refers to characters that nothing can write, so it does not matter what the call reaches through it or keeps. Other by-value ref-like arguments keep their rules. Spans held in variables, `in` arguments, operator operands and ref struct receivers remain refused. Worker tests (`StringSpanTests`) check that no claim about the span's length, a callee precondition on it, the call's writes or its exceptions is proved.
+
+## Captured references read after the delegate exists
+
+A lambda over a list, array, object or delegate stopped with `AnonymousFunction` when the method read that variable again later. Such a variable is now forgotten after anything that may write, as a captured scalar is (SEMANTICS.md). The owner's earlier copies keep their identity, and no fact about the variable is kept by name. Captured strings, mutable structs, by-reference uses, local functions, by-reference parameters and lambdas that assign a captured reference are still refused.
+
+## A foreach that deconstructs its elements
+
+`foreach (var (key, value) in map)` and `var (a, b) = value` through a `Deconstruct` method were refused (`DeclarationExpression of struct` among other labels). The compiler evaluates the value, calls `Deconstruct` once with fresh out temporaries and, only when it returns, stores them into the targets from left to right. The lowering does the same with the method as an unknown call (`RoslynTotalExpressionLowerer.DeconstructMethod.cs`), whether it is declared in this compilation or not: it may write anything and throw, and then no target is written. Each local target then takes an unknown value. A tuple element needs no call, and an array of structs other than modeled ones now binds an unknown element per iteration, since unboxing an element of the array cannot fail.
+
+Kept refused: a `Deconstruct` with a precondition (no clause of this call would be checked), a source one whose type has an unadmitted initializer, one that is not readonly on a struct the heap model holds, C# 14 extension blocks, a target that is not a local or a discard, a converted element and a nested deconstruction.
+
+## Method groups of dispatched methods
+
+A virtual, abstract, override or interface method used as a delegate stopped with `MethodReference`. It now lowers as an instance method group does, with a `NullReferenceException` for a null receiver, the exception `ldvirtftn` throws, and an unknown call where an interface method is read from an object that answers for interfaces at run time. Running the emitted code showed that a method C# does not dispatch still throws `ArgumentException`, even where it implements an interface. Struct and generic receivers and targets remain refused. Worker tests (`VirtualMethodGroupTests`) check that no claim about state an override changes or a null receiver's exception type is proved wrongly.
 
 ## Audit tool work
 

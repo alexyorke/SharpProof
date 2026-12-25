@@ -80,8 +80,27 @@ internal sealed partial class BvEncoder
     {
         var concatenation = (value, left, right);
         _concatenations.Add(concatenation);
+        // The length is the operands' total whether or not a query reads
+        // content, so a claim about the length alone has it too.
+        var sum = LengthSum(left, right, meter);
+        AddReferenceFact(owner.Own(context.MkImplies(ConcatenationFits(sum),
+            owner.Own(context.MkEq(EncodeLength(value, meter), sum)))));
         if (_text != null)
         { EnsureText(meter); }
+    }
+
+    private BitVecExpr LengthSum(Expr left, Expr right, SmtQueryResourceMeter meter)
+    {
+        return (BitVecExpr)owner.Own(context.MkBVAdd((BitVecExpr)EncodeLength(left, meter), (BitVecExpr)EncodeLength(right, meter)));
+    }
+
+    // An oversized concatenation has no representable result. Its term may
+    // belong to an untaken branch or an earlier, inactive query, so its
+    // result facts must never restrict the operands' entry lengths. Two
+    // nonnegative Int32 lengths cannot overflow the unsigned sum.
+    private BoolExpr ConcatenationFits(BitVecExpr sum)
+    {
+        return (BoolExpr)owner.Own(context.MkBVULE(sum, (BitVecExpr)owner.Own(context.MkBV(int.MaxValue, 32))));
     }
 
     // A null operand concatenates as the empty string.
@@ -92,19 +111,9 @@ internal sealed partial class BvEncoder
             return (SeqExpr)owner.Own(context.MkITE(owner.Own(context.MkEq(operand, NullReference)),
                 owner.Own(context.MkEmptySeq(_textSort!)), Text(operand, meter)));
         }
-        var sum = owner.Own(context.MkBVAdd((BitVecExpr)EncodeLength(concatenation.Left, meter),
-            (BitVecExpr)EncodeLength(concatenation.Right, meter)));
-        // An oversized concatenation has no representable result. Its term
-        // may belong to an untaken branch or an earlier, inactive query, so
-        // its result facts must never restrict the operands' entry lengths.
-        // Two nonnegative Int32 lengths cannot overflow the unsigned sum.
-        var fits = owner.Own(context.MkBVULE(sum, owner.Own(context.MkBV(int.MaxValue, 32))));
-        AddReferenceFact(owner.Own(context.MkImplies(fits,
+        AddReferenceFact(owner.Own(context.MkImplies(ConcatenationFits(LengthSum(concatenation.Left, concatenation.Right, meter)),
             owner.Own(context.MkEq(Text(concatenation.Value, meter),
                 owner.Own(context.MkConcat(Operand(concatenation.Left), Operand(concatenation.Right))))))));
-        // The same total in the length sort spares Z3 relating the two.
-        AddReferenceFact(owner.Own(context.MkImplies(fits,
-            owner.Own(context.MkEq(EncodeLength(concatenation.Value, meter), sum)))));
     }
 
     private SeqExpr Literal(string content)
