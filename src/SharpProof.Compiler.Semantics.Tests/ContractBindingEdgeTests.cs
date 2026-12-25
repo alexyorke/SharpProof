@@ -138,6 +138,71 @@ public sealed class ContractBindingEdgeTests
         Assert.That(result.Failure, Is.EqualTo(source ? ContractBindingFailure.UnsupportedTarget : ContractBindingFailure.ContractApiUnavailable));
     }
 
+    [Test]
+    public void TotalBodyLoweringElementHelpersClassifyWritesAndTermShapes()
+    {
+        var factory = new IrFactory();
+        var intSeqType = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var objSeqType = factory.GetOrCreateSequenceType(factory.ObjectType);
+        var intVar = factory.CreateVariable("x", factory.IntegerType);
+        var flagVar = factory.CreateVariable("flag", factory.BooleanType);
+        var intSeqVar = factory.CreateVariable("ints", intSeqType);
+        var objSeqVar = factory.CreateVariable("objs", objSeqType);
+        var op = factory.CreateOperation("test", new IrSourceSpan("test.cs", 0, 1, 1, 1));
+        var member = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, "Opaque", factory.IntegerType, isStatic: true);
+
+        // MutatesElements + BodyTerms on pure, opaque-call, and write programs.
+        var pureBuilder = new IrProgramBuilder(factory);
+        var pureEntry = pureBuilder.CreateBlock("entry");
+        pureBuilder.SetEntry(pureEntry);
+        pureBuilder.Assign(pureEntry, op, intVar, factory.Integer(1));
+        pureBuilder.Return(pureEntry, op, factory.Variable(intVar));
+        var pureProgram = pureBuilder.Build();
+        Assert.That(TotalBodyLowering.MutatesElements(pureProgram), Is.False);
+        Assert.That(TotalBodyLowering.BodyTerms(pureProgram).ToArray(), Is.Not.Empty);
+
+        var callBuilder = new IrProgramBuilder(factory);
+        var callEntry = callBuilder.CreateBlock("entry");
+        callBuilder.SetEntry(callEntry);
+        callBuilder.Call(callEntry, op, target: null, member, receiver: null);
+        callBuilder.Return(callEntry, op);
+        Assert.That(TotalBodyLowering.MutatesElements(callBuilder.Build()), Is.True);
+
+        foreach (var region in new[] { IrWriteRegion.Element, IrWriteRegion.Field, IrWriteRegion.Parameter })
+        {
+            var writeBuilder = new IrProgramBuilder(factory);
+            var writeEntry = writeBuilder.CreateBlock("entry");
+            writeBuilder.SetEntry(writeEntry);
+            writeBuilder.Write(writeEntry, op, region);
+            writeBuilder.Return(writeEntry, op);
+            Assert.That(TotalBodyLowering.MutatesElements(writeBuilder.Build()), Is.True, region.ToString());
+        }
+
+        // ReadsElements across every composite and leaf term kind.
+        var intRead = factory.SequenceAccess(factory.Variable(intSeqVar), factory.Integer(0));
+        var objRead = factory.SequenceAccess(factory.Variable(objSeqVar), factory.Integer(0));
+        var opaque = factory.PureOpaque(member, receiver: null);
+        var pureInt = factory.Variable(intVar);
+        var pureFlag = factory.Variable(flagVar);
+        var pureSeq = factory.Variable(intSeqVar);
+
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [intRead]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [opaque]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Unary(IrUnaryOperator.Negate, intRead)]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Binary(IrBinaryOperator.Add, pureInt, intRead)]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Conditional(pureFlag, pureInt, intRead)]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Cast(factory.IntegerType, objRead)]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.Length(pureSeq)]), Is.False);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [factory.TypeTest(objRead, factory.ObjectType, exact: false)]), Is.True);
+        Assert.That(TotalBodyLowering.ReadsElements(factory, [
+            factory.Unary(IrUnaryOperator.Negate, pureInt),
+            factory.Binary(IrBinaryOperator.Add, pureInt, factory.Integer(1)),
+            factory.Conditional(pureFlag, pureInt, factory.Integer(0)),
+            factory.Cast(factory.ObjectType, pureSeq),
+            factory.TypeTest(pureSeq, factory.ObjectType, exact: false)
+        ]), Is.False);
+    }
+
     private static ContractBindingResult Bind(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);

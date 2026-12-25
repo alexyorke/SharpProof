@@ -422,13 +422,11 @@ internal sealed partial class TotalLoweringContext
         var remaining = 4096;
         return Substitute(type, 0);
 
-        ITypeSymbol? Substitute(ITypeSymbol? value, int depth)
+        ITypeSymbol Substitute(ITypeSymbol value, int depth)
         {
-            if (value == null)
-            { return null; }
             if (depth > 64 || --remaining < 0)
             { throw new FrontendLoweringRejectionException(FrontendAbstention.UnsupportedType); }
-            var direct = SpecializeReceiverElementCore(value);
+            var direct = SpecializeReceiverElementCore(value)!;
             if (!SymbolEqualityComparer.Default.Equals(value, direct))
             { return Substitute(direct, depth + 1); }
             if (value is IArrayTypeSymbol array && Substitute(array.ElementType, depth + 1) is { } element &&
@@ -448,7 +446,7 @@ internal sealed partial class TotalLoweringContext
                 ITypeSymbol[]? substituted = null;
                 for (var index = 0; index < typeArguments.Length; index++)
                 {
-                    var argument = Substitute(typeArguments[index], depth + 1)!;
+                    var argument = Substitute(typeArguments[index], depth + 1);
                     if (substituted == null && !SymbolEqualityComparer.Default.Equals(argument, typeArguments[index]))
                     {
                         substituted = new ITypeSymbol[typeArguments.Length];

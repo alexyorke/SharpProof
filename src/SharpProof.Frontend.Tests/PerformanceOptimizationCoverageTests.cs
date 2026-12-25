@@ -192,15 +192,28 @@ public sealed class PerformanceOptimizationCoverageTests
         compContext.SpecializeNullableDefaultComparerParameter(compSymbol.Parameters[0]);
         compContext.TrackDefaultComparers(compGraph);
 
-        // ExcludeSpecificationCall + RestoreSpecificationCall on lazy _specificationCalls.
+        // ExcludeSpecificationCall + RestoreSpecificationCall on lazy _specificationCalls
+        // and continuation cache invalidation on both paths.
         var specSyntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "WithSpec");
         var specSymbol = (IMethodSymbol)model.GetDeclaredSymbol(specSyntax)!;
+        var specGraph = ControlFlowGraph.Create(specSyntax, model)!;
         var specOp = model.GetOperation(specSyntax, token)!.Descendants().OfType<IInvocationOperation>().First();
         var specContext = new TotalLoweringContext(new IrFactory(), specSymbol);
+        Assert.That(specContext.TryGetExactSpecificationContinuation(specGraph, compilation, specGraph.Blocks[0], out _), Is.False);
+        specContext.CacheExactSpecificationContinuation(specGraph, compilation, specGraph.Blocks[0],
+            new TotalLoweringContext.ExactSpecificationContinuation(specGraph.Blocks[0], 1));
+        Assert.That(specContext.TryGetExactSpecificationContinuation(specGraph, compilation, specGraph.Blocks[0], out _), Is.True);
         specContext.ExcludeSpecificationCall(specOp);
         Assert.That(specContext.HasSpecificationCalls, Is.True);
+        Assert.That(specContext.TryGetExactSpecificationContinuation(specGraph, compilation, specGraph.Blocks[0], out _), Is.False);
+        specContext.ExcludeSpecificationCall(specOp);
+        specContext.CacheExactSpecificationContinuation(specGraph, compilation, specGraph.Blocks[0],
+            new TotalLoweringContext.ExactSpecificationContinuation(specGraph.Blocks[0], 1));
+        Assert.That(specContext.TryGetExactSpecificationContinuation(specGraph, compilation, specGraph.Blocks[0], out _), Is.True);
         specContext.RestoreSpecificationCall(specOp);
         Assert.That(specContext.HasSpecificationCalls, Is.False);
+        Assert.That(specContext.TryGetExactSpecificationContinuation(specGraph, compilation, specGraph.Blocks[0], out _), Is.False);
+        specContext.RestoreSpecificationCall(specOp);
         specContext.RecordThisCapture(default);
         Assert.That(specContext.IsThisCapture(default), Is.True);
     }
