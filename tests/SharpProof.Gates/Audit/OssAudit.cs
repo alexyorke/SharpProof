@@ -1101,8 +1101,20 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(auditDirectory);
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(path);
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
-        return Path.Combine(auditDirectory, folder, hash);
+        Span<byte> hashBytes = stackalloc byte[SHA256.HashSizeInBytes];
+        var maxByteCount = Encoding.UTF8.GetMaxByteCount(path.Length);
+        if (maxByteCount <= 512)
+        {
+            Span<byte> utf8 = stackalloc byte[maxByteCount];
+            var written = Encoding.UTF8.GetBytes(path.AsSpan(), utf8);
+            SHA256.HashData(utf8[..written], hashBytes);
+        }
+        else
+        {
+            SHA256.HashData(Encoding.UTF8.GetBytes(path), hashBytes);
+        }
+
+        return Path.Combine(auditDirectory, folder, Convert.ToHexStringLower(hashBytes));
     }
 
     // The compiler sees the inputs under the build's root; the report names them

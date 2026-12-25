@@ -335,7 +335,7 @@ internal static class BlockerCensus
         }
         else
         {
-            var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken);
+            var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous);
             lowering = graph == null
                 ? null
                 : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: false);

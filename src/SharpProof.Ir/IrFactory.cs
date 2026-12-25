@@ -54,6 +54,7 @@ internal sealed class IrFactory
     private bool _threadSafe;
     private int _identityCount;
     private long _stringEvaluations;
+    internal object? RuntimeTypeRelationsState;
 
     public IrFactory()
         : this(singleThreaded: false)

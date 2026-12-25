@@ -150,7 +150,8 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
             {
                 var hasOwnedBlockBody = declared.Length == 1 &&
                     callable.MethodKind != MethodKind.AnonymousFunction &&
-                    declared[0] is BlockSyntax { Parent: BaseMethodDeclarationSyntax or AccessorDeclarationSyntax or LocalFunctionStatementSyntax };
+                    (declared[0] is BlockSyntax { Parent: BaseMethodDeclarationSyntax or AccessorDeclarationSyntax or LocalFunctionStatementSyntax } ||
+                     declared[0] is ExpressionSyntax { IsMissing: false, Parent: ArrowExpressionClauseSyntax { Parent: BaseMethodDeclarationSyntax or AccessorDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or LocalFunctionStatementSyntax } } and not AnonymousFunctionExpressionSyntax);
                 return new ContractClauseInventory(
                     callable,
                     _api != null,
