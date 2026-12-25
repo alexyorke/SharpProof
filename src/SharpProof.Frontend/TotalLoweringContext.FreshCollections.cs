@@ -224,15 +224,24 @@ internal sealed partial class TotalLoweringContext
         var escapedCaptures = ImmutableQueue<CaptureId>.Empty;
         foreach (var operation in FactsOf(graph).All)
         {
-            if (operation is ISimpleAssignmentOperation assignment && Symbol(assignment.Target) is { } target)
+            // A ??= can supply another implementation or publish a local.
+            // Its flow graph writes through a capture, so keep the source target.
+            if (operation is IAssignmentOperation assignment &&
+                assignment is ISimpleAssignmentOperation or ICoalesceAssignmentOperation)
             {
-                if (!definitions.TryGetValue(target, out var values))
+                if (Symbol(assignment.Target) is { } target)
                 {
-                    values = ImmutableArray.CreateBuilder<IOperation>();
-                    definitions.AddUnique(target, values);
-                    definitionOrder.Add(target);
+                    if (!definitions.TryGetValue(target, out var values))
+                    {
+                        values = ImmutableArray.CreateBuilder<IOperation>();
+                        definitions.AddUnique(target, values);
+                        definitionOrder.Add(target);
+                    }
+                    values.Add(assignment.Value);
                 }
-                values.Add(assignment.Value);
+                else if (!identityOnly && assignment.Target is not IFlowCaptureReferenceOperation &&
+                    !CSharpOperationSemantics.IsScalar(assignment.Value.Type))
+                { Exclude(assignment.Value); }
             }
             if (operation is IFlowCaptureOperation capture)
             {
@@ -254,9 +263,6 @@ internal sealed partial class TotalLoweringContext
             { Exclude(referenceAssignment.Value); }
             if (operation is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None, Initializer: { } initializer })
             { Exclude(initializer.Value); }
-            if (!identityOnly && operation is ISimpleAssignmentOperation publication && Symbol(publication.Target) == null &&
-                publication.Target is not IFlowCaptureReferenceOperation && !CSharpOperationSemantics.IsScalar(publication.Value.Type))
-            { Exclude(publication.Value); }
             if (operation is IDeconstructionAssignmentOperation deconstruction)
             {
                 Exclude(deconstruction.Target);

@@ -61,6 +61,17 @@ internal sealed partial class NativeSpecifiedCallTests
     }
 
     [Test]
+    public async Task HashSetCollectionInterfaceTracksCoalescingAssignmentFallbacks()
+    {
+        const string body = "Contract.Ensures(Contract.Result<int>() == 0); " +
+            "System.Collections.Generic.ICollection<int> data = choose ? new System.Collections.Generic.HashSet<int>() : null; ";
+        // An arbitrary ICollection<int> can return a different Count on each read.
+        await CheckInterfaceArrayContract("bool choose, System.Collections.Generic.ICollection<int> incoming",
+            body + "data ??= incoming; return data.Count - data.Count;", WorkerClaimOutcome.Unknown);
+        await CheckInterfaceArrayContract("bool choose", body + "data ??= new System.Collections.Generic.HashSet<int>(); return data.Count;", WorkerClaimOutcome.Proven);
+    }
+
+    [Test]
     public async Task IncomingCollectionInterfacesDoNotGainHashSetSemantics()
     {
         await CheckInterfaceArrayContract("System.Collections.Generic.ICollection<int> data", "Contract.Requires(data != null); Contract.Ensures(Contract.Result<int>() == 1); " +

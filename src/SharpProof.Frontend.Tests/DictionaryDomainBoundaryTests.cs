@@ -68,6 +68,8 @@ public sealed class DictionaryDomainBoundaryTests
     [TestCase("var alias = data;", true)]
     [TestCase("publish(data);", false)]
     [TestCase("var alias = data; publish(alias);", false)]
+    [TestCase("System.Collections.Generic.Dictionary<int, int> alias = null; alias ??= data; publish(alias);", false)]
+    [TestCase("var holder = new object[1]; holder[0] ??= data;", false)]
     [TestCase("var first = data; var second = first; publish(second);", false)]
     [TestCase("var alias = choose ? data : new System.Collections.Generic.Dictionary<int, int>(); publish(alias);", false)]
     public void EscapeProvenanceIncludesAllAliasesAndCapturedJoins(string body, bool expected)
@@ -165,6 +167,22 @@ public sealed class DictionaryDomainBoundaryTests
         var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)model.GetOperation(
             syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
         Assert.That(context.IsDefaultHashSetOrigin(property.Instance!), Is.True);
+    }
+
+    [TestCase("new System.Collections.Generic.List<int>()", false)]
+    [TestCase("new int[1]", false)]
+    [TestCase("incoming", false)]
+    [TestCase("new System.Collections.Generic.HashSet<int>()", true)]
+    public void CoalescingAssignmentMustAccountForEveryPossibleCollectionImplementation(string fallback, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(fallback);
+        var (model, syntax, graph, context) = Prepare("bool choose, System.Collections.Generic.ICollection<int> incoming",
+            "System.Collections.Generic.ICollection<int> data = choose ? new System.Collections.Generic.HashSet<int>() : null; " +
+            "data ??= " + fallback + "; var alias = data; return alias.Count;");
+        context.TrackDefaultHashSets(graph);
+        var property = (Microsoft.CodeAnalysis.Operations.IPropertyReferenceOperation)model.GetOperation(
+            syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!)!;
+        Assert.That(context.IsDefaultHashSetOrigin(property.Instance!), Is.EqualTo(expected));
     }
 
     [Test]
