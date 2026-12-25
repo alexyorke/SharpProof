@@ -838,7 +838,10 @@ internal sealed class IrInterpreter(IrFactory factory)
             return InvalidValue("Sequence access requires an integer index.");
         }
 
-        if (index.Integer < 0 || index.Integer >= sequence.Elements.Length)
+        // A UInt64 index need not fit in Int64. Check the sign of narrow
+        // signed indices before comparing the raw magnitude to the length.
+        var integer = index.IntegerData;
+        if (integer.Signed && integer.SignedValue < 0 || integer.Bits >= (ulong)sequence.Elements.Length)
         {
             return Fault(IrExceptionKind.IndexOutOfRange,
                 "The sequence index is outside the valid range.");
