@@ -31,6 +31,23 @@ public sealed class AdvisoryEffectDiagnosticsTests
     }
 
     [Test]
+    public async Task RuntimeFaultsUseCoreLibraryTypesEvenWhenTheSourceDefinesTheSameName()
+    {
+        const string shadow = " namespace System { public sealed class DivideByZeroException : Exception { } }";
+        var allowed = await AnalyzerTestHost.AnalyzeAsync(
+            Source("[AllowedExceptions(typeof(System.ArithmeticException))]", "return 10 / x;") + shadow,
+            "effects", ["SP0046"]);
+        var unrelated = await AnalyzerTestHost.AnalyzeAsync(
+            Source("[AllowedExceptions(typeof(System.DivideByZeroException), typeof(System.OverflowException))]", "return 10 / x;") + shadow,
+            "effects", ["SP0046"]);
+        using (Assert.EnterMultipleScope())
+        {
+            AnalyzerTestHost.AssertIds(allowed, []);
+            AnalyzerTestHost.AssertIds(unrelated, ["SP0046"]);
+        }
+    }
+
+    [Test]
     public async Task ACompanionEffectClaimIsAdvisedOnTheTarget()
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync("""
@@ -109,6 +126,9 @@ public sealed class AdvisoryEffectDiagnosticsTests
     [TestCase("System.ArgumentException", "return 10 / x;", true)]
     [TestCase("System.ArithmeticException", "return 10 / x;", false)]
     [TestCase("System.Exception", "return 10 / x;", false)]
+    [TestCase("System.OverflowException", "try { _ = 10 / x; } catch (System.Exception) { } return checked(x + 1);", false)]
+    [TestCase("System.InvalidOperationException", "try { return 10 / x; } catch (System.Exception) { throw new System.InvalidOperationException(\"message\"); }", false)]
+    [TestCase("System.OverflowException", "try { return 10 / x; } catch (System.Exception) { throw; }", true)]
     [TestCase("System.ArgumentException", "throw new System.InvalidOperationException(\"message\");", true)]
     [TestCase("System.InvalidOperationException", "throw new System.InvalidOperationException(\"message\");", false)]
     public async Task EffectContractChecksExceptionTypesAfterPermittingThrows(string allowed, string body, bool warns)

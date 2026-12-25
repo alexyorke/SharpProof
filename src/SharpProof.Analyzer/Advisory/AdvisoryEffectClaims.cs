@@ -160,7 +160,8 @@ internal static class AdvisoryEffectClaims
             var listed = allowed.Select(CompilerExceptionTypeIdentity.Encode).ToImmutableHashSet(StringComparer.Ordinal);
             return site.ThrownTypes.Any(listed.Contains);
         }
-        var runtime = compilation.GetTypeByMetadataName(IrExceptionKindFacts.MetadataName(site.Exception));
+        var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
+        var runtime = core.GetTypeByMetadataName(IrExceptionKindFacts.MetadataName(site.Exception));
         return runtime != null && allowed.Any(type => EffectTypeFacts.IsDerivedFrom(runtime, type));
     }
 
