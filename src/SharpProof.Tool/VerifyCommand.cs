@@ -15,6 +15,7 @@ internal static class VerifyCommand
         string? packageVersion,
         CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
         return RunAsync(
             projectPath,
             configuration,
