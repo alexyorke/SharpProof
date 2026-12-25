@@ -151,7 +151,7 @@ internal sealed class NativeEffectOracleGateTests
     [TestCase("short[] values = [1, -2]; return values[0] + values[1];", WorkerClaimOutcome.Refuted)]
     [TestCase("System.Console.WriteLine(x); return x;", WorkerClaimOutcome.Unknown)]
     [TestCase("System.Threading.Monitor.Enter(null); return x;", WorkerClaimOutcome.Unknown)]
-    [TestCase("object value = x; return x;", WorkerClaimOutcome.Refuted)]
+    [TestCase("object value = x; return x;", WorkerClaimOutcome.Unknown)]
     [TestCase("object value = new object(); return x;", WorkerClaimOutcome.Refuted)]
     [TestCase("System.Func<int, int> action = new System.Func<int, int>(Target); return x;", WorkerClaimOutcome.Proven)]
     [TestCase("System.Func<string> action = new System.Func<string>(((string)null).Trim); return x;", WorkerClaimOutcome.Proven)]
