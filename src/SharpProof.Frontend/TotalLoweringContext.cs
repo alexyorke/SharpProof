@@ -98,7 +98,15 @@ internal sealed partial class TotalLoweringContext
     private static readonly string[] s_entryNames = CreateIndexedNames("entry:", 32);
     private static readonly string[] s_currentNames = CreateIndexedNames("current:", 32);
     private static readonly string[] s_oldNames = CreateIndexedNames("old:", 32);
-    private static readonly string[] s_fastTemporaryNames = CreateIndexedNames("temp:", 128);
+    private static readonly string?[] s_temporaryNames = CreateTemporaryNames(4096, 128);
+
+    private static string?[] CreateTemporaryNames(int capacity, int eagerCount)
+    {
+        var names = new string?[capacity];
+        for (var i = 0; i < eagerCount; i++)
+        { names[i] = "temp:" + i.ToString(CultureInfo.InvariantCulture); }
+        return names;
+    }
 
     private static string[] CreateIndexedNames(string prefix, int count)
     {
@@ -547,24 +555,31 @@ internal sealed partial class TotalLoweringContext
             CSharpOperationSemantics.ModeledNullableUnderlying(type) == null;
     }
 
+    private IOperation? _lastOwnedBody;
+    private bool _lastOwnedBodyResult;
+
     internal bool OwnsBody(IOperation body)
     {
         body = RepositoryParameterGuard.NotNull(body, nameof(body));
+        if (ReferenceEquals(body, _lastOwnedBody))
+        { return _lastOwnedBodyResult; }
         // An anonymous function declares no symbol, and its syntax starts
         // outside its own body, so its operation names it. The same operation
         // can also be the expression body of the method around it.
+        bool owns;
         if (body is IAnonymousFunctionOperation anonymous && SymbolEqualityComparer.Default.Equals(Target, anonymous.Symbol))
-        { return true; }
-        return SymbolEqualityComparer.Default.Equals(Target, s_bodyMethods.GetValue(body, static owned =>
+        { owns = true; }
+        else
         {
-            var model = owned.SemanticModel;
-            return new(model?.GetDeclaredSymbol(owned.Syntax) as IMethodSymbol ??
-                model?.GetEnclosingSymbol(owned.Syntax.SpanStart) as IMethodSymbol);
-        }).Value);
+            var model = body.SemanticModel;
+            var owner = model?.GetDeclaredSymbol(body.Syntax) as IMethodSymbol ??
+                model?.GetEnclosingSymbol(body.Syntax.SpanStart) as IMethodSymbol;
+            owns = SymbolEqualityComparer.Default.Equals(Target, owner);
+        }
+        _lastOwnedBody = body;
+        _lastOwnedBodyResult = owns;
+        return owns;
     }
-
-    // The method each body belongs to, which every frame of it asks several times.
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IOperation, System.Runtime.CompilerServices.StrongBox<IMethodSymbol?>> s_bodyMethods = new();
 
     internal IrTypeId Type(ITypeSymbol? type)
     {
@@ -717,13 +732,21 @@ internal sealed partial class TotalLoweringContext
     }
 
     // Every body numbers its temporaries from zero.
-    private static readonly ConcurrentDictionary<int, string> s_temporaryNames = new();
-
     private static string TemporaryName(int ordinal)
     {
-        return (uint)ordinal < (uint)s_fastTemporaryNames.Length
-            ? s_fastTemporaryNames[ordinal]
-            : s_temporaryNames.GetOrAdd(ordinal, static value => "temp:" + value.ToString(CultureInfo.InvariantCulture));
+        if ((uint)ordinal < (uint)s_temporaryNames.Length)
+        {
+            return Volatile.Read(ref s_temporaryNames[ordinal]) ??
+                PopulateTemporaryName(ordinal);
+        }
+        return "temp:" + ordinal.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static string PopulateTemporaryName(int ordinal)
+    {
+        var name = "temp:" + ordinal.ToString(CultureInfo.InvariantCulture);
+        Volatile.Write(ref s_temporaryNames[ordinal], name);
+        return name;
     }
 
     internal OperationId Site(IOperation operation)

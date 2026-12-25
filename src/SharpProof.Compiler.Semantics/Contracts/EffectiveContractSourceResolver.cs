@@ -46,6 +46,8 @@ internal sealed class EffectiveContractSourceResolver
     internal ImmutableArray<ContractForSymbolMatcher.CompanionDescriptor> Companions =>
         _companions;
 
+    internal bool HasCompanions => !_companionsByTarget.IsEmpty;
+
     internal static bool TryGetForCompilation(
         Compilation compilation,
         out EffectiveContractSourceResolver resolver)

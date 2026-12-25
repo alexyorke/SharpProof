@@ -134,4 +134,71 @@ public sealed class PreconditionReachabilityTests
         var foreignSyntax = foreignTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         Assert.That(session.MayReachCallPrecondition(uncached, foreignSyntax, token), Is.False);
     }
+
+    [Test]
+    public void MayReachCallPreconditionCachesTransitiveTargetsInitializersAndDelegates()
+    {
+        const string source = """
+            using System;
+            using SharpProof.Attributes;
+
+            public static class TransitiveTarget
+            {
+                public static int Leaf(int x)
+                {
+                    Contract.Requires(x > 0);
+                    return x;
+                }
+
+                public static int Mid(int x) => Leaf(x);
+                public static int PlainLeaf(int x) => x + 1;
+                public static int MidWithPlainAndMid(int x) => PlainLeaf(x) + Mid(x);
+                public static int Caller1(int x) => Mid(x);
+                public static int Caller2(int x) => Mid(x);
+                public static int CallerWithPlainThenLeaf(int x) => MidWithPlainAndMid(x);
+                public static int CallerOfPlainOnly(int x) => PlainLeaf(x);
+                public static int CallsDelegate(Func<int, int> fn, int x) => fn(x);
+            }
+
+            public sealed class IndirectInitHolder
+            {
+                private readonly int _a = TransitiveTarget.Mid(1);
+                private readonly int _b = TransitiveTarget.PlainLeaf(2);
+            }
+
+            public static class InitCallers
+            {
+                public static IndirectInitHolder CreateFirst() => new IndirectInitHolder();
+                public static IndirectInitHolder CreateSecond() => new IndirectInitHolder();
+            }
+            """;
+
+        var (compilation, tree, session) = CreateSession(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+
+        var (caller1, caller1Syntax) = FindMethod(compilation, tree, "Caller1");
+        Assert.That(session.MayReachCallPrecondition(caller1, caller1Syntax, token), Is.True);
+
+        var (caller2, caller2Syntax) = FindMethod(compilation, tree, "Caller2");
+        Assert.That(session.MayReachCallPrecondition(caller2, caller2Syntax, token), Is.True);
+
+        var (plainThenLeaf, plainThenLeafSyntax) = FindMethod(compilation, tree, "CallerWithPlainThenLeaf");
+        Assert.That(session.MayReachCallPrecondition(plainThenLeaf, plainThenLeafSyntax, token), Is.True);
+
+        var (plainOnly, plainOnlySyntax) = FindMethod(compilation, tree, "CallerOfPlainOnly");
+        Assert.That(session.MayReachCallPrecondition(plainOnly, plainOnlySyntax, token), Is.False);
+
+        var (callsDelegate, callsDelegateSyntax) = FindMethod(compilation, tree, "CallsDelegate");
+        Assert.That(session.MayReachCallPrecondition(callsDelegate, callsDelegateSyntax, token), Is.False);
+
+        var (create1, create1Syntax) = FindMethod(compilation, tree, "CreateFirst");
+        Assert.That(session.MayReachCallPrecondition(create1, create1Syntax, token), Is.True);
+
+        var (create2, create2Syntax) = FindMethod(compilation, tree, "CreateSecond");
+        Assert.That(session.MayReachCallPrecondition(create2, create2Syntax, token), Is.True);
+
+        var model = compilation.GetSemanticModel(tree);
+        var methodOp = model.GetOperation(caller1Syntax, token)!;
+        Assert.That(session.GetMemberInitializerContractIntrinsicViolations(methodOp), Is.Empty);
+    }
 }

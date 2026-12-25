@@ -241,4 +241,147 @@ public sealed class PerformanceOptimizationCoverageTests
         context.ModelExtensionReceiver();
         Assert.That(context.Parameters, Has.Length.EqualTo(1));
     }
+
+    [Test]
+    public void OpaqueCallOutOfOrderArgumentsAndStructStoreChecksAreCovered()
+    {
+        const string externalSource = """
+            public static class ExternalOpaque
+            {
+                public static int WithOptional(int a, int b = 1, params int[] rest) => a + b + rest.Length;
+                public static int WithOptionalOnly(int a, int b = 1) => a + b;
+            }
+            """;
+        var externalCompilation = CSharpCompilation.Create(
+            "ExternalOpaqueLib",
+            [CSharpSyntaxTree.ParseText(externalSource, new CSharpParseOptions(LanguageVersion.CSharp12))],
+            TestMetadataReferences.WithSharpProof,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var peStream = new System.IO.MemoryStream();
+        var emit = externalCompilation.Emit(peStream);
+        Assert.That(emit.Success, Is.True);
+        var externalRef = MetadataReference.CreateFromImage(peStream.ToArray());
+
+        const string source = """
+            using System;
+            using System.Runtime.InteropServices;
+
+            public struct Counter
+            {
+                public int Value;
+                public int Read(int x) => Value + x;
+            }
+
+            public sealed class CounterHolder
+            {
+                public Counter C;
+            }
+
+            public static class CallShapeSubject
+            {
+                [DllImport("native")]
+                private static extern int NativeRef(ref int value);
+
+                [DllImport("native")]
+                private static extern int NativeOut(out int value);
+
+                private static int ReadIn(in int a, in int b) => a + b;
+
+                public static int OutOfOrderOptionalAndParams(int x)
+                {
+                    return ExternalOpaque.WithOptional(x) + ExternalOpaque.WithOptional(x, 2, 3, 4) + ExternalOpaque.WithOptionalOnly(b: 2, a: x);
+                }
+
+                public static int ProtectedExternRef(int x)
+                {
+                    try
+                    {
+                        return NativeRef(ref x);
+                    }
+                    catch (Exception)
+                    {
+                        return x;
+                    }
+                }
+
+                public static int ProtectedExternOut(int x)
+                {
+                    try
+                    {
+                        return NativeOut(out x);
+                    }
+                    catch (Exception)
+                    {
+                        return x;
+                    }
+                }
+
+                public static int MutatingStructArg(CounterHolder h)
+                {
+                    return h.C.Read(h.C.Value = 3);
+                }
+
+                public static int NonMutatingStructArg(CounterHolder h)
+                {
+                    return h.C.Read(5);
+                }
+
+                public static int MixedInArguments(int x)
+                {
+                    return ReadIn(in x, x + 1);
+                }
+            }
+            """;
+
+        var compilation = CSharpCompilation.Create(
+            "CallShapeSubjectAssembly",
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12))],
+            TestMetadataReferences.WithSharpProof.Add(externalRef),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var tree = compilation.SyntaxTrees[0];
+        var model = compilation.GetSemanticModel(tree);
+        foreach (var name in new[] { "OutOfOrderOptionalAndParams", "ProtectedExternRef", "ProtectedExternOut", "MutatingStructArg", "NonMutatingStructArg", "MixedInArguments" })
+        {
+            var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == name);
+            var symbol = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
+            var graph = ControlFlowGraph.Create(syntax, model)!;
+            var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), symbol)
+            {
+                AdmitsOutParameters = true,
+                AdmitsReferenceParameters = true,
+                AdmitsUnknownInitializerCalls = true
+            };
+            var result = RoslynProgramLowering.LowerCandidate(
+                graph,
+                context,
+                frame =>
+                {
+                    frame.SourceCallPreconditions = [];
+                    return true;
+                },
+                resolveIl: null,
+                TestContext.CurrentContext.CancellationToken,
+                opaqueCalls: true);
+            Assert.That(result, Is.Not.Null);
+        }
+    }
+
+    [Test]
+    public void TemporaryNamesCoverLazySlotsAndOverflow()
+    {
+        var compilation = CreateCompilation("public static class TempSubject { public static int M(int x) => x; }");
+        var tree = compilation.SyntaxTrees[0];
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var symbol = (IMethodSymbol)model.GetDeclaredSymbol(syntax)!;
+        var factory = new IrFactory(singleThreaded: true);
+        var context = new TotalLoweringContext(factory, symbol);
+        IrVarId last = default;
+        for (var i = 0; i <= 4096; i++)
+        {
+            last = context.Temporary(factory.IntegerType);
+        }
+        Assert.That(factory.GetString(factory.GetVariableInfo(last).Name), Is.EqualTo("temp:4096"));
+    }
 }

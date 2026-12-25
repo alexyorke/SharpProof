@@ -152,13 +152,14 @@ internal static class OssAudit
             var order = plans.SelectMany(static plan => plan.Projects)
                 .OrderByDescending(static project => project.Cost)
                 .ThenBy(static project => project.Repository).ThenBy(static project => project.Position).ToImmutableArray();
+            var sharedReferences = new ConcurrentDictionary<string, Lazy<MetadataReference>>(StringComparer.Ordinal);
             Parallel.ForEach(Partitioner.Create(order, EnumerablePartitionerOptions.NoBuffering), options, project =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var plan = plans[project.Repository];
                 using var methods = new StreamWriter(project.PartPath, append: false, Utf8);
                 using var others = new StreamWriter(project.PartPath + ".other", append: false, Utf8);
-                var summary = AuditProject(plan.Id, project.Dump, plan.AuditDirectory, plan.References, methods, others, options);
+                var summary = AuditProject(plan.Id, project.Dump, plan.AuditDirectory, plan.References, sharedReferences, methods, others, options);
                 project.Summary = summary;
                 // Progress per project: a repository can take many minutes.
                 log.Info($"  {plan.Id} / {summary.Name}: {summary.Methods} methods, {summary.Exact} exact, " +
@@ -472,6 +473,7 @@ internal static class OssAudit
         ProjectDump dump,
         string auditDirectory,
         IDictionary<string, MetadataReference> references,
+        ConcurrentDictionary<string, Lazy<MetadataReference>> sharedReferences,
         StreamWriter methods,
         StreamWriter others,
         ParallelOptions options)
@@ -480,12 +482,13 @@ internal static class OssAudit
         ArgumentNullException.ThrowIfNull(dump);
         ArgumentNullException.ThrowIfNull(auditDirectory);
         ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(sharedReferences);
         ArgumentNullException.ThrowIfNull(methods);
         ArgumentNullException.ThrowIfNull(others);
         ArgumentNullException.ThrowIfNull(options);
         var cancellationToken = options.CancellationToken;
         var loadClock = Stopwatch.StartNew();
-        var (compilation, missingReferences, missingInputs) = BuildCompilation(auditDirectory, dump, references);
+        var (compilation, missingReferences, missingInputs) = BuildCompilation(auditDirectory, dump, references, sharedReferences);
         var loadMs = loadClock.Elapsed.TotalMilliseconds;
         var diagnosticsClock = Stopwatch.StartNew();
         var errors = compilation.GetDiagnostics(cancellationToken)
@@ -632,6 +635,9 @@ internal static class OssAudit
 
         // Non-method callables go through the same classifier, but their
         // results stay apart from the method totals and labels.
+        var relativePath = RelativePath(tree.FilePath);
+        file.Others.EnsureCapacity(entries.Count);
+        file.Methods.EnsureCapacity(declarations.Count);
         using var budget = new MethodTimeBudget(cancellationToken);
         foreach (var (node, kind) in entries)
         {
@@ -643,7 +649,7 @@ internal static class OssAudit
             {
                 Repository = id,
                 Project = dump.DisplayName,
-                File = RelativePath(tree.FilePath),
+                File = relativePath,
                 Line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
                 Kind = kind,
                 Exact = entryFound is [BlockerCensus.Exact],
@@ -663,7 +669,7 @@ internal static class OssAudit
             {
                 Repository = id,
                 Project = dump.DisplayName,
-                File = RelativePath(tree.FilePath),
+                File = relativePath,
                 Line = declaration.GetLocation().GetLineSpan().StartLinePosition.Line + 1,
                 Method = declaration.Identifier.ValueText,
                 Exact = found is [BlockerCensus.Exact],
@@ -822,37 +828,64 @@ internal static class OssAudit
         "CA2000:Dispose objects before losing scope",
         Justification = "The metadata of a reference backs the cached reference for the rest of the audit.")]
     internal static (CSharpCompilation Compilation, int MissingReferences, int MissingInputs) BuildCompilation(
-        string auditDirectory, ProjectDump dump, IDictionary<string, MetadataReference> references)
+        string auditDirectory,
+        ProjectDump dump,
+        IDictionary<string, MetadataReference> references,
+        ConcurrentDictionary<string, Lazy<MetadataReference>>? sharedReferences = null)
     {
         ArgumentNullException.ThrowIfNull(auditDirectory);
         ArgumentNullException.ThrowIfNull(dump);
         ArgumentNullException.ThrowIfNull(references);
         var parseOptions = new CSharpParseOptions(
             languageVersion: ParseLanguageVersion(dump.LanguageVersion),
+            documentationMode: DocumentationMode.None,
             preprocessorSymbols: dump.Defines)
             .WithFeatures(dump.Features);
         // A compile input the copy step did not capture is counted, not silently dropped.
         var missingInputs = 0;
-        var treeBuilder = ImmutableArray.CreateBuilder<SyntaxTree>();
-        foreach (var path in dump.Compile)
+        var compileCount = dump.Compile.Count;
+        var treeBuilder = ImmutableArray.CreateBuilder<SyntaxTree>(compileCount);
+        for (var index = 0; index < compileCount; index++)
         {
+            var path = dump.Compile[index];
             var file = HashedPath(auditDirectory, "files", path);
-            if (!File.Exists(file))
+            if (TryParseSourceFile(file, path, parseOptions) is { } tree)
+            {
+                treeBuilder.Add(tree);
+            }
+            else
             {
                 missingInputs++;
-                continue;
             }
-
-            treeBuilder.Add(CSharpSyntaxTree.ParseText(File.ReadAllText(file), parseOptions, path: path));
         }
 
         var missing = 0;
-        var metadata = ImmutableArray.CreateBuilder<MetadataReference>();
+        var metadata = ImmutableArray.CreateBuilder<MetadataReference>(dump.References.Count + 2);
         for (var index = 0; index < dump.References.Count; index++)
         {
             var path = dump.References[index];
             var file = HashedPath(auditDirectory, "refs", path);
-            if (!references.TryGetValue(file, out var reference))
+            MetadataReference? reference;
+            if (sharedReferences != null && IsSharedPackageReferencePath(path))
+            {
+                if (sharedReferences.TryGetValue(path, out var sharedEntry))
+                {
+                    reference = sharedEntry.Value;
+                }
+                else if (!File.Exists(file))
+                {
+                    missing++;
+                    continue;
+                }
+                else
+                {
+                    var created = new Lazy<MetadataReference>(
+                        () => AssemblyMetadata.CreateFromFile(file).GetReference(filePath: path),
+                        LazyThreadSafetyMode.ExecutionAndPublication);
+                    reference = sharedReferences.GetOrAdd(path, created).Value;
+                }
+            }
+            else if (!references.TryGetValue(file, out reference))
             {
                 if (!File.Exists(file))
                 {
@@ -937,6 +970,33 @@ internal static class OssAudit
         }
 
         return (CSharpCompilation.Create(dump.AssemblyName, treeBuilder.ToImmutable(), metadata.ToImmutable(), options), missing, missingInputs);
+    }
+
+    private static SyntaxTree? TryParseSourceFile(string file, string logicalPath, CSharpParseOptions parseOptions)
+    {
+        try
+        {
+            using var stream = File.OpenRead(file);
+            var text = SourceText.From(stream, Utf8, canBeEmbedded: false);
+            return CSharpSyntaxTree.ParseText(text, parseOptions, path: logicalPath);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    // Immutable SDK reference pack, shared runtime, and NuGet package paths hold
+    // identical binaries across repositories and can share one MetadataReference.
+    private static bool IsSharedPackageReferencePath(string path)
+    {
+        return path.Contains("/packs/", StringComparison.Ordinal) ||
+            path.Contains("/.nuget/packages/", StringComparison.Ordinal) ||
+            path.Contains("/shared/Microsoft.", StringComparison.Ordinal);
     }
 
     internal static bool IsFrameworkTarget(string targetFramework)
