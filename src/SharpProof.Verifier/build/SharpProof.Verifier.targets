@@ -3,13 +3,14 @@
   <!-- NuGet imports package props before NETCoreSdkVersion is initialized by the SDK. -->
   <PropertyGroup>
     <!-- Core MSBuild verifier tasks ship for net8.0 (running on .NET 8 LTS and rolled forward on .NET 9+) and net10.0.
-         Full-framework MSBuild 17.11-17.x (VS 2022) uses the net472 out-of-process task bridge; MSBuild 18+ (VS 2026) uses TaskHostFactory. -->
-    <_SharpProofVerifierHostSupported Condition="'$(NETCoreSdkVersion)' == ''">false</_SharpProofVerifierHostSupported>
+         Full-framework MSBuild 17.11+ (VS 2022, classic non-SDK .csproj, 32-bit MSBuild on 64-bit Windows) and Mono MSBuild 17.11+
+         use the net472 out-of-process task bridge; SDK-style MSBuild 18+ (VS 2026) uses TaskHostFactory. -->
+    <_SharpProofVerifierHostSupported Condition="'$(NETCoreSdkVersion)' == '' AND !(('$(MSBuildRuntimeType)' == 'Full' OR '$(MSBuildRuntimeType)' == 'Mono') AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')))">false</_SharpProofVerifierHostSupported>
     <_SharpProofVerifierHostSupported Condition="'$(NETCoreSdkVersion)' != '' AND $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '8.0.400'))">false</_SharpProofVerifierHostSupported>
-    <_SharpProofVerifierHostSupported Condition="'$(MSBuildRuntimeType)' == 'Full' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '18.0')) AND '$(NETCoreSdkVersion)' != '' AND $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '10.0.100'))">false</_SharpProofVerifierHostSupported>
+    <_SharpProofVerifierHostSupported Condition="'$(MSBuildRuntimeType)' == 'Full' AND '$(UsingMicrosoftNETSdk)' == 'true' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '18.0')) AND '$(NETCoreSdkVersion)' != '' AND $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '10.0.100'))">false</_SharpProofVerifierHostSupported>
   </PropertyGroup>
-  <!-- Select tools/net8 when building on .NET 8 LTS (8.0.400+) or .NET 9 SDK. -->
-  <PropertyGroup Condition="'$(NETCoreSdkVersion)' != '' AND $([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '8.0.400')) AND $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '10.0.100'))">
+  <!-- Select tools/net8 when building on .NET 8 LTS (8.0.400+), .NET 9 SDK, or classic non-SDK Full/Mono MSBuild (where NETCoreSdkVersion is unset). -->
+  <PropertyGroup Condition="('$(NETCoreSdkVersion)' != '' AND $([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '8.0.400')) AND $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '10.0.100'))) OR ('$(NETCoreSdkVersion)' == '' AND ('$(MSBuildRuntimeType)' == 'Full' OR '$(MSBuildRuntimeType)' == 'Mono'))">
     <_SharpProofPackageToolsDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../tools/net8'))</_SharpProofPackageToolsDirectory>
     <_SharpProofToolsDirectory>$(_SharpProofPackageToolsDirectory)</_SharpProofToolsDirectory>
     <_SharpProofBuildTasksPath>$([System.IO.Path]::Combine('$(_SharpProofPackageToolsDirectory)', 'SharpProof.BuildTasks.dll'))</_SharpProofBuildTasksPath>
@@ -56,22 +57,22 @@
   <UsingTask TaskName="SharpProof.BuildTasks.StampContractsExport"
              AssemblyFile="$(_SharpProofBuildTasksPath)"
              Condition="'$(MSBuildRuntimeType)' == 'Core'" />
-  <!-- Full MSBuild 17.11-17.x (Visual Studio 2022) delegates to the net472 out-of-process bridge. -->
+  <!-- Full MSBuild 17.11-17.x (VS 2022), classic non-SDK MSBuild 18+, and Mono MSBuild 17.11+ delegate to the net472 out-of-process bridge. -->
   <UsingTask TaskName="SharpProof.BuildTasks.InvalidatePublishedResult"
              AssemblyFile="$(_SharpProofNet472BuildTasksPath)"
-             Condition="'$(MSBuildRuntimeType)' == 'Full' AND '$(UsingMicrosoftNETSdk)' == 'true' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')) AND $([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0'))" />
+             Condition="('$(MSBuildRuntimeType)' == 'Full' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')) AND ($([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0')) OR '$(UsingMicrosoftNETSdk)' != 'true')) OR ('$(MSBuildRuntimeType)' == 'Mono' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')))" />
   <UsingTask TaskName="SharpProof.BuildTasks.RunVerifier"
              AssemblyFile="$(_SharpProofNet472BuildTasksPath)"
-             Condition="'$(MSBuildRuntimeType)' == 'Full' AND '$(UsingMicrosoftNETSdk)' == 'true' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')) AND $([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0'))" />
+             Condition="('$(MSBuildRuntimeType)' == 'Full' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')) AND ($([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0')) OR '$(UsingMicrosoftNETSdk)' != 'true')) OR ('$(MSBuildRuntimeType)' == 'Mono' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')))" />
   <UsingTask TaskName="SharpProof.BuildTasks.ValidatePublishedVerificationResult"
              AssemblyFile="$(_SharpProofNet472BuildTasksPath)"
-             Condition="'$(MSBuildRuntimeType)' == 'Full' AND '$(UsingMicrosoftNETSdk)' == 'true' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')) AND $([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0'))" />
+             Condition="('$(MSBuildRuntimeType)' == 'Full' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')) AND ($([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0')) OR '$(UsingMicrosoftNETSdk)' != 'true')) OR ('$(MSBuildRuntimeType)' == 'Mono' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')))" />
   <UsingTask TaskName="SharpProof.BuildTasks.ResetPublishedVerification"
              AssemblyFile="$(_SharpProofNet472BuildTasksPath)"
-             Condition="'$(MSBuildRuntimeType)' == 'Full' AND '$(UsingMicrosoftNETSdk)' == 'true' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')) AND $([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0'))" />
+             Condition="('$(MSBuildRuntimeType)' == 'Full' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')) AND ($([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0')) OR '$(UsingMicrosoftNETSdk)' != 'true')) OR ('$(MSBuildRuntimeType)' == 'Mono' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')))" />
   <UsingTask TaskName="SharpProof.BuildTasks.StampContractsExport"
              AssemblyFile="$(_SharpProofNet472BuildTasksPath)"
-             Condition="'$(MSBuildRuntimeType)' == 'Full' AND '$(UsingMicrosoftNETSdk)' == 'true' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')) AND $([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0'))" />
+             Condition="('$(MSBuildRuntimeType)' == 'Full' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')) AND ($([MSBuild]::VersionLessThan('$(MSBuildVersion)', '18.0')) OR '$(UsingMicrosoftNETSdk)' != 'true')) OR ('$(MSBuildRuntimeType)' == 'Mono' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')))" />
   <!-- Full MSBuild delegates modern .NET tasks to the SDK's separate task host. -->
   <UsingTask TaskName="SharpProof.BuildTasks.InvalidatePublishedResult"
              AssemblyFile="$(_SharpProofBuildTasksPath)" Runtime="NET" TaskFactory="TaskHostFactory"
