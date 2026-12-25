@@ -142,7 +142,7 @@ public sealed class ActualNativeProjectionAdmissionTests
         System.ArgumentNullException.ThrowIfNull(project);
         System.ArgumentNullException.ThrowIfNull(result);
         var target = project.Snapshot.Callables.Single();
-        var reason = WorkerResultAssembler.ProjectCallableReasons([result]).Reason;
+        var reason = WorkerResultAssembler.ProjectCallableReason([result]);
         var callable = new WorkerCallableResult
         {
             CallableId = target.Entry.CallableId,

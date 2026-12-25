@@ -5,10 +5,11 @@ namespace SharpProof.Worker.Test;
 
 internal sealed partial class WorkerTests
 {
-    [Test]
-    public async Task CanceledInjectedBackendCannotProduceEvidenceOnReuse()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task CanceledInjectedBackendCannotProduceEvidenceOnReuse(bool requiresOnly)
     {
-        using var project = TestProject.Create(TautologySource);
+        using var project = TestProject.Create(requiresOnly ? RequiresOnlySource : TautologySource);
         var request = project.CreateRequest(cacheEnabled: true);
         var backendStarted = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -25,15 +26,17 @@ internal sealed partial class WorkerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(canceled.RunStatus, Is.EqualTo(WorkerRunStatus.Canceled));
+            Assert.That(canceled.CallableResults.Single().Reason, Is.EqualTo(WorkerCallableCoverageReason.Canceled));
             Assert.That(reused.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
             Assert.That(reused.FailureReason,
                 Is.EqualTo(WorkerRunFailureReason.InfrastructureFailure));
             Assert.That(reused.Errors.Single().Code, Is.EqualTo("worker.infrastructure"));
-            Assert.That(reused.Manifest.Claims, Has.Length.EqualTo(1));
-            Assert.That(reused.ClaimResults.Single().Outcome,
-                Is.EqualTo(WorkerClaimOutcome.Unknown));
-            Assert.That(reused.ClaimResults.Single().Reason,
-                Is.EqualTo(WorkerClaimReason.InfrastructureFailure));
+            Assert.That(reused.Manifest.Claims, Has.Length.EqualTo(requiresOnly ? 0 : 1));
+            Assert.That(reused.ClaimResults, Has.Length.EqualTo(reused.Manifest.Claims.Length));
+            Assert.That(reused.ClaimResults.Select(static claim => claim.Outcome),
+                Is.All.EqualTo(WorkerClaimOutcome.Unknown));
+            Assert.That(reused.ClaimResults.Select(static claim => claim.Reason),
+                Is.All.EqualTo(WorkerClaimReason.InfrastructureFailure));
             Assert.That(WorkerProtocolJson.Validate(canceled).IsValid, Is.True);
             Assert.That(WorkerProtocolJson.Validate(reused).IsValid, Is.True);
             Assert.That(CacheFiles(project), Is.Empty);

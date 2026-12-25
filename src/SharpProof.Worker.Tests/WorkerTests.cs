@@ -52,6 +52,7 @@ internal sealed partial class WorkerTests
     [TestCase("[DoesNotThrow] public static int Identity(int value) => value;")]
     [TestCase("public static int Identity(int value) { Contract.Ensures(Contract.Result<int>() == value); while (value > 0) { value--; } return value; }")]
     [TestCase("public static int Identity(int value) => value;")]
+    [TestCase("public static int Identity(int value) { Contract.Requires(value >= 0); return value; }")]
     public async Task CompleteResponsesReuseCacheAcrossEffectUnknownAndEmptyClaims(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -4274,6 +4275,87 @@ internal sealed partial class WorkerTests
         }
     }
 
+    [TestCase(false, BackendFailureReason.Timeout, WorkerCallableCoverageReason.MethodTimeout, WorkerRunStatus.TimedOut)]
+    [TestCase(true, BackendFailureReason.Timeout, WorkerCallableCoverageReason.MethodTimeout, WorkerRunStatus.TimedOut)]
+    [TestCase(true, BackendFailureReason.InfrastructureFailure, WorkerCallableCoverageReason.InfrastructureFailure, WorkerRunStatus.Failed)]
+    [TestCase(true, BackendFailureReason.Unavailable, WorkerCallableCoverageReason.InfrastructureFailure, WorkerRunStatus.Failed)]
+    [TestCase(true, BackendFailureReason.MalformedResult, WorkerCallableCoverageReason.InfrastructureFailure, WorkerRunStatus.Failed)]
+    [TestCase(true, BackendFailureReason.ResourceLimit, WorkerCallableCoverageReason.SemanticUnknown, WorkerRunStatus.Complete)]
+    public async Task BackendAbstentionSurvivesCallableProjection(
+        bool requiresOnly, BackendFailureReason failure, WorkerCallableCoverageReason reason, WorkerRunStatus status)
+    {
+        using var project = TestProject.Create(requiresOnly ? RequiresOnlySource : TautologySource);
+        var request = project.CreateRequest(cacheEnabled: true);
+        var backend = new CountingBackend(BackendCheckResult.Unknown(failure));
+        using var worker = new SharpProofWorker(backend);
+
+        var response = await worker.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(backend.CallCount, Is.EqualTo(1));
+            Assert.That(response.RunStatus, Is.EqualTo(status));
+            Assert.That(response.CallableResults.Single().Reason, Is.EqualTo(reason));
+            Assert.That(response.ClaimResults.Select(static result => result.Reason),
+                Is.EqualTo(requiresOnly ? [] : ImmutableArray.Create(WorkerClaimReason.MethodTimeout)));
+            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+            Assert.That(CacheFiles(project), Has.Length.EqualTo(status == WorkerRunStatus.Complete ? 1 : 0));
+        }
+    }
+
+    [Test]
+    public async Task RequiresOnlyTimeoutRemainsVisibleWhenRenewalFails()
+    {
+        using var project = TestProject.Create("""
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static long A(long x) { Contract.Requires(x >= 0); return x; }
+                public static long B(long x) { Contract.Ensures(Contract.Result<long>() == x); return x; }
+            }
+            """);
+        var request = project.CreateRequest(cacheEnabled: false);
+        request.Budgets.MaxParallelism = 1;
+        var calls = 0;
+        using var worker = new SharpProofWorker(() => Interlocked.Increment(ref calls) == 1
+            ? new CountingBackend(BackendCheckResult.Unknown(BackendFailureReason.Timeout))
+            : throw new DllNotFoundException("replacement backend unavailable"));
+
+        var response = await worker.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
+            Assert.That(response.FailureReason, Is.EqualTo(WorkerRunFailureReason.BackendUnavailable));
+            Assert.That(response.CallableResults[0].Reason, Is.EqualTo(WorkerCallableCoverageReason.MethodTimeout));
+            Assert.That(response.ClaimResults.Single().Reason, Is.EqualTo(WorkerClaimReason.BackendUnavailable));
+            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+        }
+    }
+
+    [TestCase(WorkerCallableCoverageReason.MethodTimeout)]
+    [TestCase(WorkerCallableCoverageReason.ProjectTimeout)]
+    [TestCase(WorkerCallableCoverageReason.Canceled)]
+    public void ClaimlessInterruptionCanCoexistWithAnotherCallableFailure(WorkerCallableCoverageReason reason)
+    {
+        var interrupted = new WorkerCallableResult
+        {
+            CallableId = "interrupted",
+            Coverage = WorkerCallableCoverage.Incomplete,
+            Reason = reason
+        };
+        var failed = interrupted with { CallableId = "failed", Reason = WorkerCallableCoverageReason.InfrastructureFailure };
+        var run = WorkerResultAssembler.Classify([interrupted, failed], []);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(run.Status, Is.EqualTo(WorkerRunStatus.Failed));
+            Assert.That(WorkerResultAssembler.MatchesCallableProjection(
+                interrupted, [], run.Status, run.Failure, hasErrors: false), Is.True);
+            Assert.That(WorkerResultAssembler.MatchesCallableProjection(
+                interrupted, [], run.Status, run.Failure, hasErrors: true), Is.False);
+        }
+    }
+
     [Test]
     public async Task SolverIncompletenessLeavesTheRunCompleteWithAnUnknownClaim()
     {
@@ -5132,6 +5214,45 @@ internal sealed partial class WorkerTests
         }
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task MethodTimeoutIncludesRequiresOnlyCallableWhetherRunningOrQueued(bool queued)
+    {
+        var firstMethod = queued
+            ? "public static long A(long x) { Contract.Ensures(Contract.Result<long>() == x); return x; }"
+            : string.Empty;
+        using var project = TestProject.Create($$"""
+            using SharpProof.Attributes;
+            public static class Subject {
+                {{firstMethod}}
+                public static long B(long x) { Contract.Requires(x >= 0); return x; }
+            }
+            """);
+        var request = project.CreateRequest(cacheEnabled: true);
+        request.Budgets.MaxParallelism = 1;
+        request.Budgets.MethodWallTimeMilliseconds = 100;
+        using var worker = new SharpProofWorker(new DelayingBackend());
+
+        var response = await worker.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.Manifest.Callables, Has.Length.EqualTo(queued ? 2 : 1));
+            Assert.That(response.Manifest.Callables[^1].ClaimIds, Is.Empty);
+            Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.TimedOut));
+            Assert.That(response.FailureReason, Is.EqualTo(WorkerRunFailureReason.None));
+            Assert.That(response.CallableResults.Select(static result => result.Reason),
+                Is.All.EqualTo(WorkerCallableCoverageReason.MethodTimeout));
+            Assert.That(response.ClaimResults, Has.Length.EqualTo(queued ? 1 : 0));
+            Assert.That(response.Summary.CacheStatus, Is.EqualTo(WorkerCacheStatus.Miss));
+            Assert.That(VerificationCache.IsCacheable(response with { RunStatus = WorkerRunStatus.Complete },
+                response.InputHash, response.Manifest), Is.False);
+            Assert.That(WorkerProtocolJson.ValidateForRequest(response,
+                WorkerProtocolJson.ComputeRequestHash(request), response.InputHash,
+                response.Manifest, request, response.Summary.Versions).IsValid, Is.True);
+        }
+    }
+
     [Test]
     public async Task RenewedLaneCanProveAndReplayARefutationAfterCancellation()
     {
@@ -5852,6 +5973,17 @@ internal sealed partial class WorkerTests
         public Func<long, long, bool> Ensures { get; init; } = Ensures ?? throw new System.ArgumentNullException(nameof(Ensures));
         public ImmutableArray<long> Inputs { get; init; } = Inputs.IsDefault ? throw new ArgumentException("Array must be initialized.", nameof(Inputs)) : Inputs;
     }
+
+    private const string RequiresOnlySource =
+        """
+        using SharpProof.Attributes;
+        public static class Subject {
+            public static long Check(long value) {
+                Contract.Requires(value >= 0);
+                return value;
+            }
+        }
+        """;
 
     private const string TautologySource =
         """

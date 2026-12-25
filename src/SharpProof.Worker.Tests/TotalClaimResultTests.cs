@@ -91,7 +91,7 @@ public sealed class TotalClaimResultTests
                 ? WorkerVacuityKind.ContradictoryPreconditions : WorkerVacuityKind.NoModeledNormalReturn));
         }
         var preparation = project.Snapshot.Callables.Single();
-        var coverageReason = WorkerResultAssembler.ProjectCallableReasons([result]).Reason;
+        var coverageReason = WorkerResultAssembler.ProjectCallableReason([result]);
         var callable = new WorkerCallableResult
         {
             CallableId = preparation.Entry.CallableId,
