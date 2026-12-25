@@ -78,7 +78,11 @@ internal sealed class MacOsHostContract
         // Load a private snapshot, not the package pathname that another restore
         // may replace after validation. Revalidate the copied bytes before dyld
         // sees them, then remove the name once the image has been mapped.
+#if NET7_0_OR_GREATER
         var directory = Directory.CreateTempSubdirectory("sharpproof-native-");
+#else
+        var directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "sharpproof-native-" + Guid.NewGuid().ToString("N")));
+#endif
         var snapshot = Path.Combine(directory.FullName, "libz3.dylib");
         try
         {
@@ -101,8 +105,10 @@ internal sealed class MacOsHostContract
                 destination.Flush(flushToDisk: true);
             }
             ValidatePayload(snapshot, contract.Z3LibraryBytes, contract.Z3LibrarySha256, "native");
+#if NET7_0_OR_GREATER
             if (!OperatingSystem.IsWindows())
             { File.SetUnixFileMode(snapshot, UnixFileMode.UserRead | UnixFileMode.UserExecute); }
+#endif
             return loadLibrary(snapshot);
         }
         finally
@@ -133,7 +139,7 @@ internal sealed class MacOsHostContract
         var assemblyDirectory = Path.GetDirectoryName(assemblyLocation) ??
             throw new InvalidDataException("The SharpProof host assembly has no package path.");
         var runtimeFolder = Path.GetFileName(assemblyDirectory);
-        if (runtimeFolder is not ("net8" or "net10") ||
+        if (runtimeFolder is not ("net6" or "net8" or "net10") ||
             Path.GetFileName(Path.GetDirectoryName(assemblyDirectory)) != "tools")
         {
             throw new InvalidDataException("The SharpProof macOS host assembly is outside its package runtime closure.");
@@ -146,8 +152,9 @@ internal sealed class MacOsHostContract
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var sha = SHA256.Create();
             if (stream.Length != bytes ||
-                !string.Equals(Convert.ToHexString(SHA256.HashData(stream)), sha256,
+                !string.Equals(Convert.ToHexString(sha.ComputeHash(stream)), sha256,
                     StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("The SharpProof macOS Z3 " + kind + " payload does not match its pinned digest.");

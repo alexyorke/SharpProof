@@ -167,6 +167,7 @@ public sealed partial class PackageLayoutSmokeTests
                 "THIRD-PARTY-NOTICES.txt",
                 .. ExpectedConditionalAnalyzerEntries,
                 "tools/net472/SharpProof.BuildTasks.dll",
+                .. ExpectedToolEntries.Select(static entry => entry.Replace("tools/net10/", "tools/net6/", StringComparison.Ordinal)),
                 .. ExpectedToolEntries.Select(static entry => entry.Replace("tools/net10/", "tools/net8/", StringComparison.Ordinal)),
                 .. ExpectedToolEntries,
                 .. ExpectedNativeZ3Entries

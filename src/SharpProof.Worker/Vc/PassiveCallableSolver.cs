@@ -45,7 +45,14 @@ internal sealed class PassiveCallableSolver : IDisposable
         _plan = ArgumentNullGuard.NotNull(plan, nameof(plan));
         if (plan.IsBoundedSearch)
         { throw new ArgumentException("A bounded witness encoding cannot own a proof session.", nameof(plan)); }
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfLessThan(methodRlimit, queryRlimit);
+#else
+        if (methodRlimit < queryRlimit)
+        {
+            throw new ArgumentOutOfRangeException(nameof(methodRlimit));
+        }
+#endif
         _queryRlimit = queryRlimit;
         _session = new(plan.Factory, new IrSmtBackendOptions(queryRlimit)) { ConcreteOpaqueValueProvider = plan.ObserveFrameworkOpaqueValue };
         _budget = resourceBudget ?? new(() => ConsumedResourceCount, queryRlimit, methodRlimit);

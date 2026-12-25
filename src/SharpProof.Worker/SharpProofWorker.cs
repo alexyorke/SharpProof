@@ -70,7 +70,14 @@ internal sealed class SharpProofWorker : IDisposable
         CancellationToken cancellationToken, long? operationStarted = null)
     {
         request = request ?? throw new ArgumentNullException(nameof(request));
+#if NET8_0_OR_GREATER
         ObjectDisposedException.ThrowIf(_disposed, this);
+#else
+        if (_disposed)
+        {
+            throw new ObjectDisposedException(GetType().FullName);
+        }
+#endif
         var started = operationStarted ?? Stopwatch.GetTimestamp();
         var validation = WorkerProtocolJson.Validate(request);
         if (!validation.IsValid)
@@ -557,7 +564,11 @@ internal sealed class SharpProofWorker : IDisposable
 
     private static long Elapsed(long started)
     {
+#if NET7_0_OR_GREATER
         return (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+#else
+        return (long)((Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency);
+#endif
     }
 
     private LaneCreationResult TryCreateLanes(

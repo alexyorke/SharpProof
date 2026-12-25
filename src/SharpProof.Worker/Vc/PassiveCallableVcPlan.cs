@@ -122,7 +122,14 @@ internal sealed class PassiveCallableVcPlan
     // occurrences differ from the expected count proves nothing.
     internal VerificationQuery CallPreconditionQuery(int ordinal, int occurrence, int occurrences)
     {
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfNegative(occurrence);
+#else
+        if (occurrence < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(occurrence));
+        }
+#endif
         var queries = CallPreconditionQueries(ordinal);
         return queries.Length == occurrences ? queries[occurrence]
             : new(Factory, _entry, new Goal(Factory, Factory.Boolean(false), ProofDiagnosticKind.Precondition, new SourceLocationId(ordinal)), _model);
@@ -434,7 +441,14 @@ internal sealed class PassiveCallableVcPlan
     internal static bool ProbeScalarExceptionInitialization(string kind)
     {
         ArgumentNullException.ThrowIfNull(kind);
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfNotEqual(kind, "MathAbsInt32");
+#else
+        if (!string.Equals(kind, "MathAbsInt32", StringComparison.Ordinal))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind));
+        }
+#endif
         // Observe this exact scalar fault without executing user culture
         // callbacks or switching locale to manufacture a replay witness.
         var ui = System.Globalization.CultureInfo.CurrentUICulture;

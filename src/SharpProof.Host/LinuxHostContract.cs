@@ -112,7 +112,7 @@ internal sealed class LinuxHostContract
         }
         var directory = Path.GetDirectoryName(PublicationLease.CanonicalMember(assemblyLocation))!;
         var runtimeFolder = Path.GetFileName(directory);
-        if (runtimeFolder is not ("net8" or "net10") || Path.GetFileName(Path.GetDirectoryName(directory)) != "tools")
+        if (runtimeFolder is not ("net6" or "net8" or "net10") || Path.GetFileName(Path.GetDirectoryName(directory)) != "tools")
         {
             throw new InvalidDataException("The SharpProof Linux host assembly is outside its package runtime closure.");
         }
@@ -137,8 +137,9 @@ internal sealed class LinuxHostContract
         try
         {
             stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var sha = SHA256.Create();
             if (stream.Length != pin.Bytes ||
-                !string.Equals(Convert.ToHexString(SHA256.HashData(stream)), pin.Sha256, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(Convert.ToHexString(sha.ComputeHash(stream)), pin.Sha256, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("The SharpProof Linux Z3 " + kind + " payload does not match its pinned digest.");
             }

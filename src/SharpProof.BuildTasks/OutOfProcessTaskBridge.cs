@@ -13,9 +13,9 @@ public static class OutOfProcessTaskBridge
 {
     public static int Run(string taskName, string requestPath, string responsePath)
     {
-        ArgumentException.ThrowIfNullOrEmpty(taskName);
-        ArgumentException.ThrowIfNullOrEmpty(requestPath);
-        ArgumentException.ThrowIfNullOrEmpty(responsePath);
+        ArgumentNullException.ThrowIfNull(taskName);
+        ArgumentNullException.ThrowIfNull(requestPath);
+        ArgumentNullException.ThrowIfNull(responsePath);
 
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         var items = new Dictionary<string, List<string>>(StringComparer.Ordinal);

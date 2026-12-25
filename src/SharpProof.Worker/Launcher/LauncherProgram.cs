@@ -796,12 +796,19 @@ internal sealed partial class LauncherArguments
     {
         ContainerContract.ValidateRequired();
         var graceMilliseconds = TerminationGraceMilliseconds;
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfLessThan(
             graceMilliseconds, 1, "termination-grace-ms");
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             graceMilliseconds,
             WorkerLauncherDefaults.MaximumTerminationGraceMilliseconds,
             "termination-grace-ms");
+#else
+        if (graceMilliseconds < 1 || graceMilliseconds > WorkerLauncherDefaults.MaximumTerminationGraceMilliseconds)
+        {
+            throw new ArgumentOutOfRangeException("termination-grace-ms");
+        }
+#endif
     }
 
     private WorkerFileReference CreateCompilerManifestReference(
@@ -843,9 +850,19 @@ internal sealed partial class LauncherArguments
         !string.IsNullOrWhiteSpace(value) ? value : null;
     }
 
-    private T Number<T>(string key, T fallback) where T : struct, INumberBase<T>
+    private int Number(string key, int fallback)
     {
-        return _values.TryGetValue(key, out var value) ? T.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
+        return _values.TryGetValue(key, out var value) ? int.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
+    }
+
+    private uint Number(string key, uint fallback)
+    {
+        return _values.TryGetValue(key, out var value) ? uint.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
+    }
+
+    private long Number(string key, long fallback)
+    {
+        return _values.TryGetValue(key, out var value) ? long.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture) : fallback;
     }
 
     private bool Boolean(string key, bool? fallback = null)
