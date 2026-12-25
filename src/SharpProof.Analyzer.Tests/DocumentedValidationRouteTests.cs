@@ -105,6 +105,40 @@ public sealed class DocumentedValidationRouteTests
             "POST /api/items/{id}");
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AGroupFieldInAnotherFileUsesItsOwnSemanticModel(bool sharedTree)
+    {
+        var groups = AnalyzerTestHost.CreateCompilation(Stubs + """
+
+            public static class Routes {
+                public static readonly object Group = new object().MapGroup("api");
+            }
+            """, [], filePath: "Routes.cs").WithAssemblyName("RouteLibrary");
+        var compilation = AnalyzerTestHost.CreateCompilation(
+            "using Microsoft.AspNetCore.Builder;" + Program("Routes.Group.MapGet(\"/items/{id}\", Handlers.Act);"),
+            [OpenApiRule]).AddSyntaxTrees(groups.SyntaxTrees.Single());
+        if (sharedTree)
+        {
+            // A tree shared with a source reference has no unambiguous owner.
+            compilation = compilation.AddReferences(groups.ToMetadataReference(aliases: ["other"]));
+        }
+
+        var options = ImmutableDictionary<string, string>.Empty
+            .Add("build_property.SharpProofProfile", "strict")
+            .Add("build_property.SharpProofFeatures", "contracts");
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options,
+            [DocumentedValidationSidecar.Named("openapi.json", OpenApi("get", "/api/items/{id}", 1000))]);
+        if (sharedTree)
+        {
+            AnalyzerTestHost.AssertIds(diagnostics, []);
+            return;
+        }
+
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{id},");
+    }
+
     [Test]
     public async Task ALambdaHandlerWithoutAGuardIsCheckedAgainstOpenApi()
     {

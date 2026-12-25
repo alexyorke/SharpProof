@@ -406,9 +406,23 @@ internal static class HttpEntryCatalog
                 return parent;
             case IdentifierNameSyntax or MemberAccessExpressionSyntax:
                 var declaration = DeclaringInitializer(model, receiver, cancellationToken);
-                return declaration is null
-                    ? string.Empty
-                    : RoutePrefix(model, declaration, depth + 1, cancellationToken);
+                if (declaration is null)
+                {
+                    return string.Empty;
+                }
+
+                // A route group field can be initialized in a different file.
+                if (declaration.SyntaxTree != model.SyntaxTree)
+                {
+                    if (!AnalyzedTrees.TryGetSemanticModel(model.Compilation, declaration.SyntaxTree, out var owner) || owner is null)
+                    {
+                        return null;
+                    }
+
+                    model = owner;
+                }
+
+                return RoutePrefix(model, declaration, depth + 1, cancellationToken);
             // A value created in place, such as the application object, is a root.
             case ObjectCreationExpressionSyntax:
                 return string.Empty;
