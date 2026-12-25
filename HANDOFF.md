@@ -1307,20 +1307,19 @@ counted as new objects; captured variables copied for ref, out and struct receiv
 (ZeroAllocations is Unknown for it, not Refuted). Its package test case 2 needs a loop body whose boxes are kept. The
 box change was part of the branch when #798's full audit ran (14:38), before it was split out.
 
-## Callee translation reuse, started 2026-12-24
+## Callee translation reuse, started 2026-12-24: slower, not merged
 
-The owner asked for it. Measured on the 8-repository sample: 92 of 559 processor seconds translate a callee again, so
-reuse saves at most 16%. Draft PR #800 (codex/callee-replay, D:\w\sp-reuse3), auto-merge off until a timing shows a
-gain: a per-session cache, keyed on what the call sets on the callee's frame, that copies the translation with new
-variables, sites and runtime types and charges the same budget. A translation that evaluated anything is not kept. A
-temporary compare mode translated again on every reuse in a full audit: 8,289,305 expansions had a key, 1,841,809
-copies were compared and 0 differed; the mode is removed. A clean full audit of 004394e48 matched the baseline in all
-rows, labels included. 6a365cfdf (tests, one unreachable branch removed) passed CI; 02a928839 merges master with #799.
-Still to do: a timing, and a full audit of the merged head against one of master.
+The owner asked for it. Draft PR #800 (codex/callee-replay, D:\w\sp-reuse3) keeps a callee's translation in a session
+and copies it for a later call that would translate it the same way. It gives identical results (every row of a full
+audit, also merged with master; a temporary compare mode saw 0 differences in 1,841,809 copies) but it is slower: full
+audit 561 s wall and 3918 s of processor time against master's 482 and 3418; 20-repository sample 294 and 314 s against
+258, 277 and 278. The cause was not profiled; probably a copy still builds all the IR, and keeping translations costs
+memory. Do not merge it as it is. Awaiting the owner: close #800, or try keeping a translation only from the second
+request for it.
 
 ## Speed-ups asked for on 2026-12-24
 
-The owner asked for three: let an audit that is not being timed share the machine with one test run (done, local
-scripts only), add -Fast to filtered test runs and fix the compose loop service (codex/loop-speed, being timed), and
-rebalance the slow CI lanes (#801, auto-merge on; an 18-25 s shorter run is simulated, not measured, so compare a real
-run's lane times with a median of 461 s). Bazel was assessed and rejected: compiling is 6-7% of local job time.
+The owner asked for three. Shared audits: done in local scripts only. Loop service and -Fast: #802 merged (rebuild the
+tooling image to use the loop; a filtered test after a one-line edit took 15.6 s against 77.3 s). CI lanes: #801
+merged; its one run took 449 s against a median of 461 s, so no clear gain yet (gates-shards 250 s, was 334; one
+package lane took 348 s). Bazel was assessed and rejected: compiling is 6-7% of local job time.
