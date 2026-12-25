@@ -12,6 +12,8 @@
           "tools/net10/Microsoft.Z3.dll",
           "tools/native/linux-x64/libz3.so",
           "tools/native/linux-arm64/libz3.so",
+          "tools/native/linux-musl-x64/libz3.so",
+          "tools/native/linux-musl-arm64/libz3.so",
           "tools/native/win-x64/libz3.dll",
           "tools/native/win-arm64/libz3.dll",
           "tools/native/osx-arm64/libz3.dylib",
@@ -20,7 +22,15 @@
         "entrySha256": [
           {
             "path": "tools/native/linux-x64/libz3.so",
-            "sha256": "b6cc142a234129de3e8aab68439d71751f16885e27aad4af962836b32d8b2980"
+            "sha256": "5ba701bbb32fc0923ee98b4adb1b246f7ef60c30fa62065514d8099955678101"
+          },
+          {
+            "path": "tools/native/linux-musl-x64/libz3.so",
+            "sha256": "6608094736580eedd331a8c5c3bcfe9b9d9753153d098a9604916466c318be90"
+          },
+          {
+            "path": "tools/native/linux-musl-arm64/libz3.so",
+            "sha256": "85f9ad8fdb5353ec9672ce990f588be822061c5e857a9eadf5f1b1f6e2e63b2b"
           },
           {
             "path": "tools/native/linux-arm64/libz3.so",
@@ -101,6 +111,39 @@
         "entries": [
           "tools/native/win-x64/libz3.dll",
           "tools/native/win-arm64/libz3.dll"
+        ]
+      },
+      {
+        "id": "LLVM.libc++.musl",
+        "version": "18.1.6",
+        "license": "Apache-2.0 WITH LLVM-exception",
+        "linkage": "static",
+        "source": "https://github.com/ziglang/zig/tree/0.13.0/lib/libcxx",
+        "entries": [
+          "tools/native/linux-musl-x64/libz3.so",
+          "tools/native/linux-musl-arm64/libz3.so"
+        ]
+      },
+      {
+        "id": "LLVM.libc++abi.musl",
+        "version": "18.1.6",
+        "license": "Apache-2.0 WITH LLVM-exception",
+        "linkage": "static",
+        "source": "https://github.com/ziglang/zig/tree/0.13.0/lib/libcxxabi",
+        "entries": [
+          "tools/native/linux-musl-x64/libz3.so",
+          "tools/native/linux-musl-arm64/libz3.so"
+        ]
+      },
+      {
+        "id": "LLVM.libunwind.musl",
+        "version": "18.1.6",
+        "license": "Apache-2.0 WITH LLVM-exception",
+        "linkage": "static",
+        "source": "https://github.com/ziglang/zig/tree/0.13.0/lib/libunwind",
+        "entries": [
+          "tools/native/linux-musl-x64/libz3.so",
+          "tools/native/linux-musl-arm64/libz3.so"
         ]
       },
       {

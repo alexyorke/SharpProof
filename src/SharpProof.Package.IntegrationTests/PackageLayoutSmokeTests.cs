@@ -127,6 +127,8 @@ public sealed partial class PackageLayoutSmokeTests
     private static readonly ImmutableArray<string> ExpectedNativeZ3Entries = [
         "tools/native/linux-x64/libz3.so",
         "tools/native/linux-arm64/libz3.so",
+        "tools/native/linux-musl-x64/libz3.so",
+        "tools/native/linux-musl-arm64/libz3.so",
         "tools/native/win-x64/libz3.dll",
         "tools/native/win-arm64/libz3.dll",
         "tools/native/osx-arm64/libz3.dylib",

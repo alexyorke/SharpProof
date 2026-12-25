@@ -39,6 +39,9 @@ $z3 = $catalog.z3
 $archiveName = "z3-$($z3.version)-x64-glibc.zip"
 $archivePath = Join-Path $resolvedDownload $archiveName
 $extractRoot = Join-Path $resolvedDownload "z3-$($z3.version)-extract"
+$linuxX64Wheel = $z3.linuxX64Wheel
+$linuxX64WheelArchive = Join-Path $resolvedDownload "z3-$($z3.version)-linux-x64.whl"
+$linuxX64StagingLibrary = Join-Path $resolvedDownload "z3-$($z3.version)-linux-x64-libz3.so"
 
 [System.IO.Directory]::CreateDirectory($resolvedDownload) | Out-Null
 try {
@@ -52,31 +55,42 @@ try {
     }
     [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $extractRoot)
 
-    $sourceLibrary = Join-Path $extractRoot ([string]$z3.archiveLibraryPath)
     $sourceManaged = Join-Path $extractRoot ([string]$z3.archiveManagedAssemblyPath)
-    if (-not (Test-Path -LiteralPath $sourceLibrary -PathType Leaf) -or
-        -not (Test-Path -LiteralPath $sourceManaged -PathType Leaf)) {
-        throw 'The verified Z3 archive did not contain the catalog-owned payload paths.'
+    if (-not (Test-Path -LiteralPath $sourceManaged -PathType Leaf)) {
+        throw 'The verified Z3 archive did not contain the catalog-owned managed assembly path.'
     }
-
-    $library = Get-Item -LiteralPath $sourceLibrary
     $managed = Get-Item -LiteralPath $sourceManaged
-    Assert-Equal ([int64]$library.Length) ([int64]$z3.libraryBytes) 'libz3.so byte length'
     Assert-Equal ([int64]$managed.Length) ([int64]$z3.managedAssemblyBytes) 'Microsoft.Z3.dll byte length'
-    Assert-Sha256 $sourceLibrary ([string]$z3.librarySha256) 'libz3.so'
     Assert-Sha256 $sourceManaged ([string]$z3.managedAssemblySha256) 'Microsoft.Z3.dll'
+
+    if (-not (Test-Path -LiteralPath $linuxX64WheelArchive -PathType Leaf)) {
+        Invoke-WebRequest -Uri ([string]$linuxX64Wheel.archiveUrl) -OutFile $linuxX64WheelArchive
+    }
+    Assert-Sha256 $linuxX64WheelArchive ([string]$linuxX64Wheel.archiveSha256) 'Linux x64 Z3 wheel'
+    $linuxX64Zip = [System.IO.Compression.ZipFile]::OpenRead($linuxX64WheelArchive)
+    try {
+        $linuxX64Entry = $linuxX64Zip.GetEntry([string]$linuxX64Wheel.archiveLibraryPath)
+        if ($null -eq $linuxX64Entry) {
+            throw 'The verified Linux x64 Z3 wheel is missing its catalog-owned native entry.'
+        }
+        Assert-Equal ([int64]$linuxX64Entry.Length) ([int64]$z3.libraryBytes) 'libz3.so byte length'
+        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($linuxX64Entry, $linuxX64StagingLibrary, $true)
+    }
+    finally { $linuxX64Zip.Dispose() }
+    Assert-Sha256 $linuxX64StagingLibrary ([string]$z3.librarySha256) 'libz3.so'
 
     $payloadDirectory = Join-Path $resolvedDestination "z3/$($z3.version)/linux-x64"
     [System.IO.Directory]::CreateDirectory($payloadDirectory) | Out-Null
-    Copy-Item -LiteralPath $sourceLibrary -Destination (Join-Path $payloadDirectory 'libz3.so') -Force
+    Copy-Item -LiteralPath $linuxX64StagingLibrary -Destination (Join-Path $payloadDirectory 'libz3.so') -Force
     Copy-Item -LiteralPath $sourceManaged -Destination (Join-Path $payloadDirectory 'Microsoft.Z3.dll') -Force
 
     $manifest = ([ordered]@{
-            schemaVersion = 1
-            platform      = [string]$catalog.platform
-            version       = [string]$z3.version
-            sourceUrl     = [string]$z3.archiveUrl
-            files         = [Collections.Immutable.ImmutableArray]::CreateRange[object]([object[]](@(
+            schemaVersion     = 1
+            platform          = [string]$catalog.platform
+            version           = [string]$z3.version
+            sourceUrl         = [string]$linuxX64Wheel.archiveUrl
+            sourceMetadataUrl = [string]$linuxX64Wheel.sourceMetadataUrl
+            files             = [Collections.Immutable.ImmutableArray]::CreateRange[object]([object[]](@(
                         ([ordered]@{
                             name   = 'libz3.so'
                             bytes  = [int64]$z3.libraryBytes
@@ -92,7 +106,7 @@ try {
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $payloadDirectory 'payload.json') -Encoding utf8NoBOM
 }
 finally {
-    foreach ($temporaryPath in @($extractRoot, $archivePath)) {
+    foreach ($temporaryPath in @($extractRoot, $archivePath, $linuxX64StagingLibrary, $linuxX64WheelArchive)) {
         if (Test-Path -LiteralPath $temporaryPath) {
             Remove-Item -LiteralPath $temporaryPath -Recurse -Force
         }
@@ -147,6 +161,38 @@ finally {
     }
 }
 Write-Output $linuxArm64PayloadDirectory
+
+# Alpine / musl Linux shared libraries are cross-built and pinned in the Docker musl-native stage.
+$muslBuildRoot = '/opt/sharpproof/musl-native'
+foreach ($architecture in @('x64', 'arm64')) {
+    $rid = "linux-musl-$architecture"
+    $musl = if ($architecture -ceq 'x64') { $z3.linuxMuslX64 } else { $z3.linuxMuslArm64 }
+    $sourceDirectory = Join-Path $muslBuildRoot $rid
+    $muslLibrary = Join-Path $sourceDirectory 'libz3.so'
+    $receiptPath = Join-Path $sourceDirectory 'payload-receipt.json'
+    if (-not (Test-Path -LiteralPath $muslLibrary -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $receiptPath -PathType Leaf)) {
+        throw "The pinned musl cross-build payload is missing: $rid"
+    }
+    Assert-Equal ([int64](Get-Item -LiteralPath $muslLibrary).Length) ([int64]$musl.libraryBytes) "$rid libz3.so byte length"
+    Assert-Sha256 $muslLibrary ([string]$musl.librarySha256) "$rid libz3.so"
+    $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
+    Assert-Equal ([string]$receipt.rid) $rid "$rid receipt RID"
+    Assert-Equal ([int64]$receipt.libraryBytes) ([int64]$musl.libraryBytes) "$rid receipt native byte length"
+    Assert-Equal ([string]$receipt.librarySha256) ([string]$musl.librarySha256) "$rid receipt native digest"
+    Assert-Equal ([string]$receipt.sourceArchiveSha256) ([string]$z3.muslCrossBuild.sourceArchiveSha256) "$rid receipt source digest"
+    Assert-Equal ([string]$receipt.compilerArchiveSha256) ([string]$z3.muslCrossBuild.compilerArchiveSha256) "$rid receipt compiler digest"
+    Assert-Equal ([string]$receipt.sourceCommit) ([string]$z3.muslCrossBuild.sourceCommit) "$rid receipt source commit"
+    Assert-Equal ([bool]$receipt.sourceModified) $false "$rid source modification status"
+    Assert-Equal ([int64]$receipt.sourceDateEpoch) ([int64]$z3.muslCrossBuild.sourceDateEpoch) "$rid reproducibility epoch"
+    $expectedMachine = if ($architecture -ceq 'x64') { '0x003e' } else { '0x00b7' }
+    Assert-Equal ([string]$receipt.elfMachine) $expectedMachine "$rid ELF machine"
+    $muslPayloadDirectory = Join-Path $resolvedDestination "z3/$($z3.version)/$rid"
+    [System.IO.Directory]::CreateDirectory($muslPayloadDirectory) | Out-Null
+    Copy-Item -LiteralPath $muslLibrary -Destination (Join-Path $muslPayloadDirectory 'libz3.so') -Force
+    Copy-Item -LiteralPath $receiptPath -Destination (Join-Path $muslPayloadDirectory 'payload.json') -Force
+    Write-Output $muslPayloadDirectory
+}
 
 # Windows native DLLs are built and pinned in the Docker cross-build stage.
 # Consume only that verified closure; never download the upstream VC-dependent DLL.

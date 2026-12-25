@@ -36,7 +36,13 @@ internal sealed class LinuxHostContract
         using var catalog = ReadToolchain();
         var root = catalog.RootElement;
         var z3 = root.GetProperty("z3");
-        var native = rid == "linux-arm64" ? z3.GetProperty("linuxArm64") : z3;
+        var native = rid switch
+        {
+            "linux-arm64" => z3.GetProperty("linuxArm64"),
+            "linux-musl-x64" => z3.GetProperty("linuxMuslX64"),
+            "linux-musl-arm64" => z3.GetProperty("linuxMuslArm64"),
+            _ => z3
+        };
         var pin = ReadPin(native, "libraryBytes", "librarySha256");
         return new ContainerContractInfo(1, rid, "host", z3.GetProperty("version").GetString()!,
             pin.Bytes, pin.Sha256, root.GetProperty("support").GetProperty("verifierPackageId").GetString()!);
@@ -78,18 +84,24 @@ internal sealed class LinuxHostContract
             throw new PlatformNotSupportedException(
                 "SharpProof native Linux verification requires matching host and process architecture.");
         }
-        var rid = processArchitecture switch
+        var isMusl = runtimeIdentifier.Contains("musl", StringComparison.Ordinal) ||
+            runtimeIdentifier.StartsWith("alpine", StringComparison.Ordinal);
+        var (glibcRid, muslRid, suffix) = processArchitecture switch
         {
-            Architecture.X64 => "linux-x64",
-            Architecture.Arm64 => "linux-arm64",
+            Architecture.X64 => ("linux-x64", "linux-musl-x64", "-x64"),
+            Architecture.Arm64 => ("linux-arm64", "linux-musl-arm64", "-arm64"),
             _ => throw new PlatformNotSupportedException("SharpProof native Linux verification requires ARM64 or x64.")
         };
-        if (runtimeIdentifier != rid)
+        if (runtimeIdentifier == glibcRid)
         {
-            throw new PlatformNotSupportedException(
-                "SharpProof native Linux verification requires the glibc linux-x64 or linux-arm64 runtime.");
+            return glibcRid;
         }
-        return rid;
+        if (isMusl && (runtimeIdentifier == muslRid || runtimeIdentifier.EndsWith(suffix, StringComparison.Ordinal)))
+        {
+            return muslRid;
+        }
+        throw new PlatformNotSupportedException(
+            "SharpProof native Linux verification requires the glibc or musl linux-x64/linux-arm64 runtime.");
     }
 
     private (string ToolsDirectory, string RuntimeFolder) GetPackageToolsDirectory()

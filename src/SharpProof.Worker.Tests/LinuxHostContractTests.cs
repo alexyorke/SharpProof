@@ -14,13 +14,18 @@ namespace SharpProof.Worker.Test;
 [NonParallelizable]
 public sealed class LinuxHostContractTests
 {
-    [TestCase(Architecture.X64, "linux-x64")]
-    [TestCase(Architecture.Arm64, "linux-arm64")]
-    public void SupportedNativeHostsUseEmbeddedPins(Architecture architecture, string rid)
+    [TestCase(Architecture.X64, "linux-x64", "linux-x64")]
+    [TestCase(Architecture.Arm64, "linux-arm64", "linux-arm64")]
+    [TestCase(Architecture.X64, "linux-musl-x64", "linux-musl-x64")]
+    [TestCase(Architecture.Arm64, "linux-musl-arm64", "linux-musl-arm64")]
+    [TestCase(Architecture.X64, "alpine.3.21-x64", "linux-musl-x64")]
+    [TestCase(Architecture.Arm64, "alpine.3.21-arm64", "linux-musl-arm64")]
+    public void SupportedNativeHostsUseEmbeddedPins(Architecture architecture, string rid, string expectedPlatform)
     {
         ArgumentNullException.ThrowIfNull(rid);
+        ArgumentNullException.ThrowIfNull(expectedPlatform);
         var contract = new LinuxHostContract(true, architecture, architecture, runtimeIdentifier: rid).ValidateRequired();
-        Assert.That(contract.Platform, Is.EqualTo(rid));
+        Assert.That(contract.Platform, Is.EqualTo(expectedPlatform));
         Assert.That(contract.Z3LibraryBytes, Is.GreaterThan(0));
         Assert.That(contract.Z3LibrarySha256, Does.Match("^[0-9a-f]{64}$"));
         Assert.That(contract.VerifierPackageId, Is.EqualTo("SharpProof.Verifier"));
@@ -29,7 +34,7 @@ public sealed class LinuxHostContractTests
     [TestCase(false, Architecture.X64, Architecture.X64, "linux-x64")]
     [TestCase(true, Architecture.Arm64, Architecture.X64, "linux-x64")]
     [TestCase(true, Architecture.X86, Architecture.X86, "linux-x86")]
-    [TestCase(true, Architecture.X64, Architecture.X64, "linux-musl-x64")]
+    [TestCase(true, Architecture.X64, Architecture.X64, "linux-musl-arm64")]
     [TestCase(true, Architecture.Arm64, Architecture.Arm64, "linux-bionic-arm64")]
     public void UnsupportedHostsFailBeforePayloadLoading(bool linux, Architecture host, Architecture process, string rid)
     {
@@ -74,11 +79,13 @@ public sealed class LinuxHostContractTests
         Assert.Throws<InvalidDataException>((Action)(() => contract.ResolveZ3LibraryRequired()));
     }
 
-    [TestCase(Architecture.X64)]
-    [TestCase(Architecture.Arm64)]
-    public void NativeAndManagedPayloadsAreVerifiedFromTheSelectedPackageClosure(Architecture architecture)
+    [TestCase(Architecture.X64, false)]
+    [TestCase(Architecture.Arm64, false)]
+    [TestCase(Architecture.X64, true)]
+    [TestCase(Architecture.Arm64, true)]
+    public void NativeAndManagedPayloadsAreVerifiedFromTheSelectedPackageClosure(Architecture architecture, bool musl)
     {
-        using var payload = new Payload(architecture);
+        using var payload = new Payload(architecture, musl: musl);
         Assert.That(payload.Contract.ResolveZ3LibraryRequired(), Is.EqualTo(payload.NativePath));
         Assert.That(payload.Contract.GetZ3LibrarySha256Required(), Is.EqualTo(payload.NativeDigest));
     }
@@ -194,13 +201,19 @@ public sealed class LinuxHostContractTests
         internal LinuxHostContract Contract { get; }
 
         internal Payload(Architecture architecture = Architecture.X64, ImmutableArray<byte>? nativeBytes = null,
-            Func<FileStream, IntPtr>? loadVerified = null)
+            Func<FileStream, IntPtr>? loadVerified = null, bool musl = false)
         {
             var nativeImage = nativeBytes ?? Encoding.UTF8.GetBytes("native payload").ToImmutableArray();
             if (nativeImage.IsDefault)
             { throw new ArgumentNullException(nameof(nativeBytes)); }
             var managedBytes = Encoding.UTF8.GetBytes("managed payload").ToImmutableArray();
-            var rid = architecture == Architecture.Arm64 ? "linux-arm64" : "linux-x64";
+            var rid = (architecture, musl) switch
+            {
+                (Architecture.Arm64, true) => "linux-musl-arm64",
+                (Architecture.Arm64, false) => "linux-arm64",
+                (_, true) => "linux-musl-x64",
+                _ => "linux-x64"
+            };
             NativePath = Path.Combine(root, "tools", "native", rid, "libz3.so");
             ManagedPath = Path.Combine(root, "tools", "net10", "Microsoft.Z3.dll");
             Directory.CreateDirectory(Path.GetDirectoryName(NativePath)!);
@@ -218,7 +231,9 @@ public sealed class LinuxHostContractTests
                     librarySha256 = pin.librarySha256,
                     managedAssemblyBytes = managedBytes.Length,
                     managedAssemblySha256 = Convert.ToHexStringLower(SHA256.HashData(managedBytes.AsSpan())),
-                    linuxArm64 = pin
+                    linuxArm64 = pin,
+                    linuxMuslX64 = pin,
+                    linuxMuslArm64 = pin
                 },
                 support = new { verifierPackageId = "SharpProof.Verifier" }
             });

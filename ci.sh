@@ -71,36 +71,55 @@ coverage_shard() {
 }
 
 # The key covers everything the windows-native stage reads: the stage text,
-# its base image, the cross-build recipe, and the z3 section of the catalog.
+# its base image, the cross-build recipe, and the Windows z3 entries of the catalog.
 image_key() {
   {
     grep '^ARG DOTNET_SDK_IMAGE=' eng/container/Dockerfile
     awk '/^FROM / { stage = ($0 == "FROM ${DOTNET_SDK_IMAGE} AS windows-native") } stage' \
       eng/container/Dockerfile
     git ls-files --stage eng/container/windows-native
-    jq --sort-keys --compact-output .z3 eng/container/toolchain.json
+    jq --sort-keys --compact-output '{version: .z3.version, windows: .z3.windows, windowsArm64: .z3.windowsArm64, windowsCrossBuild: .z3.windowsCrossBuild}' eng/container/toolchain.json
   } | sha256sum | cut -c1-64 | sed 's/^/sharpproof-windows-native-/'
 }
 
-# Compiling Z3 for Windows is ~14 of an uncached build's 15 minutes. With
-# SHARPPROOF_WINDOWS_NATIVE_CACHE set to a directory, reuse its payload, or
-# save the freshly built one there. The toolchain stage re-verifies the DLLs
-# against their pinned digests either way.
+musl_image_key() {
+  {
+    grep '^ARG DOTNET_SDK_IMAGE=' eng/container/Dockerfile
+    awk '/^FROM / { stage = ($0 == "FROM ${DOTNET_SDK_IMAGE} AS musl-native") } stage' \
+      eng/container/Dockerfile
+    git ls-files --stage eng/container/musl-native
+    jq --sort-keys --compact-output '{version: .z3.version, linuxMuslX64: .z3.linuxMuslX64, linuxMuslArm64: .z3.linuxMuslArm64, muslCrossBuild: .z3.muslCrossBuild}' eng/container/toolchain.json
+  } | sha256sum | cut -c1-64 | sed 's/^/sharpproof-musl-native-/'
+}
+
+# Compiling Z3 for Windows or musl Linux is the bulk of an uncached build.
+# With SHARPPROOF_WINDOWS_NATIVE_CACHE / SHARPPROOF_MUSL_NATIVE_CACHE set to a
+# directory, reuse its payload or save the freshly built one there. The
+# toolchain stage re-verifies all binaries against their pinned digests either way.
 build_image() {
-  local cache="${SHARPPROOF_WINDOWS_NATIVE_CACHE:-}" native_context=()
+  local cache="${SHARPPROOF_WINDOWS_NATIVE_CACHE:-}" musl_cache="${SHARPPROOF_MUSL_NATIVE_CACHE:-}"
+  local native_context=() musl_context=()
   if [[ -n "$cache" && -f "$cache/payload/win-x64/libz3.dll" && -f "$cache/payload/win-arm64/libz3.dll" ]]; then
     native_context=(--build-context "windows-native=$cache")
   fi
+  if [[ -n "$musl_cache" && -f "$musl_cache/payload/linux-musl-x64/libz3.so" && -f "$musl_cache/payload/linux-musl-arm64/libz3.so" ]]; then
+    musl_context=(--build-context "musl-native=$musl_cache")
+  fi
   docker buildx build --platform linux/amd64 --file eng/container/Dockerfile --target toolchain \
     --load --tag "$image" --build-arg USER_UID=1000 --build-arg USER_GID=1000 \
-    "${native_context[@]}" --progress plain .
+    "${native_context[@]}" "${musl_context[@]}" --progress plain .
+  local container=""
   if [[ -n "$cache" && ${#native_context[@]} -eq 0 ]]; then
     rm -rf "$cache" && mkdir -p "$cache"
-    local container
     container="$(docker create "$image")"
     docker cp "$container:/opt/sharpproof/windows-native" "$cache/payload"
-    docker rm "$container" > /dev/null
   fi
+  if [[ -n "$musl_cache" && ${#musl_context[@]} -eq 0 ]]; then
+    rm -rf "$musl_cache" && mkdir -p "$musl_cache"
+    if [[ -z "$container" ]]; then container="$(docker create "$image")"; fi
+    docker cp "$container:/opt/sharpproof/musl-native" "$musl_cache/payload"
+  fi
+  if [[ -n "$container" ]]; then docker rm "$container" > /dev/null; fi
 }
 
 # With SHARPPROOF_IMAGE_REGISTRY set (CI sets ghcr.io/<owner>/sharpproof-tooling),
@@ -372,6 +391,7 @@ run_lane() {
     consumer-image) consumer_image ;;
     image) pull_or_build_image ;;
     image-key) image_key ;;
+    musl-image-key) musl_image_key ;;
     # The floor applies to the merged total only; a single shard never sees it.
     coverage) pwsh -NoLogo -NoProfile -File eng/scripts/Invoke-SharpProofCoverage.ps1 -Part Merge -MinimumLinePercent 100 ;;
     *)
