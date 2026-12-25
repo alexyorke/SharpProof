@@ -236,8 +236,19 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
         int projectWallTimeMilliseconds,
         int terminationGraceMilliseconds)
     {
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfLessThan(projectWallTimeMilliseconds, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(terminationGraceMilliseconds, 1);
+#else
+        if (projectWallTimeMilliseconds < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(projectWallTimeMilliseconds));
+        }
+        if (terminationGraceMilliseconds < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(terminationGraceMilliseconds));
+        }
+#endif
         return checked(
             projectWallTimeMilliseconds +
             terminationGraceMilliseconds +
@@ -433,7 +444,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
     {
         System.ArgumentNullException.ThrowIfNull(code);
         return code.Length == 6 && code.StartsWith("SP", StringComparison.Ordinal) &&
-            code.AsSpan(2).IndexOfAnyExceptInRange('0', '9') < 0
+            code[2] is >= '0' and <= '9' && code[3] is >= '0' and <= '9' &&
+            code[4] is >= '0' and <= '9' && code[5] is >= '0' and <= '9'
             ? string.Concat(
                 "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#sp", code.AsSpan(2))
             : string.Empty;

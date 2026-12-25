@@ -11,6 +11,7 @@ public sealed class WindowsHostPolicyTests
 {
     [TestCase(Architecture.X64, "win-x64")]
     [TestCase(Architecture.Arm64, "win-arm64")]
+    [TestCase(Architecture.X86, "win-x86")]
     public void NativeHostUsesRuntimeArchitectureAndEmbeddedContract(Architecture architecture, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);
@@ -21,7 +22,7 @@ public sealed class WindowsHostPolicyTests
 
     [TestCase(Architecture.Arm64, Architecture.X64)]
     [TestCase(Architecture.X64, Architecture.Arm64)]
-    [TestCase(Architecture.X86, Architecture.X86)]
+    [TestCase(Architecture.Arm, Architecture.Arm)]
     public void WindowsRejectsTranslatedOrUnsupportedHosts(Architecture host, Architecture process)
     {
         Assert.Throws<PlatformNotSupportedException>((Action)(() =>
@@ -30,6 +31,7 @@ public sealed class WindowsHostPolicyTests
 
     [TestCase(Architecture.X64, "win-x64")]
     [TestCase(Architecture.Arm64, "win-arm64")]
+    [TestCase(Architecture.X86, "win-x86")]
     public void WindowsDllPathBelongsToPackageAndIgnoresNativeRoot(Architecture architecture, string rid)
     {
         ArgumentNullException.ThrowIfNull(rid);

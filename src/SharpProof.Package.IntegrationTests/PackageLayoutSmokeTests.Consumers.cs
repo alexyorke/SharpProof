@@ -764,7 +764,7 @@ public sealed partial class PackageLayoutSmokeTests
                 else if ((string?)registration.Attribute("AssemblyFile") == "$(_SharpProofNet472BuildTasksPath)")
                 {
                     Assert.That(condition, Does.Contain("'$(MSBuildRuntimeType)' == 'Full'")
-                        .And.Contain("'$(UsingMicrosoftNETSdk)' == 'true'")
+                        .And.Contain("'$(MSBuildRuntimeType)' == 'Mono'")
                         .And.Contain("VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.11')")
                         .And.Contain("VersionLessThan('$(MSBuildVersion)', '18.0')"));
                     Assert.That(registration.Attribute("Runtime"), Is.Null);

@@ -167,6 +167,7 @@ public sealed partial class PackageLayoutSmokeTests
                 "THIRD-PARTY-NOTICES.txt",
                 .. ExpectedConditionalAnalyzerEntries,
                 "tools/net472/SharpProof.BuildTasks.dll",
+                .. ExpectedToolEntries.Select(static entry => entry.Replace("tools/net10/", "tools/net6/", StringComparison.Ordinal)),
                 .. ExpectedToolEntries.Select(static entry => entry.Replace("tools/net10/", "tools/net8/", StringComparison.Ordinal)),
                 .. ExpectedToolEntries,
                 .. ExpectedNativeZ3Entries
@@ -649,6 +650,18 @@ public sealed partial class PackageLayoutSmokeTests
             "tools/native/linux-musl-arm64/libz3.so",
             linuxMuslArm64.GetProperty("libraryBytes").GetInt64(),
             linuxMuslArm64.GetProperty("librarySha256").GetString()!);
+        var freebsdX64 = z3.GetProperty("freebsdX64");
+        VerifyPackagePayload(
+            archive,
+            "tools/native/freebsd-x64/libz3.so",
+            freebsdX64.GetProperty("libraryBytes").GetInt64(),
+            freebsdX64.GetProperty("librarySha256").GetString()!);
+        var freebsdArm64 = z3.GetProperty("freebsdArm64");
+        VerifyPackagePayload(
+            archive,
+            "tools/native/freebsd-arm64/libz3.so",
+            freebsdArm64.GetProperty("libraryBytes").GetInt64(),
+            freebsdArm64.GetProperty("librarySha256").GetString()!);
         var windows = z3.GetProperty("windows");
         VerifyPackagePayload(
             archive,
@@ -661,6 +674,12 @@ public sealed partial class PackageLayoutSmokeTests
             "tools/native/win-arm64/libz3.dll",
             windowsArm64.GetProperty("libraryBytes").GetInt64(),
             windowsArm64.GetProperty("librarySha256").GetString()!);
+        var windowsX86 = z3.GetProperty("windowsX86");
+        VerifyPackagePayload(
+            archive,
+            "tools/native/win-x86/libz3.dll",
+            windowsX86.GetProperty("libraryBytes").GetInt64(),
+            windowsX86.GetProperty("librarySha256").GetString()!);
         VerifyPackagePayload(
             archive,
             "tools/net10/Microsoft.Z3.dll",

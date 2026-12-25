@@ -34,6 +34,10 @@ internal static class NetFrameworkTaskHost
         var workerPath = Path.Combine(toolsRoot ?? assemblyDir, "net8", "SharpProof.Worker.dll");
         if (!File.Exists(workerPath))
         {
+            workerPath = Path.Combine(toolsRoot ?? assemblyDir, "net6", "SharpProof.Worker.dll");
+        }
+        if (!File.Exists(workerPath))
+        {
             workerPath = Path.Combine(toolsRoot ?? assemblyDir, "net10", "SharpProof.Worker.dll");
         }
         if (!File.Exists(workerPath))
@@ -76,6 +80,18 @@ internal static class NetFrameworkTaskHost
             File.WriteAllLines(requestPath, lines, new UTF8Encoding(false));
 
             var dotnetHost = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+            if (string.IsNullOrWhiteSpace(dotnetHost) && Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess)
+            {
+                var programFiles64 = Environment.GetEnvironmentVariable("ProgramW6432");
+                if (!string.IsNullOrWhiteSpace(programFiles64))
+                {
+                    var candidate = Path.Combine(programFiles64, "dotnet", "dotnet.exe");
+                    if (File.Exists(candidate))
+                    {
+                        dotnetHost = candidate;
+                    }
+                }
+            }
             if (string.IsNullOrWhiteSpace(dotnetHost))
             {
                 dotnetHost = "dotnet";

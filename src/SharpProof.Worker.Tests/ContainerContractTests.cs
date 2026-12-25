@@ -35,6 +35,7 @@ public sealed class ContainerContractTests
 
     [TestCase(Architecture.X64, "win-x64", "windows")]
     [TestCase(Architecture.Arm64, "win-arm64", "windowsArm64")]
+    [TestCase(Architecture.X86, "win-x86", "windowsX86")]
     public void WindowsContractUsesEmbeddedPinnedDllIdentity(Architecture architecture, string rid, string pinProperty)
     {
         ArgumentNullException.ThrowIfNull(rid);
@@ -55,7 +56,16 @@ public sealed class ContainerContractTests
             Assert.That(contract.Z3LibrarySha256, Is.EqualTo(pin.GetProperty("librarySha256").GetString()));
         }
         Assert.Throws<PlatformNotSupportedException>((Action)(() =>
-            ContainerContract.ValidateWindowsRequired(Architecture.X86)));
+            ContainerContract.ValidateWindowsRequired(Architecture.Arm)));
+    }
+
+    [Test]
+    public void HostValidationSupportsWindowsX86Wow64AndFreeBsd()
+    {
+        Assert.That(ContainerContract.ValidateHostRequired(true, false, Architecture.X64, Architecture.X86).Platform, Is.EqualTo("win-x86"));
+        Assert.That(ContainerContract.ValidateHostRequired(true, false, Architecture.X86, Architecture.X86).Platform, Is.EqualTo("win-x86"));
+        Assert.That(ContainerContract.ValidateHostRequired(false, false, true, Architecture.X64, Architecture.X64).Platform, Is.EqualTo("freebsd-x64"));
+        Assert.That(ContainerContract.ValidateHostRequired(false, false, true, Architecture.Arm64, Architecture.Arm64).Platform, Is.EqualTo("freebsd-arm64"));
     }
     [Test]
     public void OpenedContractStreamEnforcesTheActualByteLimit()

@@ -57,7 +57,14 @@ internal sealed class VerificationTargetScheduler(int targetCount)
 
     private static int RequireTargetCount(int targetCount)
     {
+#if NET8_0_OR_GREATER
         ArgumentOutOfRangeException.ThrowIfNegative(targetCount);
+#else
+        if (targetCount < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(targetCount));
+        }
+#endif
         return targetCount;
     }
 }

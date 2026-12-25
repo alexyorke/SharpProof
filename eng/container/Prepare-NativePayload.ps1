@@ -194,12 +194,49 @@ foreach ($architecture in @('x64', 'arm64')) {
     Write-Output $muslPayloadDirectory
 }
 
+# FreeBSD shared libraries are cross-built and pinned in the Docker freebsd-native stage.
+$freebsdBuildRoot = '/opt/sharpproof/freebsd-native'
+foreach ($architecture in @('x64', 'arm64')) {
+    $rid = "freebsd-$architecture"
+    $freebsd = if ($architecture -ceq 'x64') { $z3.freebsdX64 } else { $z3.freebsdArm64 }
+    $sourceDirectory = Join-Path $freebsdBuildRoot $rid
+    $freebsdLibrary = Join-Path $sourceDirectory 'libz3.so'
+    $receiptPath = Join-Path $sourceDirectory 'payload-receipt.json'
+    if (-not (Test-Path -LiteralPath $freebsdLibrary -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $receiptPath -PathType Leaf)) {
+        throw "The pinned FreeBSD cross-build payload is missing: $rid"
+    }
+    Assert-Equal ([int64](Get-Item -LiteralPath $freebsdLibrary).Length) ([int64]$freebsd.libraryBytes) "$rid libz3.so byte length"
+    Assert-Sha256 $freebsdLibrary ([string]$freebsd.librarySha256) "$rid libz3.so"
+    $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
+    Assert-Equal ([string]$receipt.rid) $rid "$rid receipt RID"
+    Assert-Equal ([int64]$receipt.libraryBytes) ([int64]$freebsd.libraryBytes) "$rid receipt native byte length"
+    Assert-Equal ([string]$receipt.librarySha256) ([string]$freebsd.librarySha256) "$rid receipt native digest"
+    Assert-Equal ([string]$receipt.sourceArchiveSha256) ([string]$z3.freebsdCrossBuild.sourceArchiveSha256) "$rid receipt source digest"
+    Assert-Equal ([string]$receipt.compilerArchiveSha256) ([string]$z3.freebsdCrossBuild.compilerArchiveSha256) "$rid receipt compiler digest"
+    Assert-Equal ([string]$receipt.sourceCommit) ([string]$z3.freebsdCrossBuild.sourceCommit) "$rid receipt source commit"
+    Assert-Equal ([bool]$receipt.sourceModified) $false "$rid source modification status"
+    Assert-Equal ([int64]$receipt.sourceDateEpoch) ([int64]$z3.freebsdCrossBuild.sourceDateEpoch) "$rid reproducibility epoch"
+    $expectedMachine = if ($architecture -ceq 'x64') { '0x003e' } else { '0x00b7' }
+    Assert-Equal ([string]$receipt.elfMachine) $expectedMachine "$rid ELF machine"
+    $freebsdPayloadDirectory = Join-Path $resolvedDestination "z3/$($z3.version)/$rid"
+    [System.IO.Directory]::CreateDirectory($freebsdPayloadDirectory) | Out-Null
+    Copy-Item -LiteralPath $freebsdLibrary -Destination (Join-Path $freebsdPayloadDirectory 'libz3.so') -Force
+    Copy-Item -LiteralPath $receiptPath -Destination (Join-Path $freebsdPayloadDirectory 'payload.json') -Force
+    Write-Output $freebsdPayloadDirectory
+}
+
 # Windows native DLLs are built and pinned in the Docker cross-build stage.
 # Consume only that verified closure; never download the upstream VC-dependent DLL.
 $windowsBuildRoot = '/opt/sharpproof/windows-native'
-foreach ($architecture in @('x64', 'arm64')) {
+foreach ($architecture in @('x64', 'arm64', 'x86')) {
     $rid = "win-$architecture"
-    $windows = if ($architecture -ceq 'x64') { $z3.windows } else { $z3.windowsArm64 }
+    $windows = switch -CaseSensitive ($architecture) {
+        'x64' { $z3.windows }
+        'arm64' { $z3.windowsArm64 }
+        'x86' { $z3.windowsX86 }
+        default { throw "Unsupported Windows architecture: $architecture" }
+    }
     $sourceDirectory = Join-Path $windowsBuildRoot $rid
     $windowsLibrary = Join-Path $sourceDirectory 'libz3.dll'
     $receiptPath = Join-Path $sourceDirectory 'payload-receipt.json'
@@ -219,13 +256,18 @@ foreach ($architecture in @('x64', 'arm64')) {
     Assert-Equal ([bool]$receipt.sourceModified) $false "$rid source modification status"
     Assert-Equal ([int64]$receipt.sourceDateEpoch) ([int64]$z3.windowsCrossBuild.sourceDateEpoch) "$rid reproducibility epoch"
     Assert-Equal ([int64]$receipt.peTimestamp) ([int64]0) "$rid deterministic PE timestamp"
-    $expectedMachine = if ($architecture -ceq 'x64') { '0x8664' } else { '0xaa64' }
+    $expectedMachine = switch -CaseSensitive ($architecture) {
+        'x64' { '0x8664' }
+        'arm64' { '0xaa64' }
+        'x86' { '0x014c' }
+        default { throw "Unsupported Windows architecture: $architecture" }
+    }
     Assert-Equal ([string]$receipt.peMachine) $expectedMachine "$rid PE machine"
     $windowsPayloadDirectory = Join-Path $resolvedDestination "z3/$($z3.version)/$rid"
     [System.IO.Directory]::CreateDirectory($windowsPayloadDirectory) | Out-Null
     Copy-Item -LiteralPath $windowsLibrary -Destination (Join-Path $windowsPayloadDirectory 'libz3.dll') -Force
     Copy-Item -LiteralPath $receiptPath -Destination (Join-Path $windowsPayloadDirectory 'payload.json') -Force
-    # Both architectures use the canonical managed assembly already verified above.
+    # All Windows architectures use the canonical managed assembly already verified above.
     Copy-Item -LiteralPath (Join-Path $resolvedDestination "z3/$($z3.version)/linux-x64/Microsoft.Z3.dll") -Destination (Join-Path $windowsPayloadDirectory 'Microsoft.Z3.dll') -Force
     Write-Output $windowsPayloadDirectory
 }
