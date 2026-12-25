@@ -27,14 +27,18 @@ internal static class DeveloperCommands
             cancellationToken.ThrowIfCancellationRequested();
             if (args.Length == 0 || args is ["--help"] or ["-h"])
             {
-                await output.WriteLineAsync(("SharpProof developer tools\n  init --project <csproj> [--verification portable|native|container] [--apply] [--consumer-image <digest-pinned-image>]\n  doctor [--project <csproj> [--verification portable|container]]\n  verify --project <csproj> [--configuration Debug|Release] [--framework <tfm>] [--verify-policy <policy>] [--assumption-policy <policy>] [--no-restore] [--version <version>]\n  explain --result <json> [--claim <id>]\n  compare --baseline <json> --current <json> [--fail-on-regression]\n  export-test --project <csproj> --result <json> --claim <id> --output <new-directory> [--workspace <root>]\n  conformance --document <openapi.json> --base-url <local-url> [--header \"Name: value\"]... [--timeout <seconds>] [--allow-writes] [--allow-remote] [--output <report.json>]\nNamed commands accept --format text|json|markdown (default text). Init previews setup unless --apply is present. Evidence paths: --request <json> --compiler-manifest <json>; comparison also accepts --baseline-request and --baseline-compiler-manifest. Exit codes: 0 success, 1 setup/regression failure, 2 invalid arguments/evidence.").AsMemory(), cancellationToken).ConfigureAwait(false);
+                await output.WriteLineAsync(("SharpProof developer tools\n  init --project <csproj> [--verification portable|native|container] [--apply] [--consumer-image <digest-pinned-image>]\n  doctor [--project <csproj> [--verification portable|container]]\n  verify --project <csproj> [--configuration Debug|Release] [--framework <tfm>] [--verify-policy <policy>] [--assumption-policy <policy>] [--no-restore] [--version <version>]\n  collect --output <manifest.json> --assembly-name <name> --source <file.cs>... [--reference <ref.dll>...] [--define <SYM>...] [@args.rsp]\n  explain --result <json> [--claim <id>]\n  compare --baseline <json> --current <json> [--fail-on-regression]\n  export-test --project <csproj> --result <json> --claim <id> --output <new-directory> [--workspace <root>]\n  conformance --document <openapi.json> --base-url <local-url> [--header \"Name: value\"]... [--timeout <seconds>] [--allow-writes] [--allow-remote] [--output <report.json>]\nNamed commands accept --format text|json|markdown (default text). Init previews setup unless --apply is present. Evidence paths: --request <json> --compiler-manifest <json>; comparison also accepts --baseline-request and --baseline-compiler-manifest. Exit codes: 0 success, 1 setup/regression failure, 2 invalid arguments/evidence.").AsMemory(), cancellationToken).ConfigureAwait(false);
                 return 0;
             }
 
-            // The conformance command repeats --header, which the shared option parser rejects, so it parses its own options.
+            // Commands with repeatable options parse their own arguments.
             if (args[0] == "conformance")
             {
                 return await ConformanceCommand.RunAsync(args, output, cancellationToken).ConfigureAwait(false);
+            }
+            if (args[0] == "collect")
+            {
+                return await CollectCommand.RunAsync(args, output, cancellationToken).ConfigureAwait(false);
             }
 
             var options = CommandOptions.Parse(args);

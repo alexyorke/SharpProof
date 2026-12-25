@@ -413,6 +413,43 @@
     <OnError ExecuteTargets="_SharpProofCleanupInvocation" />
   </Target>
 
+  <!-- Out-of-process modern Roslyn 4.14 collector for pre-VS 2019 (VS 2015/2017/2019),
+       MSBuild 14-15, .NET 6/7 SDK, Mono mcs, or locked-down build servers that cannot host
+       modern Roslyn analyzers in-process. Opt in via SharpProofOutOfProcessCollector=true. -->
+  <Target Name="_SharpProofCollectOutOfProcess"
+          BeforeTargets="_SharpProofVerifyCore"
+          AfterTargets="CoreCompile"
+          DependsOnTargets="_SharpProofResolveVerificationPaths"
+          Condition="'$(_SharpProofVerifyActive)' == 'true' AND '$(SharpProofOutOfProcessCollector)' == 'true'">
+    <PropertyGroup>
+      <_SharpProofOutOfProcessCollectorTool Condition="'$(SharpProofOutOfProcessCollectorTool)' != ''">$(SharpProofOutOfProcessCollectorTool)</_SharpProofOutOfProcessCollectorTool>
+      <_SharpProofOutOfProcessCollectorTool Condition="'$(_SharpProofOutOfProcessCollectorTool)' == ''">dotnet sharpproof</_SharpProofOutOfProcessCollectorTool>
+      <_SharpProofOutOfProcessResponseFile>$([System.IO.Path]::Combine('$(_SharpProofVerifyDirectory)', 'collect-oop.rsp'))</_SharpProofOutOfProcessResponseFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_SharpProofOopCollectorArgs Include="--output" />
+      <_SharpProofOopCollectorArgs Include="$(_SharpProofCompilerManifestStagingPath)" />
+      <_SharpProofOopCollectorArgs Include="--assembly-name" />
+      <_SharpProofOopCollectorArgs Include="$(AssemblyName)" />
+      <_SharpProofOopCollectorArgs Include="--target-framework" />
+      <_SharpProofOopCollectorArgs Include="$(TargetFramework)" />
+      <_SharpProofOopCollectorArgs Include="--project-directory" />
+      <_SharpProofOopCollectorArgs Include="$(MSBuildProjectDirectory)" />
+      <_SharpProofOopCollectorArgs Include="--capture-request" Condition="Exists('$(_SharpProofCompilerCaptureRequestPath)')" />
+      <_SharpProofOopCollectorArgs Include="$(_SharpProofCompilerCaptureRequestPath)" Condition="Exists('$(_SharpProofCompilerCaptureRequestPath)')" />
+      <_SharpProofOopCollectorArgs Include="--define" Condition="'$(DefineConstants)' != ''" />
+      <_SharpProofOopCollectorArgs Include="$(DefineConstants)" Condition="'$(DefineConstants)' != ''" />
+      <_SharpProofOopCollectorArgs Include="@(Compile->'--source%0a%(FullPath)')" />
+      <_SharpProofOopCollectorArgs Include="@(ReferencePath->'--reference%0a%(FullPath)')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_SharpProofOutOfProcessResponseFile)"
+                      Lines="@(_SharpProofOopCollectorArgs)"
+                      Overwrite="true"
+                      Encoding="UTF-8" />
+    <Exec Command="$(_SharpProofOutOfProcessCollectorTool) collect &quot;@$(_SharpProofOutOfProcessResponseFile)&quot;"
+          WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+
   <Target Name="SharpProofVerify"
           AfterTargets="CoreCompile"
           DependsOnTargets="_SharpProofVerifyCore"

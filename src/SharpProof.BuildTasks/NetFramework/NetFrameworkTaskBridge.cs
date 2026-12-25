@@ -79,6 +79,10 @@ internal static class NetFrameworkTaskHost
             }
             File.WriteAllLines(requestPath, lines, new UTF8Encoding(false));
 
+            var taskArgs = "--msbuild-task " + Quote(taskName) + " " + Quote(requestPath) + " " + Quote(responsePath);
+            var bundledWorker = ResolveBundledWorkerPath(toolsRoot ?? assemblyDir);
+            var preferBundled = string.Equals(Environment.GetEnvironmentVariable("SHARPPROOF_PREFER_BUNDLED_WORKER"), "1", StringComparison.Ordinal);
+
             var dotnetHost = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
             if (string.IsNullOrWhiteSpace(dotnetHost) && Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess)
             {
@@ -98,18 +102,29 @@ internal static class NetFrameworkTaskHost
             }
 
             using var process = new Process();
-            process.StartInfo = new ProcessStartInfo
+            if (preferBundled && bundledWorker != null)
             {
-                FileName = dotnetHost,
-                Arguments = Quote(workerPath) + " --msbuild-task " + Quote(taskName) + " " + Quote(requestPath) + " " + Quote(responsePath),
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            if (!process.Start())
+                process.StartInfo = CreateStartInfo(bundledWorker, taskArgs);
+            }
+            else
             {
-                task.Log.LogError("SharpProof could not start dotnet to run task '{0}'. Install .NET 8, 9, or 10 runtime.", taskName);
+                process.StartInfo = CreateStartInfo(dotnetHost, Quote(workerPath) + " " + taskArgs);
+            }
+
+            var started = false;
+            try
+            {
+                started = process.Start();
+            }
+            catch (System.ComponentModel.Win32Exception) when (!preferBundled && bundledWorker != null)
+            {
+                // Zero-dependency bundled worker fallback when no host dotnet runtime is installed.
+                process.StartInfo = CreateStartInfo(bundledWorker, taskArgs);
+                started = process.Start();
+            }
+            if (!started)
+            {
+                task.Log.LogError("SharpProof could not start dotnet or a bundled zero-dependency worker to run task '{0}'. Install a .NET 6/8/9/10 runtime or set SHARPPROOF_BUNDLED_WORKER_PATH.", taskName);
                 return false;
             }
             onProcessStarted?.Invoke(process);
@@ -182,6 +197,42 @@ internal static class NetFrameworkTaskHost
             {
             }
         }
+    }
+
+    private static ProcessStartInfo CreateStartInfo(string fileName, string arguments)
+    {
+        return new ProcessStartInfo
+        {
+            FileName = fileName,
+            Arguments = arguments,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+    }
+
+    private static string? ResolveBundledWorkerPath(string toolsRoot)
+    {
+        var overridePath = Environment.GetEnvironmentVariable("SHARPPROOF_BUNDLED_WORKER_PATH");
+        if (!string.IsNullOrWhiteSpace(overridePath) && File.Exists(overridePath))
+        {
+            return overridePath;
+        }
+        var isWindows = Path.DirectorySeparatorChar == '\\';
+        var exeName = isWindows ? "SharpProof.Worker.exe" : "SharpProof.Worker";
+        var candidates = isWindows
+            ? new[] { "win-x64", "win-arm64", "win-x86" }
+            : new[] { "linux-x64", "linux-arm64", "linux-musl-x64", "linux-musl-arm64", "osx-arm64", "osx-x64", "freebsd-x64", "freebsd-arm64" };
+        foreach (var rid in candidates)
+        {
+            var path = Path.Combine(toolsRoot, "standalone", rid, exeName);
+            if (File.Exists(path))
+            {
+                return path;
+            }
+        }
+        return null;
     }
 
     private static string Quote(string value)
