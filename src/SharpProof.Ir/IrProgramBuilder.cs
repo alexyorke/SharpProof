@@ -787,7 +787,7 @@ internal sealed class IrProgramBuilder(IrFactory factory)
         }
     }
 
-    private sealed class BlockDraft(IrBlockId id, IrStringId? name, int capacity = 4)
+    private sealed class BlockDraft(IrBlockId id, IrStringId? name, int capacity = 8)
     {
         internal IrBlockId Id { get; } = (id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : id);
         internal IrStringId? Name { get; } = name;

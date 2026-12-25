@@ -125,6 +125,21 @@ public sealed class HttpEntryCatalogParameterTests
         Assert.That(ElementOf("Body"), Is.Null);
     }
 
+    [Test]
+    public void NonAspNetMapGetInvocationIsNotCollectedAsRoute()
+    {
+        var tree = CSharpSyntaxTree.ParseText("""
+            public static class CustomRouter
+            {
+                public static void MapGet(string path, System.Action handler) { }
+                public static void Register() => MapGet("/items", () => { });
+            }
+            """, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var compilation = CSharpCompilation.Create("NonAspNetMapGet", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(HttpEntryCatalog.Collect(compilation, TestContext.CurrentContext.CancellationToken), Is.Empty);
+    }
+
     private static CSharpCompilation Compile()
     {
         var tree = CSharpSyntaxTree.ParseText(Source, cancellationToken: TestContext.CurrentContext.CancellationToken);

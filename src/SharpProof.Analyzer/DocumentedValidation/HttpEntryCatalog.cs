@@ -36,8 +36,9 @@ internal static class HttpEntryCatalog
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         var routes = ImmutableDictionary.CreateBuilder<IMethodSymbol, ImmutableArray<HttpEntryRoute>>(SymbolEqualityComparer.Default);
-        var globalPrefix = GlobalFastEndpointsPrefix(compilation, cancellationToken);
-        var versioning = GlobalFastEndpointsVersioning(compilation, cancellationToken);
+        var useFastEndpoints = UseFastEndpointsCall(compilation, cancellationToken);
+        var globalPrefix = GlobalFastEndpointsPrefix(useFastEndpoints, cancellationToken);
+        var versioning = GlobalFastEndpointsVersioning(useFastEndpoints, cancellationToken);
         foreach (var tree in compilation.SyntaxTrees)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -52,49 +53,77 @@ internal static class HttpEntryCatalog
             }
 
             var root = tree.GetRoot(cancellationToken);
-            foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            foreach (var node in root.DescendantNodes())
             {
-                if (MinimalApiRegistration(model, invocation, cancellationToken) is { } registration)
+                switch (node)
                 {
-                    Add(routes, registration.Handler, registration.Route);
-                }
-            }
+                    case InvocationExpressionSyntax invocation when MinimalApiVerb(InvokedName(invocation)) is { } verb:
+                        if (MinimalApiRegistration(model, invocation, verb, cancellationToken) is { } registration)
+                        {
+                            Add(routes, registration.Handler, registration.Route);
+                        }
+                        break;
 
-            foreach (var declaration in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
-            {
-                if (model.GetDeclaredSymbol(declaration, cancellationToken) is not { } method)
-                {
-                    continue;
-                }
+                    case MethodDeclarationSyntax declaration when HasMethodOrParameterAttributes(declaration):
+                        if (model.GetDeclaredSymbol(declaration, cancellationToken) is { } method)
+                        {
+                            foreach (var route in ControllerRoutes(method))
+                            {
+                                Add(routes, method, route);
+                            }
 
-                foreach (var route in ControllerRoutes(method))
-                {
-                    Add(routes, method, route);
-                }
+                            foreach (var route in AzureFunctionRoutes(method))
+                            {
+                                Add(routes, method, route);
+                            }
+                        }
+                        break;
 
-                foreach (var route in AzureFunctionRoutes(method))
-                {
-                    Add(routes, method, route);
-                }
-            }
-
-            foreach (var declaration in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
-            {
-                if (model.GetDeclaredSymbol(declaration, cancellationToken) is not { } endpoint ||
-                    !IsEndpointClass(endpoint) ||
-                    endpoint.GetMembers("HandleAsync").OfType<IMethodSymbol>().FirstOrDefault(IsEndpointHandler) is not { } handler)
-                {
-                    continue;
-                }
-
-                foreach (var route in FastEndpointRoutes(model, declaration, globalPrefix, versioning, cancellationToken))
-                {
-                    Add(routes, handler, route);
+                    case ClassDeclarationSyntax { BaseList: not null } declaration:
+                        if (model.GetDeclaredSymbol(declaration, cancellationToken) is { } endpoint &&
+                            IsEndpointClass(endpoint) &&
+                            endpoint.GetMembers("HandleAsync").OfType<IMethodSymbol>().FirstOrDefault(IsEndpointHandler) is { } handler)
+                        {
+                            foreach (var route in FastEndpointRoutes(model, declaration, globalPrefix, versioning, cancellationToken))
+                            {
+                                Add(routes, handler, route);
+                            }
+                        }
+                        break;
                 }
             }
         }
 
         return routes.ToImmutable();
+    }
+
+    private static string? InvokedName(InvocationExpressionSyntax invocation)
+    {
+        return invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            GenericNameSyntax generic => generic.Identifier.ValueText,
+            MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
+            _ => null
+        };
+    }
+
+    private static bool HasMethodOrParameterAttributes(MethodDeclarationSyntax declaration)
+    {
+        if (declaration.AttributeLists.Count > 0)
+        {
+            return true;
+        }
+        var parameters = declaration.ParameterList.Parameters;
+        for (var index = 0; index < parameters.Count; index++)
+        {
+            if (parameters[index].AttributeLists.Count > 0)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     // The route template as OpenAPI names a path: a leading slash, no trailing
@@ -319,11 +348,11 @@ internal static class HttpEntryCatalog
     private static (IMethodSymbol Handler, HttpEntryRoute Route)? MinimalApiRegistration(
         SemanticModel model,
         InvocationExpressionSyntax invocation,
+        string verb,
         CancellationToken cancellationToken)
     {
         if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is not IMethodSymbol map ||
-            !NamespaceNames.Of(map.ContainingNamespace).StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal) ||
-            MinimalApiVerb(map.Name) is not { } verb)
+            !NamespaceNames.Of(map.ContainingNamespace).StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal))
         {
             return null;
         }
@@ -440,7 +469,7 @@ internal static class HttpEntryCatalog
         return string.Join("/", new[] { prefix.Trim('/'), pattern.Trim('/') }.Where(static part => part.Length > 0));
     }
 
-    private static string? MinimalApiVerb(string name)
+    private static string? MinimalApiVerb(string? name)
     {
         return name switch
         {
@@ -856,7 +885,8 @@ internal static class HttpEntryCatalog
 
             foreach (var invocation in tree.GetRoot(cancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                if (model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol { Name: "UseFastEndpoints" } method &&
+                if (InvokedName(invocation) == "UseFastEndpoints" &&
+                    model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol { Name: "UseFastEndpoints" } method &&
                     IsFastEndpointsMethod(method))
                 {
                     return (model, invocation);
@@ -867,9 +897,11 @@ internal static class HttpEntryCatalog
         return null;
     }
 
-    private static EndpointRoutePrefix GlobalFastEndpointsPrefix(Compilation compilation, CancellationToken cancellationToken)
+    private static EndpointRoutePrefix GlobalFastEndpointsPrefix(
+        (SemanticModel Model, InvocationExpressionSyntax Invocation)? useFastEndpoints,
+        CancellationToken cancellationToken)
     {
-        if (UseFastEndpointsCall(compilation, cancellationToken) is not { } call)
+        if (useFastEndpoints is not { } call)
         {
             return EndpointRoutePrefix.None;
         }
@@ -890,9 +922,11 @@ internal static class HttpEntryCatalog
     // The versioning FastEndpoints applies, from the Versioning assignments in the UseFastEndpoints
     // configuration. Without that configuration the defaults apply. An option assigned anything
     // but a constant makes the whole versioning unknown.
-    private static EndpointVersioning GlobalFastEndpointsVersioning(Compilation compilation, CancellationToken cancellationToken)
+    private static EndpointVersioning GlobalFastEndpointsVersioning(
+        (SemanticModel Model, InvocationExpressionSyntax Invocation)? useFastEndpoints,
+        CancellationToken cancellationToken)
     {
-        if (UseFastEndpointsCall(compilation, cancellationToken) is not { } call)
+        if (useFastEndpoints is not { } call)
         {
             return EndpointVersioning.Default;
         }
