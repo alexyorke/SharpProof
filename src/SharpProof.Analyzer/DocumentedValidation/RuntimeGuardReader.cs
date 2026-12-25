@@ -92,6 +92,7 @@ internal static class RuntimeGuardReader
             StringComparer.Ordinal,
             "ThrowIfNull",
             "ThrowIfNullOrEmpty",
+            "ThrowIfNullOrWhiteSpace",
             "ThrowIfNegative",
             "ThrowIfNegativeOrZero",
             "ThrowIfZero",
@@ -350,7 +351,7 @@ internal static class RuntimeGuardReader
         var name = invocation.TargetMethod.Name;
         switch (name)
         {
-            case "ThrowIfNull" or "ThrowIfNullOrEmpty":
+            case "ThrowIfNull" or "ThrowIfNullOrEmpty" or "ThrowIfNullOrWhiteSpace":
                 atom = new(RejectionKind.Null, 0);
                 return true;
             case "ThrowIfNegative":

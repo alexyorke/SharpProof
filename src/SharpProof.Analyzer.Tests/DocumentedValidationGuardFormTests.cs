@@ -134,6 +134,7 @@ public sealed class DocumentedValidationGuardFormTests
     [TestCase("if (!(name is not null)) throw new System.ArgumentNullException(nameof(name));")]
     [TestCase("System.ArgumentNullException.ThrowIfNull(name);")]
     [TestCase("System.ArgumentException.ThrowIfNullOrEmpty(name);")]
+    [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(name);")]
     public async Task NullRejectionAdmitsNonNullValues(string guard)
     {
         var diagnostics = await Analyze(NameBody.Replace("GUARD", guard, StringComparison.Ordinal));
@@ -155,6 +156,7 @@ public sealed class DocumentedValidationGuardFormTests
     [TestCase("if (name == (string?)null) throw new System.ArgumentNullException(nameof(name));", false)]
     [TestCase("System.ArgumentNullException.ThrowIfNull(Other());", false)]
     [TestCase("System.ArgumentNullException.ThrowIfNull(paramName: name, argument: \"safe\");", false)]
+    [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(paramName: name, argument: \"safe\");", false)]
     [TestCase("if (Prop is null) throw new System.ArgumentNullException(nameof(name));", false)]
     [TestCase("if (name == \"x\") throw new System.ArgumentNullException(nameof(name));", false)]
     [TestCase("if (default(string) == name) throw new System.ArgumentNullException(nameof(name));", false)]

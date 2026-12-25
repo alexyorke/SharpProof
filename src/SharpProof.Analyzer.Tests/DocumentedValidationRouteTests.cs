@@ -489,6 +489,23 @@ public sealed class DocumentedValidationRouteTests
     }
 
     [Test]
+    public async Task UnrelatedArrayValuedRouteAttributeDoesNotSuppressValidEntries()
+    {
+        var source = Stubs + """
+            public sealed class RouteAttribute : Attribute { public RouteAttribute(params string[] names) { } }
+            [Route("one", "two")] public class Unrelated { public void F() { } }
+            """ + Program("app.MapGet(\"/items/{id}\", Handlers.Act);");
+        AnalyzerTestHost.AssertIds(await Analyze(source, "get", "/items/{id}"), [OpenApiRule]);
+    }
+
+    [Test]
+    public async Task NullHttpTriggerMethodArrayContributesNoRoute()
+    {
+        var source = FunctionSource().Replace("\"get\", Route", "null, Route", StringComparison.Ordinal);
+        AnalyzerTestHost.AssertIds(await Analyze(source, "get", "/items/{id}"), []);
+    }
+
+    [Test]
     public async Task AzureFunctionHttpTriggerIsAnEntry()
     {
         var diagnostics = await Analyze(FunctionSource(), "get", "/items/{id}");
