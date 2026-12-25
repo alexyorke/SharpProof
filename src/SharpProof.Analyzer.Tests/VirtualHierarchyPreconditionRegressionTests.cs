@@ -8,7 +8,13 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("> 0", "< 0", 1)]
     [TestCase("(> 0 and < 10) or (> 5 and < 15)", "(> 0 and < 10) and (> 5 and < 15)", 1)]
     [TestCase("> 0 and < 10", "> 0 and < 10", 0)]
-    public async Task OverrideCannotChangePreconditionPatternOperators(string inherited, string local, int expected)
+    [TestCase("System.Collections.IEnumerable", "string", 1)]
+    [TestCase("string", "System.String", 0)]
+    [TestCase("System.Collections.Generic.List<int>", "System.Collections.Generic.List<string>", 1)]
+    [TestCase("System.Collections.IEnumerable _", "string _", 1)]
+    [TestCase("System.Collections.IEnumerable { }", "string { }", 1)]
+    [TestCase("System.Collections.IEnumerable or int", "string or int", 1)]
+    public async Task OverrideCannotChangePreconditionPatterns(string inherited, string local, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(inherited);
         System.ArgumentNullException.ThrowIfNull(local);
@@ -16,12 +22,12 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             $$"""
             using SharpProof.Attributes;
             public class Target {
-                public virtual void Read(int value) {
+                public virtual void Read(object value) {
                     Contract.Requires(value is {{inherited}});
                 }
             }
             public class Derived : Target {
-                public override void Read(int number) {
+                public override void Read(object number) {
                     Contract.Requires(number is {{local}});
                 }
             }

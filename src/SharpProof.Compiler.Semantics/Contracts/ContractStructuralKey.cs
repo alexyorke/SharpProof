@@ -47,6 +47,18 @@ internal static class ContractStructuralKey
                 // between a companion receiver and an override's `this`.
                 builder.Append(" null)");
                 return;
+            case IIsTypeOperation test:
+                builder.Append(' ').Append(CompilerIdentityBridge.CreateTypeDisplay(test.TypeOperand));
+                break;
+            case ITypePatternOperation typePattern:
+                builder.Append(' ').Append(CompilerIdentityBridge.CreateTypeDisplay(typePattern.MatchedType));
+                break;
+            case IDeclarationPatternOperation { MatchedType: { } declared }:
+                builder.Append(' ').Append(CompilerIdentityBridge.CreateTypeDisplay(declared));
+                break;
+            case IRecursivePatternOperation { Syntax: RecursivePatternSyntax { Type: not null } } recursive:
+                builder.Append(' ').Append(CompilerIdentityBridge.CreateTypeDisplay(recursive.MatchedType));
+                break;
             case IRelationalPatternOperation relational:
                 builder.Append(' ').Append(relational.OperatorKind);
                 break;
