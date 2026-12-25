@@ -134,7 +134,7 @@ internal static class OssAudit
         };
         // The longest projects start first, so none is left running alone at the end. Each worker
         // takes the next project when it is free; the report is still joined in the selected order.
-        var costs = EstimateCosts(selected, auditRoot, Path.Combine(Path.GetDirectoryName(auditRoot)!, "oss-audit-baseline"));
+        var costs = EstimateCosts(selected, Path.Combine(Path.GetDirectoryName(auditRoot)!, "oss-audit-baseline"));
         try
         {
             _ = Parallel.For(0, selected.Length, options, index =>
@@ -240,8 +240,9 @@ internal static class OssAudit
     }
 
     // What each selected repository costs to audit, to order the longest first. The time an earlier
-    // report measured is the best estimate; a repository it does not list is sized by its source files.
-    private static double[] EstimateCosts(IReadOnlyList<string> selected, string auditRoot, string baselineRoot)
+    // report measured is the best estimate; a repository it does not list is ordered by its compile
+    // input count already read during planning, avoiding extra filesystem stat passes.
+    private static double?[] EstimateCosts(IReadOnlyList<string> selected, string baselineRoot)
     {
         var measured = new Dictionary<string, double>(StringComparer.Ordinal);
         var summaryPath = Path.Combine(baselineRoot, "summary.json");
@@ -261,39 +262,15 @@ internal static class OssAudit
             }
         }
 
-        var costs = new double[selected.Count];
+        var costs = new double?[selected.Count];
         for (var index = 0; index < costs.Length; index++)
         {
             costs[index] = measured.TryGetValue(selected[index], out var milliseconds)
                 ? milliseconds
-                : SourceBytes(Path.Combine(auditRoot, selected[index]));
+                : null;
         }
 
         return costs;
-    }
-
-    private static double SourceBytes(string auditDirectory)
-    {
-        var bytes = 0.0;
-        var projectsDirectory = Path.Combine(auditDirectory, "projects");
-        if (!Directory.Exists(projectsDirectory))
-        {
-            return bytes;
-        }
-
-        foreach (var dumpPath in Directory.GetFiles(projectsDirectory, "*.txt"))
-        {
-            foreach (var path in ReadDump(dumpPath).Compile)
-            {
-                var file = new FileInfo(HashedPath(auditDirectory, "files", path));
-                if (file.Exists)
-                {
-                    bytes += file.Length;
-                }
-            }
-        }
-
-        return bytes;
     }
 
     // Writes comparison.md and fails the run when an entry the baseline lowers
@@ -357,7 +334,7 @@ internal static class OssAudit
     // the audit reports of the others. A project carries a share of the repository's estimated cost
     // by its compile inputs, which orders the projects of all repositories longest first.
     private static RepositoryPlan PlanRepository(
-        int repository, string id, string auditDirectory, string partRoot, double cost, bool oneFramework, RepositoryLogger log,
+        int repository, string id, string auditDirectory, string partRoot, double? cost, bool oneFramework, RepositoryLogger log,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -424,7 +401,9 @@ internal static class OssAudit
         var inputs = plan.Projects.Sum(static project => project.Dump.Compile.Count + 1.0);
         foreach (var project in plan.Projects)
         {
-            project.Cost = cost * (project.Dump.Compile.Count + 1.0) / inputs;
+            project.Cost = cost is { } measured
+                ? measured * (project.Dump.Compile.Count + 1.0) / inputs
+                : project.Dump.Compile.Count + 1.0;
         }
 
         return plan;
@@ -653,11 +632,12 @@ internal static class OssAudit
 
         // Non-method callables go through the same classifier, but their
         // results stay apart from the method totals and labels.
+        using var budget = new MethodTimeBudget(cancellationToken);
         foreach (var (node, kind) in entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var entryClock = Stopwatch.StartNew();
-            var entryFound = Classify(compilation, node, cancellationToken, out var entryDetail);
+            var entryFound = Classify(compilation, node, budget, cancellationToken, out var entryDetail);
             var entryMs = entryClock.Elapsed.TotalMilliseconds;
             file.Others.Add((new MethodRecord
             {
@@ -677,7 +657,7 @@ internal static class OssAudit
         {
             cancellationToken.ThrowIfCancellationRequested();
             var classifyClock = Stopwatch.StartNew();
-            var found = Classify(compilation, declaration, cancellationToken, out var detail);
+            var found = Classify(compilation, declaration, budget, cancellationToken, out var detail);
             var elapsedMs = classifyClock.Elapsed.TotalMilliseconds;
             file.Methods.Add((new MethodRecord
             {
@@ -761,6 +741,46 @@ internal static class OssAudit
         return projectPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
     }
 
+    // Reuses one CancellationTokenSource per file across all entries, avoiding
+    // allocating a linked CTS and parent-token registration on every method.
+    private sealed class MethodTimeBudget : IDisposable
+    {
+        private readonly CancellationToken _outer;
+        private CancellationTokenSource _cts;
+        private CancellationTokenRegistration _registration;
+
+        internal MethodTimeBudget(CancellationToken outer)
+        {
+            _outer = outer;
+            _cts = new CancellationTokenSource();
+            _registration = outer.UnsafeRegister(static state => ((CancellationTokenSource)state!).Cancel(), _cts);
+        }
+
+        internal CancellationToken Begin(TimeSpan limit)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(limit, TimeSpan.Zero);
+            _cts.CancelAfter(limit);
+            return _cts.Token;
+        }
+
+        internal void End()
+        {
+            if (!_cts.TryReset())
+            {
+                _registration.Dispose();
+                _cts.Dispose();
+                _cts = new CancellationTokenSource();
+                _registration = _outer.UnsafeRegister(static state => ((CancellationTokenSource)state!).Cancel(), _cts);
+            }
+        }
+
+        public void Dispose()
+        {
+            _registration.Dispose();
+            _cts.Dispose();
+        }
+    }
+
     // The analyzer's verdict for one method, as the census names it. An exception
     // is itself an audit finding, so it is recorded as a label rather than aborting.
     [SuppressMessage(
@@ -768,17 +788,16 @@ internal static class OssAudit
         "CA1031:Do not catch general exception types",
         Justification = "An analyzer exception on one method is an audit finding; the audit records it and continues.")]
     private static ImmutableArray<string> Classify(
-        CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken, out string? detail)
+        CSharpCompilation compilation, SyntaxNode declaration, MethodTimeBudget budget, CancellationToken cancellationToken, out string? detail)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
         detail = null;
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(MethodTimeLimit);
+        var token = budget.Begin(MethodTimeLimit);
         var started = Stopwatch.GetTimestamp();
         try
         {
-            var labels = BlockerCensus.Blockers(compilation, declaration, limit.Token);
+            var labels = BlockerCensus.Blockers(compilation, declaration, token);
             return WithinTimeLimit(labels, Stopwatch.GetElapsedTime(started));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -791,6 +810,10 @@ internal static class OssAudit
             var text = exception.ToString();
             detail = text.Length > 1500 ? text[..1500] : text;
             return [$"AnalyzerException: {exception.GetType().Name}"];
+        }
+        finally
+        {
+            budget.End();
         }
     }
 

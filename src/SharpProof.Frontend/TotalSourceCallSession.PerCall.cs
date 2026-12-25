@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+
 namespace SharpProof.Frontend;
 
 // Budget and eligibility for isolated calls (docs/design/lowering-core.md).
@@ -5,6 +8,80 @@ namespace SharpProof.Frontend;
 // pools, so no callee can leave the body without the work it needs.
 internal sealed partial class TotalSourceCallSession
 {
+    private readonly struct UnlowerableKey(IMethodSymbol method, int flags, bool hasReceiver)
+    {
+        internal IMethodSymbol Method { get; } = ArgumentNullGuard.NotNull(method, nameof(method));
+        internal int Flags { get; } = flags;
+        internal bool HasReceiver { get; } = hasReceiver;
+    }
+
+    private sealed class UnlowerableKeyComparer : IEqualityComparer<UnlowerableKey>
+    {
+        internal static readonly UnlowerableKeyComparer Instance = new();
+
+        public bool Equals(UnlowerableKey x, UnlowerableKey y)
+        {
+            return x.Flags == y.Flags && x.HasReceiver == y.HasReceiver &&
+                SymbolEqualityComparer.Default.Equals(x.Method, y.Method);
+        }
+
+        public int GetHashCode(UnlowerableKey obj)
+        {
+            RepositoryParameterGuard.RequireInitialized(obj.Method is null, nameof(obj), "Key must be initialized.");
+            unchecked
+            {
+                var hash = SymbolEqualityComparer.Default.GetHashCode(obj.Method);
+                hash = (hash * 397) ^ obj.Flags;
+                return (hash * 397) ^ (obj.HasReceiver ? 1 : 0);
+            }
+        }
+    }
+
+    private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<UnlowerableKey, byte>> s_knownUnlowerable = new();
+
+    // Whether a callee expansion hit an active recursion cycle or depth limit.
+    internal bool SawActiveRecursion { get; set; }
+
+    internal int TotalSpent => _budget.TotalSpent;
+
+    internal void RestoreTotalSpent(int total)
+    { _budget.RestoreTotal(total); }
+
+    private int SessionUnlowerableFlags()
+    {
+        return (OpaqueCalls ? 1 << 0 : 0) |
+            (UnknownInitializerCalls ? 1 << 1 : 0) |
+            (RefusesExpansion ? 1 << 2 : 0) |
+            (RefusesOnlyPlainCalls ? 1 << 3 : 0) |
+            (ApproximateElementReads ? 1 << 4 : 0) |
+            (PinElementReads ? 1 << 5 : 0) |
+            (CaptureResourceLoopEntries ? 1 << 6 : 0) |
+            (MetadataRequiresEnabled ? 1 << 7 : 0) |
+            (resolveIl != null ? 1 << 8 : 0) |
+            (resolveScalarModel != null ? 1 << 9 : 0) |
+            (OpaqueEffects != null ? 1 << 10 : 0) |
+            (prepareMetadataCallee != null ? 1 << 11 : 0) |
+            (Root?.MethodKind == MethodKind.AnonymousFunction ? 1 << 12 : 0);
+    }
+
+    internal bool IsKnownUnlowerable(
+        IMethodSymbol method,
+        bool /* SPINT001: all values valid - distinguishes receiver presence */ hasReceiver)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return OpaqueCalls && s_knownUnlowerable.TryGetValue(_compilation, out var map) &&
+            map.ContainsKey(new UnlowerableKey(method, SessionUnlowerableFlags(), hasReceiver));
+    }
+
+    internal void MarkKnownUnlowerable(
+        IMethodSymbol method,
+        bool /* SPINT001: all values valid - distinguishes receiver presence */ hasReceiver)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        var map = s_knownUnlowerable.GetValue(_compilation, static _ => new ConcurrentDictionary<UnlowerableKey, byte>(UnlowerableKeyComparer.Instance));
+        map[new UnlowerableKey(method, SessionUnlowerableFlags(), hasReceiver)] = 0;
+    }
+
     // Whether a call that can run as an unknown one does, in place of its body.
     internal bool RefusesExpansion { get; private set; }
 

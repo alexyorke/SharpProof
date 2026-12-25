@@ -13,14 +13,14 @@ internal sealed partial class RoslynTotalProgramLowerer
         internal ImmutableArray<(IrBlockId Accepted, IrBlockId Rejected, OperationId Site)>.Builder Transfers { get; } = ImmutableArray.CreateBuilder<(IrBlockId Accepted, IrBlockId Rejected, OperationId Site)>();
     }
 
-    private readonly ImmutableDictionary<ControlFlowRegion, RegionFilter>.Builder _regionFilters = ImmutableDictionary.CreateBuilder<ControlFlowRegion, RegionFilter>();
+    private Dictionary<ControlFlowRegion, RegionFilter>? _regionFilters;
 
     private RegionFilter? EnclosingRegionFilter(ControlFlowRegion source)
     {
         for (var region = source; region != null; region = region.EnclosingRegion)
         {
             SpendRegion();
-            if (_regionFilters.TryGetValue(region, out var filter))
+            if (_regionFilters != null && _regionFilters.TryGetValue(region, out var filter))
             { return filter; }
         }
         return null;
@@ -39,7 +39,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             return;
         }
         var resolver = new RegionFilterEdgeResolver(this, filter.Region, filter.Catch,
-            filter.Accepted, filter.Rejected, _blocks.ToImmutable());
+            filter.Accepted, filter.Rejected, _blocks.ToImmutableDictionary());
         var fall = resolver.Resolve(source.FallThroughSuccessor);
         if (source.ConditionKind != ControlFlowConditionKind.None && source.BranchValue is { } condition)
         {
@@ -87,7 +87,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 if (catches == false)
                 { continue; }
                 RegionFilter? filter = handler.Kind == ControlFlowRegionKind.FilterAndHandler
-                    ? _regionFilters[handler.NestedRegions.Single(child => child.Kind == ControlFlowRegionKind.Filter)] : null;
+                    ? _regionFilters![handler.NestedRegions.Single(child => child.Kind == ControlFlowRegionKind.Filter)] : null;
                 foreach (var _ in unwind)
                 { SpendRegion(); }
                 candidates.Add((caught, filter, unwind.ToImmutable(), catches == null));

@@ -18,6 +18,8 @@ internal static class AdvisoryRequiresDiagnostics
         reportDiagnostic = RepositoryParameterGuard.NotNull(reportDiagnostic, nameof(reportDiagnostic));
         if (session.Compilation is not CSharpCompilation compilation)
         { return AnalyzerSemanticOutcome.NotApplicable; }
+        if (lowered == null && !session.MayReachCallPrecondition(method, declaration, cancellationToken))
+        { return AnalyzerSemanticOutcome.NotApplicable; }
         var reported = ImmutableHashSet.CreateBuilder<(Location Location, string Message)>();
         var report = reportDiagnostic;
         reportDiagnostic = diagnostic =>

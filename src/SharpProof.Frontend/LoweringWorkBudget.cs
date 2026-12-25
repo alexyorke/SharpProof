@@ -23,6 +23,14 @@ internal sealed class LoweringWorkBudget(CancellationToken cancellationToken)
     // Whether work charged to the callees has run out since this was cleared.
     internal bool CalleeRanOut { get; set; }
 
+    internal int TotalSpent => _total;
+
+    internal void RestoreTotal(int total)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(total < 0 || total > _total, nameof(total));
+        _total = total;
+    }
+
     internal bool Spend(int amount)
     {
         cancellationToken.ThrowIfCancellationRequested();
