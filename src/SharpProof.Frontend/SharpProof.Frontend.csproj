@@ -58,6 +58,61 @@
     </Exec>
     <Error Condition="'@(_SharpProofAttributesModuleVersionId)' == ''"
            Text="SharpProof.Attributes module version ID was not resolved." />
+    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
+             Targets="Build;GetTargetPath"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(BuildProjectReferences)' != 'false'"
+             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net35">
+      <Output TaskParameter="TargetOutputs"
+              ItemName="_SharpProofLegacyAttributesTargetPath" />
+    </MSBuild>
+    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
+             Targets="Build;GetTargetPath"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(BuildProjectReferences)' != 'false'"
+             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net40">
+      <Output TaskParameter="TargetOutputs"
+              ItemName="_SharpProofLegacyAttributesTargetPath" />
+    </MSBuild>
+    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
+             Targets="Build;GetTargetPath"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(BuildProjectReferences)' != 'false'"
+             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net45">
+      <Output TaskParameter="TargetOutputs"
+              ItemName="_SharpProofLegacyAttributesTargetPath" />
+    </MSBuild>
+    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
+             Targets="GetTargetPath"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(BuildProjectReferences)' == 'false'"
+             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net35">
+      <Output TaskParameter="TargetOutputs"
+              ItemName="_SharpProofLegacyAttributesTargetPath" />
+    </MSBuild>
+    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
+             Targets="GetTargetPath"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(BuildProjectReferences)' == 'false'"
+             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net40">
+      <Output TaskParameter="TargetOutputs"
+              ItemName="_SharpProofLegacyAttributesTargetPath" />
+    </MSBuild>
+    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
+             Targets="GetTargetPath"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(BuildProjectReferences)' == 'false'"
+             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net45">
+      <Output TaskParameter="TargetOutputs"
+              ItemName="_SharpProofLegacyAttributesTargetPath" />
+    </MSBuild>
+    <Exec Command="pwsh -NoLogo -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)/../../eng/scripts/Get-SharpProofModuleVersionId.ps1&quot; -Path &quot;%(_SharpProofLegacyAttributesTargetPath.FullPath)&quot; -IncludeSha256"
+          Condition="Exists('%(_SharpProofLegacyAttributesTargetPath.FullPath)')"
+          ConsoleToMSBuild="true"
+          StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput"
+              ItemName="_SharpProofLegacyAttributesPayloads" />
+    </Exec>
     <ItemGroup>
       <_SharpProofAttributesPayloadIdentity
           Include="System.Reflection.AssemblyMetadataAttribute">
@@ -68,6 +123,12 @@
           Include="System.Reflection.AssemblyMetadataAttribute">
         <_Parameter1>SharpProof.Attributes.MVID</_Parameter1>
         <_Parameter2>@(_SharpProofAttributesModuleVersionId)</_Parameter2>
+      </_SharpProofAttributesPayloadIdentity>
+      <_SharpProofAttributesPayloadIdentity
+          Include="System.Reflection.AssemblyMetadataAttribute"
+          Condition="'%(_SharpProofLegacyAttributesPayloads.Identity)' != ''">
+        <_Parameter1>SharpProof.Attributes.AdditionalPayload</_Parameter1>
+        <_Parameter2>%(_SharpProofLegacyAttributesPayloads.Identity)</_Parameter2>
       </_SharpProofAttributesPayloadIdentity>
     </ItemGroup>
     <WriteCodeFragment Language="C#"

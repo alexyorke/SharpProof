@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="..\..\eng\Packaging.props" />
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFrameworks>net35;net40;net45;netstandard2.0</TargetFrameworks>
     <SignAssembly>true</SignAssembly>
     <PublicSign>false</PublicSign>
     <AssemblyOriginatorKeyFile>..\..\eng\signing\SharpProof.Attributes.snk</AssemblyOriginatorKeyFile>
@@ -19,8 +19,8 @@
              Link="Polyfills\NotNullAttribute.cs" />
     <Compile Include="..\Shared\Polyfills\EmbeddedAttribute.cs"
              Link="Polyfills\EmbeddedAttribute.cs" />
-    <None Update="README.md">
-
+    <None Remove="README.md" />
+    <None Include="README.md">
       <Pack>True</Pack>
       <PackagePath>/</PackagePath>
     </None>
@@ -28,5 +28,15 @@
       <Pack>True</Pack>
       <PackagePath>/</PackagePath>
     </None>
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net35'">
+    <Using Remove="System.Threading.Tasks" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net40'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net40" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net45'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net45" PrivateAssets="all" />
   </ItemGroup>
 </Project> 

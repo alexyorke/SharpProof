@@ -15,7 +15,7 @@
     <tags>SharpProof Verifier Contracts SMT Z3 Windows Linux Container macOS ARM64 x64</tags>
     <repository type="$repositorytype$" url="$repositoryurl$" commit="$repositorycommit$" />
     <dependencies>
-      <group targetFramework=".NETStandard2.0">
+      <group>
         <dependency id="SharpProof.Attributes" version="[$version$]" />
       </group>
     </dependencies>

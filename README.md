@@ -73,7 +73,7 @@ Each claim ends as `Proven`, `Refuted` (with a replayable violation) or `Unknown
 
 ## Requirements
 
-- **Build machine:** .NET SDK 8.0.400 or newer (including .NET 8 LTS, .NET 9, and .NET 10+) for Core MSBuild full verification, or Visual Studio 2022 17.11+ / Visual Studio 2026 (`MSBuild.exe` 17.11+). The application itself can target an older framework (`.NET Framework 4.6.1+`, `.NET Standard 2.0+`, `.NET Core 2.0+`, `.NET 5+`).
+- **Build machine:** .NET SDK 8.0.400 or newer (including .NET 8 LTS, .NET 9, and .NET 10+) for Core MSBuild full verification, or Visual Studio 2022 17.11+ / Visual Studio 2026 (`MSBuild.exe` 17.11+). The application itself can target an older framework (`.NET Framework 3.5+`, `.NET Standard 2.0+`, `.NET Core 2.0+`, `.NET 5+`).
 - **Operating system:** Windows, macOS, or Linux (glibc 2.17+ and Alpine/musl), on x64 or ARM64.
 - **Windows paths:** the project must be on a fixed local NTFS volume.
 

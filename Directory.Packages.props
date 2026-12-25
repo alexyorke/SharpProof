@@ -18,6 +18,9 @@
     <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="$(MicrosoftBuildUtilitiesCoreVersion)" />
     <PackageVersion Include="Microsoft.IO.Redist" Version="$(MicrosoftIORedistVersion)" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="$(MicrosoftNETTestSdkVersion)" />
+    <PackageVersion Include="Microsoft.NETFramework.ReferenceAssemblies.net35" Version="$(MicrosoftNETFrameworkReferenceAssembliesnet35Version)" />
+    <PackageVersion Include="Microsoft.NETFramework.ReferenceAssemblies.net40" Version="$(MicrosoftNETFrameworkReferenceAssembliesnet40Version)" />
+    <PackageVersion Include="Microsoft.NETFramework.ReferenceAssemblies.net45" Version="$(MicrosoftNETFrameworkReferenceAssembliesnet45Version)" />
     <PackageVersion Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="$(MicrosoftNETFrameworkReferenceAssembliesnet472Version)" />
     <PackageVersion Include="Microsoft.Z3" Version="$(MicrosoftZ3Version)" />
     <PackageVersion Include="NUnit" Version="$(NUnitVersion)" />
