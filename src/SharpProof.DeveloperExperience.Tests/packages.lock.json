@@ -221,6 +221,15 @@
           "SharpProof.Worker.Protocol": "[1.0.0-preview.2, )"
         }
       },
+      "sharpproof.compilercollector": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.CSharp": "[4.11.0, )",
+          "Microsoft.CodeAnalysis.Common": "[4.11.0, )",
+          "SharpProof.Compiler.Semantics": "[1.0.0-preview.2, )",
+          "SharpProof.CompilerArtifact": "[1.0.0-preview.2, )"
+        }
+      },
       "sharpproof.dataflow": {
         "type": "Project"
       },
@@ -253,7 +262,9 @@
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
           "NuGet.Configuration": "[6.14.0, )",
+          "SharpProof.Compiler.Semantics": "[1.0.0-preview.2, )",
           "SharpProof.CompilerArtifact": "[1.0.0-preview.2, )",
+          "SharpProof.CompilerCollector": "[1.0.0-preview.2, )",
           "SharpProof.Frontend": "[1.0.0-preview.2, )",
           "SharpProof.Specs": "[1.0.0-preview.2, )",
           "SharpProof.Worker.Protocol": "[1.0.0-preview.2, )"
