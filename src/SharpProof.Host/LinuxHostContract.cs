@@ -63,10 +63,10 @@ internal sealed class LinuxHostContract
     private FileStream OpenZ3LibraryRequired()
     {
         var contract = ValidateRequired();
-        var tools = GetPackageToolsDirectory();
+        var (tools, runtimeFolder) = GetPackageToolsDirectory();
         using var catalog = ReadToolchain();
         var managedPin = ReadPin(catalog.RootElement.GetProperty("z3"), "managedAssemblyBytes", "managedAssemblySha256");
-        using var managed = OpenVerifiedPayload(Path.Combine(tools, "net10", "Microsoft.Z3.dll"), managedPin, "managed");
+        using var managed = OpenVerifiedPayload(Path.Combine(tools, runtimeFolder, "Microsoft.Z3.dll"), managedPin, "managed");
         return OpenVerifiedPayload(Path.Combine(tools, "native", contract.Platform, "libz3.so"),
             (contract.Z3LibraryBytes, contract.Z3LibrarySha256), "native");
     }
@@ -92,18 +92,19 @@ internal sealed class LinuxHostContract
         return rid;
     }
 
-    private string GetPackageToolsDirectory()
+    private (string ToolsDirectory, string RuntimeFolder) GetPackageToolsDirectory()
     {
         if (!Path.IsPathFullyQualified(assemblyLocation))
         {
             throw new InvalidDataException("The SharpProof Linux host assembly has no absolute package path.");
         }
         var directory = Path.GetDirectoryName(PublicationLease.CanonicalMember(assemblyLocation))!;
-        if (Path.GetFileName(directory) != "net10" || Path.GetFileName(Path.GetDirectoryName(directory)) != "tools")
+        var runtimeFolder = Path.GetFileName(directory);
+        if (runtimeFolder is not ("net8" or "net10") || Path.GetFileName(Path.GetDirectoryName(directory)) != "tools")
         {
             throw new InvalidDataException("The SharpProof Linux host assembly is outside its package runtime closure.");
         }
-        return Path.GetDirectoryName(directory)!;
+        return (Path.GetDirectoryName(directory)!, runtimeFolder);
     }
 
     private static (long Bytes, string Sha256) ReadPin(JsonElement element, string sizeProperty, string digestProperty)
@@ -125,7 +126,7 @@ internal sealed class LinuxHostContract
         {
             stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             if (stream.Length != pin.Bytes ||
-                !string.Equals(Convert.ToHexStringLower(SHA256.HashData(stream)), pin.Sha256, StringComparison.Ordinal))
+                !string.Equals(Convert.ToHexString(SHA256.HashData(stream)), pin.Sha256, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("The SharpProof Linux Z3 " + kind + " payload does not match its pinned digest.");
             }

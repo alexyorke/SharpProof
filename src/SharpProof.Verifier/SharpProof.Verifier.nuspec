@@ -57,6 +57,20 @@
     <file src="..\..\eng\branding\icon.png" target="" />
     <file src="..\..\LICENSE" />
     <file src="..\..\THIRD-PARTY-NOTICES.txt" />
+    <file src="$nativeroot$/z3/4.12.2/linux-x64/Microsoft.Z3.dll" target="tools/net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.*.pdb" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.CompilerArtifact.dll" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Ir.dll" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Host.dll" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Smt.dll" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Specs.dll" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.Protocol.dll" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\SharpProof.BuildTasks.dll" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\SharpProof.BuildTasks.pdb" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\SharpProof.BuildTasks.deps.json" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.dll" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.deps.json" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.runtimeconfig.json" target="tools\net8" />
     <file src="$nativeroot$/z3/4.12.2/linux-x64/Microsoft.Z3.dll" target="tools/net10" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.*.pdb" target="tools\net10" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.CompilerArtifact.dll" target="tools\net10" />

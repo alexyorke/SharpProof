@@ -6,7 +6,7 @@ The
 [workspace template](developer-experience.md#install-and-start) supplies the matching
 tool manifest and feed configuration.
 
-Full verification requires .NET SDK 10.0.100+ with the .NET 10 runtime and a host/filesystem in the [support matrix](preview-support.md). Application target frameworks are separate from the compiler/worker host. Repository build/test/pack commands always run in the canonical Linux amd64 container.
+Full verification under Core MSBuild requires .NET SDK 9.0.300+ (selecting `tools/net8` with major roll-forward on .NET 9 SDK and `tools/net10` on .NET 10+ SDK) and a host/filesystem in the [support matrix](preview-support.md). Visual Studio 2026 / MSBuild 18+ task-host verification requires .NET SDK 10.0.100+. Application target frameworks are separate from the compiler/worker host. Repository build/test/pack commands always run in the canonical Linux amd64 container.
 
 Targeting an older application framework does not require running the verifier on an old OS or SDK. [Legacy compatibility](legacy-compatibility.md) covers SDK-style Framework 4.6.1+, Standard/Core and modern .NET targets, the Windows MSBuild 18+ task-host path, and the limits of Visual Studio and old-Windows qualification.
 

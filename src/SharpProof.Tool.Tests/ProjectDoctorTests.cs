@@ -46,7 +46,8 @@ public sealed class ProjectDoctorTests
 
     [TestCase("advisory", "false", "9.0.300", 0)]
     [TestCase("advisory", "false", "9.0.299", 1)]
-    [TestCase("strict", "true", "9.0.400", 1)]
+    [TestCase("strict", "true", "9.0.299", 1)]
+    [TestCase("strict", "true", "9.0.400", 0)]
     [TestCase("strict", "true", "10.0.100", 0)]
     public async Task CompilerRequirementUsesEvaluatedSdkAndVerification(string profile, string verify, string sdk, int expected)
     {

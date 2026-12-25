@@ -45,9 +45,9 @@ internal static class PublicationPaths
     {
         var directory = new DirectoryInfo(Path.GetDirectoryName(workerPath) ??
             throw new InvalidDataException("The worker runtime path must name a file."));
-        // Package runtimes include native payloads beside tools/net10, even
-        // when the managed payload is missing from a partial installation.
-        if (Comparer.Equals(directory.Name, "net10") &&
+        // Package runtimes include native payloads beside tools/net8 and tools/net10,
+        // even when the managed payload is missing from a partial installation.
+        if ((Comparer.Equals(directory.Name, "net10") || Comparer.Equals(directory.Name, "net8")) &&
             directory.Parent is { } parent && Comparer.Equals(parent.Name, "tools"))
         {
             return parent.FullName;
