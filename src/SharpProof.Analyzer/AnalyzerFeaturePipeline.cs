@@ -521,11 +521,6 @@ internal static partial class AnalyzerFeaturePipeline
         }
         var declaredOwner = context.SemanticModel.GetDeclaredSymbol(
             ownerSyntax, context.CancellationToken);
-        if (declaredOwner is not (IFieldSymbol or IPropertySymbol or IEventSymbol))
-        {
-            return;
-        }
-
         var rawOwner = context.SemanticModel.GetEnclosingSymbol(
             initializer.Value.SpanStart, context.CancellationToken);
         var owner = rawOwner;
@@ -534,7 +529,8 @@ internal static partial class AnalyzerFeaturePipeline
         {
             owner = backingField.AssociatedSymbol;
         }
-        if (!SymbolEqualityComparer.Default.Equals(owner, declaredOwner) ||
+        if (declaredOwner is not (IFieldSymbol or IPropertySymbol or IEventSymbol) ||
+            !SymbolEqualityComparer.Default.Equals(owner, declaredOwner) ||
             !MayContainContractIntrinsicToken(initializer.Value))
         {
             return;
