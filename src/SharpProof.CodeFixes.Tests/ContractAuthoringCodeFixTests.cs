@@ -103,6 +103,8 @@ public sealed class ContractAuthoringCodeFixTests
 
     [TestCase("ArgumentNullException.ThrowIfNull(text);", "Contract.Requires(text != null);")]
     [TestCase("ArgumentNullException.ThrowIfNull(paramName: name, argument: text);", "Contract.Requires(text != null);")]
+    [TestCase("ArgumentNullException.ThrowIfNull(token);", "Contract.Requires(token is not null);")]
+    [TestCase("ArgumentNullException.ThrowIfNull(token);", "Contract.Requires((object)token != null);", LanguageVersion.CSharp8)]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(count);", "Contract.Requires(count >= 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(paramName: name, value: count);", "Contract.Requires(count >= 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);", "Contract.Requires(count > 0);")]
@@ -120,7 +122,8 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("if (count > ratio) throw new ArgumentException();", "Contract.Requires(!(count > ratio));")]
     [TestCase("if (half <= Half.Zero) throw new ArgumentException();", "Contract.Requires(!(half <= Half.Zero));")]
     [TestCase("if (count < 0 || count > 10) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(!(count < 0 || count > 10));")]
-    public async Task MirrorGuardAsRequiresPreservesGuardAndAddsPrologueClause(string guardStatement, string expectedRequires)
+    public async Task MirrorGuardAsRequiresPreservesGuardAndAddsPrologueClause(string guardStatement, string expectedRequires,
+        LanguageVersion languageVersion = LanguageVersion.CSharp13)
     {
         ArgumentNullException.ThrowIfNull(guardStatement);
         ArgumentNullException.ThrowIfNull(expectedRequires);
@@ -128,7 +131,13 @@ public sealed class ContractAuthoringCodeFixTests
             using System;
             public static class Sample
             {
-                public static int Run(string text, int count, string name, int? optional, double amount, float ratio, Half half)
+                public sealed class Token
+                {
+                    public static bool operator ==(Token left, Token right) => true;
+                    public static bool operator !=(Token left, Token right) => false;
+                }
+
+                public static int Run(string text, int count, string name, int? optional, double amount, float ratio, Half half, Token token)
                 {
                     {{guardStatement}}
                     return count;
@@ -136,7 +145,7 @@ public sealed class ContractAuthoringCodeFixTests
             }
             """;
         using var workspace = new AdhocWorkspace();
-        var document = CreateDocument(workspace, source);
+        var document = CreateDocument(workspace, source, languageVersion);
         var root = (await document.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
         var method = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
         var guard = method.Body!.Statements[0];
@@ -240,7 +249,7 @@ public sealed class ContractAuthoringCodeFixTests
         Assert.That(actions, Is.Empty);
     }
 
-    private static Document CreateDocument(AdhocWorkspace workspace, string source)
+    private static Document CreateDocument(AdhocWorkspace workspace, string source, LanguageVersion languageVersion = LanguageVersion.CSharp13)
     {
         var trustedAssemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
@@ -256,7 +265,7 @@ public sealed class ContractAuthoringCodeFixTests
             "Sample",
             LanguageNames.CSharp,
             compilationOptions: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
-            parseOptions: CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.CSharp13),
+            parseOptions: CSharpParseOptions.Default.WithLanguageVersion(languageVersion),
             metadataReferences: trustedAssemblies));
         return workspace.AddDocument(project.Id, "Sample.cs", SourceText.From(source));
     }

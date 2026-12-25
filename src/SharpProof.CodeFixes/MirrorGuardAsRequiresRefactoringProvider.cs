@@ -68,7 +68,7 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             // A named paramName can precede the value being checked.
             var guarded = call.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 0);
             if (guarded?.Syntax is not ArgumentSyntax argument ||
-                model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is not IParameterSymbol)
+                model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is not IParameterSymbol parameter)
             {
                 return null;
             }
@@ -76,8 +76,16 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             var cleanArg = argument.Expression.WithoutTrivia();
             return (method.ContainingType.Name, method.Name) switch
             {
+                // ThrowIfNull tests identity even when the parameter overloads !=.
+                ("ArgumentNullException", "ThrowIfNull") when parameter.Type.SpecialType != SpecialType.System_String &&
+                    model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp9 } =>
+                    SyntaxFactory.IsPatternExpression(cleanArg, SyntaxFactory.UnaryPattern(
+                        SyntaxFactory.ConstantPattern(SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)))),
                 ("ArgumentNullException", "ThrowIfNull") =>
-                    SyntaxFactory.BinaryExpression(SyntaxKind.NotEqualsExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)),
+                    SyntaxFactory.BinaryExpression(SyntaxKind.NotEqualsExpression,
+                        parameter.Type.SpecialType == SpecialType.System_String ? cleanArg :
+                            SyntaxFactory.CastExpression(SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword)), cleanArg),
+                        SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)),
                 ("ArgumentOutOfRangeException", "ThrowIfNegative") =>
                     SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanOrEqualExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
                 ("ArgumentOutOfRangeException", "ThrowIfNegativeOrZero") =>
