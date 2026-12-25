@@ -1,0 +1,156 @@
+using System.Collections.Immutable;
+using System.Text;
+using System.Text.Json;
+using NUnit.Framework;
+
+namespace SharpProof.Package.Test;
+
+[TestFixture]
+[Parallelizable(ParallelScope.Children)]
+public sealed class CrossPlatformConsumerCompatibilityTests
+{
+    private static readonly TempDirectory s_packageCache = TempDirectory.CreateOwned(
+        "SharpProof.CrossPlatformCompat.Test", "package-cache-", "Refusing to remove an unexpected cross-platform compatibility package cache.");
+
+    [OneTimeTearDown]
+    public void RemovePackageCache()
+    {
+        s_packageCache.Dispose();
+    }
+
+    [Test]
+    public async Task VisualBasicConsumerReferencesAttributesAndBuildsCleanly()
+    {
+        var feed = await PackagedProductFeed.GetAsync();
+        using var directory = new TempDirectory("sharpproof-vb-consumer-");
+        var vbProject = Path.Combine(directory.FullName, "ConsumerVb.vbproj");
+        await File.WriteAllTextAsync(
+            vbProject,
+            $$"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="SharpProof" Version="{{feed.Version}}" />
+              </ItemGroup>
+            </Project>
+            """,
+            new UTF8Encoding(false));
+        await File.WriteAllTextAsync(
+            Path.Combine(directory.FullName, "Sample.vb"),
+            """
+            Imports SharpProof.Attributes
+
+            Public Class Sample
+                <EnforcePure>
+                <DoesNotThrow>
+                Public Function Identity(x As Long) As Long
+                    Contract.Requires(x >= 0)
+                    Contract.Ensures(Contract.Result(Of Long)() = x)
+                    Return x
+                End Function
+            End Class
+            """,
+            new UTF8Encoding(false));
+        await WriteNuGetConfigAsync(directory.FullName, feed.Source);
+
+        var restore = await RunDotNetAsync(
+            directory.FullName,
+            ["restore", vbProject, "--packages", s_packageCache.FullName, "--nologo"]);
+        Assert.That(restore.ExitCode, Is.Zero, restore.CombinedOutput);
+
+        var build = await RunDotNetAsync(
+            directory.FullName,
+            ["build", vbProject, "--no-restore", "--nologo", "/nodeReuse:false"]);
+        Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
+    }
+
+    [TestCase("browser-wasm")]
+    [TestCase("android-arm64")]
+    [TestCase("ios-arm64")]
+    public async Task CrossTargetRuntimeIdentifierKeepsBuildHostNativeSolverSelection(string targetRid)
+    {
+        ArgumentNullException.ThrowIfNull(targetRid);
+        var feed = await PackagedProductFeed.GetAsync();
+        using var directory = new TempDirectory("sharpproof-cross-rid-");
+        var csProject = Path.Combine(directory.FullName, "Consumer.csproj");
+        await File.WriteAllTextAsync(
+            csProject,
+            $$"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="SharpProof" Version="{{feed.Version}}" />
+              </ItemGroup>
+            </Project>
+            """,
+            new UTF8Encoding(false));
+        await File.WriteAllTextAsync(
+            Path.Combine(directory.FullName, "Subject.cs"),
+            """
+            using SharpProof.Attributes;
+            public static class Subject
+            {
+                public static long Identity(long value)
+                {
+                    Contract.Ensures(Contract.Result<long>() == value);
+                    return value;
+                }
+            }
+            """,
+            new UTF8Encoding(false));
+        await WriteNuGetConfigAsync(directory.FullName, feed.Source);
+
+        var restore = await RunDotNetAsync(
+            directory.FullName,
+            ["restore", csProject, "--packages", s_packageCache.FullName, "--nologo"]);
+        Assert.That(restore.ExitCode, Is.Zero, restore.CombinedOutput);
+
+        var evaluation = await RunDotNetAsync(
+            directory.FullName,
+            [
+                "msbuild",
+                csProject,
+                "-getProperty:_SharpProofVerifierHostSupported,_SharpProofPackageNativeZ3Path",
+                "-p:RuntimeIdentifier=" + targetRid,
+                "--nologo",
+                "/nodeReuse:false"
+            ]);
+        Assert.That(evaluation.ExitCode, Is.Zero, evaluation.CombinedOutput);
+
+        using var document = JsonDocument.Parse(evaluation.Output);
+        var properties = document.RootElement.GetProperty("Properties");
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(properties.GetProperty("_SharpProofVerifierHostSupported").GetString(), Is.EqualTo("true"));
+            var nativePath = properties.GetProperty("_SharpProofPackageNativeZ3Path").GetString();
+            Assert.That(nativePath, Does.Contain("tools/native/linux-x64/libz3.so"));
+            Assert.That(nativePath, Does.Not.Contain(targetRid));
+        }
+    }
+
+    private static Task WriteNuGetConfigAsync(string root, string feedDirectory)
+    {
+        return File.WriteAllTextAsync(
+            Path.Combine(root, "NuGet.Config"),
+            $$"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <configuration>
+              <packageSources>
+                <clear />
+                <add key="local" value="{{feedDirectory}}" />
+              </packageSources>
+            </configuration>
+            """,
+            new UTF8Encoding(false));
+    }
+
+    private static Task<ProcessRunnerResult> RunDotNetAsync(string root, ImmutableArray<string> arguments)
+    {
+        var startInfo = ProcessRunner.CreateStartInfo(root, "dotnet", arguments);
+        return ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
+    }
+}
