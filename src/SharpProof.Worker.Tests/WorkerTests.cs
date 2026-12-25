@@ -4097,6 +4097,62 @@ internal sealed partial class WorkerTests
             Is.All.EqualTo(WorkerClaimOutcome.Refuted));
     }
 
+    [TestCase(BackendFailureReason.Timeout, WorkerClaimReason.MethodTimeout, WorkerRunStatus.TimedOut)]
+    [TestCase(BackendFailureReason.Unavailable, WorkerClaimReason.BackendUnavailable, WorkerRunStatus.Failed)]
+    [TestCase(BackendFailureReason.InfrastructureFailure, WorkerClaimReason.InfrastructureFailure, WorkerRunStatus.Failed)]
+    [TestCase(BackendFailureReason.MalformedResult, WorkerClaimReason.MalformedBackendResult, WorkerRunStatus.Failed)]
+    public async Task DeepPostconditionDoesNotHideAnEntryFailure(BackendFailureReason failure, WorkerClaimReason reason, WorkerRunStatus status)
+    {
+        using var project = TestProject.Create("""
+            using SharpProof.Attributes;
+            public static class Subject {
+                public static long Deep(long value) {
+                    Contract.Ensures(value > 0 && value > 1 && value > 2 && value > 3);
+                    return value;
+                }
+            }
+            """);
+        var request = project.CreateRequest(cacheEnabled: true, maximumExpressionDepth: 3);
+        var backend = new CountingBackend(BackendCheckResult.Unknown(failure));
+        using var worker = new SharpProofWorker(backend);
+        var response = await worker.VerifyAsync(request, TestContext.CurrentContext.CancellationToken);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(backend.CallCount, Is.EqualTo(1));
+            Assert.That(response.RunStatus, Is.EqualTo(status));
+            Assert.That(response.ClaimResults.Single().Reason, Is.EqualTo(reason));
+            Assert.That(CacheFiles(project), Is.Empty);
+            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+        }
+    }
+
+    [TestCase("B", WorkerClaimOutcome.Proven)]
+    [TestCase("A", WorkerClaimOutcome.Refuted)]
+    public async Task DeepPostconditionPreservesInputAliasingFacts(string type, WorkerClaimOutcome expected)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        var response = await RunAsync($$"""
+            using SharpProof.Attributes;
+            public sealed class A { }
+            public sealed class B { }
+            public static class Subject {
+                public static bool Target(A a, {{type}} b, long value) {
+                    Contract.Ensures(Contract.Result<bool>());
+                    Contract.Ensures(value > 0 && value > 1 && value > 2 && value > 3);
+                    object left = a;
+                    object right = b;
+                    return left != right || a == null || b == null;
+                }
+            }
+            """, cacheEnabled: false, maximumExpressionDepth: 3);
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(response.Errors, Is.Empty);
+            Assert.That(response.ClaimResults[0].Outcome, Is.EqualTo(expected));
+            Assert.That(response.ClaimResults[1].Reason, Is.EqualTo(WorkerClaimReason.DeepPostcondition));
+        }
+    }
+
     [Test]
     public async Task NativeDepthAndUnsupportedInstanceCallAbstain()
     {
@@ -4426,6 +4482,29 @@ internal sealed partial class WorkerTests
             Is.EqualTo(WorkerClaimReason.CounterexampleReplayFailed));
     }
 
+    [Test]
+    public async Task MalformedResponseCanBePublishedForARequiresOnlyCallable()
+    {
+        using var project = TestProject.Create(RequiresOnlySource);
+        var request = project.CreateRequest(cacheEnabled: false);
+        var requestPath = Path.Combine(project.DirectoryPath, "request.json");
+        var resultPath = Path.Combine(project.DirectoryPath, "result.json");
+        File.WriteAllText(requestPath, WorkerProtocolJson.SerializeRequest(request));
+        var exit = await Launcher.Program.RunMain(
+            ["verify", "--request", requestPath, "--result", resultPath, "--compiler-manifest", request.CompilerManifest.Path,
+                "--verify-policy", "advisory", "--assumption-policy", "allow"],
+            static (_, _) => Task.FromResult(new WorkerVerifyResponse()), validatePreflight: null,
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var response = WorkerProtocolJson.DeserializeResponse(File.ReadAllText(resultPath))!;
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(exit, Is.EqualTo(3));
+            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+            Assert.That(response.FailureReason, Is.EqualTo(WorkerRunFailureReason.MalformedResult));
+            Assert.That(response.CallableResults.Single().Reason, Is.EqualTo(WorkerCallableCoverageReason.MissingClaimResult));
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void FatalClaimTakesPrecedenceOverAnotherCallableTimeout(bool reverseRecords)
@@ -4437,9 +4516,15 @@ internal sealed partial class WorkerTests
         var response = WorkerProtocolJson.DeserializeResponse(WorkerProtocolJson.SerializeResponse(assembled))!;
         var validation = WorkerProtocolJson.ValidateForRequest(response, WorkerProtocolJson.ComputeRequestHash(request),
             snapshot.InputHash, snapshot.CompilerManifest.Manifest, request, Launcher.Program.ExpectedVersions());
+        var path = Path.Combine(project.DirectoryPath, "mixed-result.json");
+        File.WriteAllText(path, WorkerProtocolJson.SerializeResponse(response));
+        var exitCode = Launcher.Program.ValidateAndReport(path, request, snapshot.InputHash, snapshot.CompilerManifest.Manifest,
+            Launcher.Program.ExpectedVersions(), out var valid, out _);
 
         using (Assert.EnterMultipleScope())
         {
+            Assert.That(valid, Is.True);
+            Assert.That(exitCode, Is.EqualTo(3));
             Assert.That(validation.IsValid, Is.True, string.Join(';', validation.Errors.Select(error => error.Code)));
             Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
             Assert.That(
@@ -4892,7 +4977,7 @@ internal sealed partial class WorkerTests
             factoryCalls++;
             if (factoryCalls == 3)
             {
-                throw new DllNotFoundException("third backend unavailable");
+                throw new DllNotFoundException("third backend unavailable\r\ntried libz3\u2028foo");
             }
 
             var backend = new ThrowingDisposeBackend(
@@ -4906,6 +4991,8 @@ internal sealed partial class WorkerTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(factoryCalls, Is.EqualTo(3));
+            Assert.That(WorkerProtocolJson.Validate(response).IsValid, Is.True);
+            Assert.That(response.Errors.Single().Message, Does.Contain("third backend unavailable  tried libz3 foo"));
             var created = createdBuilder.ToImmutable();
             Assert.That(created, Has.Length.EqualTo(2));
             Assert.That(

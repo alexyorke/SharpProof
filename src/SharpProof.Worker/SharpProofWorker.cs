@@ -622,7 +622,7 @@ internal sealed class SharpProofWorker : IDisposable
                 lane.DisposeOwnedBackend();
             }
 
-            error = exception.GetBaseException().Message;
+            error = WorkerHost.SingleLineMessage(exception);
             return WorkerHost.IsBackendUnavailable(exception)
                 ? LaneCreationResult.BackendUnavailable
                 : LaneCreationResult.InfrastructureFailure;
