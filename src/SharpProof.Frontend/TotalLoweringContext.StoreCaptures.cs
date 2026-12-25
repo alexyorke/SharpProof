@@ -2,9 +2,8 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class TotalLoweringContext
 {
-    private readonly ImmutableHashSet<CaptureId>.Builder _storeTargetCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
-    private readonly ImmutableDictionary<CaptureId, IPropertyReferenceOperation>.Builder _propertyCaptures =
-        ImmutableDictionary.CreateBuilder<CaptureId, IPropertyReferenceOperation>();
+    private HashSet<CaptureId>? _storeTargetCaptures;
+    private Dictionary<CaptureId, IPropertyReferenceOperation>? _propertyCaptures;
 
     // Roslyn captures the target of an assignment whose right-hand side
     // branches, so the target is settled before the branches run. A capture
@@ -16,28 +15,47 @@ internal sealed partial class TotalLoweringContext
     internal void TrackStoreTargetCaptures(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
-        foreach (var id in FactsOf(graph).StoreTargets)
-        { _storeTargetCaptures.Add(id); }
+        var targets = FactsOf(graph).StoreTargets;
+        if (targets.IsEmpty)
+        { return; }
+        var captures = _storeTargetCaptures ??= [];
+        foreach (var id in targets)
+        { captures.Add(id); }
     }
 
     private static ImmutableArray<CaptureId> StoreTargetCapturesOf(ControlFlowGraph graph)
     {
-        var stored = ImmutableHashSet.CreateBuilder<CaptureId>();
-        var otherwise = ImmutableHashSet.CreateBuilder<CaptureId>();
+        HashSet<CaptureId>? stored = null;
+        HashSet<CaptureId>? otherwise = null;
         foreach (var block in graph.Blocks)
         {
-            foreach (var root in block.Operations.Concat(block.BranchValue is { } branch ? ImmutableArray.Create(branch) : ImmutableArray<IOperation>.Empty))
+            foreach (var root in block.Operations)
+            { Scan(block, root); }
+            if (block.BranchValue is { } branch)
+            { Scan(block, branch); }
+        }
+        if (stored == null || stored.Count == 0)
+        { return []; }
+        var result = ImmutableArray.CreateBuilder<CaptureId>();
+        foreach (var id in stored)
+        {
+            if (otherwise == null || !otherwise.Contains(id))
+            { result.Add(id); }
+        }
+        return result.ToImmutable();
+
+        void Scan(BasicBlock block, IOperation root)
+        {
+            foreach (var node in root.DescendantsAndSelf())
             {
-                foreach (var reference in root.DescendantsAndSelf().OfType<IFlowCaptureReferenceOperation>())
-                {
-                    if (reference.Parent is ISimpleAssignmentOperation { IsRef: false } assignment && assignment.Target == reference)
-                    { stored.Add(reference.Id); }
-                    else if (!(reference.Parent is IFlowCaptureOperation copy && copy.Value == reference && FollowsCapture(block, copy, reference.Id)))
-                    { otherwise.Add(reference.Id); }
-                }
+                if (node is not IFlowCaptureReferenceOperation reference)
+                { continue; }
+                if (reference.Parent is ISimpleAssignmentOperation { IsRef: false } assignment && assignment.Target == reference)
+                { (stored ??= []).Add(reference.Id); }
+                else if (!(reference.Parent is IFlowCaptureOperation copy && copy.Value == reference && FollowsCapture(block, copy, reference.Id)))
+                { (otherwise ??= []).Add(reference.Id); }
             }
         }
-        return [.. stored.Where(id => !otherwise.Contains(id))];
     }
 
     // Whether `copy` is the statement right after the one that captured `id`:
@@ -55,20 +73,20 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal bool IsStoreTargetCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)
-    { return _storeTargetCaptures.Contains(capture); }
+    { return _storeTargetCaptures != null && _storeTargetCaptures.Contains(capture); }
 
     internal void RecordPropertyCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, IPropertyReferenceOperation property)
-    { property = RepositoryParameterGuard.NotNull(property, nameof(property)); _propertyCaptures[capture] = property; }
+    { property = RepositoryParameterGuard.NotNull(property, nameof(property)); (_propertyCaptures ??= [])[capture] = property; }
 
     // The value a store receiver held where its statement evaluated it, by
     // the operation that names the receiver.
-    private readonly Dictionary<IOperation, IrTerm> _pinnedOperands = new();
+    private Dictionary<IOperation, IrTerm>? _pinnedOperands;
 
     internal void PinOperand(IOperation operand, IrTerm value)
     {
         operand = RepositoryParameterGuard.NotNull(operand, nameof(operand));
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
-        _pinnedOperands[operand] = value;
+        (_pinnedOperands ??= [])[operand] = value;
     }
 
     // A body lowers more than once over the same operations, and a value
@@ -76,15 +94,15 @@ internal sealed partial class TotalLoweringContext
     internal void ReleaseOperand(IOperation operand)
     {
         operand = RepositoryParameterGuard.NotNull(operand, nameof(operand));
-        _pinnedOperands.Remove(operand);
+        _pinnedOperands?.Remove(operand);
     }
 
     internal IrTerm? PinnedOperand(IOperation operand)
-    { return _pinnedOperands.Count != 0 && _pinnedOperands.TryGetValue(operand, out var value) ? value : null; }
+    { return _pinnedOperands != null && _pinnedOperands.Count != 0 && _pinnedOperands.TryGetValue(operand, out var value) ? value : null; }
 
     internal IPropertyReferenceOperation? CapturedProperty(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
-        return operation is IFlowCaptureReferenceOperation reference && _propertyCaptures.TryGetValue(reference.Id, out var property) ? property : null;
+        return operation is IFlowCaptureReferenceOperation reference && _propertyCaptures != null && _propertyCaptures.TryGetValue(reference.Id, out var property) ? property : null;
     }
 }

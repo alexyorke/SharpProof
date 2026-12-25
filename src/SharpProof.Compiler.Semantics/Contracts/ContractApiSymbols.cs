@@ -13,9 +13,16 @@ internal sealed class ContractApiSymbols(
     internal IMethodSymbol Old { get; } = (old ?? throw new System.ArgumentNullException(nameof(old)));
     internal ContractSelectionInventory Selections { get; } = (selections ?? throw new System.ArgumentNullException(nameof(selections)));
 
+    private static readonly ConditionalWeakTable<Compilation, StrongBox<ContractApiSymbols?>> s_cache = new();
+
     internal static ContractApiSymbols? TryCreate(Compilation compilation)
     {
         ArgumentNullGuard.NotNull(compilation, nameof(compilation));
+        return s_cache.GetValue(compilation, static value => new StrongBox<ContractApiSymbols?>(CreateCore(value))).Value;
+    }
+
+    private static ContractApiSymbols? CreateCore(Compilation compilation)
+    {
         var identity = ContractApiIdentityResolver.ForCompilation(compilation);
         var clauses = identity.Contract is { } contract
             ? new ContractClauseSymbols(contract)
