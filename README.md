@@ -32,6 +32,8 @@ Change the body to `low + (high - low) / 2` and the build succeeds, with the cla
 
 **Status:** early preview. Version `1.0.0-preview.2` is not on nuget.org yet, so [pack this checkout](#try-it-today) to try it. `Unknown` is a normal answer outside the supported C# subset; see [coverage and limits](docs/coverage-and-limits.md).
 
+SharpProof is developed against a pinned corpus of 100 popular C# repositories; see the [audit status](docs/audit-status.md).
+
 ## Is it for you?
 
 It fits if you want to:

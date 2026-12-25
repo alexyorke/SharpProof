@@ -120,6 +120,16 @@ internal sealed class AnalyzerSession
         return Semantics.HasPotentialCallPreconditions(method);
     }
 
+    internal bool MayReachCallPrecondition(
+        IMethodSymbol method,
+        SyntaxNode declaration,
+        CancellationToken cancellationToken)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
+        return Semantics.MayReachCallPrecondition(method, declaration, cancellationToken);
+    }
+
     internal bool HasRejectedMetadataPrecondition(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));

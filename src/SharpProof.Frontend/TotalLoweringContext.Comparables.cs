@@ -2,31 +2,26 @@ namespace SharpProof.Frontend;
 
 internal sealed partial class TotalLoweringContext
 {
-    private readonly ImmutableHashSet<CaptureId>.Builder _managedValueReceiverCaptures = ImmutableHashSet.CreateBuilder<CaptureId>();
-    private readonly ImmutableDictionary<CaptureId, IrTerm>.Builder _managedValueCaptureLocations = ImmutableDictionary.CreateBuilder<CaptureId, IrTerm>();
-    private readonly ImmutableDictionary<IOperation, IrTerm>.Builder _managedValueLocations = ImmutableDictionary.CreateBuilder<IOperation, IrTerm>();
+    private HashSet<CaptureId>? _managedValueReceiverCaptures;
+    private Dictionary<CaptureId, IrTerm>? _managedValueCaptureLocations;
+    private Dictionary<IOperation, IrTerm>? _managedValueLocations;
 
     internal void TrackManagedValueReceivers(ControlFlowGraph graph)
     {
         graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
         if (!TrackingBases(graph).CapturedReceiver)
         { return; }
-        foreach (var block in graph.Blocks)
+        foreach (var operation in FactsOf(graph).Flow)
         {
-            foreach (var root in block.Operations.Concat(block.BranchValue is { } branch ? ImmutableArray.Create(branch) : ImmutableArray<IOperation>.Empty))
-            {
-                foreach (var invocation in root.DescendantsAndSelf().OfType<IInvocationOperation>())
-                {
-                    if ((IsConstrainedIntegerComparable(invocation) || CSharpOperationSemantics.IsIntegerCompareTo(invocation.TargetMethod)) && IsVariableComparableReceiver(invocation) &&
-                        invocation.Instance is IFlowCaptureReferenceOperation capture)
-                    { _managedValueReceiverCaptures.Add(capture.Id); }
-                }
-            }
+            if (operation is IInvocationOperation { Instance: IFlowCaptureReferenceOperation capture } invocation &&
+                (IsConstrainedIntegerComparable(invocation) || CSharpOperationSemantics.IsIntegerCompareTo(invocation.TargetMethod)) &&
+                IsVariableComparableReceiver(invocation))
+            { (_managedValueReceiverCaptures ??= []).Add(capture.Id); }
         }
     }
 
     internal bool IsManagedValueReceiverCapture(CaptureId capture /* SPINT001: all values valid - every Roslyn capture token is valid */)
-    { return _managedValueReceiverCaptures.Contains(capture); }
+    { return _managedValueReceiverCaptures != null && _managedValueReceiverCaptures.Contains(capture); }
 
     internal bool NeedsManagedValueLocation(IOperation operation)
     {
@@ -41,9 +36,9 @@ internal sealed partial class TotalLoweringContext
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         location = RepositoryParameterGuard.NotNull(location, nameof(location));
         if (operation.Parent is IFlowCaptureOperation capture)
-        { _managedValueCaptureLocations[capture.Id] = location; }
+        { (_managedValueCaptureLocations ??= [])[capture.Id] = location; }
         else
-        { _managedValueLocations[operation] = location; }
+        { (_managedValueLocations ??= [])[operation] = location; }
     }
 
     internal IrTerm? ManagedValueReceiverLocation(IInvocationOperation invocation)
@@ -58,9 +53,9 @@ internal sealed partial class TotalLoweringContext
         { return Factory.Variable(Variable(parameter.Parameter)); }
         if (receiver is ILocalReferenceOperation { Local.RefKind: RefKind.None } local)
         { return Factory.Variable(Variable(local.Local)); }
-        if (receiver is IFlowCaptureReferenceOperation capture && _managedValueCaptureLocations.TryGetValue(capture.Id, out var captured))
+        if (receiver is IFlowCaptureReferenceOperation capture && _managedValueCaptureLocations != null && _managedValueCaptureLocations.TryGetValue(capture.Id, out var captured))
         { return captured; }
-        return _managedValueLocations.TryGetValue(receiver, out var location) ? location : null;
+        return _managedValueLocations != null && _managedValueLocations.TryGetValue(receiver, out var location) ? location : null;
     }
 
     internal bool IsVariableComparableReceiver(IInvocationOperation invocation)

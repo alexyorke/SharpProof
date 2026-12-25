@@ -34,9 +34,20 @@ internal static class TotalContractInvocationMaterialization
             !SymbolEqualityComparer.Default.Equals(resolution.Source.Parameters[0].Type, context.Target.ContainingType)))
         { return Fail(ContractBindingFailure.UnsupportedTarget); }
         var clauseContext = resolution.UsesCompanion ? context.CreateContractFrame(resolution.Source, omitReceiver) : context;
-        if (!clauseContext.HasScalarSignature || resolution.Inventory.ImplementationBody == null ||
-            !clauseContext.OwnsBody(resolution.Inventory.ImplementationBody) ||
-            clauseContext.Parameters.Length != context.Parameters.Length)
+        if (!clauseContext.HasScalarSignature || clauseContext.Parameters.Length != context.Parameters.Length)
+        {
+            return Fail(ContractBindingFailure.UnsupportedTarget);
+        }
+        // A clause-free, intrinsic-free block body owned directly by this
+        // callable needs neither lazy IOperation binding nor expression lowering.
+        if (!resolution.UsesCompanion && candidates.IsEmpty &&
+            resolution.Inventory.HasFastEmptyOwnedBody(context.Target, out var fastCompilation))
+        {
+            clauseContext.Compilation = fastCompilation;
+            return new([], ContractBindingFailure.None);
+        }
+        if (resolution.Inventory.ImplementationBody == null ||
+            !clauseContext.OwnsBody(resolution.Inventory.ImplementationBody))
         {
             return Fail(ContractBindingFailure.UnsupportedTarget);
         }

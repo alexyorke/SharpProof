@@ -136,31 +136,50 @@ internal sealed partial class TotalLoweringContext
     {
         bool arrays = false, dictionaries = false, hashSets = false, lists = false;
         bool comparers = false, capturedReceiver = false;
+        bool hasNull = false, hasRefNull = false, hasHashSetType = false, hasComparerType = false;
         foreach (var operation in all)
         {
-            arrays |= operation.Type is IArrayTypeSymbol { IsSZArray: true } array && CSharpOperationSemantics.IsScalar(array.ElementType);
+            var type = operation.Type;
+            arrays |= type is IArrayTypeSymbol { IsSZArray: true } array && CSharpOperationSemantics.IsScalar(array.ElementType);
             dictionaries |= CSharpOperationSemantics.IsEmptyDefaultDictionaryCreation(operation);
-            hashSets |= CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation) ||
-                operation.Type?.IsReferenceType == true && operation.ConstantValue is { HasValue: true, Value: null };
+            hashSets |= CSharpOperationSemantics.IsEmptyDefaultHashSetCreation(operation);
             lists |= CSharpOperationSemantics.IsEmptyListCreation(operation) || IsListRangeAllocation(operation);
-            comparers |= operation.ConstantValue is { HasValue: true, Value: null } ||
-                CSharpOperationSemantics.DefaultComparerElement(operation) != null;
+            comparers |= CSharpOperationSemantics.DefaultComparerElement(operation) != null;
             capturedReceiver |= operation is IInvocationOperation { Instance: IFlowCaptureReferenceOperation };
+            if (operation.ConstantValue is { HasValue: true, Value: null })
+            {
+                hasNull = true;
+                hasRefNull |= type?.IsReferenceType == true;
+            }
+            if (type is INamedTypeSymbol named)
+            {
+                hasHashSetType |= named is { Name: "HashSet" or "ICollection", Arity: 1 };
+                hasComparerType |= named is { Name: "Comparer", Arity: 1 };
+            }
         }
+        hashSets |= hasRefNull && hasHashSetType;
+        comparers |= hasNull && hasComparerType;
         return (arrays, dictionaries, hashSets, lists, comparers, capturedReceiver);
     }
 
     private void TrackFreshCollections(ControlFlowGraph graph, bool lists, bool dictionaryOrigins = false, bool hashSetOrigins = false)
     {
         var identityOnly = lists || dictionaryOrigins || hashSetOrigins;
-        var tracked = hashSetOrigins ? _defaultHashSetOrigins : lists ? _exactLists : dictionaryOrigins ? _defaultDictionaryOrigins : _defaultDictionaries;
-        var trackedCaptures = hashSetOrigins ? _defaultHashSetOriginCaptures : lists ? _exactListCaptures : dictionaryOrigins ? _defaultDictionaryOriginCaptures : _defaultDictionaryCaptures;
+        var existingTracked = hashSetOrigins ? _defaultHashSetOrigins : lists ? _exactLists : dictionaryOrigins ? _defaultDictionaryOrigins : _defaultDictionaries;
         // Every proof ends at a base case or, by identity, at a parameter the
         // caller already proved. Without either, the pass would track nothing.
         var bases = TrackingBases(graph);
         if (!(hashSetOrigins ? bases.HashSets : lists ? bases.Lists : bases.Dictionaries) &&
-            !(identityOnly && tracked.Count != 0 && tracked.Any(static symbol => symbol is IParameterSymbol)))
+            !(identityOnly && existingTracked != null && existingTracked.Count != 0 && existingTracked.Any(static symbol => symbol is IParameterSymbol)))
         { return; }
+        var tracked = hashSetOrigins ? (_defaultHashSetOrigins ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default))
+            : lists ? (_exactLists ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default))
+            : dictionaryOrigins ? (_defaultDictionaryOrigins ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default))
+            : (_defaultDictionaries ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default));
+        var trackedCaptures = hashSetOrigins ? (_defaultHashSetOriginCaptures ??= [])
+            : lists ? (_exactListCaptures ??= [])
+            : dictionaryOrigins ? (_defaultDictionaryOriginCaptures ??= [])
+            : (_defaultDictionaryCaptures ??= []);
         var definitions = ImmutableDictionary.CreateBuilder<ISymbol, ImmutableArray<IOperation>.Builder>(SymbolEqualityComparer.Default);
         var captures = ImmutableDictionary.CreateBuilder<CaptureId, ImmutableArray<IOperation>.Builder>();
         var definitionOrder = ImmutableArray.CreateBuilder<ISymbol>();

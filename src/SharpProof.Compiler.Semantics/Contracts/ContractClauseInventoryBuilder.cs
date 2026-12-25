@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace SharpProof.Compiler.Semantics;
 
 internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
@@ -11,8 +13,8 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
     private readonly ImmutableDictionary<SyntaxTree, int> _treeOrdinals = compilation.SyntaxTrees
         .Select(static (tree, ordinal) => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : ((tree, ordinal)))
         .ToImmutableDictionary(static item => item.tree, static item => item.ordinal);
-    private ImmutableDictionary<IMethodSymbol, ContractClauseInventory> _cache =
-        ImmutableDictionary.Create<IMethodSymbol, ContractClauseInventory>(SymbolEqualityComparer.IncludeNullability);
+    private readonly ConcurrentDictionary<IMethodSymbol, ContractClauseInventory> _cache =
+        new(SymbolEqualityComparer.IncludeNullability);
 
     internal static ContractClauseInventoryBuilder ForCompilation(Compilation compilation)
     {
@@ -86,9 +88,7 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
         // model, and with it the whole enclosing body, so a cache would grow
         // with the square of the lambdas in one method.
         return implementationBody == null && callable.MethodKind != MethodKind.AnonymousFunction
-            ? ImmutableInterlocked.GetOrAdd(ref _cache,
-                callable,
-                value => CreateUncached(value, cancellationToken))
+            ? _cache.GetOrAdd(callable, value => CreateUncached(value, cancellationToken))
             : CreateCore(callable, implementationBody, cancellationToken);
     }
 
@@ -131,11 +131,33 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
         if (implementationBody == null)
         {
             var declared = GetBodies(callable, null, cancellationToken);
-            if (declared.All(static body => !NamesClauseMethod(body)) &&
-                declared.All(body => TryGetSemanticModel(body.SyntaxTree, out _)))
+            var hasClause = false;
+            var hasIntrinsic = false;
+            var allInCompilation = true;
+            for (var index = 0; index < declared.Length; index++)
             {
-                return new ContractClauseInventory(callable, _api != null,
-                    new Lazy<IOperation?>(() => BindFirstBody(declared), LazyThreadSafetyMode.ExecutionAndPublication));
+                var body = declared[index];
+                if (!TryGetSemanticModel(body.SyntaxTree, out _))
+                {
+                    allInCompilation = false;
+                    break;
+                }
+                ScanContractTokens(body, ref hasClause, ref hasIntrinsic);
+                if (hasClause)
+                { break; }
+            }
+            if (!hasClause && allInCompilation)
+            {
+                var hasOwnedBlockBody = declared.Length == 1 &&
+                    callable.MethodKind != MethodKind.AnonymousFunction &&
+                    declared[0] is BlockSyntax { Parent: BaseMethodDeclarationSyntax or AccessorDeclarationSyntax or LocalFunctionStatementSyntax };
+                return new ContractClauseInventory(
+                    callable,
+                    _api != null,
+                    new Lazy<IOperation?>(() => BindFirstBody(declared), LazyThreadSafetyMode.ExecutionAndPublication),
+                    hasIntrinsicTokens: hasIntrinsic,
+                    hasOwnedBlockBody: hasOwnedBlockBody,
+                    compilation: _compilation);
             }
         }
         var found = ImmutableArray.CreateBuilder<(
@@ -224,19 +246,24 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
             clauses);
     }
 
-    private static bool NamesClauseMethod(SyntaxNode body)
+    private static void ScanContractTokens(SyntaxNode body, ref bool hasClause, ref bool hasIntrinsic)
     {
         foreach (var token in body.DescendantTokens())
         {
-            if (token.ValueText is ContractApiMetadata.RequiresMethodName or
-                ContractApiMetadata.EnsuresMethodName or
-                ContractApiMetadata.AssumeMethodName)
+            switch (token.ValueText)
             {
-                return true;
+                case ContractApiMetadata.RequiresMethodName:
+                case ContractApiMetadata.EnsuresMethodName:
+                case ContractApiMetadata.AssumeMethodName:
+                    hasClause = true;
+                    return;
+                case ContractApiMetadata.ResultMethodName:
+                case ContractApiMetadata.OldMethodName:
+                case ContractApiMetadata.ValueAtReturnMethodName:
+                    hasIntrinsic = true;
+                    break;
             }
         }
-
-        return false;
     }
 
     // The operation the eager inventory records: the first body that binds.

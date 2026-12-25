@@ -4,6 +4,23 @@ internal sealed partial class RoslynTotalProgramLowerer
 {
     private IrProgram InvalidateReferenceInputs(IrProgram program)
     {
+        // Fast path: when no parameter is by-ref, receiver is not a modeled
+        // struct, and no cells are captured/forgotten, nothing can alias.
+        var hasRefParam = false;
+        foreach (var binding in _context.Parameters)
+        {
+            if (binding.Parameter.RefKind != RefKind.None)
+            {
+                hasRefParam = true;
+                break;
+            }
+        }
+        var hasModeledStructReceiver = _context.Receiver != null && !_context.CopiesReceiver && !_context.Target.IsStatic &&
+            _context.Target.MethodKind != MethodKind.Constructor &&
+            CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType);
+        if (!hasRefParam && !hasModeledStructReceiver && !_context.HasAnyForgottenCells &&
+            (_sharedCapturedCells == null || _sharedCapturedCells.Count == 0))
+        { return program; }
         // A copy-backed frame's ref parameter is the frame's own variable: it
         // aliases no field or element, so no write can change it. A root's
         // writable ref or out parameter is the caller's storage.
@@ -12,12 +29,9 @@ internal sealed partial class RoslynTotalProgramLowerer
         // unless the frame's caller passed one of its own variables or a copy.
         // Code the body calls can change that storage through another alias,
         // even for a readonly struct, whose members get it by reference.
-        ImmutableArray<IrVarId> receiver = _context.Receiver is { } self && !_context.CopiesReceiver && !_context.Target.IsStatic &&
-            _context.Target.MethodKind != MethodKind.Constructor &&
-            CSharpOperationSemantics.IsModeledStruct(_context.Target.ContainingType)
-            ? [self.Current] : [];
+        ImmutableArray<IrVarId> receiver = hasModeledStructReceiver ? [_context.Receiver!.Current] : [];
         var captured = _context.Variables.Where(binding => _context.HasForgottenCell(binding.Symbol))
-            .Select(binding => binding.Variable).Concat(_sharedCapturedCells).ToImmutableArray();
+            .Select(binding => binding.Variable).Concat(_sharedCapturedCells ?? Enumerable.Empty<IrVarId>()).ToImmutableArray();
         var references = _context.Parameters.Where(binding => binding.Parameter.RefKind is RefKind.Ref or RefKind.In &&
                 !(_context.WritesBackReferences && binding.Parameter.RefKind == RefKind.Ref) ||
                 _context.IsWritableRootReference(binding.Parameter))
