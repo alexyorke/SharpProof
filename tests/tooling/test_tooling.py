@@ -348,6 +348,86 @@ class ToolingTests(unittest.TestCase):
         finally:
             os.close(descriptor)
 
+    def test_loop_rewrites_only_changed_sources_and_keeps_build_outputs(self):
+        target, env = self.loop_environment()
+        source, artifacts = self.root / "source", self.root / "artifacts"
+        def source_git(*args):
+            subprocess.run([GIT, "-C", str(source), *args], env=env, check=True, capture_output=True, timeout=15)
+        source_git("init", "-q")
+        source_git("config", "user.email", "tooling-test@example.invalid")
+        source_git("config", "user.name", "Tooling regression")
+        for name in ("edited.cs", "unchanged.cs", "removed.cs"):
+            (source / name).write_text("committed\n")
+        (source / ".gitignore").write_text("artifacts/\n")
+        source_git("add", ".")
+        source_git("commit", "-qm", "fixture")
+        # The background process stands in for a compiler server left running.
+        self.command("sp", r'''
+            import os, pathlib, subprocess, sys
+            output = pathlib.Path("artifacts/bin/output.dll")
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with output.open("a") as built:
+                built.write("built\n")
+            pathlib.Path("artifacts", sys.argv[1] + ".log").write_text("evidence\n")
+            server = subprocess.Popen(["sleep", "60"], close_fds=False, stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(os.environ["MOCK_LOOP_SERVERS"], "a") as servers:
+                servers.write(f"{server.pid}\n")
+            sys.exit(int(os.environ.get("MOCK_LOOP_EXIT", "0")))
+        ''')
+        servers = self.root / "servers"
+        env["MOCK_LOOP_SERVERS"] = str(servers)
+        def stop_servers():
+            for pid in servers.read_text().split() if servers.exists() else []:
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        self.addCleanup(stop_servers)
+        def loop(command, status=0):
+            result = subprocess.run(["bash", str(REPOSITORY / "eng/container/loop-command.sh"), command],
+                                    env=dict(env, MOCK_LOOP_EXIT=str(status)), cwd=self.root,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(status, result.returncode, result.stdout + result.stderr)
+        def written(name):
+            return (target / name).stat().st_mtime_ns
+
+        (source / "edited.cs").write_text("first edit\n")
+        loop("first")
+        self.assertEqual("first edit\n", (target / "edited.cs").read_text())
+        self.assertFalse((target / "artifacts").is_symlink())
+        self.assertEqual("evidence\n", (artifacts / "first.log").read_text())
+        self.assertFalse((artifacts / "bin").exists(), "build output stays in the private workspace")
+
+        stamps = {name: written(name) for name in ("edited.cs", "unchanged.cs")}
+        loop("second")
+        self.assertEqual(stamps, {name: written(name) for name in stamps})
+        self.assertEqual("built\nbuilt\n", (target / "artifacts/bin/output.dll").read_text())
+        self.assertFalse((target / "artifacts/first.log").exists(), "old evidence is not exported again")
+
+        (source / "edited.cs").write_text("second edit\n")
+        (source / "added.cs").write_text("untracked\n")
+        (source / "removed.cs").unlink()
+        (target / "stray.cs").write_text("written by a task\n")
+        loop("third", status=3)
+        self.assertEqual("evidence\n", (artifacts / "third.log").read_text(), "a failed command keeps its evidence")
+        self.assertEqual("second edit\n", (target / "edited.cs").read_text())
+        self.assertGreater(written("edited.cs"), stamps["edited.cs"])
+        self.assertEqual(stamps["unchanged.cs"], written("unchanged.cs"))
+        self.assertEqual("untracked\n", (target / "added.cs").read_text())
+        self.assertFalse((target / "removed.cs").exists())
+        self.assertFalse((target / "stray.cs").exists())
+        changed = subprocess.run([GIT, "-C", str(target), "diff", "--name-status", "HEAD"], env=env,
+                                 check=True, capture_output=True, text=True, timeout=15).stdout
+        self.assertEqual("A\tadded.cs\nM\tedited.cs\nD\tremoved.cs\n", changed)
+
+        source_git("checkout", "--", "edited.cs", "removed.cs")
+        (source / "added.cs").unlink()
+        loop("fourth")
+        self.assertEqual("committed\n", (target / "edited.cs").read_text())
+        self.assertEqual("committed\n", (target / "removed.cs").read_text())
+        self.assertFalse((target / "added.cs").exists())
+
     def powershell_fixture(self):
         self.write("eng/scripts/SharpProof.ContainerExecution.psm1", '''
             function Assert-SharpProofContainer { param($Message) }
