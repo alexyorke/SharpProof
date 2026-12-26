@@ -1,6 +1,6 @@
 # SharpProof.Attributes
 
-This package supplies SharpProof's supported application API: compiler-bound `Contract.Requires`, `Ensures`, `Assume`, `Result`, `Old`, and `ValueAtReturn`, closed parameter/return attributes, effect declarations, companions, and explicit trust/reporting controls. It targets .NET Standard 2.0 and includes IntelliSense XML documentation.
+This package supplies SharpProof's supported application API: compiler-bound `Contract.Requires`, `Ensures`, `Assume`, `Result`, `Old`, and `ValueAtReturn`, closed parameter/return attributes, effect declarations, companions, and explicit trust/reporting controls. It targets `net35`, `net40`, `net45`, `netstandard2.0` (`IsTrimmable=True`), and trim/NativeAOT-compatible `net8.0` (`IsTrimmable`, `IsAotCompatible`) with zero external runtime dependencies and includes IntelliSense XML documentation.
 
 The assembly is fully strong-named for strong-named .NET Framework consumers. Its stable open-source identity key is deliberately public and is not publisher authentication or a package-signing credential. See the [identity policy](https://github.com/alexyorke/SharpProof/blob/master/eng/signing/README.md). Matching portable PDB/source information is supplied through its symbol package; see [debugging guidance](https://github.com/alexyorke/SharpProof/blob/master/docs/nuget-debugging.md).
 
@@ -10,7 +10,7 @@ For normal adoption, install **SharpProof** once. It brings Attributes transitiv
 dotnet add package SharpProof --version 1.0.0-preview.2
 ```
 
-Installing Attributes alone does not install the analyzer or prove claims. Keep its dependency available to applications that consume or reflect your attributed library. Application target compatibility is separate from the modern verifier host; see [legacy compatibility](https://github.com/alexyorke/SharpProof/blob/master/docs/legacy-compatibility.md).
+Installing Attributes alone does not install the analyzer or prove claims. Keep its dependency available to applications that consume or reflect your attributed library. For reusable NuGet libraries that should expose only `SharpProof.Attributes` downstream, reference `SharpProof.Attributes` normally and `SharpProof.Verifier` with `PrivateAssets="all"`. VB.NET (`.vbproj`) projects and cross-target apps (mobile, WebAssembly) can safely reference `SharpProof.Attributes` and consume verified C# libraries, while Roslyn analyzers and SMT proofs run on C# projects only. Application target compatibility is separate from the modern verifier host; see [legacy compatibility](https://github.com/alexyorke/SharpProof/blob/master/docs/legacy-compatibility.md).
 
 Clauses belong in a contiguous callable prologue. They are normally compiler-elided, including argument evaluation. `Result<T>`, `Old<T>` and `ValueAtReturn<T>` are supported only within admitted postconditions and throw if executed. Do not define the reserved `SHARPPROOF_CONTRACTS` symbol. SharpProof does not add runtime input guards or exception handlers.
 

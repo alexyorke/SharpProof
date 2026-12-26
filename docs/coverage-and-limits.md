@@ -20,6 +20,14 @@ Call-precondition claims cover invocations, constructions, accessor calls and bi
 
 Modeled cases include branches, local variables, multiple returns, exact bounded integral arithmetic, conversions, reference/null conditions, strings, selected array and field operations, exception flow, source calls, and natural loops.
 
+Core .NET BCL guard helpers—`ArgumentNullException.ThrowIfNull`, `ArgumentOutOfRangeException.ThrowIfZero`, `ThrowIfNegative`, `ThrowIfNegativeOrZero`, `ThrowIfLessThan`, `ThrowIfLessThanOrEqual`, `ThrowIfGreaterThan`, `ThrowIfGreaterThanOrEqual`, `ThrowIfEqual`, `ThrowIfNotEqual`, `ArgumentException.ThrowIfNullOrEmpty`, `ThrowIfNullOrWhiteSpace`, and `ObjectDisposedException.ThrowIf`—are modeled directly with exact normal-path invariants and faithful throw-path effects and exception types.
+
+Expanded C# lowering also covers:
+
+- **Method-group delegates and anonymous functions:** generic, external-instance, static-local, and initializing method groups, plus widened sound capture and exposure admission for lambdas and anonymous functions.
+- **Static state, type initializers, and source members:** additional benign framework and source type-initializer shapes, own-type and explicit static-constructor (`cctor`) static field accesses, source property accessors on `beforefieldinit` and explicit-`cctor` types, and sound opaque lowering for source struct instance calls.
+- **Modern C# expressions and queries:** `StringBuilder` interpolation handlers, implicit indexers, struct unboxing, array-to-span conversions, LINQ query expressions (`TranslatedQuery`) with certified sequence aliases, string casts, call-argument reference arrays, interpolated strings, switch patterns, and sound opaque fallback for complex or unsupported initializers, generic/`in` constructors, and attributed primary constructors.
+
 Width, signedness, checked overflow, nullability, dispatch, field identity, and source provenance affect admission. Built-in `float` and `double` arithmetic and comparisons lower to unknown values, so nothing is proven about a floating result. General floating-point, decimal, native-sized operations, arbitrary reflection/native code, async execution beyond the admitted subset, arbitrary virtual dispatch, and recursive call behavior do not have a blanket proof guarantee.
 
 Two of these are partly or wholly out of scope for now, measured on 16 open-source libraries, 10,543 methods, with the blocker census that [development workflows](development-workflows.md) describes:

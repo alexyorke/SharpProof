@@ -13,8 +13,8 @@ For a first consumer, start with [getting started](getting-started.md) and the [
 | [Getting started](getting-started.md) | Package references, library-author split, first contract, profiles, and verifier policies |
 | [Stability policy](stability-policy.md) | `SPxxxx` diagnostic stability, `SharpProof.Attributes` compatibility, and schema versioning |
 | [Project templates](developer-experience.md#install-and-start) | `dotnet new sharpproof` and `sharpproof-workspace`, verified or portable |
-| [Developer tools](developer-experience.md) | Optional packaged templates, project setup checks, evidence comparison, NUnit regression export, and companion scaffolding |
-| [Incremental adoption](adoption.md) | Existing repositories, staged feedback, CI proof gates and performance comparison |
+| [Developer tools](developer-experience.md) | Optional packaged templates, zero-invasion `verify`, SARIF 2.1.0 and baseline ratchet, project setup checks, evidence comparison, NUnit/xUnit/MSTest regression export, and IDE code fixes/refactorings |
+| [Incremental adoption](adoption.md) | Existing repositories, library-author split, staged feedback, SARIF 2.1.0 export, baseline ratchet, CI proof gates, and performance comparison |
 | [Upgrades](upgrading.md) | Compatibility surfaces, migration checks and rollback |
 | [Build errors](build-errors.md) | `SPB` setup errors from the MSBuild targets and verifier exit codes |
 | [Support](support.md) | Minimal reproductions, private reporting and redaction |
@@ -32,7 +32,7 @@ For a first consumer, start with [getting started](getting-started.md) and the [
 | [Unknown reasons](unknown-reasons.md) | Typed abstentions and infrastructure failures |
 | [Analysis limits](analysis-limits.md) | Current defaults and bounded execution |
 | [Preview support](preview-support.md) | Container, filesystem, and threat-model boundary |
-| [Legacy compatibility](legacy-compatibility.md) | Older application frameworks, Windows full-framework MSBuild, and Visual Studio qualification limits |
+| [Legacy compatibility](legacy-compatibility.md) | Older application frameworks, Windows full-framework MSBuild, Visual Studio qualification limits, and VB.NET mixed-language solutions |
 | [Samples](../src/samples/README.md) | Executable package-consumer examples |
 
 ## Understand the implementation
@@ -46,7 +46,7 @@ For a first consumer, start with [getting started](getting-started.md) and the [
 | [SMT lifecycle](smt-lifecycle.md) | Native solver ownership, budgets, cancellation, replay |
 | [Default API catalog](api-spec-catalog.md) | Hand-maintained projection of the checked-in catalog |
 | [Release constants](release-constants.md) | Version ownership and compatibility changes |
-| [Native SMT packaging](native-smt-packaging.md) | Payload pins, loading, and package graph |
+| [Native SMT packaging](native-smt-packaging.md) | Brotli-compressed 11-RID Z3 payloads, on-demand SHA-256 cache, enterprise staging, and package graph |
 | [Native Windows verifier](windows-native-verifier.md) | Run Windows x64/ARM64 proofs, static runtime payloads, supported paths, and CI |
 | [Native macOS verifier](macos-native-verifier.md) | Run macOS ARM64/x64 proofs, packaged Z3 payloads, and qualification |
 | [Task runtime premises](resource-task-runtime-premises.md) | Declared runtime assumptions behind conditional task allocation bounds |
