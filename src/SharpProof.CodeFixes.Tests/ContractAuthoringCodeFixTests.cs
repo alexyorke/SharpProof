@@ -178,6 +178,7 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("", "#if !DEBUG\nif (x < 0) throw new ArgumentException();\n#endif", 0)]
     [TestCase("#if !DEBUG\nif (x > 50) throw new ArgumentException();", "if (x < 0) throw new ArgumentException();\n#endif", 0)]
     [TestCase("if (Reset(a)) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (g) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
     [TestCase("if (a is (0, 0)) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
     [TestCase("if ((a[0] = 1) < 0) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
     [TestCase("if (++a[0] < 0) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
@@ -197,7 +198,11 @@ public sealed class ContractAuthoringCodeFixTests
             public static class Sample {
                 private static bool Reset(int[] a) { a[0] = 0; return false; }
                 public static void Deconstruct(this int[] a, out int p, out int q) { a[0] = 0; p = q = 1; }
-                public static int Run(int x, string name, double amount, float ratio, decimal cost, int[] a) {
+                public sealed class Gate {
+                    public int[] A;
+                    public static implicit operator bool(Gate g) { g.A[0] = 0; return false; }
+                }
+                public static int Run(int x, string name, double amount, float ratio, decimal cost, int[] a, Gate g) {
                     {{before}}
                     {{guard}}
                     return x;

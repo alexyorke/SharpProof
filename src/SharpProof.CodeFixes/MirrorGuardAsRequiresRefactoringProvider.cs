@@ -57,7 +57,7 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             // For ThrowIf* skip only the framework call itself. Its arguments,
             // including an explicit parameter name, still run before this guard.
             var evaluated = prior is IfStatementSyntax earlier
-                ? model.GetOperation(earlier.Condition, context.CancellationToken)?.DescendantsAndSelf()
+                ? (model.GetOperation(earlier, context.CancellationToken) as IConditionalOperation)?.Condition.DescendantsAndSelf()
                 : model.GetOperation(((ExpressionStatementSyntax)prior).Expression, context.CancellationToken)?.Descendants();
             if (evaluated == null || evaluated.Any(static part => part is IInvocationOperation or IDynamicInvocationOperation or
                     IPropertyReferenceOperation or IObjectCreationOperation or
