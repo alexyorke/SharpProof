@@ -35,6 +35,29 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
+    [TestCase("value is T", "value is U", 0)]
+    [TestCase("value is T", "value is string", 1)]
+    [TestCase("value is System.Collections.Generic.List<T>", "value is System.Collections.Generic.List<U>", 0)]
+    [TestCase("value == typeof(string)", "value == typeof(int)", 1)]
+    [TestCase("value == typeof(T)", "value == typeof(U)", 0)]
+    [TestCase("value == typeof(T)", "value == typeof(string)", 1)]
+    public async Task OverrideTypeOperandsUseGenericParameterPositions(string inherited, string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual void Read<T>(object value) { Contract.Requires({{inherited}}); }
+            }
+            public class Derived : Target {
+                public override void Read<U>(object value) { Contract.Requires({{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
     [TestCase("x", 0)]
     [TestCase("y", 1)]
     public async Task InterfaceCompanionRequiresUseTheTargetParameterPositions(string operand, int expected)

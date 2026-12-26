@@ -15,6 +15,26 @@ internal static class ContractStructuralKey
         return builder.ToString();
     }
 
+    // Documentation IDs qualify open type parameters by their declaring
+    // method. Use their positions so overrides may rename those parameters.
+    private static void AppendType(StringBuilder builder, ITypeSymbol type)
+    {
+        builder.Append(' ');
+        foreach (var part in type.ToDisplayParts(SymbolDisplayFormat.FullyQualifiedFormat))
+        {
+            if (part.Symbol is ITypeParameterSymbol parameter)
+            {
+                builder.Append(parameter.TypeParameterKind).Append('#').Append(parameter.Ordinal);
+            }
+            else
+            {
+                if (part.Symbol is INamedTypeSymbol named)
+                { builder.Append('[').Append(named.ContainingAssembly.Identity).Append(']'); }
+                builder.Append(part.ToString());
+            }
+        }
+    }
+
     private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion)
     {
         builder = ArgumentNullGuard.NotNull(builder, nameof(builder));
@@ -47,17 +67,20 @@ internal static class ContractStructuralKey
                 // between a companion receiver and an override's `this`.
                 builder.Append(" null)");
                 return;
+            case ITypeOfOperation typeOf:
+                AppendType(builder, typeOf.TypeOperand);
+                break;
             case IIsTypeOperation test:
-                builder.Append(' ').Append(CompilerIdentityBridge.CreateTypeDisplay(test.TypeOperand));
+                AppendType(builder, test.TypeOperand);
                 break;
             case ITypePatternOperation typePattern:
-                builder.Append(' ').Append(CompilerIdentityBridge.CreateTypeDisplay(typePattern.MatchedType));
+                AppendType(builder, typePattern.MatchedType);
                 break;
             case IDeclarationPatternOperation { MatchedType: { } declared }:
-                builder.Append(' ').Append(CompilerIdentityBridge.CreateTypeDisplay(declared));
+                AppendType(builder, declared);
                 break;
             case IRecursivePatternOperation { Syntax: RecursivePatternSyntax { Type: not null } } recursive:
-                builder.Append(' ').Append(CompilerIdentityBridge.CreateTypeDisplay(recursive.MatchedType));
+                AppendType(builder, recursive.MatchedType);
                 break;
             case IRelationalPatternOperation relational:
                 builder.Append(' ').Append(relational.OperatorKind);
