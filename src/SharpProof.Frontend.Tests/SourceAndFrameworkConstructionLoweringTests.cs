@@ -332,12 +332,17 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
             {
                 public int Value;
                 public object? Payload;
+                public UnmodeledBox(ref int value)
+                {
+                    Value = value;
+                    Payload = null;
+                }
             }
             """);
         var tree = CSharpSyntaxTree.ParseText("""
             public static class Caller
             {
-                public static int Read(int flag) => new UnmodeledBox { Value = flag }.Value;
+                public static int Read(int flag) => new UnmodeledBox(ref flag).Value;
             }
             """, new CSharpParseOptions(LanguageVersion.CSharp13), "Caller.cs");
         var compilation = CSharpCompilation.Create("CallerAssembly", [tree], [.. TestMetadataReferences.Platform, metadata],
