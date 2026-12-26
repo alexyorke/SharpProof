@@ -115,10 +115,50 @@ public sealed class InterpolatedStringTests
     [TestCase("[ZeroAllocations] public static string M(object o) { return $\"{o}\"; }")]
     [TestCase("[DoesNotThrow] public static int M(int x, string s) { var text = $\"{x}\"; return s.Length; }")]
     [TestCase("[DoesNotThrow] public static int M(bool flag, int d) { var text = $\"{flag}\"; return 10 / d; }")]
+    [TestCase("[DoesNotThrow] public static string M(int n) { int z = 0; try { return $\"{n:Q}{1 / z}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
+    [TestCase("[DoesNotThrow] public static string M(string s) { int z = 0; try { return $\"{s}{s}{s}{1 / z}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
+    [TestCase("[DoesNotThrow] public static string M(string s, bool b) { int z = 0; try { return $\"{s}{s}{s}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
     public async Task AllocationsAndLaterFaultsAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task SourceDefinedDefaultHandlerCanThrowDuringFormatting(bool strings)
+    {
+        const string declarations = """
+            namespace System.Runtime.CompilerServices {
+                [InterpolatedStringHandler]
+                public ref struct DefaultInterpolatedStringHandler {
+                    public DefaultInterpolatedStringHandler(int literalLength, int formattedCount) { }
+                    public void AppendLiteral(string value) { }
+                    public void AppendFormatted(int value) => throw new System.InvalidOperationException();
+                    public void AppendFormatted(string value) => throw new System.InvalidOperationException();
+                    public string ToStringAndClear() => "";
+                }
+            }
+            """;
+        var member = strings
+            ? "[DoesNotThrow] public static string M(string s) { Contract.Requires(s != null && s.Length == 1); return $\"{s}{s}{s}{s}{s}\"; }"
+            : "[DoesNotThrow] public static string M(int value) => $\"{value}\";";
+        using var image = new MemoryStream();
+        var compilation = TestCompilation.Create("CustomDefaultHandler", Types + "public static class C { " + member + " }\n" + declarations);
+        Assert.That(compilation.Emit(image).Success, Is.True);
+        image.Position = 0;
+        var runtime = new System.Runtime.Loader.AssemblyLoadContext("CustomDefaultHandler", isCollectible: true);
+        try
+        {
+            var method = runtime.LoadFromStream(image).GetType("C")!.GetMethod("M")!;
+            if (strings)
+            { Assert.Throws<InvalidOperationException>((Action)(() => method.CreateDelegate<Func<string, string>>()("x"))); }
+            else
+            { Assert.Throws<InvalidOperationException>((Action)(() => method.CreateDelegate<Func<int, string>>()(1))); }
+        }
+        finally { runtime.Unload(); }
+        var result = await ResultAsync(member, declarations);
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 

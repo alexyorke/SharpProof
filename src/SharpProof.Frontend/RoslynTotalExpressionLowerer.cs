@@ -1043,6 +1043,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(leaves.IsDefault, nameof(leaves), "Array must be initialized.");
+        if (handled && HasSourceHandler(_context.Compilation ?? operation.SemanticModel?.Compilation))
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         var operands = ImmutableArray.CreateBuilder<IrTerm>();
         var constant = ImmutableArray.CreateBuilder<string>();
         if (prefix != null)

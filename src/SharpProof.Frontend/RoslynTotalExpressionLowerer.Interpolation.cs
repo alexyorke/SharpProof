@@ -65,6 +65,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return LowerFormattedInterpolation(operation, parts, block, depth);
     }
 
+    private static bool HasSourceHandler(Compilation? compilation)
+    {
+        return compilation?.GetTypeByMetadataName("System.Runtime.CompilerServices.DefaultInterpolatedStringHandler")
+            is { DeclaringSyntaxReferences.IsEmpty: false };
+    }
+
     private TotalBodyValue LowerFormattedInterpolation(IInterpolatedStringOperation operation, ImmutableArray<InterpolationPart> parts,
         IrBlockId block, int depth)
     {
@@ -74,6 +80,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (calls && !AllowOpaqueCalls && !ShadowCallSkeleton)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         var compilation = _context.Compilation ?? operation.SemanticModel?.Compilation;
+        if (HasSourceHandler(compilation))
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         var objectFormat = compilation == null ? null : ParameterlessToString(compilation.GetSpecialType(SpecialType.System_Object));
         var lengths = ImmutableArray.CreateBuilder<IrTerm>();
         // Characters the text and the bounded holes contribute at most.
@@ -89,10 +97,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         for (var index = 0; index < lastHoisted; index++)
         {
-            if (IsFormatting(parts[index]))
+            // Appending a string after any prefix can exceed the runtime
+            // length limit, before a later hoisted expression runs.
+            if (IsFormatting(parts[index]) || parts[index] == InterpolationPart.String && lastHoisted > 1)
             { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
         }
         long reserved = 0;
+        IrTerm? remaining = null;
         var nonempty = false;
         var unbounded = false;
         for (var index = 0; index < parts.Length; index++)
@@ -107,6 +118,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 continue;
             }
             var hole = (IInterpolationOperation)operation.Parts[index];
+            // The handler appends each prefix before evaluating the next hole.
+            // A later expression that always throws cannot hide a formatting
+            // fault or an oversized prefix. Keep the running length in the IR.
+            if (unbounded || reserved > MaximumStringLength)
+            { block = MayFault(hole, _factory.Boolean(true), "interpolation:prefix", block); }
+            else if (remaining != null)
+            {
+                block = MayFault(hole, _factory.Binary(IrBinaryOperator.GreaterThan,
+                    _factory.Integer((int)reserved), remaining), "interpolation:prefix", block);
+            }
             IMethodSymbol? format = null;
             if (kind == InterpolationPart.Integer)
             { format = ParameterlessToString(hole.Expression.Type!); }
@@ -127,6 +148,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             {
                 case InterpolationPart.String:
                     lengths.Add(value.Value);
+                    remaining = _factory.Binary(IrBinaryOperator.Subtract,
+                        remaining ?? _factory.Integer(MaximumStringLength), _factory.Length(value.Value));
                     break;
                 case InterpolationPart.Character:
                     reserved += 1;
