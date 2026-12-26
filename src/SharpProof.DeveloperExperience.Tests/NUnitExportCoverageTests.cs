@@ -96,6 +96,37 @@ public sealed class NUnitExportCoverageTests
     }
 
     [Test]
+    public async Task ConsumerVarTypeCannotConvertReplayInputsOrResults()
+    {
+        using var fixture = new ExportFixture(DefaultSource + """
+             public struct @var {
+                 public static implicit operator @var(int x) => default;
+                 public static implicit operator int(@var x) => 42;
+             }
+            """);
+        var token = TestContext.CurrentContext.CancellationToken;
+        await fixture.ExportAsync(token);
+        var source = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), token);
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var consumer = CSharpCompilation.Create("Replay", [tree],
+            fixture.Compilation.References.Append(fixture.Compilation.ToMetadataReference())
+                .Append(MetadataReference.CreateFromFile(typeof(Assert).Assembly.Location)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        AssertNoCompilerErrors(consumer);
+        var model = consumer.GetSemanticModel(tree);
+        var locals = (await tree.GetRootAsync(token)).DescendantNodes().OfType<VariableDeclarationSyntax>();
+        Assert.That(locals.Select(local => model.GetTypeInfo(local.Type, token).Type!.SpecialType),
+            Is.EqualTo(new[] { SpecialType.System_Int32, SpecialType.System_Int32 }));
+    }
+
+    [Test]
+    public void ConsumerTypeConflictingWithFrameworkNamespaceIsRejected()
+    {
+        using var fixture = new ExportFixture(DefaultSource + " public class NUnit { }");
+        AssertExportRejected<InvalidOperationException>(fixture, "framework namespace");
+    }
+
+    [Test]
     public async Task ConsumerNamesCannotReplaceTheGeneratedFrameworkAssertions()
     {
         using var fixture = new ExportFixture(DefaultSource + """
@@ -127,7 +158,7 @@ public sealed class NUnitExportCoverageTests
         fixture.Result = fixture.Result with { Model = [new() { Variable = "parameter:0", Kind = "Boolean", Value = "true" }] };
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
         var generated = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), TestContext.CurrentContext.CancellationToken);
-        Assert.That(generated, Does.Contain("var _argument0 = true;").And.Contain("global::@event.@class.@struct.@switch(_argument0)"));
+        Assert.That(generated, Does.Contain("bool _argument0 = true;").And.Contain("global::@event.@class.@struct.@switch(_argument0)"));
         AssertNoCompilerErrors(fixture.Compilation.AddReferences(MetadataReference.CreateFromFile(typeof(Assert).Assembly.Location))
             .AddSyntaxTrees(CSharpSyntaxTree.ParseText(generated)));
     }

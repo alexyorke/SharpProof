@@ -197,14 +197,18 @@ internal static class NUnitExporter
                 throw new InvalidDataException("The replay model does not contain exactly one value for every input.");
             }
 
-            variables.Add($"        var _argument{index} = {ModelLiteral(values[0], symbol.Parameters[index].Type)};");
+            var type = symbol.Parameters[index].Type;
+            variables.Add($"        {ScalarTypeName(type)} _argument{index} = {ModelLiteral(values[0], type)};");
         }
 
         var call = ContainingTypeName(symbol.ContainingType) + ".@" + symbol.Name + "(" + string.Join(", ", Enumerable.Range(0, symbol.Parameters.Length).Select(static index => "_argument" + index.ToString(CultureInfo.InvariantCulture))) + ")";
         // Bind the replay in a separate consumer, where overload priority and
         // call-site restrictions can change the outcome even for exact inputs.
+        // A public type named @var can turn inferred locals into user-defined
+        // conversions. Use the recorded scalar types in both the probe and test.
+        var resultType = ScalarTypeName(symbol.ReturnType);
         var probe = CSharpSyntaxTree.ParseText("sealed class SharpProofRegression { void Replay() {\n" +
-            string.Join("\n", variables) + "\nvar result = " + call + ";\n} }", cancellationToken: cancellationToken);
+            string.Join("\n", variables) + "\n" + resultType + " result = " + call + ";\n} }", cancellationToken: cancellationToken);
         var consumer = CSharpCompilation.Create("SharpProof.Regression", [probe],
             compilation.References.Append(compilation.ToMetadataReference()),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -216,8 +220,19 @@ internal static class NUnitExporter
             throw new InvalidOperationException("The public nongeneric synchronous static method cannot be called unambiguously from the regression project.");
         }
 
+        var frameworkRoot = framework switch
+        {
+            RegressionTestFramework.XUnit => "Xunit",
+            RegressionTestFramework.MSTest => "Microsoft",
+            _ => "NUnit"
+        };
+        if (consumer.GlobalNamespace.GetTypeMembers(frameworkRoot, 0).Any(static type => type.DeclaredAccessibility == Accessibility.Public))
+        {
+            throw new InvalidOperationException("A public type conflicts with the regression framework namespace " + frameworkRoot + ".");
+        }
+
         var checkedKeyword = snapshot.Options.CheckOverflow ? "checked" : "unchecked";
-        var source = RenderRegressionSource(claimId, variables, call, checkedKeyword, assertion, framework);
+        var source = RenderRegressionSource(claimId, variables, resultType, call, checkedKeyword, assertion, framework);
         var testFramework = ResolveTestHostTargetFramework(snapshot.TargetFramework);
         // The SDK can generate global usings from inherited build settings.
         // Keep the recorded language on the project reference itself.
@@ -261,17 +276,18 @@ internal static class NUnitExporter
         }
     }
 
-    internal static string RenderRegressionSource(string claimId, IReadOnlyList<string> variables, string call,
+    internal static string RenderRegressionSource(string claimId, IReadOnlyList<string> variables, string resultType, string call,
         string checkedKeyword, string assertion, RegressionTestFramework framework)
     {
         ArgumentException.ThrowIfNullOrEmpty(claimId);
         ArgumentNullException.ThrowIfNull(variables);
+        ArgumentException.ThrowIfNullOrEmpty(resultType);
         ArgumentException.ThrowIfNullOrEmpty(call);
         ArgumentException.ThrowIfNullOrEmpty(checkedKeyword);
         ArgumentException.ThrowIfNullOrEmpty(assertion);
         var header = "// Generated from validated SharpProof claim " + System.Text.Json.JsonSerializer.Serialize(claimId) + ".\n" +
             "// Expected to fail until the implementation satisfies its original contract.\n";
-        var body = string.Join("\n", variables) + "\n        var _sharpProofResult = " + call + ";\n";
+        var body = string.Join("\n", variables) + "\n        " + resultType + " _sharpProofResult = " + call + ";\n";
         return framework switch
         {
             RegressionTestFramework.XUnit => header + "public sealed class SharpProofRegression\n{\n    [global::Xunit.Fact]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        global::Xunit.Assert.True(" + checkedKeyword + "(" + assertion + "), \"The original postcondition must hold.\");\n    }\n}\n",

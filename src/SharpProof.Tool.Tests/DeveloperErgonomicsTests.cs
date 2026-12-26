@@ -184,9 +184,9 @@ public sealed class DeveloperErgonomicsTests
         Assert.That(NUnitExporter.ResolveTestHostTargetFramework("net48"), Is.EqualTo("net48"));
         Assert.Throws<InvalidOperationException>((Action)(() => NUnitExporter.ResolveTestHostTargetFramework("netcoreapp3.1")));
 
-        var nunitSource = NUnitExporter.RenderRegressionSource("c1", ["        var _argument0 = 1;"], "M.F(_argument0)", "checked", "_sharpProofResult > 0", RegressionTestFramework.NUnit);
-        var xunitSource = NUnitExporter.RenderRegressionSource("c1", ["        var _argument0 = 1;"], "M.F(_argument0)", "checked", "_sharpProofResult > 0", RegressionTestFramework.XUnit);
-        var mstestSource = NUnitExporter.RenderRegressionSource("c1", ["        var _argument0 = 1;"], "M.F(_argument0)", "checked", "_sharpProofResult > 0", RegressionTestFramework.MSTest);
+        var nunitSource = NUnitExporter.RenderRegressionSource("c1", ["        int _argument0 = 1;"], "int", "M.F(_argument0)", "checked", "_sharpProofResult > 0", RegressionTestFramework.NUnit);
+        var xunitSource = NUnitExporter.RenderRegressionSource("c1", ["        int _argument0 = 1;"], "int", "M.F(_argument0)", "checked", "_sharpProofResult > 0", RegressionTestFramework.XUnit);
+        var mstestSource = NUnitExporter.RenderRegressionSource("c1", ["        int _argument0 = 1;"], "int", "M.F(_argument0)", "checked", "_sharpProofResult > 0", RegressionTestFramework.MSTest);
         Assert.That(nunitSource, Does.Contain("[global::NUnit.Framework.TestFixture]").And.Contain("global::NUnit.Framework.Assert.That("));
         Assert.That(xunitSource, Does.Contain("[global::Xunit.Fact]").And.Contain("global::Xunit.Assert.True("));
         Assert.That(mstestSource, Does.Contain("[global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]").And.Contain("global::Microsoft.VisualStudio.TestTools.UnitTesting.Assert.IsTrue("));
