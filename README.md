@@ -74,10 +74,10 @@ Each claim ends as `Proven`, `Refuted` (with a replayable violation) or `Unknown
 ## Requirements
 
 - **Build machine:** .NET SDK 8.0.400 or newer (including .NET 8 LTS, .NET 9, and .NET 10+) for Core MSBuild full verification, or Visual Studio 2022 17.11+ / Visual Studio 2026 (`MSBuild.exe` 17.11+). The application itself can target an older framework (`.NET Framework 3.5+`, `.NET Standard 2.0+`, `.NET Core 2.0+`, `.NET 5+`).
-- **Operating system:** Windows, macOS, or Linux (glibc 2.17+ and Alpine/musl), on x64 or ARM64.
-- **Windows paths:** the project must be on a fixed local NTFS volume.
+- **Operating system:** Windows, macOS, Linux (`glibc` 2.17+ and Alpine/`musl`), or FreeBSD 14+, on x64 or ARM64 (plus Windows x86).
+- **Windows paths:** the project must be on a fixed local NTFS or `ReFS` (Windows Dev Drive) volume.
 
-The [support matrix](docs/preview-support.md) has the details.
+The [support matrix](docs/preview-support.md) has the details. To try the repository with zero local setup, open [.devcontainer/devcontainer.json](.devcontainer/devcontainer.json) in VS Code Dev Containers or GitHub Codespaces.
 
 ## Quick start
 
@@ -87,7 +87,7 @@ The [support matrix](docs/preview-support.md) has the details.
 </ItemGroup>
 ```
 
-That one reference is the whole setup: it restores the contract API, the analyzers, the verifier and the pinned solver. Do not add `PrivateAssets="all"`, because projects that consume yours need the contract API too.
+That one reference is the whole setup for applications: it restores the contract API, the analyzers, the verifier and the pinned solver. For reusable NuGet libraries that should expose only the zero-dependency contract attributes to downstream consumers, reference `SharpProof.Attributes` normally and `SharpProof.Verifier` with `PrivateAssets="all"`; see [library authors](docs/getting-started.md#library-authors-keep-verifier-assets-private).
 
 Verification is strict by default. The build fails when a selected claim is refuted, when it cannot be proven, or when it depends on a declared assumption. The one exception is a call-precondition check that only runs out of time: it is reported as an unchecked call and does not fail the build. To adopt gradually, start with analyzer diagnostics only and no proofs:
 
@@ -130,6 +130,6 @@ Start with [your first proof](docs/getting-started.md#your-first-proof). For an 
 
 ## Documentation
 
-The [documentation index](docs/README.md) links every guide, including [configuration](docs/configuration.md), [developer tools](docs/developer-experience.md), [packages](docs/getting-started.md#packages) and [older frameworks, Windows and Visual Studio](docs/legacy-compatibility.md).
+The [documentation index](docs/README.md) links every guide, including [comparison with other tools](docs/comparison.md), [stability policy](docs/stability-policy.md), [configuration](docs/configuration.md), [developer tools](docs/developer-experience.md), [packages](docs/getting-started.md#packages) and [older frameworks, Windows and Visual Studio](docs/legacy-compatibility.md).
 
 To work on SharpProof itself, read [contributing](CONTRIBUTING.md) and [development workflows](docs/development-workflows.md). Participation is covered by the [code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities through the [security policy](SECURITY.md).

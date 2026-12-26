@@ -1,7 +1,7 @@
 # Native Windows verifier
 
-The packaged verifier supports native Windows x64 and ARM64 with Core MSBuild and
-.NET SDK 10.0.100 or later, including the .NET 10 runtime. The architecture-matched
+The packaged verifier supports native Windows x64, ARM64, and x86 with Core MSBuild and
+.NET SDK 8.0.400 or later (including .NET 8 LTS, .NET 9, and .NET 10+). The architecture-matched
 Z3 payload links the C++ runtime statically; consumers do not install a separate
 Visual C++ redistributable.
 The canonical Linux amd64 container remains supported.
@@ -45,12 +45,13 @@ call-precondition claims are a warning and count as unchecked calls; see
 
 ## Qualified boundary and CI
 
-Use ordinary paths on fixed local NTFS volumes. Spaces and Unicode are covered
+Use ordinary paths on fixed local NTFS or `ReFS` (Windows Dev Drive) volumes. Spaces and Unicode are covered
 by the native consumer. Case aliases share publication identity and lock names.
 Reparse points (including junctions), UNC/device paths, alternate data streams,
-short-name aliases, and ambiguous trailing dots/spaces are rejected. Paths with
-`~` are conservatively rejected to exclude short-name aliases. Do not use mapped
-drives or shared/network package caches and output directories.
+short-name aliases, and ambiguous trailing dots/spaces are rejected. Do not use mapped
+drives or shared/network package caches and output directories. For `AppLocker` or `WDAC`
+environments, set `<SharpProofNativeCacheDir>` or `SHARPPROOF_NATIVE_CACHE_DIR` to an
+allowlisted local directory.
 
 The source, package cache, SDK installation, and filesystem namespace are trusted
 throughout the build. The DLL stays open without write/delete sharing while it

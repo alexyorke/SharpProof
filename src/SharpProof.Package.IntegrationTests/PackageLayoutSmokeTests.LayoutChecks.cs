@@ -75,6 +75,15 @@ public sealed partial class PackageLayoutSmokeTests
                     Is.EqualTo("Copyright (c) " + authors),
                     package.Id);
             }
+            if (package.Id == PackagedProductFeed.MainPackageId)
+            {
+                var description = metadata.Elements().Single(element =>
+                    element.Name.LocalName == "description").Value;
+                var releaseNotes = metadata.Elements().Single(element =>
+                    element.Name.LocalName == "releaseNotes").Value;
+                Assert.That(description, Does.Contain("Alpine/musl").And.Contain("FreeBSD"));
+                Assert.That(releaseNotes, Does.Contain("8.0.400+").And.Not.Contain("using the .NET 10 SDK"));
+            }
             var dependencies = metadata.Descendants()
                 .Where(element =>
                     element.Name.LocalName == "dependency")

@@ -83,11 +83,7 @@ internal sealed class MacOsHostContract
         // Load a private snapshot, not the package pathname that another restore
         // may replace after validation. Revalidate the copied bytes before dyld
         // sees them, then remove the name once the image has been mapped.
-#if NET7_0_OR_GREATER
-        var directory = Directory.CreateTempSubdirectory("sharpproof-native-");
-#else
-        var directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "sharpproof-native-" + Guid.NewGuid().ToString("N")));
-#endif
+        var directory = NativeStagingDirectory.CreateSubdirectory();
         var snapshot = Path.Combine(directory.FullName, "libz3.dylib");
         try
         {

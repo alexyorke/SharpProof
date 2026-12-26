@@ -1072,6 +1072,42 @@ public sealed class BuildTaskTests
     [Test]
     [Platform("Linux")]
     [NonParallelizable]
+    public void VerifierTaskAppliesValidAndRejectsRelativeNativeCacheDirectory()
+    {
+        using var cacheDir = new TempDirectory("SharpProof.RunVerifier.NativeCache.");
+        var validEngine = new RecordingBuildEngine();
+        using var validTask = new RunVerifier
+        {
+            BuildEngine = validEngine,
+            Executable = "dotnet",
+            WorkingDirectory = TestContext.CurrentContext.WorkDirectory,
+            Arguments = [new TaskItem("--info")],
+            NativeCacheDirectory = cacheDir.FullName
+        };
+        var invalidEngine = new RecordingBuildEngine();
+        using var invalidTask = new RunVerifier
+        {
+            BuildEngine = invalidEngine,
+            Executable = "dotnet",
+            WorkingDirectory = TestContext.CurrentContext.WorkDirectory,
+            Arguments = [new TaskItem("--info")],
+            NativeCacheDirectory = "relative/native-cache"
+        };
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(validTask.Execute(), Is.True);
+            Assert.That(validTask.ExitCode, Is.Zero);
+            Assert.That(invalidTask.Execute(), Is.True);
+            Assert.That(invalidTask.ExitCode, Is.EqualTo(2));
+            Assert.That(invalidEngine.Messages.Any(static message =>
+                message.Message!.Contains("SharpProof native cache directory is invalid", StringComparison.Ordinal)), Is.True);
+        }
+    }
+
+    [Test]
+    [Platform("Linux")]
+    [NonParallelizable]
     public void VerifierTaskRejectsOverflowingTimeoutBeforeLaunch()
     {
         using var directory = new TempDirectory("sharpproof-launcher-overflow-");
