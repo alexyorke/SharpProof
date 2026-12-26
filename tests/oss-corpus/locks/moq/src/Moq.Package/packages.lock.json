@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETStandard,Version=v2.0": {
+      "NuGetizer": {
+        "type": "Direct",
+        "requested": "[1.5.1, )",
+        "resolved": "1.5.1",
+        "contentHash": "rAQb5UQvHsFBZL6Gb/TGeBCm0PByozRNLLsQiGWNwIHKJljBE9Qi3ySF/jQW0vx4WyA9zGgOlYUcIGspRGi94w==",
+        "dependencies": {
+          "Readme": "1.2.0"
+        }
+      },
+      "Readme": {
+        "type": "Transitive",
+        "resolved": "1.2.0",
+        "contentHash": "m15QDlWRtupw6aw23nduMMtahapaE/3LL7/j9e5yeyPPUDZOay5kerWqLq4DuOo3d7JXAOZErK1f08aJ12OSCg=="
+      }
+    },
+    ".NETStandard,Version=v2.0/any": {}
+  }
+}

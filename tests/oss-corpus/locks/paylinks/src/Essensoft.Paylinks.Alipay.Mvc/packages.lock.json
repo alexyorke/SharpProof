@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "essensoft.paylinks.alipay.core": {
+        "type": "Project",
+        "dependencies": {
+          "Essensoft.Paylinks.Security": "[5.0.4, )"
+        }
+      },
+      "essensoft.paylinks.security": {
+        "type": "Project"
+      }
+    },
+    "net8.0": {
+      "essensoft.paylinks.alipay.core": {
+        "type": "Project",
+        "dependencies": {
+          "Essensoft.Paylinks.Security": "[5.0.4, )"
+        }
+      },
+      "essensoft.paylinks.security": {
+        "type": "Project"
+      }
+    },
+    "net9.0": {
+      "essensoft.paylinks.alipay.core": {
+        "type": "Project",
+        "dependencies": {
+          "Essensoft.Paylinks.Security": "[5.0.4, )"
+        }
+      },
+      "essensoft.paylinks.security": {
+        "type": "Project"
+      }
+    }
+  }
+}

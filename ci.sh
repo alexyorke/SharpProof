@@ -4,6 +4,10 @@
 #
 #   ./ci.sh                 build the image, run every lane in order, merge coverage
 #   ./ci.sh build projects  run the named lanes
+#   ./ci.sh preflight       run impacted CI gates vs origin/master (--base <ref>, --full, --plan)
+#   ./ci.sh doctor          verify local tooling image freshness, drift, and container doctor
+#   ./ci.sh --ci-parity ... mirror CI's CPU/memory/tmpfs limits and environment (--clean-cache for fresh volumes)
+#   ./ci.sh tooling <cmd>   run a tooling command with worktree and parity wiring
 #   ./ci.sh image           build the tooling image (or pull it; see pull_or_build_image)
 #   ./ci.sh image-pull      try only the verified cache, before restoring build inputs
 #   ./ci.sh coverage        merge artifacts/coverage/**/lines.tsv into summary.md
@@ -27,8 +31,37 @@ lanes=(
   self-apply repository
 )
 
-# Extra `-f` Compose files for one compose_run call; lint() sets it locally.
-compose_files=()
+# Extra Compose override files for one compose_run call; lint() sets it locally.
+compose_overrides=()
+clean_cache=0
+clean_nuget_volume=""
+clean_dotnet_volume=""
+
+enable_ci_parity() {
+  export SHARPPROOF_CONTAINER_CPU_LIMIT=4
+  export SHARPPROOF_CONTAINER_MEMORY_LIMIT=12g
+  export SHARPPROOF_TMPFS_SIZE=4g
+  export GITHUB_ACTIONS=true
+  export SHARPPROOF_CI_PACKAGE_VERSION="${SHARPPROOF_CI_PACKAGE_VERSION:-0.0.0-ci.1.1}"
+}
+
+cleanup_clean_cache() {
+  if [[ -n "$clean_nuget_volume" || -n "$clean_dotnet_volume" ]]; then
+    docker volume rm -f "$clean_nuget_volume" "$clean_dotnet_volume" > /dev/null 2>&1 || true
+  fi
+}
+
+enable_clean_cache() {
+  if ((clean_cache)); then return 0; fi
+  clean_cache=1
+  local suffix
+  suffix="$$-$(date +%s)-${RANDOM}"
+  clean_nuget_volume="${project}-clean-nuget-${suffix}"
+  clean_dotnet_volume="${project}-clean-dotnet-${suffix}"
+  export SHARPPROOF_CLEAN_NUGET_VOLUME="$clean_nuget_volume"
+  export SHARPPROOF_CLEAN_DOTNET_VOLUME="$clean_dotnet_volume"
+  trap cleanup_clean_cache EXIT
+}
 
 docker_host_path() {
   if command -v cygpath > /dev/null 2>&1; then
@@ -39,7 +72,7 @@ docker_host_path() {
 }
 
 compose_run() {
-  local common git_directory relative pointer="" status=0 mounts=()
+  local common git_directory relative pointer="" status=0 mounts=() effective_files=() override
   common="$(git rev-parse --path-format=absolute --git-common-dir)" || return
   git_directory="$(git rev-parse --absolute-git-dir)" || return
   common="${common%/}"
@@ -55,13 +88,26 @@ compose_run() {
     mounts=(--volume "$(docker_host_path "$common"):/git-common:ro"
     --volume "$(docker_host_path "$pointer"):/workspace/SharpProof/.git:ro")
   fi
-  docker compose "${compose_files[@]}" run --rm "${mounts[@]}" "$@" || status=$?
+  if ((${#compose_overrides[@]} > 0 || clean_cache)); then
+    effective_files=(-f compose.yaml)
+    for override in "${compose_overrides[@]}"; do
+      effective_files+=(-f "$override")
+    done
+    if ((clean_cache)); then
+      effective_files+=(-f eng/ci/compose.clean-cache.yaml)
+    fi
+  fi
+  docker compose "${effective_files[@]}" run --rm "${mounts[@]}" "$@" || status=$?
   if [[ -n "$pointer" ]]; then rm -f -- "$pointer"; fi
   return "$status"
 }
 
 tooling() {
-  compose_run -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA tooling "$@"
+  local extra_env=()
+  if [[ -n "${SHARPPROOF_REQUIRE_FRESH_IMAGE:-}" ]]; then
+    extra_env=(-e SHARPPROOF_REQUIRE_FRESH_IMAGE)
+  fi
+  compose_run -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT -e GITHUB_SHA "${extra_env[@]}" tooling "$@"
 }
 
 # Instrumented test runs stay below a hosted runner's 16 GB of RAM.
@@ -128,7 +174,8 @@ build_image() {
     freebsd_context=(--build-context "freebsd-native=$freebsd_cache")
   fi
   docker buildx build --platform linux/amd64 --file eng/container/Dockerfile --target toolchain \
-    --load --tag "$image" --build-arg USER_UID=1000 --build-arg USER_GID=1000 \
+    --load --tag "$image" --label "io.sharpproof.tooling.tree=$(tooling_tag)" \
+    --build-arg USER_UID=1000 --build-arg USER_GID=1000 \
     "${native_context[@]}" "${musl_context[@]}" "${freebsd_context[@]}" --progress plain .
   local container=""
   if [[ -n "$cache" && ${#native_context[@]} -eq 0 ]]; then
@@ -215,9 +262,232 @@ build_lint_image() {
 # rebuild tooling through its service:tooling context. `compose run lint` would
 # too, so the run uses an override that drops the lint service's build.
 lint() {
-  local compose_files=(-f compose.yaml -f eng/ci/compose.prebuilt-lint.yaml)
+  local compose_overrides=(eng/ci/compose.prebuilt-lint.yaml)
   build_lint_image &&
     compose_run -e GITHUB_TOKEN lint
+}
+
+run_pwsh_file() {
+  local script="$1"
+  shift
+  if command -v pwsh > /dev/null 2>&1; then
+    pwsh -NoLogo -NoProfile -File "$script" "$@"
+  elif command -v powershell.exe > /dev/null 2>&1; then
+    powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$script" "$@"
+  else
+    docker run --rm --platform linux/amd64 --entrypoint pwsh \
+      --volume "$(docker_host_path "$PWD"):/repo:ro" --workdir /repo "$image" \
+      -NoLogo -NoProfile -File "$script" "$@"
+  fi
+}
+
+check_host_image_freshness() {
+  local quiet="${1:-0}" expected_tree actual_tree
+  if ! docker image inspect "$image" > /dev/null 2>&1; then
+    echo "Tooling image '$image' is not present locally. Run 'SHARPPROOF_IMAGE_REGISTRY=ghcr.io/alexyorke/sharpproof-tooling ./ci.sh image-pull' or './ci.sh image'." >&2
+    return 1
+  fi
+  expected_tree="$(tooling_tag)"
+  actual_tree="$(docker image inspect --format '{{index .Config.Labels "io.sharpproof.tooling.tree"}}' "$image" 2> /dev/null || true)"
+  if [[ -n "$actual_tree" && "$actual_tree" != "$expected_tree" ]]; then
+    echo "Tooling image '$image' label io.sharpproof.tooling.tree ($actual_tree) does not match workspace eng/container ($expected_tree). Refresh with 'SHARPPROOF_IMAGE_REGISTRY=ghcr.io/alexyorke/sharpproof-tooling ./ci.sh image-pull' or './ci.sh image'." >&2
+    return 1
+  fi
+  if [[ "$quiet" != 1 && -n "$actual_tree" ]]; then
+    echo "Host tooling image label matches workspace eng/container (${expected_tree:0:12})." >&2
+  fi
+  return 0
+}
+
+run_doctor() {
+  local base_ref="" no_fetch=0 strict_drift=0 status=0 doctor_args=() plan_args=()
+  while (($#)); do
+    case "$1" in
+      --ci-parity) enable_ci_parity ;;
+      --clean-cache) enable_clean_cache ;;
+      --base)
+        if (($# < 2)); then
+          echo "--base requires a Git ref." >&2
+          return 2
+        fi
+        base_ref="$2"
+        shift
+        ;;
+      --no-fetch) no_fetch=1 ;;
+      --strict-drift) strict_drift=1 ;;
+      --)
+        shift
+        doctor_args+=("$@")
+        break
+        ;;
+      *) doctor_args+=("$1") ;;
+    esac
+    shift
+  done
+
+  check_host_image_freshness 0 || status=1
+
+  plan_args=(-Format Shell)
+  if [[ -n "$base_ref" ]]; then plan_args+=(-BaseRef "$base_ref"); fi
+  if ((no_fetch)); then plan_args+=(-NoFetch); fi
+  local plan_output drift_severity="" drift_message="" fetch_status="" kind field_a field_b
+  if plan_output="$(run_pwsh_file eng/scripts/Get-SharpProofPreflightPlan.ps1 "${plan_args[@]}" 2> /dev/null)"; then
+    while IFS=$'\t' read -r kind field_a field_b; do
+      case "$kind" in
+        DRIFT_SEVERITY) drift_severity="$field_a" ;;
+        DRIFT_MESSAGE) drift_message="$field_a" ;;
+        FETCH_STATUS) fetch_status="$field_a" ;;
+      esac
+    done <<< "$plan_output"
+    if [[ "$drift_severity" == error || "$drift_severity" == warning ]]; then
+      echo "Upstream drift [$drift_severity] (fetch: $fetch_status): $drift_message" >&2
+      if ((strict_drift)) && [[ "$drift_severity" == error ]]; then
+        status=1
+      fi
+    elif [[ -n "$drift_message" ]]; then
+      echo "Upstream drift [ok] (fetch: $fetch_status): $drift_message" >&2
+    fi
+  fi
+
+  if docker image inspect "$image" > /dev/null 2>&1; then
+    tooling doctor "${doctor_args[@]}" || status=1
+  fi
+  return "$status"
+}
+
+run_preflight_gate() {
+  local gate="$1" resolved_base="$2"
+  case "$gate" in
+    layout) layout ;;
+    docs) docs ;;
+    format-check) format_check ;;
+    lint) lint ;;
+    tooling-regressions) tooling_regressions ;;
+    build-analyzers) tooling security -Configuration Release ;;
+    coverage-changed) tooling coverage-changed -ComparisonRef "$resolved_base" ;;
+    isolated-coverage) tooling security -Configuration Release -IncludeIsolatedCoverage ;;
+    architecture) tooling test -Configuration Release -Target src/SharpProof.Architecture.Tests/SharpProof.Architecture.Tests.csproj ;;
+    fixed-semantic-edges) tooling test -Configuration Release -Target tests/SharpProof.Fuzz.Tests/SharpProof.Fuzz.Tests.csproj -TestFilter FullyQualifiedName~FrontendSemanticEdgeCaseTests ;;
+    corpus) tooling corpus -Configuration Release ;;
+    api-evidence) tooling test -Configuration Release -Target SharpProof.ApiEvidence.Tests.slnf -TestFilter 'FullyQualifiedName~DotnetApiInventoryTests|FullyQualifiedName~ApiSpecRuntimeOracleTests' ;;
+    packaging)
+      tooling test -Configuration Release -Target src/SharpProof.Package.IntegrationTests/SharpProof.Package.IntegrationTests.csproj -TestFilter FullyQualifiedName~PackageLayoutSmokeTests &&
+        tooling samples -Configuration Release
+      ;;
+    *) run_lane "$gate" ;;
+  esac
+}
+
+run_preflight() {
+  local base_ref="" full=0 plan_only=0 no_fetch=0 allow_stale_image=0 allow_stale_base=0
+  while (($#)); do
+    case "$1" in
+      --ci-parity) enable_ci_parity ;;
+      --clean-cache) enable_clean_cache ;;
+      --base)
+        if (($# < 2)); then
+          echo "--base requires a Git ref." >&2
+          return 2
+        fi
+        base_ref="$2"
+        shift
+        ;;
+      --full) full=1 ;;
+      --plan) plan_only=1 ;;
+      --no-fetch) no_fetch=1 ;;
+      --allow-stale-image) allow_stale_image=1 ;;
+      --allow-stale-base) allow_stale_base=1 ;;
+      *)
+        echo "Unknown preflight option '$1'. Supported: --base <ref> --full --plan --no-fetch --allow-stale-image --allow-stale-base --ci-parity --clean-cache" >&2
+        return 2
+        ;;
+    esac
+    shift
+  done
+
+  local plan_args=(-Format Shell)
+  if [[ -n "$base_ref" ]]; then plan_args+=(-BaseRef "$base_ref"); fi
+  if ((full)); then plan_args+=(-Full); fi
+  if ((no_fetch)); then plan_args+=(-NoFetch); fi
+
+  local plan_output
+  plan_output="$(run_pwsh_file eng/scripts/Get-SharpProofPreflightPlan.ps1 "${plan_args[@]}")" || return
+
+  local mode="" requested_base="" resolved_base="" changed_count=0 fetch_status="" drift_severity="" drift_message=""
+  local gate_ids=() gate_reasons=() kind field_a field_b
+  while IFS=$'\t' read -r kind field_a field_b; do
+    case "$kind" in
+      MODE) mode="$field_a" ;;
+      REQUESTED_BASE) requested_base="$field_a" ;;
+      RESOLVED_BASE) resolved_base="$field_a" ;;
+      CHANGED_COUNT) changed_count="$field_a" ;;
+      FETCH_STATUS) fetch_status="$field_a" ;;
+      DRIFT_SEVERITY) drift_severity="$field_a" ;;
+      DRIFT_MESSAGE) drift_message="$field_a" ;;
+      GATE)
+        gate_ids+=("$field_a")
+        gate_reasons+=("$field_b")
+        ;;
+    esac
+  done <<< "$plan_output"
+
+  echo "SharpProof preflight ($mode)"
+  echo "  Base ref:       $requested_base ($resolved_base)"
+  echo "  Changed files:  $changed_count"
+  echo "  Upstream drift: [$drift_severity] $drift_message (fetch: $fetch_status)"
+  if ((${#gate_ids[@]} == 0)); then
+    echo "  Selected gates: (none)"
+  else
+    echo "  Selected gates: ${#gate_ids[@]}"
+    local idx
+    for ((idx = 0; idx < ${#gate_ids[@]}; idx++)); do
+      echo "    - ${gate_ids[$idx]}: ${gate_reasons[$idx]}"
+    done
+  fi
+
+  if ((plan_only)); then
+    return 0
+  fi
+
+  if [[ "$drift_severity" == error ]]; then
+    if ((allow_stale_base)); then
+      echo "WARNING: Proceeding past stale-base/corpus drift because --allow-stale-base was specified." >&2
+    else
+      echo "Preflight blocked by upstream drift: $drift_message (pass --allow-stale-base to override)." >&2
+      return 1
+    fi
+  elif [[ "$drift_severity" == warning ]]; then
+    echo "WARNING: $drift_message" >&2
+  fi
+
+  if ((! allow_stale_image)); then
+    check_host_image_freshness 0 || return 1
+    tooling doctor || {
+      echo "Preflight blocked by tooling image freshness check (pass --allow-stale-image to override)." >&2
+      return 1
+    }
+  fi
+
+  if ((${#gate_ids[@]} == 0)); then
+    echo "No changed files require additional gates. Pass --full to mirror all CI lanes."
+    return 0
+  fi
+
+  if ((full)); then
+    rm -rf artifacts/coverage
+  fi
+
+  local failed=() gate
+  for gate in "${gate_ids[@]}"; do
+    echo "::group::preflight:$gate"
+    run_preflight_gate "$gate" "$resolved_base" || failed+=("$gate")
+    echo "::endgroup::"
+  done
+  if ((${#failed[@]})); then
+    echo "Preflight failed gates: ${failed[*]}" >&2
+    return 1
+  fi
+  echo "Preflight passed (${#gate_ids[@]} gate(s))."
 }
 
 # Projects already runs the API inventory and catalog tests under coverage.
@@ -449,16 +719,39 @@ run_lane() {
     # The floor applies to the merged total only; a single shard never sees it.
     coverage) pwsh -NoLogo -NoProfile -File eng/scripts/Invoke-SharpProofCoverage.ps1 -Part Merge -MinimumLinePercent 100 ;;
     *)
-      echo "Unknown lane '$1'. Lanes: ${lanes[*]} coverage nightly oss-census oss-audit fuzz-<n> release-packages consumer-image image image-pull lint-image image-key lint-image-key" >&2
+      echo "Unknown lane '$1'. Lanes: ${lanes[*]} preflight doctor tooling coverage nightly oss-census oss-audit fuzz-<n> release-packages consumer-image image image-pull lint-image image-key lint-image-key" >&2
       return 2
       ;;
   esac
 }
 
+while (($#)); do
+  case "$1" in
+    --ci-parity)
+      enable_ci_parity
+      shift
+      ;;
+    --clean-cache)
+      enable_clean_cache
+      shift
+      ;;
+    *) break ;;
+  esac
+done
+
 if [[ "${1:-}" == --list ]]; then
   printf '["%s"' "${lanes[0]}"
   printf ',"%s"' "${lanes[@]:1}"
   printf ']\n'
+elif [[ "${1:-}" == preflight ]]; then
+  shift
+  run_preflight "$@"
+elif [[ "${1:-}" == doctor ]]; then
+  shift
+  run_doctor "$@"
+elif [[ "${1:-}" == tooling ]]; then
+  shift
+  tooling "$@"
 elif (($#)); then
   for lane in "$@"; do run_lane "$lane"; done
 else

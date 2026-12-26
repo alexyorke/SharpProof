@@ -227,6 +227,46 @@ internal sealed partial class RoslynTotalExpressionLowerer
             FrontendSubsetClassification.Exact), source.Continuation);
     }
 
+    // `(S)x` and `(S?)x` from a reference to an unmodeled struct S (such as
+    // DateTime, Guid, double, decimal, KeyValuePair<K,V> or a user struct).
+    // Null throws NullReferenceException for S (and produces an empty value for
+    // S?); a non-null reference whose runtime type does not unbox to S throws
+    // InvalidCastException. The resulting opaque struct value is unknown.
+    private TotalBodyValue? OpaqueUnboxing(IConversionOperation unboxing, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            unboxing is not { OperatorMethod: null, IsTryCast: false, Conversion: { Exists: true, IsUserDefined: false } } ||
+            !IsReferenceInput(unboxing.Operand.Type) ||
+            unboxing.Type is not { IsValueType: true, TypeKind: TypeKind.Struct, IsRefLikeType: false } target ||
+            IsBoxableValue(target) || CSharpOperationSemantics.ModeledNullableUnderlying(target) != null ||
+            !CSharpOperationSemantics.IsValueDomain(target))
+        { return null; }
+        var nullableUnderlying = CompilerIdentityBridge.GetNullableUnderlyingType(target);
+        if (nullableUnderlying is ITypeParameterSymbol)
+        { return null; }
+        var source = LowerBodyValue(unboxing.Operand, block, depth + 1);
+        if (!source.Classification.IsExact)
+        { return Approximate(unboxing, source.Continuation, source.Classification.Abstention); }
+        var isNull = _factory.Binary(IrBinaryOperator.Equal, source.Value, _factory.Null(source.Value.Type));
+        IrBlockId continuation;
+        if (nullableUnderlying is { } underlying)
+        {
+            var fits = RuntimeTest(source.Value, underlying, RuntimeTypeRelations.TestKind.Box);
+            continuation = ApplyRule(unboxing, new TotalScalarRule(_factory.Boolean(false),
+                [new(IrExceptionKind.InvalidCast, And(Not(isNull), Not(fits)))],
+                FrontendSubsetClassification.Exact), source.Continuation).Continuation;
+        }
+        else
+        {
+            var unboxes = RuntimeTest(source.Value, target, RuntimeTypeRelations.TestKind.Unbox);
+            continuation = ApplyRule(unboxing, new TotalScalarRule(_factory.Boolean(false),
+                [new(IrExceptionKind.NullReference, isNull), new(IrExceptionKind.InvalidCast, And(Not(isNull), Not(unboxes)))],
+                FrontendSubsetClassification.Exact), source.Continuation).Continuation;
+        }
+        return Capture(unboxing, new(Unknown(unboxing, continuation, _context.Type(target)), continuation, FrontendSubsetClassification.Exact));
+    }
+
     private TotalBodyValue TryCast(IOperation operation, IConversionOperation tryCast, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));

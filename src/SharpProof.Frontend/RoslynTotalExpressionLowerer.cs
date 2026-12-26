@@ -383,6 +383,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (CSharpOperationSemantics.IsOpaqueStructCreation(typedCreation) || CSharpOperationSemantics.IsUnmodeledStructConstruction(typedCreation)) &&
             CSharpOperationSemantics.IsTargetTypedCreation(typedConversion))
         { return LowerBodyValue(typedCreation, block, depth + 1); }
+        if (depth < 256 && operation is IObjectCreationOperation builderHandler &&
+            LowerStringBuilderHandlerCreation(builderHandler, block, depth) is { } createdHandler)
+        { return createdHandler; }
         if (depth < 256 && operation is IObjectCreationOperation opaqueCreation &&
             !CSharpOperationSemantics.IsCoreExceptionCreation(opaqueCreation) &&
             OpaqueConstruction(opaqueCreation, block, depth) is { } opaquelyConstructed)
@@ -518,6 +521,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return LowerOpaqueBoxing(operation, opaqueBoxing, block, depth); }
         if (depth < 256 && operation is IConversionOperation spanned && StringSpanArgument(spanned, block, depth) is { } span)
         { return span; }
+        if (depth < 256 && operation is IConversionOperation arraySpanned && ArrayOrSpanConversion(arraySpanned, block, depth) is { } arraySpan)
+        { return arraySpan; }
+        if (depth < 256 && operation is IConversionOperation opaqueUnboxed && OpaqueUnboxing(opaqueUnboxed, block, depth) is { } unboxedStruct)
+        { return unboxedStruct; }
         if (depth < 256 && operation is IConversionOperation generic && TypeParameterConversion(generic, block, depth) is { } genericValue)
         { return genericValue; }
         // `typeof(X)` loads the runtime's Type object for X. It has no effect,
@@ -566,6 +573,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IAwaitOperation awaitOperation &&
             LowerAwait(awaitOperation, block, depth) is { } awaitedValue)
         { return awaitedValue; }
+        if (depth < 256 && operation is IInvocationOperation builderInterpolation &&
+            LowerStringBuilderInterpolation(builderInterpolation, block, depth) is { } appended)
+        { return appended; }
         if (depth < 256 && operation is IInvocationOperation invocation &&
             SourceCall?.Invoke(invocation, block, depth) is { } called)
         { return called; }
@@ -620,7 +630,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.GetterField(initializedProperty.Property,
                 admits: CSharpOperationSemantics.IsStaticFieldReadAfterInitialization) is { } initializedBacking &&
             (TypeInitializationFree?.Invoke(initializedBacking.ContainingType) == true ||
-                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, initializedBacking.ContainingType)))
+                IsInitializedOwnType(initializedBacking.ContainingType)))
         { return FieldRead(operation, initializedBacking, null, block, depth); }
         if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.UnmodeledStructReadReceiver(operation) is { } structValue)
         { return UnmodeledStructRead(operation, structValue, block, depth); }
@@ -683,6 +693,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && SpanElement(operation, block, depth) is { } spanElement)
         { return spanElement; }
+        if (depth < 256 && operation is IArrayElementReferenceOperation arrayIndex &&
+            ArrayIndexRead(arrayIndex, block, depth) is { } arrayIndexed)
+        { return arrayIndexed; }
         if (depth < 256 && operation is IArrayElementReferenceOperation element && CSharpOperationSemantics.IsModeledElementAccess(element) &&
             (ApproximateElementReads || element.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } single ||
                 !CSharpOperationSemantics.IsScalar(single.ElementType)))
@@ -758,8 +771,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializedRead.Field))
         {
             var owner = initializedRead.Field.ContainingType;
-            if (TypeInitializationFree?.Invoke(owner) == true ||
-                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner))
+            if (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner))
             { return FieldRead(operation, initializedRead.Field, null, block, depth); }
             if (UnknownStaticInitializer?.Invoke(owner) is { } initializer)
             {
@@ -805,6 +817,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return LastStringIndex(stringLast, block, depth); }
         if (depth < 256 && operation is IImplicitIndexerReferenceOperation slice && StringSlice(slice, block, depth) is { } sliced)
         { return sliced; }
+        if (depth < 256 && operation is IImplicitIndexerReferenceOperation implicitIndexer &&
+            ImplicitIndexerRead(implicitIndexer, block, depth) is { } indexed)
+        { return indexed; }
         // The conversion can run arbitrary code. Only handle a direct
         // conversion to a class with no lifted or extra conversion steps.
         if (depth < 256 && AllowOpaqueCalls && SourceOperator != null && operation is IConversionOperation
@@ -2267,6 +2282,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var field = CSharpOperationSemantics.GetterField(property.Property, CSharpOperationSemantics.IsBaseAccess(property.Instance));
         var owner = property.Property.ContainingType;
         return field == null || property.Property.IsStatic || !CSharpOperationSemantics.IsModeledStruct(owner) ||
+            owner.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
             SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner) || TypeInitializationFree?.Invoke(owner) == true
             ? field : null;
     }
@@ -2356,6 +2372,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (IsImplicitThis(instance) || instance is IParameterReferenceOperation or ILocalReferenceOperation);
     }
 
+    // An access to a static member of the current method's own type needs no
+    // admission of that type's initializer only when entry into the method
+    // already ran it (not inside an inlined instance accessor of a
+    // beforefieldinit type, where entry ran no static initialization).
+    private bool IsInitializedOwnType(INamedTypeSymbol owner)
+    { return !_context.UncheckedTypeInitialization && SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner); }
+
     // A store into a mutable static of a type whose initializer is admitted,
     // or of the caller's own type (whose entry classification covers it).
     // Every read of a static, before or after, is an unknown value, so no
@@ -2365,8 +2388,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
         return !ShadowCallSkeleton && field.IsStatic &&
             CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment) &&
-            (TypeInitializationFree?.Invoke(field.ContainingType) == true ||
-                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, field.ContainingType));
+            (TypeInitializationFree?.Invoke(field.ContainingType) == true || IsInitializedOwnType(field.ContainingType));
     }
 
     private TotalBodyValue FieldMutation(IOperation operation, IFieldReferenceOperation field, IrBlockId block, int depth,

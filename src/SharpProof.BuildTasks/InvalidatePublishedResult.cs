@@ -103,11 +103,11 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
 
         if (outputPaths.Distinct(PublicationPaths.Comparer).Count() != outputPaths.Length)
         {
-            Log.LogError("SharpProof output paths must be distinct.");
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_DistinctOutputs)));
         }
         if (outputPaths.Intersect(inputPaths, PublicationPaths.Comparer).Any())
         {
-            Log.LogError("SharpProof output paths must not alias input paths.");
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_OutputAliasesInput)));
         }
         try
         {
@@ -121,27 +121,27 @@ public sealed class InvalidatePublishedResult : CancelableBuildTask
             (writtenPaths.Any(path => PublicationPaths.IsWithin(path, cachePath, PublicationPaths.Comparison) || PublicationPaths.IsWithin(cachePath, path, PublicationPaths.Comparison)) ||
              workerDirectory != null && PublicationPaths.IsWithin(cachePath, workerDirectory, PublicationPaths.Comparison)))
         {
-            Log.LogError("SharpProof output, input, cache, and worker paths must be distinct.");
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_DistinctCacheAndWorker)));
         }
         if (publicationPaths.Concat(captureManifestPaths).Intersect(compilerOutputPaths, PublicationPaths.Comparer).Any())
         {
             Log.LogError(
-                "SharpProof publication paths must not alias compiler-owned outputs.");
+                BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_AliasesCompilerOutputs)));
         }
         if (captureManifestPaths.Intersect(publicationPaths.Concat(capturePaths)
                 .Concat(Present([InvocationRequestPath, InvocationResultPath]).Select(ResolvePath)), PublicationPaths.Comparer).Any())
         {
-            Log.LogError("SharpProof compiler capture must not alias publication or invocation paths.");
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_CaptureAliasesPublication)));
         }
         if (writtenPaths.Intersect(compilerInputPaths, PublicationPaths.Comparer).Any())
         {
-            Log.LogError("SharpProof publication and capture paths must not alias compiler inputs.");
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_AliasesCompilerInputs)));
         }
         if (!string.IsNullOrWhiteSpace(CompilerCaptureRequestPath) &&
             (!Guid.TryParseExact(CompilerCaptureNonce, "N", out var nonce) ||
              nonce.ToString("N") != CompilerCaptureNonce))
         {
-            Log.LogError("SharpProof compiler capture nonce must be a fresh GUID.");
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Invalidate_InvalidNonce)));
         }
         if (Log.HasLoggedErrors)
         {

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "consoleappframework.abstractions": {
+        "type": "Project"
+      }
+    }
+  }
+}

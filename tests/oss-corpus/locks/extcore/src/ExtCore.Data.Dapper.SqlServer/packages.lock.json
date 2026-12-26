@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "Dapper": {
+        "type": "Transitive",
+        "resolved": "2.1.35",
+        "contentHash": "YKRwjVfrG7GYOovlGyQoMvr1/IJdn+7QzNXJxyMh0YfFF5yvDmTYaJOVYWsckreNjGsGSEtrMTpnzxTUq/tZQw=="
+      },
+      "extcore.data.abstractions": {
+        "type": "Project"
+      },
+      "extcore.data.dapper": {
+        "type": "Project",
+        "dependencies": {
+          "Dapper": "[2.1.35, )",
+          "ExtCore.Data.Abstractions": "[9.0.0, )",
+          "ExtCore.Data.Entities.Abstractions": "[9.0.0, )",
+          "ExtCore.Infrastructure": "[9.0.0, )"
+        }
+      },
+      "extcore.data.entities.abstractions": {
+        "type": "Project"
+      },
+      "extcore.infrastructure": {
+        "type": "Project"
+      }
+    }
+  }
+}

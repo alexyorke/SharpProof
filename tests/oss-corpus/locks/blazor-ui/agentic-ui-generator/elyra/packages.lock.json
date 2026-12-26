@@ -1,0 +1,172 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.AspNetCore.App.Internal.Assets": {
+        "type": "Direct",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "cineG7aU2cpo+CC5rDORY4bFRya0mlaULDpzQ+ncfG0tMyZlWATyVAo2P29i0hH40EElK5O204pjT4XEYALb6g=="
+      },
+      "Telerik.UI.for.Blazor": {
+        "type": "Direct",
+        "requested": "[15.0.0, )",
+        "resolved": "15.0.0",
+        "contentHash": "n9f4B5tvRMRPKaPpcZTdQ29InC8DS2u4+O0lhfgiIezZ7yob+atDQPTv8HFwKsCiwBdfgMukTG/gYE8CY2gzSA==",
+        "dependencies": {
+          "Microsoft.Extensions.AI.Abstractions": "10.4.1",
+          "Telerik.AI.SmartComponents.Extensions": "2.2.1",
+          "Telerik.DataSource": "4.1.0",
+          "Telerik.Documents.Spreadsheet": "2026.3.810",
+          "Telerik.Documents.Spreadsheet.FormatProviders.Pdf": "2026.3.810",
+          "Telerik.Documents.SpreadsheetStreaming": "2026.3.810",
+          "Telerik.FontIcons": "[4.9.3, 6.0.0)",
+          "Telerik.Licensing": "[1.9.1, 2.0.0)",
+          "Telerik.Pivot.Core": "1.0.0",
+          "Telerik.Pivot.DataProviders.Xmla": "1.0.0",
+          "Telerik.Recurrence": "1.0.0",
+          "Telerik.SvgIcons": "[4.9.3, 6.0.0)",
+          "Telerik.Zip": "2026.3.810"
+        }
+      },
+      "Microsoft.Extensions.AI.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.4.1",
+        "contentHash": "ZxhU/wg9BOc3ohibhLl18toPLWm96ysQoE+3OhCgrZ0TUPZd7bsUmGteeatz08yweyuPIEhtyUzEZTF+3bMWEQ=="
+      },
+      "System.IO.Hashing": {
+        "type": "Transitive",
+        "resolved": "10.0.3",
+        "contentHash": "La6ICwsdTKhVX+LKN+pvFjQRR3LhLwq3uKdi2knjLzRyPYBSydF4cjXidYxIiTcDD6XVYdsBWQEI8ZxiZ/OdIg=="
+      },
+      "System.Numerics.Tensors": {
+        "type": "Transitive",
+        "resolved": "10.0.4",
+        "contentHash": "EK8wJVxnVfeCzchnEqVjIfZDpVIcmjfjUs9x1nzI41X2naPGT57QjoHlQJma2vDQUxEtPQiGv/v90mwcflx6mQ=="
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Transitive",
+        "resolved": "9.0.9",
+        "contentHash": "Y7/wY5lqrzJOu53yLFLPGaeKBcdWNw193udOFRB2joFDVpXLkmfPpfgks7dEIJYPIrW4k3onwR+4nQz6vIaaqA=="
+      },
+      "Telerik.AI.SmartComponents.Extensions": {
+        "type": "Transitive",
+        "resolved": "2.2.1",
+        "contentHash": "ZDJaD+b7ZHwRXxPmxZ3c/5qAD/s+hdsIS4XyPBddyOjpP2k90w2/B8gDeb3ZB35MhBk6ppkGt6UoAfS+Z1LHSA==",
+        "dependencies": {
+          "Microsoft.Extensions.AI": "10.4.0"
+        }
+      },
+      "Telerik.FontIcons": {
+        "type": "Transitive",
+        "resolved": "4.9.3",
+        "contentHash": "yBkxShPSxWG0TaDuS0a4U51iNUAu+eKKUdCDHTAKoMjFQhGzrWCTELkRSpdsRZVbbj9KfZlC+8bHfPwluVRzVQ=="
+      },
+      "Telerik.Licensing": {
+        "type": "Transitive",
+        "resolved": "1.9.1",
+        "contentHash": "NqY1h9tKSiu5Sh3n/fXRdVrt5qog14RBMlDcrY1MPP7Ku/XvdqnSoKx6b23GV+K/iBPr3EnfSby/6qudyiqGFg=="
+      },
+      "Telerik.Pivot.Core": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "3+Zu8yafzViT3hni6YA4dvYxFSZ3LU0V+Ut3J5mCNGKocJb3asUmE1DkABi0HBakjTxGRE8HIcokXVFb7ynDwQ=="
+      },
+      "Telerik.Pivot.DataProviders.Xmla": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "tMywP0STwlVzlCnSJycdNTVrEkyHVQ2Us9u3RK6Emk3IyUriejYN2Ptd9dSeqMhk3weqftbFulsqR10Q55KnDA==",
+        "dependencies": {
+          "Telerik.Pivot.Core": "1.0.0"
+        }
+      },
+      "Telerik.Recurrence": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "/eBwDTsXJePsTDXwwU4/mkBMoHuVGeC0CgLjS86r5OQ3UfpGkVg4XwNxdSX8LU7FzcRQzjuA2b/X+VvynPJMvw=="
+      },
+      "Telerik.SvgIcons": {
+        "type": "Transitive",
+        "resolved": "4.9.3",
+        "contentHash": "/g18+Q8mJnRnR+lTwZmxNZO3P4wB+c5k37hozfaB0PF2q6PV0ncKAyjPNQwp2lRlS1MHiMMQZsz4xwBvoMKutw=="
+      },
+      "Microsoft.Extensions.AI": {
+        "type": "CentralTransitive",
+        "requested": "[9.5.0, )",
+        "resolved": "10.4.0",
+        "contentHash": "7kKIuaUMFWikveZUjSrs53XfMVV7IDGSDaGp6/y/hV0HXsA7N2oIODZWxtEkEj8Q4cd/Oc/VlsVlg8efof7gFA==",
+        "dependencies": {
+          "Microsoft.Extensions.AI.Abstractions": "10.4.0",
+          "System.Numerics.Tensors": "10.0.4"
+        }
+      },
+      "Telerik.DataSource": {
+        "type": "CentralTransitive",
+        "requested": "[4.0.1, )",
+        "resolved": "4.1.0",
+        "contentHash": "SADCCHerpomgkgqT1jxmpxqQAMDn8+vZMH+Ac/H264F6Afe2Ry8SzYtgCL2o1WnzAw7gzS5G0g8G/Va9tspgNQ=="
+      },
+      "Telerik.Documents.Core": {
+        "type": "CentralTransitive",
+        "requested": "[2026.3.810, )",
+        "resolved": "2026.3.810",
+        "contentHash": "tGVEx4bszMpgIzLsugPMKQhlKl9Ggatml3kET7w/QLljx8UXOxfMdEXhc5PsP2Nqf+NVKbEn7lqoozW6NFXz7g==",
+        "dependencies": {
+          "Telerik.Licensing": "[1.9.1, 2.0.0)"
+        }
+      },
+      "Telerik.Documents.Fixed": {
+        "type": "CentralTransitive",
+        "requested": "[2026.3.810, )",
+        "resolved": "2026.3.810",
+        "contentHash": "jmkvB6nvXRRarj/S2RHUzQuPjkROM9cdRNFh4dRKfjkYiWvrZC7lHnWLgat2tCxU/IlX2x2kSzECRUzhvvWTAw==",
+        "dependencies": {
+          "System.IO.Hashing": "10.0.3",
+          "System.Security.Cryptography.Pkcs": "9.0.9",
+          "Telerik.Documents.Core": "[2026.3.810]",
+          "Telerik.Licensing": "[1.9.1, 2.0.0)"
+        }
+      },
+      "Telerik.Documents.Spreadsheet": {
+        "type": "CentralTransitive",
+        "requested": "[2026.3.810, )",
+        "resolved": "2026.3.810",
+        "contentHash": "N0JM8EPt9f/Svd2my0bdHDmlkl08/njEK6da998K5UhRcoIBICiTFKoQTaINlWNvAQ0nSDN0Qn4deHmkbRaSdw==",
+        "dependencies": {
+          "Telerik.Documents.Core": "[2026.3.810]",
+          "Telerik.Licensing": "[1.9.1, 2.0.0)"
+        }
+      },
+      "Telerik.Documents.Spreadsheet.FormatProviders.Pdf": {
+        "type": "CentralTransitive",
+        "requested": "[2026.3.810, )",
+        "resolved": "2026.3.810",
+        "contentHash": "UoEEKt3bCz391/JzO/WsDpJGimyp+j8r4nXswP8K3ZFgJ85SzhSwMLfUaFn7TYpg/tYtJtIMMgkzOqwly6xSIg==",
+        "dependencies": {
+          "Telerik.Documents.Core": "[2026.3.810]",
+          "Telerik.Documents.Fixed": "[2026.3.810]",
+          "Telerik.Documents.Spreadsheet": "[2026.3.810]",
+          "Telerik.Licensing": "[1.9.1, 2.0.0)"
+        }
+      },
+      "Telerik.Documents.SpreadsheetStreaming": {
+        "type": "CentralTransitive",
+        "requested": "[2026.3.810, )",
+        "resolved": "2026.3.810",
+        "contentHash": "yUn6b3gI9CXClmH6fWZhMVBYD2xc5hpajLbJeWk/nRD/xsG29l6ZSM9nW/lnwRHbq8okohkEfrI33V90fICLNw==",
+        "dependencies": {
+          "Telerik.Licensing": "[1.9.1, 2.0.0)"
+        }
+      },
+      "Telerik.Zip": {
+        "type": "CentralTransitive",
+        "requested": "[2026.3.810, )",
+        "resolved": "2026.3.810",
+        "contentHash": "Q5XukOsMYw8lSsZ5Q1tzRM5FiVMXG91zMUefD6dHCE3pfXElEdL6HoLq+mU05NRUYQIbYKkXuu7nZeXluaba8g==",
+        "dependencies": {
+          "Telerik.Licensing": "[1.9.1, 2.0.0)"
+        }
+      }
+    }
+  }
+}

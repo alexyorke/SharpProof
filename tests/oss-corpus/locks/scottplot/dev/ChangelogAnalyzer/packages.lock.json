@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "Markdig": {
+        "type": "Direct",
+        "requested": "[0.35.0, )",
+        "resolved": "0.35.0",
+        "contentHash": "OedDgytYj2SwnfEW1YB3SsoV9fJwQSCOBFYid6yShaeSBRxT27n5DVpig35vhE6UKB3R2z/dc1oJwc366MpiCg=="
+      }
+    }
+  }
+}

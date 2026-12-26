@@ -111,7 +111,7 @@ public sealed class ResultTypeCodeFixProvider : CodeFixProvider
             { continue; }
             context.RegisterCodeFix(
                 CodeAction.Create(
-                    "Match Contract.Result type to the callable return type",
+                    CodeFixResources.GetString(nameof(CodeFixResources.MatchContractResultType_Title)),
                     _ => Task.FromResult(changedDocument),
                     EquivalenceKey),
                 diagnostic);

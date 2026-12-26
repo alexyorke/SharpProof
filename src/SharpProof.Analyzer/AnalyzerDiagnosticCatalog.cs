@@ -9,18 +9,18 @@ internal static class AnalyzerDiagnosticCatalog
         {
             (ContractBindingFailure.NestedOld, _) => (
                 "<nesting>",
-                "Contract." + intrinsic + " cannot be nested inside Contract.Old"),
+                AnalyzerResources.Format(nameof(AnalyzerResources.Intrinsic_NestedOld), intrinsic.ToString())),
             (ContractBindingFailure.InvalidIntrinsicSignature, ContractIntrinsic.Old) => (
                 "<signature>",
-                "expected exactly one value argument"),
+                AnalyzerResources.GetString(nameof(AnalyzerResources.Intrinsic_InvalidOldSignature))),
             (ContractBindingFailure.InvalidIntrinsicSignature, ContractIntrinsic.ValueAtReturn) => (
                 "<signature>",
-                "expected an out parameter of the enclosing callable"),
+                AnalyzerResources.GetString(nameof(AnalyzerResources.Intrinsic_InvalidValueAtReturnSignature))),
             (ContractBindingFailure.InvalidIntrinsicSignature, _) => (
                 "<signature>",
-                "expected a result type matching the callable return type"),
+                AnalyzerResources.GetString(nameof(AnalyzerResources.Intrinsic_InvalidResultSignature))),
             _ => ("<placement>",
-                "expected use inside Contract.Ensures")
+                AnalyzerResources.GetString(nameof(AnalyzerResources.Intrinsic_InvalidPlacement)))
         };
     }
 
@@ -29,12 +29,12 @@ internal static class AnalyzerDiagnosticCatalog
         return placement switch
         {
             ContractClausePlacement.Conditional =>
-                "expected an unconditional prologue statement",
+                AnalyzerResources.GetString(nameof(AnalyzerResources.Placement_Conditional)),
             ContractClausePlacement.Unreachable =>
-                "expected a reachable prologue statement",
+                AnalyzerResources.GetString(nameof(AnalyzerResources.Placement_Unreachable)),
             ContractClausePlacement.Late =>
-                "expected the clause before every non-contract statement",
-            _ => "expected a direct prologue statement"
+                AnalyzerResources.GetString(nameof(AnalyzerResources.Placement_Late)),
+            _ => AnalyzerResources.GetString(nameof(AnalyzerResources.Placement_Direct))
         };
     }
 }

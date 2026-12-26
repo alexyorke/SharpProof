@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Google.Protobuf": {
+        "type": "Direct",
+        "requested": "[3.29.2, )",
+        "resolved": "3.29.2",
+        "contentHash": "98gc5v6WTfvfo6nXXUFyXOwwfehUGVn4tIis3AnCZabur8t6Eq0lo4eloWEYpdxPH9MrhnbAzHcMwPCS8lCWoQ=="
+      },
+      "Google.Protobuf.Tools": {
+        "type": "Direct",
+        "requested": "[3.29.2, )",
+        "resolved": "3.29.2",
+        "contentHash": "a1w5RWHAwmC6QecldVfCrCp/bMUpExvIMk1U6nxL9lriXNjAFR9R+Az7EWGXVwgrnYZxV2YWDdlY042REPj98g=="
+      },
+      "Grpc.Tools": {
+        "type": "Direct",
+        "requested": "[2.68.1, )",
+        "resolved": "2.68.1",
+        "contentHash": "BZ96s7ijKAhJoRpIK+pqCeLaGaSwyc5/CAZFwgCcBuAnkU2naYvH0P6qnYCkl0pWDY/JBOnE2RvX9IvRX1Yc5Q=="
+      }
+    }
+  }
+}

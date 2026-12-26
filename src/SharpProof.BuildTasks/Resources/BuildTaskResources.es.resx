@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>La entrada del iniciador de SharpProof no es válida: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>El verificador de SharpProof no finalizó tras la terminación; se abandonó el proceso.</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>El verificador de SharpProof dejó un proceso descendiente reteniendo su salida; se descartó la salida.</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>No se pudo publicar el resultado del proceso de trabajo de SharpProof.</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>Error al iniciar el verificador de SharpProof: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>Las rutas de salida de SharpProof deben ser distintas.</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>Las rutas de salida de SharpProof no deben coincidir con las rutas de entrada.</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>Las rutas de salida, entrada, caché y proceso de trabajo de SharpProof deben ser distintas.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>Las rutas de publicación de SharpProof no deben coincidir con las salidas propiedad del compilador.</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>La captura del compilador de SharpProof no debe coincidir con las rutas de publicación o invocación.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>Las rutas de publicación y captura de SharpProof no deben coincidir con las entradas del compilador.</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>El nonce de captura del compilador de SharpProof debe ser un GUID nuevo.</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>La verificación de SharpProof no publicó un resultado actual válido: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>La exportación de contratos de SharpProof '{0}' supera el límite de tamaño y no se selló.</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>La exportación de contratos de SharpProof '{0}' tiene un esquema desconocido y no se selló.</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>El adaptador de tareas SharpProof net472 no pudo localizar su directorio de paquete.</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>El adaptador de tareas SharpProof net472 no encontró SharpProof.Worker.dll junto a tools/net472.</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>SharpProof no pudo iniciar dotnet ni un proceso de trabajo independiente incluido para ejecutar la tarea '{0}'. Instale un entorno de ejecución de .NET 6/8/9/10 o establezca SHARPPROOF_BUNDLED_WORKER_PATH.</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>La tarea fuera de proceso de SharpProof '{0}' falló (código de salida {1}). {2} {3}</value>
+  </data>
+</root>

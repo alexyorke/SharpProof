@@ -773,7 +773,7 @@ try {
             [System.Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(
                     'CompilerCaptureFreshnessControlTests',
                     'CompilerCaptureFreshnessRegressionTests',
-                    'CompilerProbeInputConsistencyTests|CompilerProbeSnapshotTests|SarifProjectionTests|CallPreconditionReportingTests|VerifierDiagnosticTransportTests|LauncherArgumentTests|LauncherWorkflowTests|LauncherResultPresentationTests|RefutedContractDiagnosticTests|RuntimeEnvironmentIsolationTests|StampContractsExportTests|OutOfProcessTaskBridgeTests|CrossPlatformConsumerCompatibilityTests',
+                    'CompilerProbeInputConsistencyTests|CompilerProbeSnapshotTests|SarifProjectionTests|CallPreconditionReportingTests|VerifierDiagnosticTransportTests|LauncherArgumentTests|LauncherWorkflowTests|LauncherResultPresentationTests|RefutedContractDiagnosticTests|RuntimeEnvironmentIsolationTests|StampContractsExportTests|OutOfProcessTaskBridgeTests|CrossPlatformConsumerCompatibilityTests|BuildTaskLocalizationTests',
                     'NaNPublicBuildWorkflowAuditTests',
                     'VerifierPackageDefaultsTests',
                     'VerificationPublicationNullArgumentTests',

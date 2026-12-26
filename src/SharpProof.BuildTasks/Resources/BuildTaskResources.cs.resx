@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>Vstup spouštěče SharpProof je neplatný: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>Ověřovač SharpProof po ukončení neskončil; proces byl opuštěn.</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>Ověřovač SharpProof zanechal podřízený proces držící jeho výstup; výstup byl zahozen.</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>Výsledek pracovního procesu SharpProof nebylo možné publikovat.</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>Spuštění ověřovače SharpProof se nezdařilo: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>Výstupní cesty SharpProof musí být odlišné.</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>Výstupní cesty SharpProof nesmí odkazovat na stejné soubory jako vstupní cesty.</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>Výstupní, vstupní, mezipaměťové a pracovní cesty SharpProof musí být odlišné.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>Publikační cesty SharpProof nesmí odkazovat na výstupy vlastněné kompilátorem.</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>Zachycení kompilátoru SharpProof nesmí odkazovat na publikační ani vyvolávací cesty.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>Publikační a zachycovací cesty SharpProof nesmí odkazovat na vstupy kompilátoru.</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>Jednorázový kód zachycení kompilátoru SharpProof musí být nové GUID.</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>Ověření SharpProof nepublikovalo platný aktuální výsledek: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>Export kontraktů SharpProof '{0}' překračuje limit velikosti a nebyl opatřen razítkem.</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>Export kontraktů SharpProof '{0}' má neznámé schéma a nebyl opatřen razítkem.</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>Přechodová úloha SharpProof net472 nemohla najít adresář svého balíčku.</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>Přechodová úloha SharpProof net472 nenašla soubor SharpProof.Worker.dll vedle tools/net472.</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>SharpProof nemohl spustit dotnet ani přibalený samostatný pracovní proces pro úlohu '{0}'. Nainstalujte modul runtime .NET 6/8/9/10 nebo nastavte SHARPPROOF_BUNDLED_WORKER_PATH.</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>Mimoprocesní úloha SharpProof '{0}' se nezdařila (kód ukončení {1}). {2} {3}</value>
+  </data>
+</root>

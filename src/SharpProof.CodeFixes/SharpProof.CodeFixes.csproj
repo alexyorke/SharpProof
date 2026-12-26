@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
+    <NeutralLanguage>en</NeutralLanguage>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="$(MicrosoftCodeAnalysisShippingVersion)" PrivateAssets="all" />
@@ -33,6 +34,20 @@
     <None Update="README.md" Pack="true" PackagePath="/" />
     <None Include="buildTransitive/SharpProof.CodeFixes.props" Pack="true" PackagePath="buildTransitive" />
     <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="$(OutputPath)cs\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/cs" Visible="false" />
+    <None Include="$(OutputPath)de\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/de" Visible="false" />
+    <None Include="$(OutputPath)es\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/es" Visible="false" />
+    <None Include="$(OutputPath)fr\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/fr" Visible="false" />
+    <None Include="$(OutputPath)it\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/it" Visible="false" />
+    <None Include="$(OutputPath)ja\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/ja" Visible="false" />
+    <None Include="$(OutputPath)ko\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/ko" Visible="false" />
+    <None Include="$(OutputPath)pl\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/pl" Visible="false" />
+    <None Include="$(OutputPath)pt-BR\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/pt-BR" Visible="false" />
+    <None Include="$(OutputPath)ru\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/ru" Visible="false" />
+    <None Include="$(OutputPath)tr\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/tr" Visible="false" />
+    <None Include="$(OutputPath)zh-Hans\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/zh-Hans" Visible="false" />
+    <None Include="$(OutputPath)zh-Hant\$(AssemblyName).resources.dll" Pack="true" PackagePath="analyzers/dotnet/cs/zh-Hant" Visible="false" />
+    <InternalsVisibleTo Include="SharpProof.CodeFixes.Tests" />
     <InternalsVisibleTo Include="SharpProof.DeveloperExperience.Tests" />
   </ItemGroup>
   <Target Name="IncludeEditorSuggestionsInPackage">
@@ -41,8 +56,14 @@
              Properties="Configuration=$(Configuration);TargetFramework=netstandard2.0">
       <Output TaskParameter="TargetOutputs" ItemName="_EditorSuggestionsTargetPath" />
     </MSBuild>
+    <PropertyGroup>
+      <_EditorSuggestionsOutputDir>%(_EditorSuggestionsTargetPath.RootDir)%(_EditorSuggestionsTargetPath.Directory)</_EditorSuggestionsOutputDir>
+    </PropertyGroup>
     <ItemGroup>
       <TfmSpecificPackageFile Include="@(_EditorSuggestionsTargetPath)" PackagePath="analyzers/dotnet/cs" />
+      <_SharpProofLocale Include="cs;de;es;fr;it;ja;ko;pl;pt-BR;ru;tr;zh-Hans;zh-Hant" />
+      <TfmSpecificPackageFile Include="$(_EditorSuggestionsOutputDir)%(_SharpProofLocale.Identity)/SharpProof.EditorSuggestions.resources.dll"
+                              PackagePath="analyzers/dotnet/cs/%(_SharpProofLocale.Identity)" />
     </ItemGroup>
   </Target>
 </Project>

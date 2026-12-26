@@ -1,0 +1,90 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "Microsoft.AspNetCore.App.Internal.Assets": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "Mc4ywjacnewbl9TPTfRaBxGpBJudLEHCpJrG4digzG5v32aJkC1PwCDHwSq0nPiuMftMVAqnlhl6nKZpW60Gwg=="
+      },
+      "Microsoft.CodeAnalysis.Analyzers": {
+        "type": "Direct",
+        "requested": "[5.12.0, )",
+        "resolved": "5.12.0",
+        "contentHash": "9tqr42A8A0CdhIJylAW9/Ca6Bd+kZPXQbWVBxl5CaklvUIdjdN1jYKsmCNvW1GsvnJalug4kfvFPsW17wjhCGA=="
+      },
+      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+        "type": "Direct",
+        "requested": "[5.6.0, )",
+        "resolved": "5.6.0",
+        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+      },
+      "TimeWarp.Build.Tasks": {
+        "type": "Direct",
+        "requested": "[2.0.1-beta.4, )",
+        "resolved": "2.0.1-beta.4",
+        "contentHash": "2BQJsRiuccKIpb1ZSl8NPCeM0iJMcLxyj10EmQu7sIHE/YSZcdpsMvU4l5ZKqm8W2BTuOIr72VvDb8VnLVkRiQ=="
+      },
+      "TimeWarp.Mediator": {
+        "type": "Direct",
+        "requested": "[15.0.0-beta.13, )",
+        "resolved": "15.0.0-beta.13",
+        "contentHash": "ODe2v7GYb/fTbIJe43vjZLHlo4BIcR0vXQ6vU1XB9YT8fMPgDUUvByyYJX0tY0NT0vyi7m6+xxrChNkGQIu0kA=="
+      },
+      "TimeWarp.Mediator.Generators": {
+        "type": "Direct",
+        "requested": "[15.0.0-beta.13, )",
+        "resolved": "15.0.0-beta.13",
+        "contentHash": "MMUQijwMJAA9EC2dMLF5sY9DMxvb6aDEAvsRLGJgp5DrBpUfOBVONiGxVNcvsapBLjgSUSIYndmF9/9WFoN6aw=="
+      },
+      "TimeWarp.SourceGenerators": {
+        "type": "Direct",
+        "requested": "[1.0.0-beta.23, )",
+        "resolved": "1.0.0-beta.23",
+        "contentHash": "onf5EZLzk5TmknrhxOCJ5dfF9CydMbVPTEp5ea1tvEQblvRtSTO20WZaFZtBwVHnTNAgee8DD0eMe+fpiWWiLg=="
+      },
+      "OpenTelemetry.Api": {
+        "type": "Transitive",
+        "resolved": "1.22.0",
+        "contentHash": "jwdJu1EkhXpWXtWGrCXR+/pfp0LgmDnuozKYBrf4qzq89ZMTcCLArMRV0AaNipOv418bSJPIxZlN7fNYNSMQVw=="
+      },
+      "OpenTelemetry.Api.ProviderBuilderExtensions": {
+        "type": "Transitive",
+        "resolved": "1.22.0",
+        "contentHash": "pHPXlxF2+beanv9Nvt0YwxLxWNojQ22wiPnXFbd0MG3QyV8sw5V0TdiFdRySobaAu1X2i5m89+TMCx9zQ/EeVA==",
+        "dependencies": {
+          "OpenTelemetry.Api": "1.22.0"
+        }
+      },
+      "TimeWarp.State": {
+        "type": "Project",
+        "dependencies": {
+          "TimeWarp.Mediator": "[15.0.0-beta.13, )"
+        }
+      },
+      "TimeWarp.State.Blazor": {
+        "type": "Project",
+        "dependencies": {
+          "TimeWarp.State": "[12.0.0-beta.26, )"
+        }
+      },
+      "TimeWarp.State.DevTools.Export": {
+        "type": "Project",
+        "dependencies": {
+          "OpenTelemetry": "[1.22.0, )",
+          "TimeWarp.State": "[12.0.0-beta.26, )"
+        }
+      },
+      "OpenTelemetry": {
+        "type": "CentralTransitive",
+        "requested": "[1.22.0, )",
+        "resolved": "1.22.0",
+        "contentHash": "2If8d0CrCh4QP8xyYCt5vqP/fgtNB6aTAbT/nmsCO05YrP0WTMY1rSSE/BoQR52O3c7cwIPuTb85XQzvHrgtDw==",
+        "dependencies": {
+          "OpenTelemetry.Api.ProviderBuilderExtensions": "1.22.0"
+        }
+      }
+    }
+  }
+}

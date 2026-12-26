@@ -26,7 +26,7 @@ internal static class CommandPresentationFormatter
             null or "text" => CommandOutputFormat.Text,
             "json" => CommandOutputFormat.Json,
             "markdown" => CommandOutputFormat.Markdown,
-            _ => throw new ArgumentException("--format must be text, json, or markdown.", nameof(format))
+            _ => throw new ArgumentException(ToolResources.GetString(nameof(ToolResources.Error_InvalidFormat)), nameof(format))
         };
     }
 

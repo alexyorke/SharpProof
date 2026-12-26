@@ -2,6 +2,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
+    <NeutralLanguage>en</NeutralLanguage>
+    <EmbeddedResourceUseDependentUponConvention>false</EmbeddedResourceUseDependentUponConvention>
     <RollForward>Major</RollForward>
     <IsPackable Condition="'$(SharpProofPackTool)' != 'true'">false</IsPackable>
     <IsPackable Condition="'$(SharpProofPackTool)' == 'true' Or '$(SharpProofDeveloperPackages)' == 'true'">true</IsPackable>
