@@ -179,6 +179,10 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("#if !DEBUG\nif (x > 50) throw new ArgumentException();", "if (x < 0) throw new ArgumentException();\n#endif", 0)]
     [TestCase("if (Reset(a)) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
     [TestCase("if (g) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (g[^1]) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (\"prefix\" + (object)g is \"bad\") throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (((dynamic)g)[0] is true) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (a is null) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 1)]
     [TestCase("if (a is (0, 0)) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
     [TestCase("if ((a[0] = 1) < 0) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
     [TestCase("if (++a[0] < 0) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
@@ -200,6 +204,9 @@ public sealed class ContractAuthoringCodeFixTests
                 public static void Deconstruct(this int[] a, out int p, out int q) { a[0] = 0; p = q = 1; }
                 public sealed class Gate {
                     public int[] A;
+                    public int Length => 1;
+                    public override string ToString() { A[0] = 0; return "ok"; }
+                    public bool this[int i] { get { A[0] = 0; return false; } }
                     public static implicit operator bool(Gate g) { g.A[0] = 0; return false; }
                 }
                 public static int Run(int x, string name, double amount, float ratio, decimal cost, int[] a, Gate g) {

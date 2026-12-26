@@ -59,12 +59,19 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             var evaluated = prior is IfStatementSyntax earlier
                 ? (model.GetOperation(earlier, context.CancellationToken) as IConditionalOperation)?.Condition.DescendantsAndSelf()
                 : model.GetOperation(((ExpressionStatementSyntax)prior).Expression, context.CancellationToken)?.Descendants();
-            if (evaluated == null || evaluated.Any(static part => part is IInvocationOperation or IDynamicInvocationOperation or
-                    IPropertyReferenceOperation or IObjectCreationOperation or
-                    IRecursivePatternOperation { DeconstructSymbol: not null } or IListPatternOperation or
-                    IAssignmentOperation or IIncrementOrDecrementOperation or
-                    IBinaryOperation { OperatorMethod: not null } or IUnaryOperation { OperatorMethod: not null } or
-                    IConversionOperation { OperatorMethod: not null }))
+            // Restrict earlier guards to reads and built-in operations.
+            // Indexers, patterns and dynamic binding can call user code even
+            // when no invocation or property reference appears in the tree.
+            if (evaluated == null || !evaluated.All(static part => part.Type?.TypeKind != TypeKind.Dynamic &&
+                part is IParameterReferenceOperation or ILiteralOperation or IArgumentOperation or
+                    IFieldReferenceOperation { Field.IsConst: true } or IArrayElementReferenceOperation or
+                    IParenthesizedOperation or IDefaultValueOperation or INameOfOperation or ITypeOfOperation or
+                    IIsTypeOperation or IIsPatternOperation or IConstantPatternOperation or ITypePatternOperation or
+                    INegatedPatternOperation or IBinaryPatternOperation or IRelationalPatternOperation or
+                    // Even built-in string concatenation can invoke an object's ToString.
+                    IBinaryOperation { OperatorMethod: null, Type.SpecialType: not SpecialType.System_String } or
+                    IUnaryOperation { OperatorMethod: null } or
+                    IConversionOperation { OperatorMethod: null }))
             { return; }
         }
 
