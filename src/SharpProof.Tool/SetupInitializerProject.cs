@@ -64,7 +64,7 @@ internal static class SetupInitializerProject
                 central == null ? Enumerable.Empty<XElement>() : Items(central.Root!, "PackageVersion")))
             {
                 var identity = (string?)element.Attribute("Include") ?? (string?)element.Attribute("Update") ?? (string?)element.Attribute("Remove");
-                if (!string.Equals(identity, package, StringComparison.OrdinalIgnoreCase))
+                if (!NamesPackage(identity, package))
                 { continue; }
                 var pinned = Metadata(element, "Version");
                 if (Metadata(element, "VersionOverride") != null || pinned != null && pinned != version ||
@@ -78,7 +78,7 @@ internal static class SetupInitializerProject
                 if (managed && element.Name.LocalName.Equals("PackageReference", StringComparison.OrdinalIgnoreCase) && !Items(central!.Root!, "PackageVersion").Any(candidate =>
                 {
                     ArgumentNullException.ThrowIfNull(candidate);
-                    return string.Equals((string?)candidate.Attribute("Include"), package, StringComparison.OrdinalIgnoreCase);
+                    return NamesPackage((string?)candidate.Attribute("Include"), package);
                 }))
                 { throw new InvalidOperationException("Existing SharpProof package versions require an explicit matching central version: " + package); }
             }
@@ -172,6 +172,17 @@ internal static class SetupInitializerProject
             (element ?? throw new ArgumentNullException(nameof(element))).Name.ToString().Equals(itemName, StringComparison.OrdinalIgnoreCase));
     }
 
+    private static bool NamesPackage(string? identity, string package)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(package);
+        // MSBuild expands item lists. Changing shared metadata could overwrite
+        // a version or asset policy on an unrelated package in that list.
+        if (identity?.Contains(';', StringComparison.Ordinal) == true &&
+            identity.Split(';', StringSplitOptions.TrimEntries).Contains(package, StringComparer.OrdinalIgnoreCase))
+        { throw new InvalidOperationException("Existing SharpProof package versions conflict with automatic initialization. Split the package item list first."); }
+        return string.Equals(identity?.Trim(), package, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static XElement Reference(XElement root, string itemName, string package)
     {
         ArgumentException.ThrowIfNullOrEmpty(itemName);
@@ -180,7 +191,7 @@ internal static class SetupInitializerProject
         {
             ArgumentNullException.ThrowIfNull(element);
             var identity = (string?)element.Attribute("Include") ?? (string?)element.Attribute("Update") ?? (string?)element.Attribute("Remove");
-            return identity?.Equals(package, StringComparison.OrdinalIgnoreCase) == true;
+            return NamesPackage(identity, package);
         }).ToArray();
         if (matches.Length > 1 || matches.Any(element =>
         {

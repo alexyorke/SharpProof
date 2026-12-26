@@ -201,7 +201,7 @@ internal static class BaselineRatchet
         var newUnknown = ImmutableArray.CreateBuilder<string>();
         var regressedFromProven = ImmutableArray.CreateBuilder<string>();
         var baselinedUnknown = ImmutableArray.CreateBuilder<string>();
-        var currentUnknownIds = new HashSet<string>(StringComparer.Ordinal);
+        var unresolvedIds = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var result in current.ClaimResults.OrderBy(static item =>
         {
@@ -213,9 +213,10 @@ internal static class BaselineRatchet
             {
                 case WorkerClaimOutcome.Refuted:
                     refuted.Add(result.ClaimId);
+                    unresolvedIds.Add(result.ClaimId);
                     break;
                 case WorkerClaimOutcome.Unknown:
-                    currentUnknownIds.Add(result.ClaimId);
+                    unresolvedIds.Add(result.ClaimId);
                     if (baselineProvenIds.Contains(result.ClaimId))
                     {
                         regressedFromProven.Add(result.ClaimId);
@@ -234,7 +235,7 @@ internal static class BaselineRatchet
 
         var resolved = baseline.UnknownClaims
             .Select(static entry => entry.ClaimId)
-            .Where(id => !currentUnknownIds.Contains(id))
+            .Where(id => !unresolvedIds.Contains(id))
             .Order(StringComparer.Ordinal)
             .ToImmutableArray();
 

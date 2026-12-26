@@ -282,6 +282,10 @@ internal static class VerifyCommand
 
             if (usesBaseline)
             {
+                // A failed build can leave partial evidence. Never replace a
+                // known baseline with the results of that build.
+                if (result.ExitCode != 0 && !string.IsNullOrWhiteSpace(writeBaselinePath))
+                { return (1, summary.TrimEnd()); }
                 // The verifier scopes an explicit result path to its inner
                 // framework directory when TargetFrameworks is set.
                 if (multiTarget)
