@@ -12,7 +12,9 @@ Implementation assemblies add no supported application API.
 
 Verification and analyzers apply to projects that reference SharpProof directly.
 Downstream projects receive the Attributes application dependency, without
-inheriting the verifier's build configuration.
+inheriting the verifier's build configuration. `SharpProof.Attributes` ships `net35`, `net40`, `net45`, `netstandard2.0`
+(`IsTrimmable=True`), and `net8.0` (`IsTrimmable` and `IsAotCompatible`
+trim/AOT analysis enabled) targets with zero runtime dependencies.
 
 ## Attribute targets and arguments
 

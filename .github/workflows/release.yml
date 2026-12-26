@@ -151,9 +151,9 @@ jobs:
           name: nuget-packages-${{ github.sha }}
           path: nupkgs
 
-      - name: Prove and refute one contract with the packed packages
+      - name: Prove and refute one contract with the packed packages and tool
         shell: pwsh
-        run: ./eng/scripts/Test-SharpProofNativeSmoke.ps1 -PackageSource nupkgs/container-packages
+        run: ./eng/scripts/Test-SharpProofNativeSmoke.ps1 -PackageSource nupkgs/container-packages -ToolPackageSource nupkgs/tool-packages
 
   publish:
     name: Publish approved image, packages, and provenance

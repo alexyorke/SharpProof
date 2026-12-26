@@ -15,10 +15,14 @@ public sealed class AllowedExceptionsAttribute : Attribute
     /// <exception cref="ArgumentNullException"><paramref name="exceptionTypes"/> is null.</exception>
     public AllowedExceptionsAttribute(params Type[] exceptionTypes)
     {
+#if NET8_0_OR_GREATER
+        ArgumentNullException.ThrowIfNull(exceptionTypes);
+#else
         if (exceptionTypes is null)
         {
             throw new ArgumentNullException(nameof(exceptionTypes));
         }
+#endif
 
         _exceptionTypes = (Type[])exceptionTypes.Clone();
     }

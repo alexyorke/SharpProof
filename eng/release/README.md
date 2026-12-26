@@ -28,10 +28,11 @@
    `tooling pack-tool` in the canonical Linux amd64 container (`SharpProof.Templates`
    pins the consumer image by that digest) and runs the package tests against that
    exact feed. The uploaded artifact includes `consumer-image/reference.txt`.
-6. Native smoke jobs on `windows-latest` and `macos-latest` download those archives
-   and require one Proven postcondition and its Refuted broken counterpart. These
-   jobs use the runner's architecture and Core MSBuild; they do not qualify every
-   packaged architecture or full-framework MSBuild.exe.
+6. Native smoke jobs on `windows-latest` and `macos-latest` download those archives,
+   install the packed `SharpProof` and `SharpProof.Tool` packages, and require one
+   Proven postcondition and its Refuted broken counterpart through both `dotnet build`
+   and `sharpproof verify`. These jobs use the runner's architecture and Core MSBuild;
+   they do not qualify every packaged architecture or full-framework MSBuild.exe.
 7. The package job generates Syft and SPDX SBOMs for the staged image and all
    packed packages, then scans both. Fixed high/critical vulnerabilities block
    publication; complete reports also retain unfixed findings for triage.
@@ -109,3 +110,40 @@ disable Just My Code to step into package code.
 `artifacts/pack-diagnostics`, separate from the package feed. Binary logs exclude
 project import contents but can still contain paths and evaluated properties;
 review them before sharing.
+
+## Post-v0.1 validation baseline and publisher signing
+
+### Package validation baseline
+
+Once the first public release (`1.0.0-preview.2` or `0.1.0`) is published on
+nuget.org, pin `SharpProofPackageValidationBaselineVersion` in
+[eng/Versions.props](../../eng/Versions.props) to the latest published compatible
+version. [eng/Packaging.props](../../eng/Packaging.props) forwards that property to
+the SDK's `PackageValidationBaselineVersion` check so `dotnet pack` verifies API
+and target-framework compatibility against the actual published `.nupkg` in addition
+to the Git-commit `apicompat` gate. See [upgrading.md](../../docs/upgrading.md) for
+baseline review rules.
+
+### Windows Authenticode and NuGet author signing checklist
+
+`eng/signing/SharpProof.Attributes.snk` provides strong-name identity only; it is
+not publisher authentication. See [eng/signing/README.md](../signing/README.md).
+When adding publisher signing (for example through `SignPath` Foundation or Azure
+Trusted Signing) before a general-availability release, complete every step below:
+
+1. Provision an isolated signing policy or code-signing profile scoped to tagged
+   release workflows on `alexyorke/SharpProof` with manual reviewer approval
+   (matching the `nuget.org` environment gate).
+2. Sign first-party PE binaries (`SharpProof.*.dll`, native Windows `libz3.dll` if
+   re-signed under policy) with SHA-256 Authenticode and an RFC 3161 timestamp
+   authority (`signtool sign /fd SHA256 /tr <tsa-url> /td SHA256`), without mutating
+   deterministic metadata or Source Link records outside the Authenticode directory.
+3. Author-sign every `.nupkg` and `.snupkg` after packing (`dotnet nuget sign` with
+   `--timestamper <tsa-url>`) and register the author certificate fingerprint in the
+   nuget.org package-owner account.
+4. Verify signed outputs in the release pipeline before publication using
+   `dotnet nuget verify --all` (confirming both author and repository signatures once
+   published) and `signtool verify /pa` on Windows.
+5. Generate GitHub build-provenance attestations (`actions/attest-build-provenance`)
+   and SBOMs over the exact final signed bytes that are pushed to nuget.org and the
+   GitHub release.
