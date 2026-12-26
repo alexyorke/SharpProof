@@ -175,6 +175,8 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(amount);", 0)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ratio);", 0)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(cost);", 0)]
+    [TestCase("", "#if !DEBUG\nif (x < 0) throw new ArgumentException();\n#endif", 0)]
+    [TestCase("#if !DEBUG\nif (x > 50) throw new ArgumentException();", "if (x < 0) throw new ArgumentException();\n#endif", 0)]
     [TestCase("if (x > 50) throw new ArgumentException();", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 1)]
     public async Task MirrorOnlyGuardsOnUnchangedEntryValues(string before, string guard, int expected)
     {
@@ -203,6 +205,36 @@ public sealed class ContractAuthoringCodeFixTests
         await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
             new CodeRefactoringContext(document, method.Body!.Statements[^2].Span, actions.Add, token));
         Assert.That(actions, Has.Count.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task RefactoringsDeclineCompilingCallsToAnUnrelatedContract()
+    {
+        const string source = """
+            public static class Sample
+            {
+                private static class Contract
+                {
+                    public static void Requires(bool condition) => throw new System.Exception();
+                }
+                public static void Run(int x)
+                {
+                    if (x < 0) throw new System.ArgumentException();
+                }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var root = (await document.GetSyntaxRootAsync(token))!;
+        var method = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Single(static declaration => declaration.Identifier.ValueText == "Run");
+        var actions = new List<CodeAction>();
+        await new ContractPrologueRefactoringProvider().ComputeRefactoringsAsync(
+            new CodeRefactoringContext(document, method.Identifier.Span, actions.Add, token));
+        await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
+            new CodeRefactoringContext(document, method.Body!.Statements[0].Span, actions.Add, token));
+        Assert.That(actions, Is.Empty);
     }
 
     [Test]

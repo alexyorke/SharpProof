@@ -54,10 +54,12 @@ public sealed class ContractPrologueRefactoringProvider : CodeRefactoringProvide
             statements.Add(CreateContractCallStatement("Ensures", SyntaxFactory.LiteralExpression(SyntaxKind.TrueLiteralExpression)));
         }
 
-        var updatedBody = method.Body.WithStatements(method.Body.Statements.InsertRange(0, statements));
+        var marker = new SyntaxAnnotation();
+        var updatedBody = method.Body.WithStatements(method.Body.Statements.InsertRange(0,
+            statements.Select(statement => statement.WithAdditionalAnnotations(marker))));
         var updatedRoot = EnsureSharpProofUsing(compilationUnit.ReplaceNode(method.Body, updatedBody));
         var changedDocument = context.Document.WithSyntaxRoot(updatedRoot);
-        if (await CodeFixCompilationValidation.HasNewErrorsAsync(context.Document.Project, changedDocument.Project, context.CancellationToken).ConfigureAwait(false))
+        if (!await BindsContractClausesAsync(context.Document.Project, changedDocument, marker, context.CancellationToken).ConfigureAwait(false))
         {
             return;
         }
@@ -70,6 +72,23 @@ public sealed class ContractPrologueRefactoringProvider : CodeRefactoringProvide
                 return await Formatter.FormatAsync(simplified, cancellationToken: cancellationToken).ConfigureAwait(false);
             },
             nameof(ContractPrologueRefactoringProvider)));
+    }
+
+    internal static async Task<bool> BindsContractClausesAsync(Project original, Document changedDocument, SyntaxAnnotation marker, CancellationToken cancellationToken)
+    {
+        original = original ?? throw new ArgumentNullException(nameof(original));
+        changedDocument = changedDocument ?? throw new ArgumentNullException(nameof(changedDocument));
+        marker = marker ?? throw new ArgumentNullException(nameof(marker));
+        if (await CodeFixCompilationValidation.HasNewErrorsAsync(original, changedDocument.Project, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        // A nested type or alias named Contract can silently win over the added using.
+        var model = (await changedDocument.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
+        var root = await model.SyntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
+        return root.GetAnnotatedNodes(marker).Cast<StatementSyntax>().All(statement =>
+            MoveContractClauseToPrologueCodeFixProvider.IsContractClauseStatement(statement, model, cancellationToken));
     }
 
     internal static StatementSyntax CreateContractCallStatement(string methodName, ExpressionSyntax argument)

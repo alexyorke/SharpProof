@@ -34,7 +34,9 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             return;
         }
 
-        var requiresStatement = ContractPrologueRefactoringProvider.CreateContractCallStatement("Requires", condition);
+        var marker = new SyntaxAnnotation();
+        var requiresStatement = ContractPrologueRefactoringProvider.CreateContractCallStatement("Requires", condition)
+            .WithAdditionalAnnotations(marker);
         var insertIndex = 0;
         while (insertIndex < block.Statements.Count &&
                MoveContractClauseToPrologueCodeFixProvider.IsContractClauseStatement(block.Statements[insertIndex], model, context.CancellationToken))
@@ -54,7 +56,7 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         var updatedBlock = block.WithStatements(block.Statements.Insert(insertIndex, requiresStatement));
         var updatedRoot = ContractPrologueRefactoringProvider.EnsureSharpProofUsing(compilationUnit.ReplaceNode(block, updatedBlock));
         var changedDocument = context.Document.WithSyntaxRoot(updatedRoot);
-        if (await CodeFixCompilationValidation.HasNewErrorsAsync(context.Document.Project, changedDocument.Project, context.CancellationToken).ConfigureAwait(false))
+        if (!await ContractPrologueRefactoringProvider.BindsContractClausesAsync(context.Document.Project, changedDocument, marker, context.CancellationToken).ConfigureAwait(false))
         {
             return;
         }
@@ -69,6 +71,10 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
     {
         statement = statement ?? throw new ArgumentNullException(nameof(statement));
         model = model ?? throw new ArgumentNullException(nameof(model));
+
+        // Mirroring across a conditional directive can make a guard unconditional.
+        if (statement.ContainsDirectives)
+        { return null; }
 
         if (statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax invocation } &&
             model.GetOperation(invocation, cancellationToken) is IInvocationOperation { TargetMethod: { IsStatic: true } method } call &&
