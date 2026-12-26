@@ -213,10 +213,18 @@ class ToolingTests(unittest.TestCase):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
     def test_task_snapshot_uses_the_checked_out_revision(self):
+        self.check_task_snapshot("build", "tested\n")
+
+    def test_package_snapshot_preserves_the_clean_revision(self):
+        self.check_task_snapshot("pack", "old\n")
+
+    def check_task_snapshot(self, command, expected):
         self.write(".gitignore", "artifacts/\n")
         self.write("source.txt", "old\n")
         self.initialize_git()
-        self.write("source.txt", "tested\n")
+        if command == "build":
+            self.write("source.txt", "tested\n")
+        self.write("nupkgs/input.txt", "archive\n")
         self.env.update(SHARPPROOF_REPO_ROOT=str(self.repo), MOCK_REAL_GIT=GIT)
         # Advance the source branch between checking out the task and copying edits.
         self.command("git", r'''
@@ -225,19 +233,27 @@ class ToolingTests(unittest.TestCase):
             args = sys.argv[1:]
             if "checkout" in args and "--detach" in args:
                 subprocess.run([real, *args], check=True)
-                subprocess.run([real, "-C", os.environ["SHARPPROOF_REPO_ROOT"],
-                                "commit", "-qam", "publish fixture"], check=True)
+                from pathlib import Path
+                root = Path(os.environ["SHARPPROOF_REPO_ROOT"])
+                (root / "source.txt").write_text("tested\n")
+                subprocess.run([real, "-C", root, "commit", "-qam", "publish fixture"], check=True)
+                (root / "pending.txt").write_text("uncommitted\n")
             else:
                 os.execv(real, [real, *args])
         ''')
         self.command("pwsh", r'''
             from pathlib import Path
             Path("artifacts/result.txt").write_text(Path("source.txt").read_text())
+            Path("artifacts/archive.txt").write_text(Path("nupkgs/input.txt").read_text())
+            if Path("pending.txt").is_file():
+                Path("artifacts/pending.txt").touch()
         ''')
-        result = subprocess.run(["bash", str(REPOSITORY / "eng/container/entrypoint.sh"), "build"],
+        result = subprocess.run(["bash", str(REPOSITORY / "eng/container/entrypoint.sh"), command],
                                 cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=20)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertEqual("tested\n", (self.repo / "artifacts/result.txt").read_text())
+        self.assertEqual(expected, (self.repo / "artifacts/result.txt").read_text())
+        self.assertEqual("archive\n", (self.repo / "artifacts/archive.txt").read_text())
+        self.assertEqual(command == "build", (self.repo / "artifacts/pending.txt").exists())
 
     def test_image_override_reaches_build_lint_and_scan(self):
         self.initialize_git()
