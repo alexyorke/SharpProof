@@ -103,11 +103,9 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
             compilationContext.RegisterSyntaxNodeAction(
                 nodeContext => AnalyzeLocalFunction(nodeContext, symbols),
                 SyntaxKind.LocalFunctionStatement);
-            compilationContext.RegisterSyntaxNodeAction(
-                nodeContext => AnalyzeAnonymousFunction(nodeContext, symbols),
-                SyntaxKind.SimpleLambdaExpression,
-                SyntaxKind.ParenthesizedLambdaExpression,
-                SyntaxKind.AnonymousMethodExpression);
+            compilationContext.RegisterOperationAction(
+                operationContext => AnalyzeAnonymousFunction(operationContext, symbols),
+                OperationKind.AnonymousFunction);
         });
     }
 
@@ -152,7 +150,8 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        AnalyzeCallable(context, symbols, symbol, method.Modifiers,
+        AnalyzeCallable(context.SemanticModel, context.Compilation, context.ReportDiagnostic,
+            context.CancellationToken, symbols, symbol, method.Modifiers,
             (SyntaxNode?)method.Body ?? method.ExpressionBody!, method.Identifier.GetLocation(),
             method, isLocalFunction: false);
     }
@@ -167,23 +166,28 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        AnalyzeCallable(context, symbols, symbol, local.Modifiers,
+        AnalyzeCallable(context.SemanticModel, context.Compilation, context.ReportDiagnostic,
+            context.CancellationToken, symbols, symbol, local.Modifiers,
             (SyntaxNode?)local.Body ?? local.ExpressionBody!, local.Identifier.GetLocation(),
             local, isLocalFunction: true);
     }
 
-    private static void AnalyzeAnonymousFunction(SyntaxNodeAnalysisContext context, WellKnownTypes symbols)
+    private static void AnalyzeAnonymousFunction(OperationAnalysisContext context, WellKnownTypes symbols)
     {
-        if (context.SemanticModel.GetOperation(context.Node, context.CancellationToken) is not IAnonymousFunctionOperation operation)
+        var operation = (IAnonymousFunctionOperation)context.Operation;
+        if (operation.Syntax is not AnonymousFunctionExpressionSyntax syntax)
         {
             return;
         }
-        // Only the three anonymous function kinds are registered.
-        AnalyzeCallable(context, symbols, operation.Symbol, default, ((AnonymousFunctionExpressionSyntax)context.Node).Body,
-            context.Node.GetLocation(), context.Node, isLocalFunction: false, isAnonymous: true);
+
+        AnalyzeCallable(operation.SemanticModel!, context.Compilation, context.ReportDiagnostic,
+            context.CancellationToken, symbols, operation.Symbol, default, syntax.Body,
+            syntax.GetLocation(), syntax, isLocalFunction: false, isAnonymous: true);
     }
 
-    private static void AnalyzeCallable(SyntaxNodeAnalysisContext context, WellKnownTypes symbols, IMethodSymbol symbol,
+    private static void AnalyzeCallable(SemanticModel semanticModel, Compilation compilation,
+        Action<Diagnostic> reportDiagnostic, CancellationToken cancellationToken,
+        WellKnownTypes symbols, IMethodSymbol symbol,
         SyntaxTokenList modifiers, SyntaxNode body, Location identifierLocation,
         SyntaxNode declaration, bool isLocalFunction, bool isAnonymous = false)
     {
@@ -200,7 +204,7 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         {
             foreach (var ancestor in declaration.Ancestors())
             {
-                var enclosing = GetCallableSymbol(ancestor, context.SemanticModel, context.CancellationToken);
+                var enclosing = GetCallableSymbol(ancestor, semanticModel, cancellationToken);
                 if (enclosing == null)
                 {
                     continue;
@@ -219,9 +223,9 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         {
             // Delegate signatures are owned by the caller; only forwarding is
             // checked inside anonymous functions with available tokens.
-            if (!isAnonymous && (isLocalFunction || !IsFixedSignature(symbol, context.Compilation, context.CancellationToken)))
+            if (!isAnonymous && (isLocalFunction || !IsFixedSignature(symbol, compilation, cancellationToken)))
             {
-                context.ReportDiagnostic(Diagnostic.Create(MissingToken,
+                reportDiagnostic(Diagnostic.Create(MissingToken,
                     identifierLocation, symbol.Name));
             }
             return;
@@ -229,18 +233,18 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
 
         foreach (var node in body.DescendantNodesAndSelf(DescendIntoCurrentMethod))
         {
-            context.CancellationToken.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
             if (node is InvocationExpressionSyntax invocation &&
-                context.SemanticModel.GetOperation(invocation, context.CancellationToken) is IInvocationOperation operation &&
-                HasDroppedToken(operation, symbols, tokenType, tokens, context.SemanticModel, context.CancellationToken))
+                semanticModel.GetOperation(invocation, cancellationToken) is IInvocationOperation operation &&
+                HasDroppedToken(operation, symbols, tokenType, tokens, semanticModel, cancellationToken))
             {
-                context.ReportDiagnostic(Diagnostic.Create(DroppedToken,
+                reportDiagnostic(Diagnostic.Create(DroppedToken,
                     invocation.GetLocation(), operation.TargetMethod.Name));
             }
             else if (node is CommonForEachStatementSyntax loop && !loop.AwaitKeyword.IsKind(SyntaxKind.None) &&
-                RequiresEnumerationToken(loop, symbols, tokenType, tokens, context.SemanticModel, context.CancellationToken))
+                RequiresEnumerationToken(loop, symbols, tokenType, tokens, semanticModel, cancellationToken))
             {
-                context.ReportDiagnostic(Diagnostic.Create(DroppedToken,
+                reportDiagnostic(Diagnostic.Create(DroppedToken,
                     loop.Expression.GetLocation(), "GetAsyncEnumerator"));
             }
         }

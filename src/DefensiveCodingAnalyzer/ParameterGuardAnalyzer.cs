@@ -512,24 +512,24 @@ public sealed class ParameterGuardAnalyzer : DiagnosticAnalyzer
     }
     private static bool HasTotalDomainReason(ParameterSyntax parameter)
     {
-        if (!parameter.DescendantTrivia(descendIntoTrivia: false).Any(static trivia =>
-                trivia.IsKind(SyntaxKind.MultiLineCommentTrivia)))
-        {
-            return false;
-        }
-
         const string marker = "/* SPINT001: all values valid - ";
-        var source = parameter.ToFullString();
-        var start = source.IndexOf(marker, StringComparison.Ordinal);
-        if (start < 0)
+        foreach (var trivia in parameter.DescendantTrivia(descendIntoTrivia: false))
         {
-            return false;
+            if (!trivia.IsKind(SyntaxKind.MultiLineCommentTrivia))
+            {
+                continue;
+            }
+
+            var text = trivia.ToString();
+            if (text.StartsWith(marker, StringComparison.Ordinal) &&
+                text.EndsWith("*/", StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(text.Substring(marker.Length, text.Length - marker.Length - 2)))
+            {
+                return true;
+            }
         }
 
-        var reasonStart = start + marker.Length;
-        var end = source.IndexOf("*/", reasonStart, StringComparison.Ordinal);
-        return end > reasonStart &&
-            !string.IsNullOrWhiteSpace(source.Substring(reasonStart, end - reasonStart));
+        return false;
     }
     private static bool AcceptsEveryProjectionValue(
         SyntaxNode body,
