@@ -40,8 +40,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var leaf = leaves[index];
         if (CSharpOperationSemantics.FormattedConcatenationOperand(leaf) is not { } operand)
         { return LowerBodyValue(leaf, block, depth + 1); }
-        if (CSharpOperationSemantics.HoleKind(operand.Type!) is not { } kind)
-        { return Approximate(leaf, block, FrontendAbstention.UnsupportedOperationKind); }
+        var kind = CSharpOperationSemantics.HoleKind(operand.Type!) ?? InterpolationPart.Value;
         var calls = kind != InterpolationPart.Boolean;
         if (calls && (!AllowOpaqueCalls || ShadowCallSkeleton))
         { return Approximate(leaf, block, FrontendAbstention.UnsupportedInvocationShape); }

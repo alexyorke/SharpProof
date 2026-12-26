@@ -52,7 +52,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 // A reference element is evaluated, then stored. Its value is not
                 // kept: the store names the array this body allocated and forgets
                 // memory, as a store of a reference into any other array does.
-                var reference = LowerBodyValue(element, block, depth + 1);
+                var reference = (AllowOpaqueCalls || ShadowCallSkeleton) && element is IConversionOperation boxing &&
+                        CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
+                    ? LowerOpaqueBoxing(element, boxing, block, depth)
+                    : LowerBodyValue(element, block, depth + 1);
                 if (!reference.Classification.IsExact)
                 { return Approximate(operation, reference.Continuation, reference.Classification.Abstention); }
                 block = reference.Continuation;

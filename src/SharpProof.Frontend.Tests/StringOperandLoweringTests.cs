@@ -30,6 +30,8 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(string s, object o) { s += o; return s; }")]
     [TestCase("string Target(string s, bool b) { s += b ? \"a\" : \"b\"; return s; }")]
     [TestCase("string Target(string s) { s += $\"{s}-{s}-\"; return s; }")]
+    [TestCase("string Target(string s, P? p) => s + p;")]
+    [TestCase("string Target(string s, P? p) { s += p; return s; }")]
     public void ShapesLowerExactly(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -39,10 +41,8 @@ public sealed class StringOperandLoweringTests
             string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    // A nullable of a user struct has no formatting call to stand for it, and an
-    // operand whose ToString may run user code is refused before one it could
+    // An operand whose ToString may run user code is refused before one it could
     // change, or that a compiler may evaluate on either side of the call.
-    [TestCase("string Target(string s, P? p) => s + p;")]
     [TestCase("string Target(object o, Box b) => \"a\" + o + b.F;")]
     [TestCase("string Target(object o, ref string s) => \"a\" + o + s;")]
     [TestCase("string Target(object o, string s) { System.Action a = () => s = null; return \"a\" + o + s; }")]
@@ -51,7 +51,6 @@ public sealed class StringOperandLoweringTests
     [TestCase("string Target(object o, bool b) => \"a\" + o + (b ? 1 : 2);")]
     [TestCase("string Target(C c, object o) => \"a\" + c + o.ToString();")]
     [TestCase("string Target(object o, object p) => \"a\" + o + (string)p;")]
-    [TestCase("string Target(string s, P? p) { s += p; return s; }")]
     [TestCase("string Target(string s, decimal? m) => s + m * 2m;")]
     public void UnsafeOrUnmodeledShapesStayRefused(string member)
     {
@@ -80,6 +79,7 @@ public sealed class StringOperandLoweringTests
     [TestCase("System.IFormattable Target(object o) => $\"{o}\";")]
     [TestCase("System.FormattableString Target() => $\"plain\";")]
     [TestCase("object Target(Box b, bool h) { System.FormattableString f = $\"{(h ? b.F : null)}\"; return f; }")]
+    [TestCase("System.FormattableString Target(P? p) => $\"{p}\";")]
     public void FormattableStringsLowerExactly(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -89,8 +89,8 @@ public sealed class StringOperandLoweringTests
             string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    [TestCase("System.FormattableString Target(P? p) => $\"{p}\";")]
     [TestCase("System.FormattableString Target(string s) => $\"{(decimal?)s.ToCharArray().LongLength * 2.5m}\";")]
+    [TestCase("System.FormattableString Target(object o) => $\"{(dynamic)o}\";")]
     public void FormattableStringsWithAnUnmodeledHoleStayRefused(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

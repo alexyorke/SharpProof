@@ -17,6 +17,12 @@ internal static partial class CSharpOperationSemantics
         return Exact(factory.RewriteBinary(IrBinaryOperator.StringConcat, left, right));
     }
 
+    internal static bool IsFrameworkTupleType(ITypeSymbol? type)
+    {
+        return type is INamedTypeSymbol { IsTupleType: true, TupleElements.Length: >= 2 and <= 7 } tuple &&
+            IsFrameworkSymbol(tuple.OriginalDefinition);
+    }
+
     internal static bool IsReferenceDomain(ITypeSymbol? type)
     {
         return type?.SpecialType is SpecialType.System_Object or SpecialType.System_String ||
@@ -42,7 +48,8 @@ internal static partial class CSharpOperationSemantics
         } conversion ? conversion : null;
     }
 
-    // `(Derived)value` between class or interface types keeps the reference.
+    // `(Derived)value` between class or interface types, including to string
+    // and compiler-generated foreach downcasts, keeps the reference.
     // A non-null value of another runtime type throws InvalidCastException;
     // whether the value fits is unknown to the IR, so `fits` is approximated.
     internal static IConversionOperation? ReferenceDowncast(IOperation operation)
@@ -50,9 +57,9 @@ internal static partial class CSharpOperationSemantics
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         return operation is IConversionOperation
         {
-            IsImplicit: false, IsTryCast: false, OperatorMethod: null,
+            IsTryCast: false, OperatorMethod: null,
             Conversion: { IsReference: true, IsImplicit: false },
-            Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) },
+            Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_Object },
             Operand.Type: { TypeKind: TypeKind.Class or TypeKind.Interface, SpecialType: not SpecialType.System_String }
         } conversion ? conversion : null;
     }
@@ -63,7 +70,7 @@ internal static partial class CSharpOperationSemantics
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         fits = RepositoryParameterGuard.NotNull(fits, nameof(fits));
         operand = RepositoryParameterGuard.NotNull(operand, nameof(operand));
-        if (factory.GetTypeInfo(type).Kind != IrTypeKind.Reference ||
+        if (factory.GetTypeInfo(type).Kind is not (IrTypeKind.Reference or IrTypeKind.String) ||
             factory.GetTypeInfo(operand.Type).Kind != IrTypeKind.Reference || !factory.CanCast(type, operand))
         { return Fail(factory, FrontendAbstention.UnsupportedType); }
         var fails = factory.Binary(IrBinaryOperator.AndAlso,

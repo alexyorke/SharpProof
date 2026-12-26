@@ -336,12 +336,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return LowerElementwiseArray(operation, elementwiseCollection.Elements, block, depth); }
         if (depth < 256 && operation is IArrayCreationOperation referenceCreation &&
             CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(referenceCreation) && AdmitReferenceArray(referenceCreation))
-        {
-            var dimension = LowerBodyValue(referenceCreation.DimensionSizes[0], block, depth + 1);
-            return dimension.Classification.IsExact
-                ? LowerElementwiseArray(operation, referenceCreation.Initializer!.ElementValues, dimension.Continuation, depth)
-                : Approximate(operation, dimension.Continuation, dimension.Classification.Abstention);
-        }
+        { return LowerReferenceArrayInitializer(referenceCreation, block, depth); }
         if (depth < 256 && CSharpOperationSemantics.IsEmittedConcatenation(operation))
         { return LowerStringConcatenation(operation, block, depth); }
         if (depth < 256 && operation is IConversionOperation { Operand: IInterpolatedStringOperation formattable } boxedText &&
@@ -1295,6 +1290,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { hasOutParameter = true; }
             var admittedRef = parameter.RefKind == RefKind.Out ||
                 parameter.RefKind is RefKind.Ref or RefKind.In && !validatedReferences.IsDefault ||
+                parameter.RefKind is RefKind.Ref or RefKind.In && CSharpOperationSemantics.IsInterpolatedStringHandler(parameter.Type) &&
+                    parameter.Type.DeclaringSyntaxReferences.IsEmpty &&
+                    arguments.Any(argument => argument.Parameter?.Ordinal == parameter.Ordinal &&
+                        argument.Value is IFlowCaptureReferenceOperation) ||
                 parameter.RefKind == RefKind.RefReadOnlyParameter && !validatedReferences.IsDefault &&
                     ContainsOrdinal(validatedReferences, parameter.Ordinal);
             if (!admittedRef || !CSharpOperationSemantics.IsValueDomain(parameter.Type))
@@ -1362,7 +1361,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             var lowered = IsExpandedArray(argument)
                 ? LowerExpandedArray((IArrayCreationOperation)argument.Value, block, depth + 1)
-                : LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
+                : (preconditions == null && !IsForkJoinJoin(method)
+                    ? TryLowerReferenceArrayArgument(argument, block, depth + 1)
+                    : null) ?? LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
             values[index] = preconditions == null && validatedReferences.IsDefault
@@ -1502,6 +1503,34 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         return method is { Name: "WhenAll", ContainingType.Name: "Task" } &&
             ResourceForkJoinPlan.TryCreate(_context.Target, _context.Compilation, default) != null;
+    }
+
+    // An explicit reference-element array initializer or collection expression
+    // passed as an argument to an opaque or unexpanded call in the verified body.
+    internal TotalBodyValue? TryLowerReferenceArrayArgument(IArgumentOperation argument, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        argument = RepositoryParameterGuard.NotNull(argument, nameof(argument));
+        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            argument.ArgumentKind == ArgumentKind.ParamArray)
+        { return null; }
+        var value = CSharpOperationSemantics.OpaqueArgument(argument.Value);
+        if (value is IConversionOperation { OperatorMethod: null, IsTryCast: false, Operand: ICollectionExpressionOperation converted } conversion &&
+            !conversion.Conversion.IsUserDefined && SymbolEqualityComparer.Default.Equals(conversion.Type, converted.Type))
+        { value = converted; }
+        if (value is IArrayCreationOperation array && CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(array))
+        { return LowerReferenceArrayInitializer(array, block, depth); }
+        if (value is ICollectionExpressionOperation collection && CSharpOperationSemantics.IsSupportedReferenceArrayCollection(collection))
+        { return LowerElementwiseArray(collection, collection.Elements, block, depth); }
+        return null;
+    }
+
+    private TotalBodyValue LowerReferenceArrayInitializer(IArrayCreationOperation creation, IrBlockId block, int depth)
+    {
+        var dimension = LowerBodyValue(creation.DimensionSizes[0], block, depth + 1);
+        return dimension.Classification.IsExact
+            ? LowerElementwiseArray(creation, creation.Initializer!.ElementValues, dimension.Continuation, depth)
+            : Approximate(creation, dimension.Continuation, dimension.Classification.Abstention);
     }
 
     // The array the compiler builds for the elements of a `params` call.
@@ -1812,7 +1841,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         values.Count = creation.Arguments.Length;
         foreach (var argument in creation.Arguments.OrderBy(argument => argument.Syntax.SpanStart))
         {
-            var lowered = LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
+            var lowered = (preconditions == null ? TryLowerReferenceArrayArgument(argument, block, depth + 1) : null) ??
+                LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
             values[creation.Arguments.IndexOf(argument)] = preconditions == null ? lowered.Value : Pin(argument.Value, lowered.Value, lowered.Continuation);
