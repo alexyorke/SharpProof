@@ -652,11 +652,12 @@ internal static class CorpusGate
         RepositoryParameterGuard.RequireInitialized(cases.IsDefault, nameof(cases), "Array must be initialized.");
         var syntheticCases = cases.Where(static item =>
             item.Origin == CorpusOrigin.SyntheticMetamorphic).ToImmutableArray();
-        var parallelism = Math.Min(4, Math.Max(1, Environment.ProcessorCount));
+        var parallelism = Math.Min(2, Math.Max(1, Environment.ProcessorCount));
         using var slots = new SemaphoreSlim(parallelism);
-        // Run synthetic cases and open-source assemblies concurrently while
-        // preserving exact input ordering in the merged observation list.
-        var syntheticTask = Task.WhenAll(Enumerable.Range(0, syntheticCases.Length).Select(
+        // Run synthetic cases before open-source assemblies so synthetic workers
+        // never compete with NativeCorpusVerifier's MaxParallelism solver pool
+        // on 4-vCPU runners under coverage instrumentation.
+        var syntheticObservations = (await Task.WhenAll(Enumerable.Range(0, syntheticCases.Length).Select(
             async index =>
             {
                 RepositoryParameterGuard.RequireInitialized(index < 0, nameof(index), "Value must be initialized.");
@@ -678,13 +679,12 @@ internal static class CorpusGate
                         },
                         cancellationToken)
                     .ConfigureAwait(false);
-            }));
-        var openSourceTask = OpenSourceCorpusRunner.ObserveAsync(
-            openSourceDocument,
-            cancellationToken);
-        await Task.WhenAll(syntheticTask, openSourceTask).ConfigureAwait(false);
-        return (await syntheticTask.ConfigureAwait(false)).ToImmutableArray()
-            .AddRange(await openSourceTask.ConfigureAwait(false));
+            })).ConfigureAwait(false)).ToImmutableArray();
+        var openSourceObservations = await OpenSourceCorpusRunner.ObserveAsync(
+                openSourceDocument,
+                cancellationToken)
+            .ConfigureAwait(false);
+        return syntheticObservations.AddRange(openSourceObservations);
     }
 
     private static CorpusObservation Observe(
