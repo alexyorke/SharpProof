@@ -289,6 +289,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return new(pinnedOperand, block, FrontendSubsetClassification.Exact); }
         if (CSharpOperationSemantics.IsIntercepted(operation, _context.Compilation))
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
+        if (depth < 256 && operation is ITranslatedQueryOperation translatedQuery)
+        { return LowerBodyValue(translatedQuery.Operation, block, depth + 1); }
         if (depth < 256 && NullableBody(operation, block, depth) is { } nullableValue)
         { return nullableValue; }
         if (depth < 256 && RuntimeTypeBody(operation, block, depth) is { } runtimeTyped)
@@ -476,6 +478,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             // reference cast preserves that same identity, including null.
             var reference = upcast.Operand.Type is IArrayTypeSymbol
                 ? _factory.Cast(_factory.ObjectType, operand.Value) : operand.Value;
+            if (_factory.CanCast(type, reference))
+            { _context.CertifySequenceUpcast(operand.Value.Type, type); }
             return !_factory.CanCast(type, reference)
                 ? Approximate(operation, operand.Continuation, FrontendAbstention.UnsupportedType)
                 : new(_factory.Cast(type, reference), operand.Continuation, operand.Classification);
