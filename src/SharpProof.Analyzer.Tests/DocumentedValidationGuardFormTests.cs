@@ -49,11 +49,14 @@ public sealed class DocumentedValidationGuardFormTests
     [TestCase("if (value is < 1) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
     [TestCase("if (Check(value)) throw new System.ArgumentOutOfRangeException(nameof(value));", null)]
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfNegative(value);", "at least 0")]
+    [TestCase("System.ArgumentOutOfRangeException.ThrowIfNegative(paramName: nameof(value), value: value);", "at least 0")]
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);", "at least 1")]
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfZero(value);", null)]
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);", "at least 1")]
+    [TestCase("System.ArgumentOutOfRangeException.ThrowIfLessThan(other: 1, value: value);", "at least 1")]
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, 0);", "at least 1")]
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 100);", "at most 100")]
+    [TestCase("System.ArgumentOutOfRangeException.ThrowIfGreaterThan(value: value, paramName: nameof(value), other: 100);", "at most 100")]
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(value, 100);", "at most 99")]
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfEqual(value, 5);", null)]
     [TestCase("System.ArgumentOutOfRangeException.ThrowIfNotEqual(value, 5);", "5 through 5")]
@@ -126,11 +129,20 @@ public sealed class DocumentedValidationGuardFormTests
             "Parameter 'value' is checked at runtime and admits " + admitted + ", but its XML documentation does not state it");
     }
 
+    [Test]
+    public async Task SourceDefinedThrowHelperDoesNotImplyRuntimeValidation()
+    {
+        var source = NameBody.Replace("GUARD", "System.ArgumentNullException.ThrowIfNull(name);", StringComparison.Ordinal) +
+            " namespace System { public static class ArgumentNullException { public static void ThrowIfNull(string value) { } } }";
+        AnalyzerTestHost.AssertIds(await Analyze(source), []);
+    }
+
     [TestCase("if (name is null) throw new System.ArgumentNullException(nameof(name));")]
     [TestCase("if (name == null) throw new System.ArgumentNullException(nameof(name));")]
     [TestCase("if (!(name is not null)) throw new System.ArgumentNullException(nameof(name));")]
     [TestCase("System.ArgumentNullException.ThrowIfNull(name);")]
     [TestCase("System.ArgumentException.ThrowIfNullOrEmpty(name);")]
+    [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(name);")]
     public async Task NullRejectionAdmitsNonNullValues(string guard)
     {
         var diagnostics = await Analyze(NameBody.Replace("GUARD", guard, StringComparison.Ordinal));
@@ -151,6 +163,8 @@ public sealed class DocumentedValidationGuardFormTests
 
     [TestCase("if (name == (string?)null) throw new System.ArgumentNullException(nameof(name));", false)]
     [TestCase("System.ArgumentNullException.ThrowIfNull(Other());", false)]
+    [TestCase("System.ArgumentNullException.ThrowIfNull(paramName: name, argument: \"safe\");", false)]
+    [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(paramName: name, argument: \"safe\");", false)]
     [TestCase("if (Prop is null) throw new System.ArgumentNullException(nameof(name));", false)]
     [TestCase("if (name == \"x\") throw new System.ArgumentNullException(nameof(name));", false)]
     [TestCase("if (default(string) == name) throw new System.ArgumentNullException(nameof(name));", false)]

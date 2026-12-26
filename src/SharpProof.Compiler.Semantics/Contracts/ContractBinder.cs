@@ -236,11 +236,10 @@ internal sealed class ContractBinder
         }
 
         var source = resolution.Source;
-        var inventory = resolution.Inventory;
         var usesCompanion = resolution.UsesCompanion;
         var clauses = ImmutableArray.CreateBuilder<BoundContractClause>();
         var invocationFailure = ClassifyInvocations(
-            inventory, usesCompanion, requiresOnly, directIntrinsicsValidated && !usesCompanion, clauses);
+            resolution, requiresOnly, directIntrinsicsValidated && !usesCompanion, clauses);
         if (invocationFailure != ContractBindingFailure.None)
         {
             return ContractBindingResult.Fail(invocationFailure);
@@ -269,12 +268,12 @@ internal sealed class ContractBinder
     // Classifies the valid contract invocations without lowering their
     // conditions; the Total binder owns expression semantics.
     private ContractBindingFailure ClassifyInvocations(
-        ContractClauseInventory inventory,
-        bool usesCompanion,
+        EffectiveContractSourceResolution resolution,
         bool requiresOnly,
         bool intrinsicsAlreadyValidated,
         ImmutableArray<BoundContractClause>.Builder clauses)
     {
+        var inventory = resolution.Inventory;
         if (inventory.HasFastEmptyOwnedBody(inventory.Callable, out _))
         {
             return ContractBindingFailure.None;
@@ -298,13 +297,15 @@ internal sealed class ContractBinder
         {
             return failure;
         }
+        var instanceCompanion = resolution.UsesCompanion && !resolution.DirectInventory.Callable.IsStatic
+            ? resolution.Source : null;
         foreach (var occurrence in selected)
         {
             var condition = occurrence.Invocation.Arguments[0].Value;
             clauses.Add(new BoundContractClause(
                 occurrence.Kind,
-                usesCompanion ? BoundContractEvidence.Companion : BoundContractEvidence.CompilerBoundInvocation,
-                ContractStructuralKey.Create(condition)));
+                resolution.UsesCompanion ? BoundContractEvidence.Companion : BoundContractEvidence.CompilerBoundInvocation,
+                ContractStructuralKey.Create(condition, instanceCompanion, resolution.Source.ContainingType)));
         }
         return ContractBindingFailure.None;
     }

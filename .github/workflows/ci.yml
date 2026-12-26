@@ -40,8 +40,8 @@ jobs:
       - id: lanes
         run: echo "lanes=$(./ci.sh --list)" >> "$GITHUB_OUTPUT"
 
-  # The only job that may write packages: it runs master's own code, then the
-  # lanes pull what it published instead of each racing to push.
+  # Only master's own code may publish. Test lanes can start in parallel:
+  # they already verify the cached digest or build from pinned sources.
   image:
     name: Publish tooling image
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
@@ -70,8 +70,7 @@ jobs:
 
   lanes:
     name: ${{ matrix.lane }}
-    needs: [plan, image]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result != 'failure' }}
+    needs: plan
     # setup-tooling pulls the tooling image from GHCR. Pull requests run their
     # own code here, so these jobs can read packages but never publish them.
     permissions:
@@ -127,9 +126,9 @@ jobs:
 
   coverage:
     needs: lanes
-    # The image job is skipped outside master pushes; without an explicit
-    # condition that skip would propagate through lanes and skip this job.
-    if: ${{ !cancelled() && needs.lanes.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -140,6 +139,15 @@ jobs:
         with:
           pattern: coverage-lines-*
           path: artifacts/coverage
+      - name: Profile completed jobs
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            python3 eng/ci/timings.py | tee artifacts/coverage/timings.md >> "$GITHUB_STEP_SUMMARY"
       - run: |
           ./ci.sh coverage
           cat artifacts/coverage/summary.md >> "$GITHUB_STEP_SUMMARY"
@@ -152,12 +160,14 @@ jobs:
   # The single required check.
   build-and-test:
     if: always()
-    needs: [plan, lanes, dependency-review, coverage]
+    needs: [plan, image, lanes, dependency-review, coverage]
     runs-on: ubuntu-latest
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
+          PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           jq -e 'to_entries | all(.value.result == "success"
-            or (.key == "dependency-review" and .value.result == "skipped"))' <<< "$NEEDS" > /dev/null
+            or (.key == "dependency-review" and .value.result == "skipped")
+            or (.key == "image" and env.PUBLISH == "false" and .value.result == "skipped"))' <<< "$NEEDS" > /dev/null

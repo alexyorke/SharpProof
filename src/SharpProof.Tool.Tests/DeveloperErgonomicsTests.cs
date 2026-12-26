@@ -1,4 +1,7 @@
 using System.Globalization;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Tool;
 using SharpProof.Worker.Protocol;
@@ -8,6 +11,21 @@ namespace SharpProof.Tool.Test;
 [TestFixture]
 public sealed class DeveloperErgonomicsTests
 {
+    [TestCase("checked")]
+    [TestCase("unchecked")]
+    public void ScalarExportRetainsTheOverflowContextInsideParentheses(string context)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(context);
+        var tree = CSharpSyntaxTree.ParseText("class Api { int Run(int value) { return (" + context + "((value + 1))); } }");
+        var compilation = CSharpCompilation.Create("Api", [tree],
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var rewriter = new NUnitExporter.ScalarContractRewriter(model, model.GetDeclaredSymbol(method)!);
+        var expression = method.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!;
+        Assert.That(rewriter.Rewrite(expression), Does.StartWith(context + "(_argument0 + "));
+    }
+
     [Test]
     public void CommandOptionsSupportsInlineValuesShortAliasesAndTypoSuggestions()
     {
@@ -97,6 +115,38 @@ public sealed class DeveloperErgonomicsTests
         using var noMatchWriter = new StringWriter(CultureInfo.InvariantCulture);
         VerificationReport.Write(noMatchWriter, response, new ExplainFilter(MethodFilter: "DoesNotExist"));
         Assert.That(noMatchWriter.ToString(), Does.Contain("Filter: showing 0 of 2 claims."));
+    }
+
+    [Test]
+    public void ExportMethodCannotSelectAnUnrelatedClaimBySignatureType()
+    {
+        var response = CreateSampleResponse();
+        var error = Assert.Throws<ArgumentException>((Action)(() => DeveloperCommands.ResolveExportClaimId(response, null, "Int32")));
+        Assert.That(error!.Message, Does.Contain("No refuted claim matched"));
+        Assert.That(DeveloperCommands.ResolveExportClaimId(response, null, "search.mid"), Is.EqualTo("claim-refuted"));
+    }
+
+    [TestCase("M:Example.Search.Find(System.Int32)~System.Boolean", "Int32")]
+    [TestCase("M:Example.Search.Find~System.Boolean", "Boolean")]
+    [TestCase("M:Search.Find", "M")]
+    public void ExplainMethodMatchesTheQualifiedNameWithoutPresentation(string callableId, string unrelated)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(callableId);
+        ArgumentException.ThrowIfNullOrEmpty(unrelated);
+        var claim = new WorkerClaimManifestEntry { CallableId = callableId };
+        var result = new WorkerClaimResult();
+        Assert.That(new ExplainFilter(MethodFilter: unrelated).Matches(claim, result), Is.False);
+        Assert.That(new ExplainFilter(MethodFilter: "search.fin").Matches(claim, result), Is.True);
+        Assert.That(new ExplainFilter(MethodFilter: callableId).Matches(claim, result), Is.True);
+    }
+
+    [Test]
+    public void ExplainMethodUsesPresentationForOpaqueCallableIds()
+    {
+        var claim = new WorkerClaimManifestEntry { CallableId = "spm1:" + new string('a', 64) };
+        var result = new WorkerClaimResult { Presentation = new() { Name = "Search.Find" } };
+        Assert.That(new ExplainFilter(MethodFilter: "find").Matches(claim, result), Is.True);
+        Assert.That(new ExplainFilter(MethodFilter: "aaaa").Matches(claim, result), Is.False);
     }
 
     [Test]

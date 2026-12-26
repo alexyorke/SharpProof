@@ -39,7 +39,12 @@ internal sealed partial class TotalLoweringContext
         {
             // Source writes also guard assignments whose CFG target is captured.
             // Deconstruction can hide several storage targets: abstain for them.
-            if (operation is IDeconstructionAssignmentOperation deconstruction)
+            if (operation is IConditionalOperation { IsRef: true } conditional)
+            {
+                foreach (var reference in conditional.DescendantsAndSelf())
+                { Exclude(reference); }
+            }
+            else if (operation is IDeconstructionAssignmentOperation deconstruction)
             {
                 foreach (var reference in deconstruction.Target.DescendantsAndSelf())
                 { Exclude(reference); }
@@ -159,7 +164,12 @@ internal sealed partial class TotalLoweringContext
         {
             // Source writes also guard assignments whose CFG target is captured.
             // Deconstruction can hide several storage targets: abstain for them.
-            if (operation is IDeconstructionAssignmentOperation deconstruction)
+            if (operation is IConditionalOperation { IsRef: true } conditional)
+            {
+                foreach (var reference in conditional.DescendantsAndSelf())
+                { Exclude(reference); }
+            }
+            else if (operation is IDeconstructionAssignmentOperation deconstruction)
             {
                 foreach (var reference in deconstruction.Target.DescendantsAndSelf())
                 { Exclude(reference); }

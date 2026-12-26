@@ -66,7 +66,19 @@ internal static partial class CallableVerificationPolicy
                     completed[result.ClaimId] = result;
                 }, resourceBudget, methodBoundary.Token).ConfigureAwait(false);
             var records = Fill(target.IsSuccess ? WorkerClaimReason.UnsupportedBody : target.FailureReason);
-            return Result(target, WorkerResultAssembler.ProjectCallableReasons(records).Reason, records);
+            // A Requires-only method still runs an entry query. There is no
+            // claim on which to record a timeout or other abstention.
+            var reason = records.IsEmpty && entryFeasibility.IsUnknown
+                ? entryFeasibility.Reason switch
+                {
+                    WorkerClaimReason.MethodTimeout => WorkerCallableCoverageReason.MethodTimeout,
+                    WorkerClaimReason.BackendUnavailable or WorkerClaimReason.InfrastructureFailure or
+                        WorkerClaimReason.MalformedBackendResult or WorkerClaimReason.CounterexampleReplayFailed =>
+                        WorkerCallableCoverageReason.InfrastructureFailure,
+                    _ => WorkerCallableCoverageReason.SemanticUnknown
+                }
+                : WorkerResultAssembler.ProjectCallableReason(records);
+            return Result(target, reason, records);
         }
         catch (OperationCanceledException)
         {
@@ -119,8 +131,8 @@ internal static partial class CallableVerificationPolicy
         CallableVerificationResult Interrupted(WorkerClaimReason claimReason, WorkerCallableCoverageReason callableReason)
         {
             var records = Fill(claimReason, includePending: false);
-            return Result(target, completed.Count == target.Entry.ClaimIds.Length
-                ? WorkerResultAssembler.ProjectCallableReasons(records).Reason : callableReason, records);
+            return Result(target, records.IsEmpty
+                ? callableReason : WorkerResultAssembler.ProjectCallableReason(records), records);
         }
     }
 }

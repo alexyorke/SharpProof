@@ -221,7 +221,7 @@ public sealed class GoldenWorkerTests
         var callables = project.Snapshot.Callables.Select(preparation =>
         {
             System.ArgumentNullException.ThrowIfNull(preparation);
-            var reason = WorkerResultAssembler.ProjectCallableReasons(preparation.Entry.ClaimIds.Select(id => claims[id])).Reason;
+            var reason = WorkerResultAssembler.ProjectCallableReason(preparation.Entry.ClaimIds.Select(id => claims[id]));
             return new WorkerCallableResult
             {
                 CallableId = preparation.Entry.CallableId,

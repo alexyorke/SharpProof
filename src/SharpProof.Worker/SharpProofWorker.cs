@@ -350,8 +350,10 @@ internal sealed class SharpProofWorker : IDisposable
                             ElapsedMilliseconds = clock.ElapsedMilliseconds
                         };
                     }
-                    if (result.Callable.Reason ==
-                            WorkerCallableCoverageReason.MethodTimeout &&
+                    // A fatal sibling can take priority in the callable summary,
+                    // but any timed-out query still retires the backend.
+                    if ((result.Callable.Reason == WorkerCallableCoverageReason.MethodTimeout ||
+                         result.Claims.Any(static claim => claim.Reason == WorkerClaimReason.MethodTimeout)) &&
                         !projectBoundary.IsCancellationRequested)
                     {
                         var renewal = lane.Renew(solverLanes, laneRenewalGate);
@@ -622,7 +624,7 @@ internal sealed class SharpProofWorker : IDisposable
                 lane.DisposeOwnedBackend();
             }
 
-            error = exception.GetBaseException().Message;
+            error = WorkerHost.SingleLineMessage(exception);
             return WorkerHost.IsBackendUnavailable(exception)
                 ? LaneCreationResult.BackendUnavailable
                 : LaneCreationResult.InfrastructureFailure;

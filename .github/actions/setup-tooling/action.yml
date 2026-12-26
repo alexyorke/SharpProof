@@ -36,8 +36,23 @@ runs:
       run: |
         docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
         echo "registry=ghcr.io/${OWNER,,}/sharpproof-tooling" >> "$GITHUB_OUTPUT"
+    # A verified tooling image already contains all three native payloads.
+    - name: Try the attested tooling image
+      id: pull
+      if: inputs.publish != 'true' && inputs.from-source != 'true' && steps.registry.outputs.registry != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SHARPPROOF_IMAGE_REGISTRY: ${{ steps.registry.outputs.registry }}
+      run: |
+        if ./ci.sh image-pull; then
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::notice::No verified tooling cache available. Building pinned sources."
+        fi
     - name: Key the native Z3 cross-builds
       id: key
+      if: steps.pull.outputs.hit != 'true'
       shell: bash
       run: |
         echo "key=$(./ci.sh image-key)" >> "$GITHUB_OUTPUT"
@@ -48,54 +63,54 @@ runs:
         echo "freebsd-path=${RUNNER_TEMP}/sharpproof-freebsd-native" >> "$GITHUB_OUTPUT"
     - name: Restore the Windows Z3 cross-build
       id: cache
-      if: inputs.from-source != 'true' && !startsWith(github.ref, 'refs/tags/')
+      if: steps.pull.outputs.hit != 'true' && inputs.from-source != 'true' && !startsWith(github.ref, 'refs/tags/')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.key.outputs.path }}
         key: ${{ steps.key.outputs.key }}
     - name: Restore the musl Linux Z3 cross-build
       id: musl-cache
-      if: inputs.from-source != 'true' && !startsWith(github.ref, 'refs/tags/')
+      if: steps.pull.outputs.hit != 'true' && inputs.from-source != 'true' && !startsWith(github.ref, 'refs/tags/')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.key.outputs.musl-path }}
         key: ${{ steps.key.outputs.musl-key }}
     - name: Restore the FreeBSD Z3 cross-build
       id: freebsd-cache
-      if: inputs.from-source != 'true' && !startsWith(github.ref, 'refs/tags/')
+      if: steps.pull.outputs.hit != 'true' && inputs.from-source != 'true' && !startsWith(github.ref, 'refs/tags/')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.key.outputs.freebsd-path }}
         key: ${{ steps.key.outputs.freebsd-key }}
-    - name: Pull or build the tooling image
+    - name: Build the tooling image
       id: image
+      if: steps.pull.outputs.hit != 'true'
       shell: bash
       env:
-        GH_TOKEN: ${{ github.token }}
         SHARPPROOF_WINDOWS_NATIVE_CACHE: ${{ steps.key.outputs.path }}
         SHARPPROOF_MUSL_NATIVE_CACHE: ${{ steps.key.outputs.musl-path }}
         SHARPPROOF_FREEBSD_NATIVE_CACHE: ${{ steps.key.outputs.freebsd-path }}
-        SHARPPROOF_IMAGE_REGISTRY: ${{ steps.registry.outputs.registry }}
+        SHARPPROOF_IMAGE_REGISTRY: ${{ inputs.publish == 'true' && steps.registry.outputs.registry || '' }}
         SHARPPROOF_IMAGE_PUSH: ${{ inputs.publish == 'true' && '1' || '' }}
       run: ./ci.sh image
     # Concurrent jobs may race to save the same key; a failed save never
     # fails the job.
     - name: Save the Windows Z3 cross-build
-      if: steps.cache.outputs.cache-hit != 'true' && !startsWith(github.ref, 'refs/tags/')
+      if: steps.image.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' && !startsWith(github.ref, 'refs/tags/')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.key.outputs.path }}
         key: ${{ steps.key.outputs.key }}
     - name: Save the musl Linux Z3 cross-build
-      if: steps.musl-cache.outputs.cache-hit != 'true' && !startsWith(github.ref, 'refs/tags/')
+      if: steps.image.outcome == 'success' && steps.musl-cache.outputs.cache-hit != 'true' && !startsWith(github.ref, 'refs/tags/')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.key.outputs.musl-path }}
         key: ${{ steps.key.outputs.musl-key }}
     - name: Save the FreeBSD Z3 cross-build
-      if: steps.freebsd-cache.outputs.cache-hit != 'true' && !startsWith(github.ref, 'refs/tags/')
+      if: steps.image.outcome == 'success' && steps.freebsd-cache.outputs.cache-hit != 'true' && !startsWith(github.ref, 'refs/tags/')
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

@@ -76,6 +76,7 @@ public sealed class ArrayReceiverModelOwnershipTests
 
     [TestCase("System.Func<int> read = () => values.Count; return read();")]
     [TestCase("int Read() => values.Count; return Read();")]
+    [TestCase("(values == null ? ref values : ref values) = new System.Collections.Generic.List<int>(); return values.Count;")]
     public void CapturedParameterReadersKeepOpaqueInterfaceBindings(string body)
     {
         global::System.ArgumentNullException.ThrowIfNull(body);
@@ -93,6 +94,7 @@ public sealed class ArrayReceiverModelOwnershipTests
     }
     [TestCase("return comparer.Compare(1, 2);", true)]
     [TestCase("ref var alias = ref comparer; return comparer.Compare(1, 2);", false)]
+    [TestCase("(comparer == null ? ref comparer : ref comparer) = null; return comparer.Compare(1, 2);", false)]
     public void DefaultComparerSpecializationRejectsRefAliasedParameterStorage(string body, bool expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);

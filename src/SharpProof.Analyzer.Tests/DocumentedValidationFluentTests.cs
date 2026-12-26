@@ -94,11 +94,13 @@ public sealed class DocumentedValidationFluentTests
         }
         """;
 
-    [Test]
-    public async Task AValidatorsRuleIsEvidenceForTheRequestProperty()
+    [TestCase("1, 40")]
+    [TestCase("to: 40, from: 1")]
+    public async Task AValidatorsRuleIsEvidenceForTheRequestProperty(string bounds)
     {
+        ArgumentNullException.ThrowIfNull(bounds);
         var diagnostics = await Analyze(
-            Validator("RuleFor(x => x.Quantity).InclusiveBetween(1, 40);"),
+            Validator("RuleFor(x => x.Quantity).InclusiveBetween(" + bounds + ");"),
             OpenApi("\"quantity\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}"));
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],

@@ -66,6 +66,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     private readonly List<Run> _active = [];
     private int _steps = MaximumSteps;
     private int _depth;
+    private int _structWrites;
     private int _runs;
 
     // A value no operation may inspect: a floating-point, decimal or
@@ -247,6 +248,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             foreach (var reference in member.DeclaringSyntaxReferences)
             {
                 var syntax = reference.GetSyntax(cancellationToken);
+                if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                { return false; }
                 var clause = syntax is VariableDeclaratorSyntax variable
                     ? (SyntaxNode?)variable.Initializer
                     : (syntax as PropertyDeclarationSyntax)?.Initializer;
@@ -642,9 +645,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         { return Call(method, null, [operand], out value); }
         if (operand == null)
         { return false; }
-        // Integral into BigInteger, decimal or a 128-bit integer is exact.
+        // Only the checked conversion to UInt128 can overflow for these
+        // integral operands. Its unchecked counterpart wraps negative values.
         if (IsIntegralValue(operand) && (IsBigInteger(target) || IsWideInteger(target) || target.SpecialType == SpecialType.System_Decimal))
         {
+            if (target.Name == "UInt128" && method.Name == WellKnownMemberNames.CheckedExplicitConversionName && ToBig(operand).Sign < 0)
+            { return false; }
             Current.Allocates |= IsBigInteger(target);
             value = IsBigInteger(target) ? ToBig(operand) : new Opaque(target);
             return true;
@@ -1012,7 +1018,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             property.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not PropertyDeclarationSyntax
             {
                 ExpressionBody: null, AccessorList: { } accessors
-            } || accessors.Accessors.Any(static accessor => accessor.Body != null || accessor.ExpressionBody != null) ||
+            } declaration || declaration.Modifiers.Any(SyntaxKind.PartialKeyword) ||
+            accessors.Accessors.Any(static accessor => accessor.Body != null || accessor.ExpressionBody != null) ||
             // A synchronized accessor also takes a lock.
             property.GetMethod is { } getter && CSharpOperationSemantics.HasSynchronizedEntry(getter) ||
             property.SetMethod is { } setter && CSharpOperationSemantics.HasSynchronizedEntry(setter))
@@ -1078,13 +1085,16 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
 
     private bool StoreAt(IOperation target, ArrayValue? array, int index, object? value, Frame frame)
     {
+        if (value is StructValue)
+        { _structWrites++; }
         if (array == null)
         { return Store(target, value, frame); }
         if (array.Run != Current.Id ||
             // A covariant array store checks the element's runtime type: a
             // sealed element type takes null or exactly that type.
-            array.ElementType.IsReferenceType && array.ElementType.SpecialType != SpecialType.System_String &&
+            array.ElementType.IsReferenceType &&
             !(array.ElementType is INamedTypeSymbol { IsSealed: true } sealedType && (value is null ||
+                value is string && sealedType.SpecialType == SpecialType.System_String ||
                 value is ObjectValue stored && SymbolEqualityComparer.Default.Equals(stored.Type.OriginalDefinition, sealedType.OriginalDefinition))))
         { return false; }
         array.Items[index] = value;
@@ -1161,7 +1171,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             if (!Evaluate(invocation.Instance, frame, out receiver))
             { return false; }
         }
-        if (!Arguments(invocation.Arguments, frame, out var arguments))
+        // A struct variable is passed by address. A later argument can
+        // replace that storage before the call reads it. The interpreter
+        // holds a copy, so decline when that copy may have become stale.
+        var writes = _structWrites;
+        if (!Arguments(invocation.Arguments, frame, out var arguments) ||
+            receiver is StructValue && _structWrites != writes)
         { return false; }
         // Rounding, the absolute value and the square root of a double never
         // throw and read no state; the result can only be stored.
@@ -1326,6 +1341,15 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             constructor.Parameters.Length != arguments.Length || constructor.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
             _depth >= MaximumDepth)
         { return false; }
+        _depth++;
+        try
+        { return RunConstructor(constructor, instance, arguments); }
+        finally
+        { _depth--; }
+    }
+
+    private bool RunConstructor(IMethodSymbol constructor, object instance, object?[] arguments)
+    {
         var type = constructor.ContainingType;
         Current.Runs.Add(constructor);
         if (constructor.IsImplicitlyDeclared)
@@ -1340,11 +1364,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         var frame = new Frame(constructor, instance);
         for (var index = 0; index < arguments.Length; index++)
         { frame.Variables[constructor.Parameters[index]] = arguments[index]; }
-        _depth++;
-        try
-        { return Execute(graph, frame, out _); }
-        finally
-        { _depth--; }
+        return Execute(graph, frame, out _);
     }
 
     private bool RunInstanceInitializers(INamedTypeSymbol type, object? instance)
@@ -1358,7 +1378,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             { return false; }
             foreach (var reference in member.DeclaringSyntaxReferences)
             {
-                var clause = reference.GetSyntax(cancellationToken) switch
+                var syntax = reference.GetSyntax(cancellationToken);
+                if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                { return false; }
+                var clause = syntax switch
                 {
                     VariableDeclaratorSyntax variable => (SyntaxNode?)variable.Initializer,
                     PropertyDeclarationSyntax property => property.Initializer,
@@ -1382,6 +1405,7 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
     {
         value = null;
         if (array.Type is not IArrayTypeSymbol { Rank: 1 } type || array.DimensionSizes.Length != 1 ||
+            !TypeInitialization.CanLoadArrayElement(_compilation, type.ElementType, cancellationToken) ||
             !Evaluate(array.DimensionSizes[0], frame, out var size) || size == null || !IsIntegralValue(size))
         { return false; }
         var length = ToBig(size);

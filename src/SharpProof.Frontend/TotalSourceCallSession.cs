@@ -619,7 +619,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         for (var parent = use.Parent; parent != null; parent = parent.Parent)
         {
-            if (parent is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None })
+            if (parent is IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None } or IConditionalOperation { IsRef: true })
             { return true; }
             if (parent is IDeconstructionAssignmentOperation assignment && assignment.Target.DescendantsAndSelf().Contains(use))
             { return true; }

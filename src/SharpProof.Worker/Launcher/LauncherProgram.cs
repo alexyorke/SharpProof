@@ -310,7 +310,8 @@ internal static class Program
             response.CallableResults.Length == 0 &&
                 response.RunStatus == WorkerRunStatus.TimedOut &&
                 response.FailureReason == WorkerRunFailureReason.None;
-        var timeoutAttributedToCoverage = projectTimedOut || hasMethodTimeoutCoverage;
+        var timeoutAttributedToCoverage = response.RunStatus == WorkerRunStatus.TimedOut &&
+            (projectTimedOut || hasMethodTimeoutCoverage);
         var timingOnly = WorkerCallPreconditionCoverage.TimingOnlyCallables(response);
 
         var refuted = false;
@@ -572,7 +573,9 @@ internal static class Program
             expectedInputHash,
             WorkerProtocolJson.ComputeRequestHash(request),
             artifact.Manifest, request.Budgets, status, reason,
-            timeout ? WorkerCallableCoverageReason.ProjectTimeout : WorkerCallableCoverageReason.InfrastructureFailure,
+            timeout ? WorkerCallableCoverageReason.ProjectTimeout :
+                reason == WorkerRunFailureReason.MalformedResult ? WorkerCallableCoverageReason.MissingClaimResult :
+                WorkerCallableCoverageReason.InfrastructureFailure,
             timeout ? WorkerClaimReason.ProjectTimeout : WorkerClaimReason.InfrastructureFailure,
             [new WorkerProtocolError { Code = code, Message = message }],
             expectedVersions);

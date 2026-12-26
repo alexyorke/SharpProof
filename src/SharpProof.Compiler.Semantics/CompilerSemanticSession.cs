@@ -301,7 +301,9 @@ internal sealed class CompilerSemanticSession
             if (!(checkedOwners ??= []).Add(owner))
             { continue; }
 
-            model ??= CompilationModelProvider.GetSemanticModel(Compilation, tree);
+            // We enumerate the root's own trees. A source reference can
+            // reuse one of them with different symbols and binding options.
+            model ??= CompilationModelProvider.GetRootSemanticModel(Compilation, tree);
             var declared = model.GetDeclaredSymbol(owner, _cancellationToken);
             var symbol = declared is IPropertySymbol propertySymbol
                 ? propertySymbol.GetMethod!
@@ -444,7 +446,7 @@ internal sealed class CompilerSemanticSession
     {
         if (!Compilation.ContainsSyntaxTree(declaration.SyntaxTree))
         { return false; }
-        var model = CompilationModelProvider.GetSemanticModel(Compilation, declaration.SyntaxTree);
+        var model = CompilationModelProvider.GetRootSemanticModel(Compilation, declaration.SyntaxTree);
         var root = model.GetOperation(declaration, cancellationToken);
         return root != null && CollectOperationNodeReachability(root, ref seen, ref callees, cancellationToken, includeTypeInitializers);
     }

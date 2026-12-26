@@ -32,6 +32,28 @@ public sealed class PreconditionReachabilityTests
     }
 
     [Test]
+    public void SharedTreesUseTheRootCompilationForPreconditionsAndCalls()
+    {
+        var (original, tree, _) = CreateSession("""
+            using SharpProof.Attributes;
+            public static class Subject
+            {
+                public static int Checked([Positive] int value) => value;
+                public static int Caller() => Checked(1);
+                public static int Plain() => 1;
+            }
+            """);
+        var reference = original.WithAssemblyName("Library").ToMetadataReference(aliases: ["other"]);
+        var compilation = original.AddReferences(reference);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var session = new CompilerSemanticSession(compilation, token);
+        var (caller, call) = FindMethod(compilation, tree, "Caller");
+        var (plain, body) = FindMethod(compilation, tree, "Plain");
+        Assert.That(session.MayReachCallPrecondition(caller, call, token), Is.True);
+        Assert.That(session.MayReachCallPrecondition(plain, body, token), Is.False);
+    }
+
+    [Test]
     public void MayReachCallPreconditionHandlesVirtualOverridesOperatorsCyclesAndInitializers()
     {
         const string source = """

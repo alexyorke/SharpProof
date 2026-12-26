@@ -200,6 +200,13 @@ internal static class TypeInitialization
         };
     }
 
+    internal static bool CanLoadArrayElement(CSharpCompilation compilation, ITypeSymbol elementType, CancellationToken cancellationToken)
+    {
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+        elementType = RepositoryParameterGuard.NotNull(elementType, nameof(elementType));
+        return new TypeInitializerClassifier(compilation, cancellationToken).IsLoadedType(elementType);
+    }
+
     private static InitializationEffect Max(InitializationEffect left, InitializationEffect right)
     { return left >= right ? left : right; }
 
@@ -348,7 +355,8 @@ internal static class TypeInitialization
                 property.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is PropertyDeclarationSyntax
                 {
                     ExpressionBody: null, AccessorList: { } accessors
-                } && accessors.Accessors.All(static accessor => accessor.Body == null && accessor.ExpressionBody == null) &&
+                } declaration && !declaration.Modifiers.Any(SyntaxKind.PartialKeyword) &&
+                accessors.Accessors.All(static accessor => accessor.Body == null && accessor.ExpressionBody == null) &&
                 (property.GetMethod == null || !CSharpOperationSemantics.HasSynchronizedEntry(property.GetMethod)) &&
                 (property.SetMethod == null || !CSharpOperationSemantics.HasSynchronizedEntry(property.SetMethod));
         }
@@ -363,7 +371,10 @@ internal static class TypeInitialization
             {
                 if (!Spend())
                 { return InitializationEffect.Effectful; }
-                var clause = reference.GetSyntax(cancellationToken) switch
+                var syntax = reference.GetSyntax(cancellationToken);
+                if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                { return InitializationEffect.Effectful; }
+                var clause = syntax switch
                 {
                     VariableDeclaratorSyntax variable => variable.Initializer,
                     PropertyDeclarationSyntax property => property.Initializer,
@@ -534,18 +545,14 @@ internal static class TypeInitialization
                 case ICollectionExpressionOperation collection when !immutableValues &&
                     CSharpOperationSemantics.IsCallbackFreeStringSetExpression(collection):
                     return Elements(collection.Elements, owner, constructor);
-                case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 }, ConstructMethod: null } collection
-                    when !immutableValues && !collection.Elements.IsEmpty && collection.Elements.Length <= MaximumArrayLength:
+                case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null } collection
+                    when !immutableValues && collection.Elements.Length <= MaximumArrayLength && CanCreateArray(arrayType, owner, constructor):
                     return Elements(collection.Elements, owner, constructor);
-                // An empty array collection expression is `Array.Empty<T>()`.
-                case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 }, ConstructMethod: null, Elements.IsEmpty: true }
-                    when !immutableValues:
-                    return InitializationEffect.FreshValues;
                 // `typeof` loads a type handle and returns the runtime type
                 // object, which the runtime makes once per type; it runs no
                 // type initializer. A type of this assembly or of the core
                 // library always loads.
-                case ITypeOfOperation typeOf when !immutableValues && (IsOwnTypeParameter(typeOf, owner, constructor) || IsLoadedTypeOf(typeOf)):
+                case ITypeOfOperation typeOf when !immutableValues && (IsOwnTypeParameter(typeOf.TypeOperand, owner, constructor) || IsLoadedTypeOf(typeOf)):
                     return InitializationEffect.FreshValues;
                 // The name or namespace of a type that always loads. The runtime reads
                 // them from the type's metadata, and runs no code of the type.
@@ -554,7 +561,7 @@ internal static class TypeInitialization
                     Instance: ITypeOfOperation named, Arguments.IsEmpty: true, Property: { IsStatic: false } nameProperty
                 } when !immutableValues &&
                     CSharpOperationSemantics.IsTypeNameProperty(nameProperty, _compilation) &&
-                    (IsOwnTypeParameter(named, owner, constructor) || IsLoadedTypeOf(named)):
+                    (IsOwnTypeParameter(named.TypeOperand, owner, constructor) || IsLoadedTypeOf(named)):
                     return InitializationEffect.FreshValues;
                 case IObjectCreationOperation creation when !immutableValues:
                     return Creation(creation, owner, constructor);
@@ -564,8 +571,9 @@ internal static class TypeInitialization
                 case IInvocationOperation
                 {
                     Instance: null, Arguments.IsEmpty: true,
-                    TargetMethod: { Name: "Empty", IsGenericMethod: true, Parameters.IsEmpty: true, ContainingType.SpecialType: SpecialType.System_Array }
-                } when !immutableValues:
+                    TargetMethod: { Name: "Empty", IsGenericMethod: true, Parameters.IsEmpty: true, ContainingType.SpecialType: SpecialType.System_Array },
+                    Type: IArrayTypeSymbol emptyArray
+                } when !immutableValues && CanCreateArray(emptyArray, owner, constructor):
                     return InitializationEffect.FreshValues;
                 case IDelegateCreationOperation creation when constructor == null:
                     return creation.Target is IAnonymousFunctionOperation or IMethodReferenceOperation
@@ -609,9 +617,9 @@ internal static class TypeInitialization
         // operand names a type that is already loaded; the instruction loads no
         // other type and runs no code. A generic argument may equal any other type,
         // so a collection key does not use this.
-        private static bool IsOwnTypeParameter(ITypeOfOperation typeOf, INamedTypeSymbol owner, IMethodSymbol? constructor)
+        private static bool IsOwnTypeParameter(ITypeSymbol type, INamedTypeSymbol owner, IMethodSymbol? constructor)
         {
-            return typeOf.TypeOperand is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } parameter &&
+            return type is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } parameter &&
                 (Declares(owner, parameter) || constructor != null && Declares(constructor.ContainingType, parameter));
 
             static bool Declares(INamedTypeSymbol type, ITypeParameterSymbol parameter)
@@ -640,8 +648,9 @@ internal static class TypeInitialization
         // static, and type arguments that meet the parameter's constraints
         // (only an unconstrained parameter, or a `struct` one given a
         // non-nullable value type, is checked to accept its argument).
-        private bool IsLoadedType(ITypeSymbol type)
+        internal bool IsLoadedType(ITypeSymbol type)
         {
+            type = RepositoryParameterGuard.NotNull(type, nameof(type));
             return !ContainsTypeParameter(type) && IsLoadedType(type, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
         }
 
@@ -769,9 +778,15 @@ internal static class TypeInitialization
                 type.SpecialType is SpecialType.System_Char or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_String);
         }
 
+        private bool CanCreateArray(IArrayTypeSymbol array, INamedTypeSymbol owner, IMethodSymbol? constructor)
+        {
+            return IsOwnTypeParameter(array.ElementType, owner, constructor) || IsLoadedType(array.ElementType);
+        }
+
         private InitializationEffect Array(IArrayCreationOperation array, INamedTypeSymbol owner, IMethodSymbol? constructor)
         {
-            if (array.DimensionSizes.Length != 1 || array.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: { } size } ||
+            if (array.Type is not IArrayTypeSymbol arrayType || !CanCreateArray(arrayType, owner, constructor) ||
+                array.DimensionSizes.Length != 1 || array.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: { } size } ||
                 size is not (int or long or uint or ulong or short or ushort or byte or sbyte) ||
                 Convert.ToDecimal(size, CultureInfo.InvariantCulture) is var length && (length < 0 || length > MaximumArrayLength))
             { return InitializationEffect.Effectful; }
@@ -1034,6 +1049,8 @@ internal static class TypeInitialization
                 foreach (var reference in member.DeclaringSyntaxReferences)
                 {
                     var syntax = reference.GetSyntax(cancellationToken);
+                    if (syntax is PropertyDeclarationSyntax partial && partial.Modifiers.Any(SyntaxKind.PartialKeyword))
+                    { return InitializationEffect.Effectful; }
                     var clause = syntax is VariableDeclaratorSyntax variable
                         ? variable.Initializer
                         : (syntax as PropertyDeclarationSyntax)?.Initializer;

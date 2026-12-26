@@ -255,8 +255,10 @@ internal static class FluentValidationRules
         }
 
         if (name == "InclusiveBetween" && arguments.Count == 2 &&
-            Constant(model, arguments[0], out var from) &&
-            Constant(model, arguments[1], out var to))
+            model.GetOperation(call) is IInvocationOperation invocation &&
+            AnalyzerSyntaxHelpers.FirstTwoArguments(invocation) is ({ Syntax: ArgumentSyntax lower }, { Syntax: ArgumentSyntax upper }) &&
+            Constant(model, lower, out var from) &&
+            Constant(model, upper, out var to))
         {
             return Bounds(from, to);
         }

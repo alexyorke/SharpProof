@@ -213,17 +213,11 @@ internal static class DeveloperCommands
             global::SharpProof.Internal.InputValidation.Require(claim, nameof(claim));
             return claim.ClaimId;
         }, StringComparer.Ordinal);
+        var filter = new ExplainFilter(Outcomes: [SharpProof.Worker.Protocol.WorkerClaimOutcome.Refuted], MethodFilter: methodFilter);
         var matches = response.ClaimResults.Where(result =>
         {
             global::SharpProof.Internal.InputValidation.Require(result, nameof(result));
-            if (result.Outcome != SharpProof.Worker.Protocol.WorkerClaimOutcome.Refuted)
-            {
-                return false;
-            }
-            var claim = claims[result.ClaimId];
-            var displayName = result.Presentation?.Name ?? claim.CallableId;
-            return displayName.Contains(methodFilter, StringComparison.OrdinalIgnoreCase) ||
-                claim.CallableId.Contains(methodFilter, StringComparison.OrdinalIgnoreCase);
+            return filter.Matches(claims[result.ClaimId], result);
         }).Select(static result => result.ClaimId).ToArray();
         return matches.Length switch
         {

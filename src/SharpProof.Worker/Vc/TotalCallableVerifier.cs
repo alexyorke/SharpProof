@@ -195,8 +195,8 @@ internal static class TotalCallableVerifier
             candidate = new(candidate.CallableId, candidate.Program, candidate.Parameters, candidate.Result,
                 candidate.Requires, [.. candidate.Ensures.Select((clause, index) => ((clause.Value is null || clause.Safe is null || clause.Operation.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(clause)) : (((index < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(index)) : (deep[index]
                     ? new PassiveContractClause(candidate.Factory.Boolean(true), candidate.Factory.Boolean(true), clause.Operation)
-                    : clause)))))], candidate.IsBodyAbstraction, candidate.CallPreconditions)
-            { HasReceiver = candidate.HasReceiver };
+                    : clause)))))], candidate.IsBodyAbstraction, candidate.CallPreconditions, candidate.DisjointInputs)
+            { HasReceiver = candidate.HasReceiver, TrustsExceptionMessages = candidate.TrustsExceptionMessages };
         }
         if (!PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var constructionReason, cancellationToken))
         {
@@ -221,6 +221,16 @@ internal static class TotalCallableVerifier
         for (var ordinal = 0; ordinal < candidate.Ensures.Length; ordinal++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // A failed feasibility query applies even to a skipped clause.
+            // Only semantic uncertainty can be bypassed by a separate proof.
+            if (feasibility.Kind == PassiveCallableFeasibilityKind.Unknown &&
+                feasibility.Evidence.Reason is WorkerClaimReason.MethodTimeout or WorkerClaimReason.ProjectTimeout or
+                    WorkerClaimReason.Canceled or WorkerClaimReason.BackendUnavailable or WorkerClaimReason.InfrastructureFailure or
+                    WorkerClaimReason.MalformedBackendResult or WorkerClaimReason.CounterexampleReplayFailed)
+            {
+                publish(new(ordinal, true, false, feasibility.Evidence, feasibility.Kind, WorkerVacuityKind.None, false));
+                continue;
+            }
             if (deep[ordinal])
             {
                 PublishUnchecked(ordinal, false, WorkerClaimReason.DeepPostcondition);
