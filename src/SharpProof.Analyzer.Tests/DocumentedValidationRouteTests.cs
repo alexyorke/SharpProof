@@ -477,6 +477,71 @@ public sealed class DocumentedValidationRouteTests
         AnalyzerTestHost.AssertIds(diagnostics, binding == "FromBody" ? [] : [OpenApiRule]);
     }
 
+    [TestCase("override", false, 50, 0)]
+    [TestCase("override", false, 100, 1)]
+    [TestCase("", true, 50, 0)]
+    [TestCase("", true, 100, 1)]
+    [TestCase("override", true, 50, 0)]
+    [TestCase("override", true, 100, 1)]
+    [TestCase("new", false, 50, 0)]
+    [TestCase("new", false, 100, 1)]
+    [TestCase("new", true, 50, 1)]
+    public async Task QueryPropertyValidationUsesTheVisibleMember(string modifier, bool rangeOnBase, int maximum, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(modifier);
+        const string range = "[System.ComponentModel.DataAnnotations.Range(1, 50)]";
+        var baseRange = rangeOnBase ? range : "";
+        var derived = modifier.Length == 0 ? "" : (rangeOnBase ? "" : range) + " public " + modifier + " int Limit { get; set; }";
+        var source = ControllerStubs + BodyTypes + $$"""
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { }
+            }
+            public class FilterBase<T> {
+                {{baseRange}} public virtual T Limit { get; set; }
+            }
+            public sealed class Filter : FilterBase<int> {
+                {{derived}}
+            }
+            [Microsoft.AspNetCore.Mvc.ApiController]
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromQuery] Filter filter) => filter.Limit;
+            }
+            """;
+        var document = """
+            {"openapi":"3.1.0","paths":{"/items":{"get":{"parameters":[
+             {"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":MAX}}]}}}}
+            """.Replace("MAX", maximum.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", document));
+        AnalyzerTestHost.AssertIds(diagnostics, OpenApiRule, expected);
+    }
+
+    [Test]
+    public async Task HiddenQueryMetadataDoesNotChangeTheInferredBody()
+    {
+        var source = ControllerStubs + BodyTypes + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { }
+            }
+            public class RequestBase {
+                [Microsoft.AspNetCore.Mvc.FromQuery] public int Quantity { get; set; }
+            }
+            public sealed class Request : RequestBase {
+                [System.ComponentModel.DataAnnotations.Range(1, 50)] public new int Quantity { get; set; }
+            }
+            [Microsoft.AspNetCore.Mvc.ApiController]
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpPost("items")]
+                public int Post(Request request) => request.Quantity;
+            }
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "1 through 50");
+    }
+
     [Test]
     public async Task QueryCollectionsDoNotUseTheBodyElementSchema()
     {

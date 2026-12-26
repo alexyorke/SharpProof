@@ -193,11 +193,11 @@ internal static class DocumentedValidationAnalyzer
         { return; }
         var scope = element is null ? memberScope : DeclarationScope.Elements;
         var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken, bound);
-        foreach (var property in RequestProperties(element ?? bound.Type))
+        foreach (var property in HttpEntryCatalog.RequestProperties(element ?? bound.Type))
         {
             var runtime = guards.TryGetValue(property, out var guard) ? guard : DeclaredValidation.None;
             var evidence = runtime
-                .And(annotated ? HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: true) : DeclaredValidation.None)
+                .And(annotated ? HttpEntryCatalog.DataAnnotationValidation(HttpEntryCatalog.PropertyAnnotations(property), includeRequired: true) : DeclaredValidation.None)
                 .And(rules.ForProperty(property.Name));
             var location = FirstLocation(property.Locations);
             CompareOpenApi(
@@ -211,24 +211,6 @@ internal static class DocumentedValidationAnalyzer
                 location.SourceTree is { } tree && compilation.ContainsSyntaxTree(tree) ? location : FirstLocation(bound.Locations),
                 report);
         }
-    }
-
-    // The public instance properties a request type declares, its base types included.
-    private static ImmutableArray<IPropertySymbol> RequestProperties(ITypeSymbol type)
-    {
-        var properties = ImmutableArray.CreateBuilder<IPropertySymbol>();
-        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
-        {
-            foreach (var member in current.GetMembers().OfType<IPropertySymbol>())
-            {
-                if (!member.IsStatic && !member.IsIndexer && member.DeclaredAccessibility == Accessibility.Public)
-                {
-                    properties.Add(member);
-                }
-            }
-        }
-
-        return properties.ToImmutable();
     }
 
     private static bool IsCancellationToken(ITypeSymbol type)
@@ -487,7 +469,7 @@ internal static class DocumentedValidationAnalyzer
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
-        var range = HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: false);
+        var range = HttpEntryCatalog.DataAnnotationValidation(HttpEntryCatalog.PropertyAnnotations(property), includeRequired: false);
         if (range.Unknown || !IntegralDomain.TryGet(property.Type, out var minimum, out var maximum))
         {
             return;

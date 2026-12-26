@@ -214,19 +214,52 @@ internal static class HttpEntryCatalog
         { return DeclarationScope.Body; }
         if (!HasApiControllerAttribute(handler.ContainingType) || IsMvcQueryParameter(parameter))
         { return DeclarationScope.Parameters; }
-        for (var type = parameter.Type as INamedTypeSymbol; type != null; type = type.BaseType)
-        {
-            if (type.GetMembers().OfType<IPropertySymbol>().Any(static property =>
-                !property.IsStatic && !property.IsIndexer && property.DeclaredAccessibility == Accessibility.Public &&
-                property.GetAttributes().Any(static attr => attr.AttributeClass is { } binding &&
-                    binding.Name is "FromQueryAttribute" or "FromRouteAttribute" or "FromHeaderAttribute" or "FromFormAttribute" &&
-                    NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc")))
-            { return DeclarationScope.Parameters; }
-        }
+        if (RequestProperties(parameter.Type).Any(static property =>
+            PropertyAnnotations(property).Any(static attr => attr.AttributeClass is { } binding &&
+                binding.Name is "FromQueryAttribute" or "FromRouteAttribute" or "FromHeaderAttribute" or "FromFormAttribute" &&
+                NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc")))
+        { return DeclarationScope.Parameters; }
         return DeclarationScope.Body;
     }
 
-    // [ApiController] applies to a controller assembly, a class or a base class.
+    // A derived public property can override or hide a member of the
+    // same name. Only the visible property participates in model binding.
+    internal static ImmutableArray<IPropertySymbol> RequestProperties(ITypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        var properties = ImmutableArray.CreateBuilder<IPropertySymbol>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (!member.IsStatic && !member.IsIndexer && member.DeclaredAccessibility == Accessibility.Public &&
+                    names.Add(member.Name))
+                { properties.Add(member); }
+            }
+        }
+        return properties.ToImmutable();
+    }
+
+    // The binding and validation attributes we recognize are inherited, single-use annotations. An override
+    // replaces an annotation of the same type and inherits the others.
+    internal static ImmutableArray<AttributeData> PropertyAnnotations(IPropertySymbol property)
+    {
+        property = RepositoryParameterGuard.NotNull(property, nameof(property));
+        if (property.OverriddenProperty == null)
+        { return property.GetAttributes(); }
+        var annotations = ImmutableArray.CreateBuilder<AttributeData>();
+        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        for (var current = property; current != null; current = current.OverriddenProperty)
+        {
+            foreach (var attribute in current.GetAttributes())
+            {
+                if (attribute.AttributeClass is { } type && seen.Add(type))
+                { annotations.Add(attribute); }
+            }
+        }
+        return annotations.ToImmutable();
+    }
     private static bool HasApiControllerAttribute(INamedTypeSymbol type)
     {
         static bool IsApiController(AttributeData attribute)
