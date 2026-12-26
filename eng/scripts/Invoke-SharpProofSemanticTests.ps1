@@ -746,6 +746,12 @@ try {
                 -Settings $resolvedCoverageSettings
             $arguments = $coverageArguments
         }
+        if ((Test-SharpProofConcurrencyCoordinationEnabled) -and
+            (Get-SharpProofActiveLeaseCount -Kind 'job') -ge 2) {
+            $arguments = Add-SharpProofNUnitWorkerArguments `
+                -Arguments ([string[]]@($arguments)) `
+                -Workers ([Math]::Max(1, [int]$processSlots))
+        }
         return ([ordered]@{
                 Arguments   = $arguments
                 Environment = $environment

@@ -22,7 +22,7 @@ param(
     # separate Attributes and Fuzz-console hosts, and Merge combines every
     # shard's lines.tsv under ResultsDirectory into one summary.
     [Parameter()]
-    # Changed runs only the test projects matching the changed src/ projects (or
+    # Changed runs the matching tests and edited cross-project suites (or
     # -Target) and fails on an added or edited line that they did not run. It is
     # feedback before a push: another test project may still cover such a line,
     # and only Merge decides the floor.
@@ -85,11 +85,20 @@ function Get-ChangedSourceLine {
         $base = @(Invoke-ChangedGit merge-base HEAD $upstream)[0]
     }
     Write-Host "Comparing with $base."
+    # Match the preflight plan. Renames and deletions need not have a
+    # destination header in the line diff below.
+    foreach ($path in Invoke-ChangedGit diff --name-only --no-renames $base -- 'src/*.cs') {
+        if ($path -match '^src/([^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests))/') {
+            [void]$crossSuites.Add("src/$($Matches[1])/$($Matches[1]).csproj")
+        }
+    }
     $file = $null
     foreach ($line in Invoke-ChangedGit diff --unified=0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ $base -- 'src/*.cs') {
         if ($line.StartsWith('+++ ', [StringComparison]::Ordinal)) {
             $file = if ($line.StartsWith('+++ b/', [StringComparison]::Ordinal)) { $line.Substring(6).TrimEnd("`t") } else { $null }
-            if ($file -match '^src/[^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests)/') { $file = $null }
+            if ($file -match '^src/([^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests))/') {
+                $file = $null
+            }
         }
         elseif ($null -ne $file -and $line -match '^@@ -\S+ \+(\d+)(?:,(\d+))? @@') {
             $first = [int]$Matches[1]
@@ -100,6 +109,7 @@ function Get-ChangedSourceLine {
 }
 
 if ($Part -eq 'Changed') {
+    $crossSuites = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $changedLines = @(Get-ChangedSourceLine)
     if ($changedLines.Count -eq 0) {
         Write-Host 'No C# source lines under src/ changed.'
@@ -113,6 +123,21 @@ if ($Part -eq 'Changed') {
                     if (Test-Path -LiteralPath (Join-Path $repositoryRoot $candidate) -PathType Leaf) { $candidate }
                 }
             })
+        # A regression can exercise another project's code, including
+        # projects without a same-named suite. Keep all normal targets.
+        foreach ($suite in ($crossSuites | Sort-Object)) {
+            if ($changedTargets -contains $suite) { continue }
+            $path = Join-Path $repositoryRoot $suite
+            if (-not (Test-Path -LiteralPath $path)) { continue }
+            $projectXml = [xml](Get-Content -LiteralPath $path -Raw)
+            foreach ($reference in $projectXml.SelectNodes('//ProjectReference[@Include]')) {
+                $dependency = [IO.Path]::GetFileNameWithoutExtension($reference.GetAttribute('Include').Replace('\', '/'))
+                if ($changedProjects -ccontains $dependency) {
+                    $changedTargets += $suite
+                    break
+                }
+            }
+        }
         if ($changedTargets.Count -eq 0) {
             throw "No test project is named after $($changedProjects -join ', '); pass -Target <test project>."
         }

@@ -32,6 +32,8 @@ internal sealed class DefaultAnalyzerSessionFactory : IAnalyzerSessionFactory
 internal sealed class AnalyzerSession
 {
     private readonly Action<IMethodSymbol, AnalyzerSemanticOutcome>? _outcomeObserver;
+    private readonly ConcurrentDictionary<(Location Location, string Id, string Message), byte>
+        _reportedCallDiagnostics = new();
     private readonly ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span), byte>
         _validatedAttributes = new();
     private readonly ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span), byte>
@@ -76,6 +78,13 @@ internal sealed class AnalyzerSession
     internal CompilerSemanticSession Semantics { get; }
     internal ResolvedApiSpecTable ApiSpecs => Semantics.ApiSpecs;
     internal bool HasCreatedApiSpecs => Semantics.HasCreatedApiSpecs;
+
+    internal bool TryReportCallDiagnostic(Diagnostic diagnostic)
+    {
+        diagnostic = RepositoryParameterGuard.NotNull(diagnostic, nameof(diagnostic));
+        return _reportedCallDiagnostics.TryAdd(
+            (diagnostic.Location, diagnostic.Id, diagnostic.GetMessage(CultureInfo.InvariantCulture)), 0);
+    }
 
     // One identity for a callable however it is referenced.
     internal static IMethodSymbol NormalizeMethod(IMethodSymbol method)

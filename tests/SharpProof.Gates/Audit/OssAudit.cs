@@ -61,6 +61,7 @@ internal static class OssAudit
 
     private static readonly Lazy<PortableExecutableReference> FrameworkFacade = new(CreateFrameworkFacade);
     private static readonly Lazy<PortableExecutableReference> RuntimeFacade = new(CreateRuntimeFacade);
+    private static readonly Lazy<PortableExecutableReference> ContractAttributes = new(CreateContractAttributes);
 
     private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -905,8 +906,8 @@ internal static class OssAudit
 
         // The contract binder resolves SharpProof's own attributes from the compilation
         // and only trusts the build that is running the analyzer, so the audit must
-        // reference that same assembly for the contract API to exist.
-        metadata.Add(ContractAttributesReference(references));
+        // reference that same netstandard2.0 assembly for the contract API to exist.
+        metadata.Add(ContractAttributesReference());
         // SharpProof.Attributes targets netstandard2.0. Older .NET Framework
         // and .NET Standard compilations can need its type forwards resolved
         // even when their own source never referenced netstandard. Keep the
@@ -1063,18 +1064,13 @@ internal static class OssAudit
         return MetadataReference.CreateFromImage(image.ToArray());
     }
 
-    // The analyzer's own contract attributes, loaded once per repository.
-    private static MetadataReference ContractAttributesReference(IDictionary<string, MetadataReference> references)
-    {
-        ArgumentNullException.ThrowIfNull(references);
-        var file = typeof(global::SharpProof.Attributes.Contract).Assembly.Location;
-        if (!references.TryGetValue(file, out var reference))
-        {
-            reference = MetadataReference.CreateFromFile(file);
-            references[file] = reference;
-        }
+    private static PortableExecutableReference CreateContractAttributes()
+    { return CreateFacade("SharpProof.Gates.Audit.NetStandardContractAttributes"); }
 
-        return reference;
+    // The analyzer's own netstandard2.0 contract attributes, loaded once per repository.
+    internal static MetadataReference ContractAttributesReference()
+    {
+        return ContractAttributes.Value;
     }
 
     // The language version is recorded as the MSBuild LangVersion value: a number such as

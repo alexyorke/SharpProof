@@ -1087,6 +1087,18 @@ try {
             -Enabled $coverageEnabled `
             -Settings $resolvedCoverageSettings
         $arguments = $coverageArguments
+        if ((Test-SharpProofConcurrencyCoordinationEnabled) -and
+            (Get-SharpProofActiveLeaseCount -Kind 'job') -ge 2) {
+            $shardWorkerSlots = if ((($shard -is [Collections.IDictionary] -and $shard.Keys -contains 'Slots') -or ($shard -isnot [Collections.IDictionary] -and $shard.PSObject.Properties.Name -contains 'Slots'))) {
+                [Math]::Min(4, [Math]::Max(1, [int]$shard.Slots))
+            }
+            else {
+                [Math]::Min(4, [Math]::Max(1, $parallelism))
+            }
+            $arguments = Add-SharpProofNUnitWorkerArguments `
+                -Arguments ([string[]]@($coverageArguments)) `
+                -Workers $shardWorkerSlots
+        }
         return ([ordered]@{
                 Arguments   = $arguments
                 Environment = $environmentBuilder.ToImmutable()

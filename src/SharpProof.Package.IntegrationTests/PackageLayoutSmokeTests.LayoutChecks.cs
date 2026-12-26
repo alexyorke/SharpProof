@@ -130,6 +130,8 @@ public sealed partial class PackageLayoutSmokeTests
                 "lib/net45/SharpProof.Attributes.xml",
                 "lib/netstandard2.0/SharpProof.Attributes.dll",
                 "lib/netstandard2.0/SharpProof.Attributes.xml",
+                "lib/net8.0/SharpProof.Attributes.dll",
+                "lib/net8.0/SharpProof.Attributes.xml",
                 "LICENSE",
                 "icon.png",
                 "package/services/metadata/core-properties/" +
@@ -203,7 +205,8 @@ public sealed partial class PackageLayoutSmokeTests
                 (PackagedProductFeed.AttributesPackageId, "lib/net35/SharpProof.Attributes.dll"),
                 (PackagedProductFeed.AttributesPackageId, "lib/net40/SharpProof.Attributes.dll"),
                 (PackagedProductFeed.AttributesPackageId, "lib/net45/SharpProof.Attributes.dll"),
-                (PackagedProductFeed.AttributesPackageId, "lib/netstandard2.0/SharpProof.Attributes.dll")
+                (PackagedProductFeed.AttributesPackageId, "lib/netstandard2.0/SharpProof.Attributes.dll"),
+                (PackagedProductFeed.AttributesPackageId, "lib/net8.0/SharpProof.Attributes.dll")
             ]));
         Assert.That(
             allEntries.Where(static entry =>

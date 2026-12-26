@@ -4,8 +4,13 @@ internal static class SharpProofAttributeValidation
 {
     // The masks are the union of the declared enum members, so a new member
     // is accepted everywhere without a second list to update.
+#if NET8_0_OR_GREATER
+    private static readonly long s_knownEffects = Union<SharpProofEffect>();
+    private static readonly long s_knownCapabilities = Union<SharpProofCapability>();
+#else
     private static readonly long s_knownEffects = Union(typeof(SharpProofEffect));
     private static readonly long s_knownCapabilities = Union(typeof(SharpProofCapability));
+#endif
 
     internal static SharpProofEffect RequireKnown(SharpProofEffect effects,
         /* SPINT001: all values valid - Any name, including null, is accepted by the exception constructors. */ string parameterName)
@@ -31,6 +36,19 @@ internal static class SharpProofAttributeValidation
         return types is null ? throw new ArgumentNullException(parameterName) : (Type[])types.Clone();
     }
 
+#if NET8_0_OR_GREATER
+    private static long Union<TEnum>()
+        where TEnum : struct, Enum
+    {
+        long union = 0;
+        foreach (var value in Enum.GetValues<TEnum>())
+        {
+            union |= Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return union;
+    }
+#else
     private static long Union(Type flags)
     {
         long union = 0;
@@ -41,6 +59,7 @@ internal static class SharpProofAttributeValidation
 
         return union;
     }
+#endif
 
     internal static bool IsNullOrWhiteSpace(
         /* SPINT001: all values valid - Null, empty, and whitespace values are explicitly classified here. */ string? value)

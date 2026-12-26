@@ -34,6 +34,7 @@ $entries = if ([string]::IsNullOrWhiteSpace($SourceRoot)) {
         'dev-init.sh'                = '/usr/local/bin/sharpproof-dev-init'
         'entrypoint.sh'              = '/usr/local/bin/sharpproof-container'
         'hybrid-command.sh'          = '/usr/local/bin/sharpproof-hybrid'
+        'lease-exec.sh'              = '/usr/local/bin/sharpproof-lease-exec'
         'loop-command.sh'            = '/usr/local/bin/sharpproof-loop'
         'toolchain.json'             = '/opt/sharpproof/toolchain.json'
     }
@@ -50,6 +51,7 @@ else {
         'dev-init.sh'                = Join-Path $root 'dev-init.sh'
         'entrypoint.sh'              = Join-Path $root 'entrypoint.sh'
         'hybrid-command.sh'          = Join-Path $root 'hybrid-command.sh'
+        'lease-exec.sh'              = Join-Path $root 'lease-exec.sh'
         'loop-command.sh'            = Join-Path $root 'loop-command.sh'
         'toolchain.json'             = Join-Path $root 'toolchain.json'
     }

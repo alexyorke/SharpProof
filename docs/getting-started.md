@@ -14,7 +14,7 @@ Targeting an older application framework does not require running the verifier o
 
 | Package | Purpose |
 | --- | --- |
-| `SharpProof.Attributes` | Application contract API and IntelliSense XML; targets netstandard2.0 |
+| `SharpProof.Attributes` | Application contract API and IntelliSense XML; targets net35, net40, net45, netstandard2.0, and trim/AOT-compatible net8.0 |
 | `SharpProof` | Standard complete entrypoint: automatically restores the API, analyzer, build tasks, worker and pinned native solver |
 | `SharpProof.Verifier` | Compatibility entrypoint and implementation payload for analysis and verification |
 

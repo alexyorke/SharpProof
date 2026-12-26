@@ -83,6 +83,15 @@ public sealed class CompanionCoverageTests
     }
 
     [Test]
+    public async Task NullableContextIncludesExplicitConstructors()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "#nullable enable\npublic class Api { public Api() {} public string? Read() => null; }");
+        var target = await TargetAsync(document);
+        Assert.That(await CompanionScaffolding.HasNullableContextAsync(target, document.Project, true, TestContext.CurrentContext.CancellationToken), Is.True);
+    }
+
+    [Test]
     public async Task NullableContextChecksRejectSymbolsFromAnotherWorkspaceSnapshot()
     {
         using var workspace = new AdhocWorkspace();
@@ -269,6 +278,15 @@ public sealed class CompanionCoverageTests
     }
 
     [Test]
+    public async Task GeneratedConsumersKeepExistingCompanionNameBindings()
+    {
+        using var workspace = new AdhocWorkspace();
+        var original = CreateDocument(workspace, "public interface Api {} namespace N { public static class Service { public static int Read() => 1; } }");
+        var document = original.Project.AddAnalyzerReference(new CompanionGeneratorReference()).GetDocument(original.Id)!;
+        Assert.That(await RefactoringsAsync(document, "Service"), Is.Empty);
+    }
+
+    [Test]
     public async Task MissingMemberRepairDeclinesASourceGeneratedCompanion()
     {
         using var workspace = new AdhocWorkspace();
@@ -305,6 +323,7 @@ public sealed class CompanionCoverageTests
 
     private sealed class CompanionGeneratorReference : AnalyzerReference
     {
+        private readonly ISourceGenerator _generator = new CompanionGenerator().AsSourceGenerator();
         public override string? FullPath => null;
         public override object Id => this;
 
@@ -321,13 +340,13 @@ public sealed class CompanionCoverageTests
 
         public override ImmutableArray<ISourceGenerator> GetGeneratorsForAllLanguages()
         {
-            return [new CompanionGenerator().AsSourceGenerator()];
+            return [_generator];
         }
 
         public override ImmutableArray<ISourceGenerator> GetGenerators(string language)
         {
             ArgumentNullException.ThrowIfNull(language);
-            return language == LanguageNames.CSharp ? [new CompanionGenerator().AsSourceGenerator()] : [];
+            return language == LanguageNames.CSharp ? [_generator] : [];
         }
     }
 
@@ -340,7 +359,9 @@ public sealed class CompanionCoverageTests
             {
                 global::SharpProof.Internal.InputValidation.Require(outputContext, nameof(outputContext));
                 outputContext.AddSource("GeneratedContracts.g.cs", SourceText.From(
-                    "[SharpProof.Attributes.ContractFor(typeof(Api))] public static class GeneratedContracts { }", System.Text.Encoding.UTF8));
+                    "using Other; [SharpProof.Attributes.ContractFor(typeof(Api))] public static class GeneratedContracts { } " +
+                    "namespace Other { public static class ServiceContracts { public static int Read() => 2; } } " +
+                    "namespace N { public class Existing { public int Run() => ServiceContracts.Read(); } }", System.Text.Encoding.UTF8));
             });
         }
     }
