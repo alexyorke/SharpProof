@@ -118,6 +118,8 @@ public sealed class InterpolatedStringTests
     [TestCase("[DoesNotThrow] public static string M(int n) { int z = 0; try { return $\"{n:Q}{1 / z}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
     [TestCase("[DoesNotThrow] public static string M(string s) { int z = 0; try { return $\"{s}{s}{s}{1 / z}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
     [TestCase("[DoesNotThrow] public static string M(string s, bool b) { int z = 0; try { return $\"{s}{s}{s}{(b ? 1 / z : 2 / z)}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
+    [TestCase("[DoesNotThrow] public static string M(string s) { int z = 0; try { return $\"{s}{s}{s}{s}{(1 / z == 0 ? s : \"\")}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
+    [TestCase("[DoesNotThrow] public static string M(string s) { int z = 0; var values = new string[1]; try { return $\"{s}{s}{s}{s}{values[1 / z]}\"; } catch (System.DivideByZeroException) { return \"\"; } }")]
     public async Task AllocationsAndLaterFaultsAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

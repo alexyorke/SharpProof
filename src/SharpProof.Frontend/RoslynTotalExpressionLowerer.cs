@@ -1075,6 +1075,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         RepositoryParameterGuard.RequireInitialized(leaves.IsDefault, nameof(leaves), "Array must be initialized.");
         if (handled && HasSourceHandler(_context.Compilation ?? operation.SemanticModel?.Compilation))
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
+        // A handler can fail while appending a prefix, before a later hole
+        // with control flow that the CFG has already evaluated into a capture.
+        if (handled && leaves.Skip(2).Any(static leaf => leaf is IFlowCaptureReferenceOperation))
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
         var operands = ImmutableArray.CreateBuilder<IrTerm>();
         var constant = ImmutableArray.CreateBuilder<string>();
         if (prefix != null)
@@ -1082,6 +1086,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         for (var index = 0; index < leaves.Length; index++)
         {
             var leaf = leaves[index];
+            // An effectful hole runs only after the handler has appended all
+            // earlier strings. A fault here must precede a fault in the hole.
+            if (handled && index >= 2 && !leaf.ConstantValue.HasValue &&
+                leaf is not (IParameterReferenceOperation or ILocalReferenceOperation))
+            {
+                FlushConstant();
+                block = ExceedsMaximumStringLength(leaf, operands.ToImmutable(), block, label: "interpolation:prefix");
+            }
             var value = ConcatenationOperand(leaves, index, block, depth, deferred);
             if (!value.Classification.IsExact)
             { return value; }
