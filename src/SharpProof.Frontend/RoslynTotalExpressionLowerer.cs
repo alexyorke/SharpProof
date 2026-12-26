@@ -2311,13 +2311,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return field;
     }
 
+    internal bool CanStoreInitializer(IFieldSymbol field)
+    {
+        field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
+        return !field.IsStatic && (field.ContainingType.IsReferenceType || CSharpOperationSemantics.IsModeledStruct(field.ContainingType)) &&
+            CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
+            (CSharpOperationSemantics.IsScalar(field.Type) || CSharpOperationSemantics.IsReferenceDomain(field.Type) ||
+                CSharpOperationSemantics.IsModeledStruct(field.Type));
+    }
+
     private IrMemberId? FieldMember(IFieldSymbol field)
     {
         field = BoundField(field);
-        if (field.IsStatic || !field.ContainingType.IsReferenceType && !CSharpOperationSemantics.IsModeledStruct(field.ContainingType) ||
-            !CSharpOperationSemantics.HasIndependentFieldStorage(field) ||
-            !CSharpOperationSemantics.IsScalar(field.Type) && !CSharpOperationSemantics.IsReferenceDomain(field.Type) &&
-                !CSharpOperationSemantics.IsModeledStruct(field.Type))
+        if (!CanStoreInitializer(field))
         { return null; }
         // Inlined source bodies bind declaration symbols. A field whose type
         // does not change under substitution must name the same slot there

@@ -15,9 +15,32 @@ public sealed class SourceConstructionFallbackTests
         public sealed class Box<T> { public int N = 1; public Box(int n) { N = n; } }
         public sealed class Notifier { public event System.Action Changed; public int N = 1; public Notifier(int n) { N = n; } }
         public sealed class Primary(int value) { public int Value => value; }
+        public sealed record Positional(int Value);
+        public record PositionalBase(int Value);
+        public sealed record PositionalDerived(int Value) : PositionalBase(Value + 1);
         public class PrimaryBase(int value) { public int Value => value; }
         public sealed class OnPrimary(int value) : PrimaryBase(value + 1) { }
         public readonly struct Mark { public readonly int Line; public Mark(int line) { Line = line; } }
+        public readonly struct Pair<T> { public readonly T Value; public Pair(T value) { Value = value; } }
+        public sealed class GenericStructArg<T> { public GenericStructArg(Pair<T> pair) { } }
+        public sealed class GenericArrayArg<T> { public GenericArrayArg(T[] data) { } }
+        public sealed class ParamsCollectionCtor { public ParamsCollectionCtor(params System.Collections.Generic.IEnumerable<int> values) { } }
+        public sealed class OmittedDefaultsCtor { public OmittedDefaultsCtor(dynamic d = null, int[][] jagged = null) { } }
+        public sealed class FloatInitializerDeclared { public float Rate = 1.5f; public FloatInitializerDeclared(int n) { } }
+        public sealed class UnlowerableInitializerDeclared { public System.Func<int, int> Fn = x => x + 1; public UnlowerableInitializerDeclared(int n) { } }
+        public sealed class FloatInitializerImplicit { public float Rate = 1.5f; }
+        public sealed class UnlowerableInitializerImplicit { public System.Func<int, int> Fn = x => x + 1; }
+        public class BaseWithFloat { public float Rate = 1.5f; public BaseWithFloat() { } }
+        public sealed class DerivedImplicitOverDeclaredFloat : BaseWithFloat { public int N = 1; }
+        public class BasePlainDeclared { public BasePlainDeclared() { } }
+        public sealed class DerivedImplicitFloatOverDeclared : BasePlainDeclared { public float Rate = 1.5f; }
+        public class BaseImplicitFloat { public float Rate = 1.5f; }
+        public sealed class DerivedImplicitOverImplicitFloat : BaseImplicitFloat { public int N = 1; }
+        public class BaseImplicitPlain { public int X = 1; }
+        public sealed class DerivedImplicitFloatOverImplicit : BaseImplicitPlain { public float Rate = 1.5f; }
+        public class MidImplicitOverDeclaredFloat : BaseWithFloat { public int M = 2; }
+        public sealed class LeafImplicitOverMidOverDeclaredFloat : MidImplicitOverDeclaredFloat { public int N = 3; }
+        public sealed class FloatInitializerWithIn { public float Rate = 1.5f; public FloatInitializerWithIn(in int v) { } }
         public class Event : System.EventArgs { public Event(in Mark start) { } }
         public class Loud { public static int Count; static Loud() { System.Console.WriteLine(); } public Loud(int v) { } }
         public sealed class LoudPrimary(int v) { public static int Count; static LoudPrimary() { System.Console.WriteLine(); } }
@@ -26,15 +49,33 @@ public sealed class SourceConstructionFallbackTests
     [TestCase("int Target(int x) { var b = new Box<int>(x); return x; }", true)]
     [TestCase("int Target(int x) { var n = new Notifier(x); return x; }", true)]
     [TestCase("int Target(int x) { var p = new Primary(x); return x; }", true)]
+    [TestCase("int Target(int x) { var p = new Positional(x); return x; }", true)]
+    [TestCase("int Target(int x) { var p = new PositionalDerived(x); return x; }", true)]
     [TestCase("int Target(int x) { var p = new OnPrimary(x); return x; }", true)]
     [TestCase("int Target(int x) { var m = new Mark(x); var e = new Event(m); return x; }", true)]
     [TestCase("int Target(int x) { var e = new Event(new Mark(x)); return x; }", true)]
+    [TestCase("int Target<T>(Pair<T> p) { var g = new GenericStructArg<T>(p); return 1; }", true)]
+    [TestCase("int Target<T>(T[] data) { var g = new GenericArrayArg<T>(data); return 1; }", true)]
+    [TestCase("int Target(System.Collections.Generic.IEnumerable<int> xs) { var p = new ParamsCollectionCtor(xs); return 1; }", true)]
+    [TestCase("int Target(int x) { var o = new OmittedDefaultsCtor(); return x; }", true)]
+    [TestCase("int Target(int x) { var f = new FloatInitializerDeclared(x); return x; }", true)]
+    [TestCase("int Target(int x) { var u = new UnlowerableInitializerDeclared(x); return x; }", true)]
+    [TestCase("int Target(int x) { var f = new FloatInitializerImplicit(); return x; }", true)]
+    [TestCase("int Target(int x) { var u = new UnlowerableInitializerImplicit(); return x; }", true)]
+    [TestCase("int Target(int x) { var d = new DerivedImplicitOverDeclaredFloat(); return x; }", true)]
+    [TestCase("int Target(int x) { var d = new DerivedImplicitFloatOverDeclared(); return x; }", true)]
+    [TestCase("int Target(int x) { var d = new DerivedImplicitOverImplicitFloat(); return x; }", true)]
+    [TestCase("int Target(int x) { var d = new DerivedImplicitFloatOverImplicit(); return x; }", true)]
+    [TestCase("int Target(int x) { var d = new LeafImplicitOverMidOverDeclaredFloat(); return x; }", true)]
+    [TestCase("int Target(int x) { var f = new FloatInitializerWithIn(in x); return x; }", true)]
+    [TestCase("int Target(int x) { try { var f = new FloatInitializerWithIn(in x); return x; } catch (System.Exception) { return 0; } }", false)]
     [TestCase("int Target(int x) { var l = new Loud(x); return x; }", false)]
     [TestCase("int Target(int x) { var l = new LoudPrimary(x); return x; }", false)]
     public void UnexpandedConstructorsRunAsUnknownCalls(string target, bool exact)
     {
         System.ArgumentNullException.ThrowIfNull(target);
-        using var subject = TypedProgramSubject.Create(target, Types);
+        using var subject = TypedProgramSubject.Create(target, Types,
+            languageVersion: Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.EqualTo(exact), lowering.Classification.Abstention.ToString());
         Assert.That(subject.LowerSourceCalls(false).IsExact, Is.False);
