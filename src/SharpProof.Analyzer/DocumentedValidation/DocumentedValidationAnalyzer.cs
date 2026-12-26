@@ -201,7 +201,7 @@ internal static class DocumentedValidationAnalyzer
                 .And(rules.ForProperty(property.Name));
             var location = FirstLocation(property.Locations);
             CompareOpenApi(
-                scope == DeclarationScope.Parameters ? HttpEntryCatalog.RequestName(property) : property.Name,
+                scope == DeclarationScope.Parameters ? HttpEntryCatalog.RequestBinding(property) : (property.Name, null),
                 property.Type,
                 routes,
                 ImmutableArray<DocumentedClaim>.Empty,
@@ -253,7 +253,7 @@ internal static class DocumentedValidationAnalyzer
                 .And(annotated ? HttpEntryCatalog.DeclaredFrameworkValidation(parameter) : DeclaredValidation.None)
                 .And(HttpEntryCatalog.IsRequestBound(parameter) ? RequiredFact : DeclaredValidation.None);
             CompareOpenApi(
-                HttpEntryCatalog.RequestName(parameter),
+                HttpEntryCatalog.RequestBinding(parameter),
                 parameter.Type,
                 routes,
                 ImmutableArray<DocumentedClaim>.Empty,
@@ -416,7 +416,7 @@ internal static class DocumentedValidationAnalyzer
                 ReportUndocumented(parameter, parameterClaims, bounds, location, report);
                 if (openApi is not null)
                 {
-                    CompareOpenApi(HttpEntryCatalog.RequestName(parameter), parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Parameters, location, report);
+                    CompareOpenApi(HttpEntryCatalog.RequestBinding(parameter), parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Parameters, location, report);
                     if (HttpEntryCatalog.IsObjectParameter(parameter, method))
                     {
                         CompareObjectProperties(compilation, method, parameter, routes, openApi, annotated, FluentRules.None,
@@ -644,7 +644,7 @@ internal static class DocumentedValidationAnalyzer
     // Compares the OpenAPI constraints for each route the handler serves with the
     // runtime evidence and with the documented claims.
     private static void CompareOpenApi(
-        string parameterName,
+        (string Name, string? Source) binding,
         ITypeSymbol parameterType,
         ImmutableArray<HttpEntryRoute> routes,
         ImmutableArray<DocumentedClaim> claims,
@@ -654,7 +654,7 @@ internal static class DocumentedValidationAnalyzer
         Location location,
         Action<Diagnostic> report)
     {
-        foreach (var (route, declaration) in DeclaredSchemas(routes, openApi, parameterName, scope))
+        foreach (var (route, declaration) in DeclaredSchemas(routes, openApi, binding, scope))
         {
             var schema = declaration.Schema;
             if (schema.Unknown)
@@ -671,7 +671,7 @@ internal static class DocumentedValidationAnalyzer
                 _ => "of "
             };
             var operation = route.Verb + " " + route.Route;
-            var name = parameterName;
+            var name = binding.Name;
             if (IntegralDomain.TryGet(parameterType, out var minimum, out var maximum))
             {
                 var declaredLower = Math.Max(schema.Minimum ?? minimum, minimum);
@@ -725,13 +725,13 @@ internal static class DocumentedValidationAnalyzer
     private static ImmutableArray<(HttpEntryRoute Route, NamedSchema Declaration)> DeclaredSchemas(
         ImmutableArray<HttpEntryRoute> routes,
         OpenApiDocument openApi,
-        string name,
+        (string Name, string? Source) binding,
         DeclarationScope scope)
     {
         var declared = ImmutableArray.CreateBuilder<(HttpEntryRoute Route, NamedSchema Declaration)>();
         foreach (var route in routes)
         {
-            foreach (var declaration in openApi.Declarations(route.Verb, route.Route, name, scope))
+            foreach (var declaration in openApi.Declarations(route.Verb, route.Route, binding.Name, scope, binding.Source))
             {
                 declared.Add((route, declaration));
             }

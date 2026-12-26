@@ -557,14 +557,17 @@ internal static class HttpEntryCatalog
             {
                 // Follow straight-line reassignments before the registration.
                 // A conditional write or ref escape makes the prefix uncertain.
-                if (symbol is ILocalSymbol && value.FirstAncestorOrSelf<LocalDeclarationStatementSyntax>() is { Parent: BlockSyntax block } local)
+                if (symbol is ILocalSymbol && value.FirstAncestorOrSelf<LocalDeclarationStatementSyntax>() is { } local)
                 {
-                    foreach (var statement in block.Statements)
+                    var scope = local.Parent is GlobalStatementSyntax top ? top.Parent! : local.Parent!;
+                    // Enter blocks on the way to this use. Treat earlier control
+                    // flow as a unit so an optional write cannot become definite.
+                    foreach (var statement in scope.DescendantNodes(node => node.Span.Contains(name.Span) ||
+                        node is GlobalStatementSyntax).OfType<StatementSyntax>())
                     {
-                        if (statement.Span.End > name.SpanStart)
-                        { break; }
-                        if (statement.SpanStart <= local.SpanStart ||
-                            !statement.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == symbol.Name))
+                        if (statement.SpanStart <= local.SpanStart || statement.Span.End > name.SpanStart ||
+                            !statement.DescendantNodes().Any(static node => node is AssignmentExpressionSyntax or RefExpressionSyntax or
+                                ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.OutKeyword or (int)SyntaxKind.RefKeyword }))
                         { continue; }
                         if (statement is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } &&
                             assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) &&
@@ -741,18 +744,27 @@ internal static class HttpEntryCatalog
             .FirstOrDefault(static text => text is not null);
     }
 
-    internal static string RequestName(ISymbol symbol)
+    internal static (string Name, string? Source) RequestBinding(ISymbol symbol)
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var attributes = symbol is IPropertySymbol property ? PropertyAnnotations(property) : symbol.GetAttributes();
         foreach (var attribute in attributes)
         {
-            if (attribute.AttributeClass is { Name: "FromRouteAttribute" or "FromQueryAttribute" or "FromHeaderAttribute" } binding &&
-                NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc" &&
-                NamedString(attribute, "Name") is { Length: > 0 } name)
-            { return name; }
+            if (attribute.AttributeClass is { } binding && NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc")
+            {
+                var source = binding.Name switch
+                {
+                    "FromRouteAttribute" => "path",
+                    "FromQueryAttribute" => "query",
+                    "FromHeaderAttribute" => "header",
+                    "FromBodyAttribute" or "FromServicesAttribute" or "FromFormAttribute" => "non-parameter",
+                    _ => null
+                };
+                if (source != null)
+                { return (NamedString(attribute, "Name") is { Length: > 0 } name ? name : symbol.Name, source); }
+            }
         }
-        return symbol.Name;
+        return (symbol.Name, null);
     }
 
     private static bool IsMvcQueryParameter(IParameterSymbol parameter)

@@ -12,6 +12,109 @@ public sealed class DocumentedValidationRouteTests
 {
     private const string OpenApiRule = "SP0062";
 
+    [Test]
+    public async Task NestedGroupReassignmentIsVisibleInsideItsBlock()
+    {
+        const string registration = "object g = app.MapGroup(\"old\"); { g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act); }";
+        await AssertSilent(registration, "get", "/old/items/{id}");
+        await AssertRoute(registration, "get", "/new/items/{id}", "GET /new/items/{id}");
+    }
+
+    [Test]
+    public async Task TopLevelGroupReassignmentReplacesItsPrefix()
+    {
+        var source = Stubs.Replace("namespace Microsoft.AspNetCore.Builder",
+            "object app = new object(); var g = app.MapGroup(\"old\"); g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act);\nnamespace Microsoft.AspNetCore.Builder",
+            StringComparison.Ordinal);
+        var compilation = AnalyzerTestHost.CreateCompilation(source, [OpenApiRule]);
+        compilation = compilation.WithOptions(compilation.Options.WithOutputKind(OutputKind.ConsoleApplication));
+        var options = ImmutableDictionary<string, string>.Empty
+            .Add("build_property.SharpProofProfile", "strict")
+            .Add("build_property.SharpProofFeatures", "contracts");
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options,
+            [DocumentedValidationSidecar.Named("old.json", OpenApi("get", "/old/items/{id}", 1000)),
+             DocumentedValidationSidecar.Named("new.json", OpenApi("get", "/new/items/{id}", 1000))]);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "GET /new/items/{id}");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task PathAndQueryAliasesUseTheirOwnSchemas(bool reverse)
+    {
+        const string source = ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromRouteAttribute : System.Attribute { public string Name { get; set; } = ""; }
+                public sealed class FromQueryAttribute : System.Attribute { public string Name { get; set; } = ""; }
+            }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items/{id}")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromRoute(Name = "id")] int key, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "id")] int count) {
+                    if (key < 1) throw new System.ArgumentException();
+                    return count;
+                }
+            }
+            """;
+        const string path = """{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}""";
+        const string query = """{"name":"id","in":"query","schema":{"type":"integer"}}""";
+        var api = "{\"openapi\":\"3.0.1\",\"paths\":{\"/items/{id}\":{\"get\":{\"parameters\":[" +
+            (reverse ? query + "," + path : path + "," + query) + "]}}}}";
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", api));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task HeaderAliasUsesOperationOverrideOfInheritedSchema()
+    {
+        const string source = ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromHeaderAttribute : System.Attribute { public string Name { get; set; } = ""; }
+            }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromHeader(Name = "x-id")] int id) => id;
+            }
+            """;
+        const string api = """
+            {"openapi":"3.0.1","paths":{"/items":{"parameters":[
+                {"name":"x-id","in":"header","schema":{"type":"integer"}}
+            ],"get":{"parameters":[{"name":"x-id","in":"header","schema":{"type":"integer","minimum":1}}]}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", api));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [Test]
+    public async Task ScalarBodyIsNotAPathParameter()
+    {
+        const string source = ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromBodyAttribute : System.Attribute { }
+            }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items/{id}")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromBody] int id) => id;
+            }
+            """;
+        AnalyzerTestHost.AssertIds(await Analyze(source, "get", "/items/{id}"), []);
+    }
+
+    [Test]
+    public async Task OperationInheritsPathParametersUnlessOverridden()
+    {
+        const string source = Stubs + "public static class Program { public static void Main() { new object().MapGet(\"/items/{id}\", Handlers.Act); } }";
+        const string api = """
+            {"openapi":"3.0.1","paths":{"/items/{id}":{"parameters":[
+                {"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1,"maximum":1000}}
+            ],"get":{}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", api));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
     [TestCase("[controller]/{id}")]
     [TestCase("~/[controller]/{id}")]
     public async Task ControllerTokenInActionTemplateIsExpanded(string pattern)
