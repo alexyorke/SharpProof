@@ -28,6 +28,9 @@ public sealed class PropertyPatternTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var w = new Watched { Sink = new Log(), Count = 1 }; Watched none = null; var hit = none is { Seen: 1 }; return w.Sink.Reads; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); object o = new Leaf { Extra = 2 }; return o is Leaf { Extra: 2 } ? 1 : 0; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); object o = new Node(); return o is Leaf { Extra: 0 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w is { Seen: 0 } || w is { Seen: 1 }; return w.Sink.Reads; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var a = new int[1]; return a switch { { Length: 0 } => 0, { Length: 1 } => 1, _ => 2 }; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w switch { { Seen: 1 } => 1, _ => 2 }; return w.Sink.Reads; }")]
     public async Task AnAllocatedObjectDecidesTheClaim(string member)
     {
         var result = await ResultAsync(member);
@@ -53,6 +56,10 @@ public sealed class PropertyPatternTests
     }
 
     [TestCase("public static int M(Node n) { Contract.Ensures(Contract.Result<int>() == 1); return n is { Count: 3 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w switch { { Seen: 0 } => 0, { Seen: 1 } => 1, _ => 2 }; return w.Sink.Reads; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w switch { ({ Seen: 0 }) => 0, ({ Seen: 1 }) => 1, _ => 2 }; return w.Sink.Reads; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var n = new Node { Count = 1 }; return n switch { { Count: 1 } when (n.Count = 2) == 0 => 0, { Count: 1 } => 1, _ => 2 }; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 1 }; switch (w) { case { Seen: 0 }: break; case { Seen: 1 }: break; } return w.Sink.Reads; }")]
     public async Task ANeededAnswerForAParameterIsNotProven(string member)
     {
         var result = await ResultAsync(member);

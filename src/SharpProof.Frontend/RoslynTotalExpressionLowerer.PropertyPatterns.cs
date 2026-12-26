@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using SharpProof.Frontend.Host;
 using SharpProof.Ir;
@@ -34,10 +35,44 @@ internal sealed partial class RoslynTotalExpressionLowerer
             member is IFieldReferenceOperation { Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.PatternInput } };
     }
 
+    // A switch decision DAG may reuse a getter result or a field read made
+    // before a guard changed the field. Independently lowering those tests
+    // is safe for one property pattern and for immutable Length reads.
+    private bool MayReuseMemberRead(IPatternOperation pattern, IRecursivePatternOperation recursive)
+    {
+        var parent = pattern.Syntax.Parent;
+        while (parent is ParenthesizedPatternSyntax)
+        { parent = parent.Parent; }
+        var arms = parent switch
+        {
+            SwitchExpressionArmSyntax { Parent: SwitchExpressionSyntax expression } =>
+                expression.Arms.Select(static arm => (arm.Pattern, arm.WhenClause)),
+            CasePatternSwitchLabelSyntax { Parent.Parent: SwitchStatementSyntax statement } =>
+                statement.Sections.SelectMany(static section => section.Labels).OfType<CasePatternSwitchLabelSyntax>()
+                    .Select(static label => (label.Pattern, label.WhenClause)),
+            _ => null
+        };
+        if (arms == null)
+        { return false; }
+        var guarded = false;
+        var tests = 0;
+        foreach (var (arm, guard) in arms)
+        {
+            Spend?.Invoke();
+            guarded |= guard != null;
+            if (arm.DescendantNodesAndSelf().Any(static node => node is PropertyPatternClauseSyntax))
+            { tests++; }
+        }
+        return tests > 1 && recursive.PropertySubpatterns.Any(part =>
+            part.Member is IPropertyReferenceOperation property ? !CSharpOperationSemantics.IsLength(property) : guarded);
+    }
+
     private TotalBodyValue? PropertyPattern(IOperation operation, IIsPatternOperation pattern, IOperation input, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var recursive = PropertyPatternCore(pattern.Pattern)!;
+        if (MayReuseMemberRead(pattern.Pattern, recursive))
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
         var negated = pattern.Pattern is INegatedPatternOperation;
         var matched = recursive.MatchedType;
         var declared = recursive.DeclaredSymbol as ILocalSymbol;
