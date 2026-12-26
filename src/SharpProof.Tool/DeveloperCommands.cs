@@ -79,7 +79,7 @@ internal static class DeveloperCommands
                     presentation = CommandPresentation.CreateMessage("doctor", exitCode, rendered.ToString());
                     break;
                 case "verify":
-                    options.Allow("project", "configuration", "framework", "verify-policy", "assumption-policy", "no-restore", "version", "format");
+                    options.Allow("project", "configuration", "framework", "verify-policy", "assumption-policy", "no-restore", "version", "sarif", "baseline", "write-baseline", "format");
                     var verified = await VerifyCommand.RunAsync(
                         options.Required("project"),
                         options.Get("configuration"),
@@ -88,18 +88,61 @@ internal static class DeveloperCommands
                         options.Get("assumption-policy"),
                         options.Has("no-restore"),
                         options.Get("version"),
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken,
+                        options.Get("sarif"),
+                        options.Get("baseline"),
+                        options.Get("write-baseline")).ConfigureAwait(false);
                     await rendered.WriteLineAsync(verified.Message.AsMemory(), cancellationToken).ConfigureAwait(false);
                     exitCode = verified.ExitCode;
                     presentation = CommandPresentation.CreateMessage("verify", exitCode, rendered.ToString());
                     break;
+                case "baseline":
+                    options.Allow("result", "request", "compiler-manifest", "write", "check", "sarif", "format");
+                    var writeTarget = options.Get("write");
+                    var checkTarget = options.Get("check");
+                    if ((writeTarget == null) == (checkTarget == null))
+                    {
+                        throw new ArgumentException("Specify either --write <baseline.json> or --check <baseline.json>.");
+                    }
+                    var baselineResultFile = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
+                    var baselineEvidence = EvidenceSet.LoadExplainable(baselineResultFile, options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
+                    var baselineGeneratedFiles = new List<CommandGeneratedFile>();
+                    if (options.Get("sarif") is { } baselineSarifPath)
+                    {
+                        await SarifExporter.WriteAsync(baselineEvidence, baselineSarifPath, Directory.GetCurrentDirectory(), cancellationToken).ConfigureAwait(false);
+                        baselineGeneratedFiles.Add(new(Path.GetFullPath(baselineSarifPath)));
+                    }
+                    if (writeTarget != null)
+                    {
+                        var snapshot = BaselineRatchet.Create(baselineEvidence);
+                        await BaselineRatchet.WriteAsync(snapshot, writeTarget, cancellationToken).ConfigureAwait(false);
+                        var fullTarget = Path.GetFullPath(writeTarget);
+                        baselineGeneratedFiles.Add(new(fullTarget));
+                        await rendered.WriteLineAsync(FormattableString.Invariant(
+                            $"Baseline written to {fullTarget} ({snapshot.UnknownClaims.Length} unknown, {snapshot.ProvenClaimIds.Length} proven).").AsMemory(), cancellationToken).ConfigureAwait(false);
+                        exitCode = 0;
+                    }
+                    else
+                    {
+                        var loaded = await BaselineRatchet.ReadAsync(checkTarget!, cancellationToken).ConfigureAwait(false);
+                        var evaluated = BaselineRatchet.Evaluate(loaded, baselineEvidence);
+                        BaselineRatchet.WriteSummary(rendered, evaluated);
+                        exitCode = evaluated.HasRegressions ? 1 : 0;
+                    }
+                    presentation = CommandPresentation.CreateMessage("baseline", exitCode, rendered.ToString(),
+                        CommandPresentation.RetainedEvidenceScope, generatedFiles: baselineGeneratedFiles);
+                    break;
                 case "explain":
-                    options.Allow("result", "request", "compiler-manifest", "claim", "outcome", "only-failures", "method", "format");
+                    options.Allow("result", "request", "compiler-manifest", "claim", "outcome", "only-failures", "method", "sarif", "format");
                     var explainResultPath = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
                     var outcomes = ExplainFilter.ParseOutcomes(options.Get("outcome"), options.Has("only-failures"));
                     var filter = new ExplainFilter(options.Get("claim"), outcomes.IsEmpty ? null : outcomes, options.Get("method"));
                     var explained = EvidenceSet.LoadExplainable(explainResultPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
                     VerificationReport.Write(rendered, explained, filter);
+                    if (options.Get("sarif") is { } explainSarifPath)
+                    {
+                        await SarifExporter.WriteAsync(explained, explainSarifPath, Directory.GetCurrentDirectory(), cancellationToken).ConfigureAwait(false);
+                    }
                     exitCode = 0;
                     presentation = CommandPresentation.CreateExplainFiltered(explained, filter, exitCode, rendered.ToString());
                     break;

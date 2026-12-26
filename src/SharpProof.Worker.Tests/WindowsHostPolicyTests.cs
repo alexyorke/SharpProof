@@ -132,7 +132,62 @@ public sealed class WindowsHostPolicyTests
     {
         var rejection = Assert.Throws<ArgumentException>((Action)(() =>
             PublicationLease.ValidateWindowsMember(@"Q:\folder\result.json", _ => false, _ => false)));
-        Assert.That(rejection!.Message, Does.Contain("fixed local NTFS volume").And.Contain(@"Q:\"));
+        Assert.That(rejection!.Message, Does.Contain("fixed local NTFS or ReFS volume").And.Contain(@"Q:\"));
+    }
+
+    [TestCase("NTFS", true)]
+    [TestCase("ntfs", true)]
+    [TestCase("ReFS", true)]
+    [TestCase("refs", true)]
+    [TestCase("FAT32", false)]
+    [TestCase("exFAT", false)]
+    [TestCase("", false)]
+    [TestCase(null, false)]
+    public void WindowsDriveFormatAcceptsNtfsAndRefsDevDrivesOnly(string? format, bool expected)
+    {
+        Assert.That(PublicationLease.IsSupportedWindowsDriveFormat(format), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void NativeStagingDirectoryHonorsAllowlistedCacheRootAndRejectsRelativePaths()
+    {
+        using var temporary = new TempDirectory("SharpProof.NativeCache.");
+        var nested = Path.Combine(temporary.FullName, "approved", "stage");
+        var staged = NativeStagingDirectory.CreateSubdirectory(nested);
+        try
+        {
+            Assert.That(staged.Exists, Is.True);
+            Assert.That(staged.Parent!.FullName, Is.EqualTo(Path.GetFullPath(nested)));
+        }
+        finally
+        {
+            if (staged.Exists)
+            {
+                staged.Delete(recursive: true);
+            }
+        }
+
+        var defaultStaged = NativeStagingDirectory.CreateSubdirectory(string.Empty);
+        try
+        {
+            Assert.That(defaultStaged.Exists, Is.True);
+        }
+        finally
+        {
+            if (defaultStaged.Exists)
+            {
+                defaultStaged.Delete(recursive: true);
+            }
+        }
+
+        Assert.Throws<ArgumentNullException>((Action)(() => NativeStagingDirectory.ValidateRootPath(null!)));
+        Assert.Throws<ArgumentException>((Action)(() => NativeStagingDirectory.ValidateRootPath("relative/cache")));
+        Assert.Throws<ArgumentException>((Action)(() => NativeStagingDirectory.ValidateRootPath("   ")));
+
+        var startInfo = new System.Diagnostics.ProcessStartInfo();
+        TrustedChildEnvironment.Apply(startInfo, validatedDotNetHostPath: null, name =>
+            name == HostEnvironmentVariables.NativeCacheDir ? nested : null);
+        Assert.That(startInfo.Environment[HostEnvironmentVariables.NativeCacheDir], Is.EqualTo(nested));
     }
 
     [TestCase("/", "/", true)]

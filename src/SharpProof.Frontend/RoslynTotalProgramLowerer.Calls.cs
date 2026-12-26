@@ -88,6 +88,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (CSharpOperationSemantics.IsChainedConstructorCall(invocation, _context.Target))
         { return InlineChainedConstruction(invocation, block, depth); }
+        if (InlineBclGuardCall(invocation, block, depth) is { } guard)
+        { return guard; }
         if (_calls?.PrepareScalarCall(invocation, _context) is { } model)
         { return _expressions.LowerScalarCall(invocation, model, block, depth); }
         if (_preserveSourceCall != null)

@@ -120,20 +120,21 @@ internal sealed class PublicationLease : IDisposable
     internal static void ValidateWindowsMember(string full,
         Func<string, bool>? isLocalNtfs = null, Func<string, bool>? isReparsePoint = null)
     {
-        // Limit native publication to ordinary local NTFS paths. Reject aliases
-        // that can bypass ownership checks or select a different lock sidecar.
+        // Limit native publication to ordinary local NTFS or ReFS paths (including
+        // Windows Dev Drives). Reject aliases that can bypass ownership checks or
+        // select a different lock sidecar.
         if (full.StartsWith(@"\\", StringComparison.Ordinal) || full.Length < 3 ||
             full[1] != ':' || full[2] != '\\')
         {
-            throw new ArgumentException("SharpProof Windows paths must be ordinary local NTFS paths.");
+            throw new ArgumentException("SharpProof Windows paths must be ordinary local NTFS or ReFS paths.");
         }
         isLocalNtfs ??= IsLocalNtfs;
         isReparsePoint ??= IsReparsePoint;
         if (!isLocalNtfs(full[..3]))
         {
             throw new ArgumentException(
-                "SharpProof Windows paths require a fixed local NTFS volume; " + DescribeVolume(full[..3]) +
-                " Move the project and its output to an NTFS drive.");
+                "SharpProof Windows paths require a fixed local NTFS or ReFS volume; " + DescribeVolume(full[..3]) +
+                " Move the project and its output to a fixed local NTFS or ReFS drive.");
         }
         var current = full[..3];
         foreach (var segment in full[current.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
@@ -181,16 +182,14 @@ internal sealed class PublicationLease : IDisposable
         return true;
     }
 
-    // Names what the volume is, so the error says why it was refused. Dev
-    // Drive volumes are ReFS.
+    // Names what the volume is, so the error says why it was refused.
     internal static string DescribeVolume(string root)
     {
         System.ArgumentNullException.ThrowIfNull(root);
         try
         {
             var drive = new DriveInfo(root);
-            return "'" + root + "' is a " + drive.DriveType + " " + drive.DriveFormat + " volume" +
-                (drive.DriveFormat == "ReFS" ? " (Dev Drive volumes are ReFS)." : ".");
+            return "'" + root + "' is a " + drive.DriveType + " " + drive.DriveFormat + " volume.";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -198,11 +197,17 @@ internal sealed class PublicationLease : IDisposable
         }
     }
 
+    internal static bool IsSupportedWindowsDriveFormat(string? driveFormat)
+    {
+        return string.Equals(driveFormat, "NTFS", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(driveFormat, "ReFS", StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static bool IsLocalNtfs(string root)
     {
         System.ArgumentNullException.ThrowIfNull(root);
         var drive = new DriveInfo(root);
-        return drive.DriveType == DriveType.Fixed && drive.DriveFormat == "NTFS";
+        return drive.DriveType == DriveType.Fixed && IsSupportedWindowsDriveFormat(drive.DriveFormat);
     }
 
     internal static bool IsReparsePoint(string path)

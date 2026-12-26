@@ -76,7 +76,8 @@ public static class OutOfProcessTaskBridge
                     Arguments = GetItems(nameof(RunVerifier.Arguments)),
                     WorkingDirectory = Get(nameof(RunVerifier.WorkingDirectory)),
                     ProjectWallTimeMilliseconds = int.TryParse(Get(nameof(RunVerifier.ProjectWallTimeMilliseconds)), NumberStyles.Integer, CultureInfo.InvariantCulture, out var wall) ? wall : SharpProof.Worker.Protocol.WorkerBudgets.DefaultProjectWallTimeMilliseconds,
-                    TerminationGraceMilliseconds = int.TryParse(Get(nameof(RunVerifier.TerminationGraceMilliseconds)), NumberStyles.Integer, CultureInfo.InvariantCulture, out var grace) ? grace : SharpProof.Worker.Protocol.WorkerLauncherDefaults.TerminationGraceMilliseconds
+                    TerminationGraceMilliseconds = int.TryParse(Get(nameof(RunVerifier.TerminationGraceMilliseconds)), NumberStyles.Integer, CultureInfo.InvariantCulture, out var grace) ? grace : SharpProof.Worker.Protocol.WorkerLauncherDefaults.TerminationGraceMilliseconds,
+                    NativeCacheDirectory = Get(nameof(RunVerifier.NativeCacheDirectory))
                 })
                 {
                     succeeded = task.Execute();

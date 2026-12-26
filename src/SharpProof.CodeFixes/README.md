@@ -9,8 +9,9 @@ This package adds suggestions, refactorings, and code fixes to the IDE:
 - add the members a companion is missing;
 - fix a `Contract.Result<T>()` whose type does not match the method's return type;
 - move a misplaced contract clause into the contiguous method prologue when safe;
+- propagate closed parameter preconditions (`[NonNull]`, `[Positive]`, `[InRange]`) from a callee to the caller's `Contract.Requires(...)` prologue on `SP0027`/`SP0051`;
 - scaffold a starter SharpProof contract prologue on a method;
-- mirror a runtime argument guard (`ArgumentNullException.ThrowIfNull`, `ArgumentOutOfRangeException.ThrowIfNegative`, `ThrowIfNegativeOrZero`, or `if (...) throw ...`) as `Contract.Requires(...)` while preserving the runtime guard.
+- mirror a runtime argument guard (`ArgumentNullException.ThrowIfNull`, `ArgumentOutOfRangeException.ThrowIf*`, `ArgumentException.ThrowIfNullOrEmpty`, `ObjectDisposedException.ThrowIf`, or `if (...) throw ...`) as `Contract.Requires(...)` while preserving the runtime guard.
 
 It contains analyzers and code fixes only. It does not verify anything on its
 own: reference the `SharpProof` package for the

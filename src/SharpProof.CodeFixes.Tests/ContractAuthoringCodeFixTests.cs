@@ -112,6 +112,17 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(wide);", "Contract.Requires(wide >= 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(unsignedWide);", "Contract.Requires(unsignedWide > 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(paramName: nameof(count), value: count);", "Contract.Requires(count > 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfZero(count);", "Contract.Requires(count != 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfLessThan(count, 5);", "Contract.Requires(count >= 5);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(count, 5);", "Contract.Requires(count > 5);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfGreaterThan(count, 10);", "Contract.Requires(count <= 10);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(count, 10);", "Contract.Requires(count < 10);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfEqual(count, 0);", "Contract.Requires(count != 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNotEqual(count, 1);", "Contract.Requires(count == 1);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfEqual(flag, true);", "Contract.Requires(flag != true);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNotEqual(flag, false);", "Contract.Requires(flag == false);")]
+    [TestCase("ArgumentException.ThrowIfNullOrEmpty(text);", "Contract.Requires(text != null && text.Length > 0);")]
+    [TestCase("ObjectDisposedException.ThrowIf(flag, typeof(Sample));", "Contract.Requires(!flag);")]
     [TestCase("if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count >= 0);")]
     [TestCase("if (count <= 0) { throw new ArgumentOutOfRangeException(nameof(count)); }", "Contract.Requires(count > 0);")]
     [TestCase("if (count > 10) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count <= 10);")]
@@ -141,7 +152,7 @@ public sealed class ContractAuthoringCodeFixTests
                 }
 
                 public static int Run(string text, int count, string name, int? optional, double amount, float ratio, Half half, Token token,
-                    decimal cost, Int128 wide, UInt128 unsignedWide)
+                    decimal cost, Int128 wide, UInt128 unsignedWide, bool flag)
                 {
                     {{guardStatement}}
                     return count;
@@ -377,6 +388,155 @@ public sealed class ContractAuthoringCodeFixTests
         await prologueProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(bareDoc, bareMethod.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
         await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(bareDoc, bareMethod.Body!.Statements[0].Span, actions.Add, TestContext.CurrentContext.CancellationToken));
         Assert.That(actions, Is.Empty);
+    }
+
+    [Test]
+    public async Task PropagateCalleePreconditionCodeFixAddsCallerRequiresAndHandlesEdgeCases()
+    {
+        const string source = """
+            using System;
+            using SharpProof.Attributes;
+
+            public static class Sample
+            {
+                public static int Callee(
+                    [NonNull] string text,
+                    [NonNull] object obj,
+                    [Positive] int count,
+                    [InRange(-5, 100)] int bounded,
+                    [InRange(long.MinValue, 5000000000L)] long wide,
+                    [ResourceBooleanInput] bool nonContractAttr,
+                    [Obsolete] int ignored)
+                    => text.Length + count + bounded + (int)wide + ignored + obj.GetHashCode() + (nonContractAttr ? 1 : 0);
+
+                public static int Caller(string text, object obj, int count, int bounded, long wide, bool nonContractAttr, int ignored)
+                {
+                    Contract.Requires(count > 0);
+                    return Callee(text, obj, count, bounded, wide, nonContractAttr, ignored);
+                }
+
+                public static int CallerWithConstant()
+                {
+                    return Callee("ok", new object(), 1, 0, 1L, true, 0);
+                }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, source);
+        var root = (await document.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
+        var calls = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().ToArray();
+        var callerCall = calls.Single(static c => c.ToString().StartsWith("Callee(text", StringComparison.Ordinal));
+        var constCall = calls.Single(static c => c.ToString().StartsWith("Callee(\"ok\"", StringComparison.Ordinal));
+
+        var provider = new PropagateCalleePreconditionCodeFixProvider();
+        Assert.That(provider.FixableDiagnosticIds, Is.EquivalentTo(["SP0027", "SP0051"]));
+        Assert.That(provider.GetFixAllProvider(), Is.EqualTo(WellKnownFixAllProviders.BatchFixer));
+
+        var descriptor = new DiagnosticDescriptor("SP0027", "Precondition", "Violated", "Contracts", DiagnosticSeverity.Warning, true);
+        var diagnostic = Diagnostic.Create(descriptor, callerCall.GetLocation());
+        var fixes = new List<CodeAction>();
+        await provider.RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken));
+        Assert.That(fixes, Has.Count.EqualTo(1));
+
+        var operations = await fixes[0].GetOperationsAsync(TestContext.CurrentContext.CancellationToken);
+        var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
+        var updatedText = (await changed.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(updatedText, Does.Contain("Contract.Requires(text != null);"));
+            Assert.That(updatedText, Does.Contain("Contract.Requires(obj is not null);"));
+            Assert.That(updatedText, Does.Contain("Contract.Requires(bounded >= -5 && bounded <= 100);"));
+            Assert.That(updatedText, Does.Contain("Contract.Requires(wide >= long.MinValue && wide <= 5000000000L);"));
+        }
+
+        // Constant arguments only -> no clauses to propagate
+        var constFixes = new List<CodeAction>();
+        await provider.RegisterCodeFixesAsync(new CodeFixContext(
+            document,
+            Diagnostic.Create(descriptor, constCall.GetLocation()),
+            (action, _) => constFixes.Add(action),
+            TestContext.CurrentContext.CancellationToken));
+        Assert.That(constFixes, Is.Empty);
+
+        // Non-invocation location -> declined
+        var classDecl = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>().Single();
+        await provider.RegisterCodeFixesAsync(new CodeFixContext(
+            document,
+            Diagnostic.Create(descriptor, classDecl.Identifier.GetLocation()),
+            (action, _) => constFixes.Add(action),
+            TestContext.CurrentContext.CancellationToken));
+        Assert.That(constFixes, Is.Empty);
+
+        // C# 8 language version uses != null for non-string reference types
+        var cs8Doc = CreateDocument(workspace, source, LanguageVersion.CSharp8);
+        var cs8Root = (await cs8Doc.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
+        var cs8Call = cs8Root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .Single(static c => c.ToString().StartsWith("Callee(text", StringComparison.Ordinal));
+        var cs8Fixes = new List<CodeAction>();
+        await provider.RegisterCodeFixesAsync(new CodeFixContext(
+            cs8Doc,
+            Diagnostic.Create(descriptor, cs8Call.GetLocation()),
+            (action, _) => cs8Fixes.Add(action),
+            TestContext.CurrentContext.CancellationToken));
+        Assert.That(cs8Fixes, Has.Count.EqualTo(1));
+        var cs8Changed = (await cs8Fixes[0].GetOperationsAsync(TestContext.CurrentContext.CancellationToken))
+            .OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(cs8Doc.Id)!;
+        var cs8Text = (await cs8Changed.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString();
+        Assert.That(cs8Text, Does.Contain("Contract.Requires(obj != null);"));
+
+        // Shadowed Contract causes compile error -> declined
+        const string shadowedSource = """
+            using SharpProof.Attributes;
+            public static class Shadowed
+            {
+                private sealed class Contract { }
+                public static int Callee([Positive] int x) => x;
+                public static int Caller(int x) { return Callee(x); }
+            }
+            """;
+        var shadowedDoc = CreateDocument(workspace, shadowedSource);
+        var shadowedRoot = (await shadowedDoc.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
+        var shadowedCall = shadowedRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+        var shadowedFixes = new List<CodeAction>();
+        await provider.RegisterCodeFixesAsync(new CodeFixContext(
+            shadowedDoc,
+            Diagnostic.Create(descriptor, shadowedCall.GetLocation()),
+            (action, _) => shadowedFixes.Add(action),
+            TestContext.CurrentContext.CancellationToken));
+        Assert.That(shadowedFixes, Is.Empty);
+
+        // Project without SharpProof.Attributes -> declined
+        var bareProject = workspace.AddProject(ProjectInfo.Create(ProjectId.CreateNewId(), VersionStamp.Create(), "BareProp", "BareProp", LanguageNames.CSharp));
+        var bareDoc = workspace.AddDocument(bareProject.Id, "Bare.cs", SourceText.From("public class C { public void M() { M(); } }"));
+        var bareRoot = (await bareDoc.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
+        var bareCall = bareRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+        await provider.RegisterCodeFixesAsync(new CodeFixContext(
+            bareDoc,
+            Diagnostic.Create(descriptor, bareCall.GetLocation()),
+            (action, _) => shadowedFixes.Add(action),
+            TestContext.CurrentContext.CancellationToken));
+        Assert.That(shadowedFixes, Is.Empty);
+
+        // Binary guard with non-constant local secondary operand is declined by MirrorGuardAsRequires
+        const string localOperandSource = """
+            using System;
+            public static class LocalOperand
+            {
+                public static int F(int count)
+                {
+                    var local = 1;
+                    ArgumentOutOfRangeException.ThrowIfLessThan(count, local);
+                    return count;
+                }
+            }
+            """;
+        var localDoc = CreateDocument(workspace, localOperandSource);
+        var localRoot = (await localDoc.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
+        var localMethod = localRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
+        var localActions = new List<CodeAction>();
+        await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
+            new CodeRefactoringContext(localDoc, localMethod.Body!.Statements[1].Span, localActions.Add, TestContext.CurrentContext.CancellationToken));
+        Assert.That(localActions, Is.Empty);
     }
 
     private static Document CreateDocument(AdhocWorkspace workspace, string source, LanguageVersion languageVersion = LanguageVersion.CSharp13)
