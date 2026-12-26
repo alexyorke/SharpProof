@@ -442,24 +442,30 @@ public sealed class DocumentedValidationRouteTests
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
     }
 
-    [TestCase(false, false)]
-    [TestCase(true, false)]
-    [TestCase(false, true)]
-    [TestCase(true, true)]
-    public async Task ControllerQueryModelPropertiesUseParameterSchemas(bool api, bool fromBody)
+    [TestCase(false, "", true)]
+    [TestCase(true, "", true)]
+    [TestCase(false, "", false)]
+    [TestCase(true, "", false)]
+    [TestCase(false, "FromBody", true)]
+    [TestCase(true, "FromBody", true)]
+    [TestCase(true, "FromBody", false)]
+    [TestCase(false, "FromQuery", true)]
+    [TestCase(true, "FromQuery", false)]
+    public async Task ControllerQueryModelPropertiesUseParameterSchemas(bool api, string binding, bool derived)
     {
+        System.ArgumentNullException.ThrowIfNull(binding);
         var source = ControllerStubs + $$"""
             namespace Microsoft.AspNetCore.Mvc {
                 public sealed class FromQueryAttribute : System.Attribute { }
                 public sealed class FromBodyAttribute : System.Attribute { }
             }
             public sealed class Filter {
-                [Microsoft.AspNetCore.Mvc.FromQuery] public int Limit { get; set; }
+                {{(binding == "FromQuery" ? "" : "[Microsoft.AspNetCore.Mvc.FromQuery]")}} public int Limit { get; set; }
             }
             {{(api ? "[Microsoft.AspNetCore.Mvc.ApiController]" : "")}}
-            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+            public sealed class ItemsController {{(derived ? ": Microsoft.AspNetCore.Mvc.ControllerBase" : "")}} {
                 [Microsoft.AspNetCore.Mvc.HttpGet("items")]
-                public int Get({{(fromBody ? "[Microsoft.AspNetCore.Mvc.FromBody]" : "")}} Filter filter) => filter.Limit;
+                public int Get({{(binding.Length > 0 ? "[Microsoft.AspNetCore.Mvc." + binding + "]" : "")}} Filter filter) => filter.Limit;
             }
             """;
         const string document = """
@@ -468,7 +474,7 @@ public sealed class DocumentedValidationRouteTests
             """;
         var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
             DocumentedValidationSidecar.Named("openapi.json", document));
-        AnalyzerTestHost.AssertIds(diagnostics, fromBody ? [] : [OpenApiRule]);
+        AnalyzerTestHost.AssertIds(diagnostics, binding == "FromBody" ? [] : [OpenApiRule]);
     }
 
     [Test]

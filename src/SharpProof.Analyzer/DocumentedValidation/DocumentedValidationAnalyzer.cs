@@ -431,7 +431,7 @@ internal static class DocumentedValidationAnalyzer
                 if (openApi is not null)
                 {
                     CompareOpenApi(parameter.Name, parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Parameters, location, report);
-                    if (HttpEntryCatalog.IsBodyParameter(parameter))
+                    if (HttpEntryCatalog.IsObjectParameter(parameter, method))
                     {
                         CompareObjectProperties(compilation, method, parameter, routes, openApi, annotated, FluentRules.None,
                             HttpEntryCatalog.ObjectParameterScope(method, parameter), report, cancellationToken);

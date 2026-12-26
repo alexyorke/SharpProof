@@ -168,7 +168,7 @@ internal static class HttpEntryCatalog
             return false;
         }
 
-        return IsControllerClass(handler.ContainingType)
+        return IsControllerAction(handler)
             ? HasApiControllerAttribute(handler.ContainingType)
             : ValidationRegistered(compilation);
     }
@@ -183,10 +183,11 @@ internal static class HttpEntryCatalog
         return !rules.Present && DataAnnotationsSupportEnabled(compilation);
     }
 
-    // A controller derives from an ASP.NET Core or Web API 2 controller base.
-    private static bool IsControllerClass(INamedTypeSymbol type, bool coreOnly = false)
+    // ControllerRoutes also recognizes MVC actions on controllers without
+    // a framework base class. Use the same verb attributes for binding.
+    private static bool IsControllerAction(IMethodSymbol handler, bool coreOnly = false)
     {
-        for (var current = type; current is not null; current = current.BaseType)
+        for (var current = handler.ContainingType; current is not null; current = current.BaseType)
         {
             var name = NamespaceNames.Of(current.ContainingNamespace);
             if (coreOnly ? name.StartsWith("Microsoft.AspNetCore.Mvc", StringComparison.Ordinal) : IsControllerNamespace(name))
@@ -195,7 +196,8 @@ internal static class HttpEntryCatalog
             }
         }
 
-        return false;
+        return handler.GetAttributes().Any(static attribute => attribute.AttributeClass is { } type &&
+            ControllerVerb(type) != null && NamespaceNames.Of(type.ContainingNamespace) == "Microsoft.AspNetCore.Mvc");
     }
 
     // Web API 2 binds complex objects from the body. ASP.NET Core MVC only
@@ -207,10 +209,10 @@ internal static class HttpEntryCatalog
         if (parameter.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "FromUriAttribute" } binding &&
             NamespaceNames.Of(binding.ContainingNamespace) == "System.Web.Http"))
         { return DeclarationScope.Parameters; }
-        if (!IsControllerClass(handler.ContainingType, coreOnly: true) ||
+        if (!IsControllerAction(handler, coreOnly: true) ||
             parameter.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "FromBodyAttribute"))
         { return DeclarationScope.Body; }
-        if (!HasApiControllerAttribute(handler.ContainingType))
+        if (!HasApiControllerAttribute(handler.ContainingType) || IsMvcQueryParameter(parameter))
         { return DeclarationScope.Parameters; }
         for (var type = parameter.Type as INamedTypeSymbol; type != null; type = type.BaseType)
         {
@@ -683,9 +685,19 @@ internal static class HttpEntryCatalog
             .FirstOrDefault(static text => text is not null);
     }
 
-    // A parameter a handler binds from the request body: a class that is not a framework type, or a
-    // collection of such classes, and is not bound from a route, query, header, form, or service.
+    private static bool IsMvcQueryParameter(IParameterSymbol parameter)
+    {
+        return parameter.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "FromQueryAttribute" } binding &&
+            NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc");
+    }
+
+    // A minimal API body excludes route, query, header, form and service parameters.
     internal static bool IsBodyParameter(IParameterSymbol parameter)
+    {
+        return IsObjectParameter(RepositoryParameterGuard.NotNull(parameter, nameof(parameter)), null);
+    }
+
+    internal static bool IsObjectParameter(IParameterSymbol parameter, IMethodSymbol? handler)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         var element = BodyElementType(parameter.Type) ?? parameter.Type;
@@ -696,6 +708,8 @@ internal static class HttpEntryCatalog
             return false;
         }
 
+        if (handler != null && IsMvcQueryParameter(parameter) && IsControllerAction(handler, coreOnly: true))
+        { return true; }
         return !parameter.GetAttributes().Any(static attribute =>
             attribute.AttributeClass?.Name is "FromServicesAttribute" or "FromKeyedServicesAttribute" or "FromRouteAttribute" or
                 "FromQueryAttribute" or "FromHeaderAttribute" or "FromFormAttribute" or "AsParametersAttribute");
