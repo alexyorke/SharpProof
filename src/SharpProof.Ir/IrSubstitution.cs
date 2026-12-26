@@ -16,7 +16,7 @@ internal static class IrSubstitution
 
         var replacementMap = CreateReplacementMap(
             factory,
-            ImmutableDictionary<IrVarId, IrTerm>.Empty.Add(variable, replacement));
+            new Dictionary<IrVarId, IrTerm>(1) { [variable] = replacement });
         return SubstituteValidated(factory, root, replacementMap);
     }
 
@@ -37,21 +37,20 @@ internal static class IrSubstitution
     private static IrTerm SubstituteValidated(
         IrFactory factory,
         IrTerm root,
-        ImmutableDictionary<IrVarId, IrTerm> replacementMap)
+        Dictionary<IrVarId, IrTerm> replacementMap)
     {
         if (replacementMap.Count == 0)
         {
             return root;
         }
 
-        var memo = ImmutableDictionary<IrId, IrTerm>.Empty;
         return Rewrite(
             factory,
             root,
             replacementMap,
-            memo,
+            new Dictionary<IrId, IrTerm>(),
             allowedVariables: null,
-            out _, out _);
+            out _);
     }
 
     // Substitutes variables and rebuilds each element or field read,
@@ -69,7 +68,7 @@ internal static class IrSubstitution
         ArgumentNullGuard.NotNull(read, nameof(read));
         factory.EnsureTerm(root, nameof(root));
         var replacementMap = CreateReplacementMap(factory, replacements);
-        return Rewrite(factory, root, replacementMap, ImmutableDictionary<IrId, IrTerm>.Empty, allowedVariables: null, out _, out _, read);
+        return Rewrite(factory, root, replacementMap, new Dictionary<IrId, IrTerm>(), allowedVariables: null, out _, read);
     }
 
     internal static bool TrySubstitute(
@@ -85,14 +84,13 @@ internal static class IrSubstitution
 
         factory.EnsureTerm(root, nameof(root));
         var replacementMap = CreateReplacementMap(factory, replacements);
-        var memo = ImmutableDictionary<IrId, IrTerm>.Empty;
         result = Rewrite(
             factory,
             root,
             replacementMap,
-            memo,
+            new Dictionary<IrId, IrTerm>(),
             freeVariables?.WithComparer(EqualityComparer<IrVarId>.Default),
-            out var variablesValid, out _);
+            out var variablesValid);
         return variablesValid;
     }
 
@@ -121,8 +119,8 @@ internal static class IrSubstitution
             return [.. rootSnapshot];
         }
 
-        var memo = ImmutableDictionary<IrId, IrTerm>.Empty;
-        var result = ImmutableArray.CreateBuilder<IrTerm>();
+        var memo = new Dictionary<IrId, IrTerm>();
+        var result = ImmutableArray.CreateBuilder<IrTerm>(rootSnapshot.Length);
         foreach (var root in rootSnapshot)
         {
             result.Add(Rewrite(
@@ -131,13 +129,13 @@ internal static class IrSubstitution
                 replacementMap,
                 memo,
                 allowedVariables: null,
-                out _, out memo));
+                out _));
         }
 
-        return result.ToImmutable();
+        return result.MoveToImmutable();
     }
 
-    private static ImmutableDictionary<IrVarId, IrTerm> CreateReplacementMap(
+    private static Dictionary<IrVarId, IrTerm> CreateReplacementMap(
         IrFactory factory,
         IReadOnlyDictionary<IrVarId, IrTerm> replacements)
     {
@@ -145,8 +143,8 @@ internal static class IrSubstitution
         // interface, not an immutable snapshot; validation and rewriting must
         // operate on the same mapping.
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
-        var replacementMap = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm>();
-        var replacementOrder = ImmutableArray.CreateBuilder<KeyValuePair<IrVarId, IrTerm>>();
+        var replacementMap = new Dictionary<IrVarId, IrTerm>(replacements.Count);
+        var replacementOrder = new List<KeyValuePair<IrVarId, IrTerm>>(replacements.Count);
         foreach (var replacement in replacements)
         {
             if (replacementMap.ContainsKey(replacement.Key))
@@ -156,7 +154,7 @@ internal static class IrSubstitution
             replacementMap.Add(replacement.Key, replacement.Value);
             replacementOrder.Add(replacement);
         }
-        foreach (var replacement in replacementOrder.ToImmutable())
+        foreach (var replacement in replacementOrder)
         {
             var variable = factory.GetVariableInfo(replacement.Key);
             ArgumentNullGuard.NotNull(replacement.Value, nameof(replacements));
@@ -169,7 +167,7 @@ internal static class IrSubstitution
             }
         }
 
-        return replacementMap.ToImmutable();
+        return replacementMap;
     }
 
     /// <summary>
@@ -180,95 +178,119 @@ internal static class IrSubstitution
     private static IrTerm Rewrite(
         IrFactory factory,
         IrTerm root,
-        ImmutableDictionary<IrVarId, IrTerm> replacements,
-        ImmutableDictionary<IrId, IrTerm> memo,
+        Dictionary<IrVarId, IrTerm> replacements,
+        Dictionary<IrId, IrTerm> memo,
         ImmutableHashSet<IrVarId>? allowedVariables,
         out bool variablesValid,
-        out ImmutableDictionary<IrId, IrTerm> updatedMemo,
         Func<IrTerm, Func<IrTerm, IrTerm>, IrTerm?>? read = null)
     {
-        var allVariablesValid = true;
-        var result = IrTraversal.FoldBottomUp(
-            root,
-            memo,
-            (term, _, rewritten) => rewritten is null ? throw new System.ArgumentNullException(nameof(rewritten)) : term is null ? throw new System.ArgumentNullException(nameof(term)) : ((read != null && term is IrSequenceAccessTerm or IrOpaqueTerm
-                ? read(term, child => rewritten[child.Id]) : null) ?? RewriteNode(factory, term, rewritten)),
-            term =>
+        variablesValid = true;
+        if (memo.TryGetValue(root.Id, out var cachedRoot))
+        {
+            return cachedRoot;
+        }
+        if (root is IrBooleanTerm or IrIntegerTerm or IrStringTerm or IrNullTerm or IrEmptyArrayTerm)
+        {
+            memo[root.Id] = root;
+            return root;
+        }
+        var pending = new Stack<(IrTerm Term, bool Ready)>();
+        var children = new Stack<IrTerm>();
+        pending.Push((root, false));
+        while (pending.Count != 0)
+        {
+            var (term, ready) = pending.Pop();
+            if (memo.ContainsKey(term.Id))
             {
-                if (term is not IrVariableTerm variable)
+                continue;
+            }
+            if (!ready)
+            {
+                if (term is IrVariableTerm variable)
                 {
-                    return (false, null!);
+                    if (replacements.TryGetValue(variable.Variable, out var replacement))
+                    {
+                        memo[term.Id] = replacement;
+                        continue;
+                    }
+                    if (allowedVariables == null || !allowedVariables.Contains(variable.Variable))
+                    {
+                        variablesValid = false;
+                    }
                 }
-
-                if (replacements.TryGetValue(
-                        variable.Variable,
-                        out var replacement))
+                children.Clear();
+                IrTraversal.PushChildren(term, children);
+                if (children.Count != 0)
                 {
-                    return (true, replacement);
+                    pending.Push((term, true));
+                    while (children.Count != 0)
+                    {
+                        var child = children.Pop();
+                        if (!memo.ContainsKey(child.Id))
+                        {
+                            pending.Push((child, false));
+                        }
+                    }
+                    continue;
                 }
-
-                if (allowedVariables == null ||
-                    !allowedVariables.Contains(variable.Variable))
-                {
-                    allVariablesValid = false;
-                }
-
-                return (false, null!);
-            });
-        variablesValid = allVariablesValid;
-        updatedMemo = result.Memo;
-        return result.Value;
+            }
+            var rewritten = (read != null && term is IrSequenceAccessTerm or IrOpaqueTerm
+                ? read(term, child => memo[child.Id])
+                : null) ?? RewriteNode(factory, term, memo);
+            memo[term.Id] = rewritten;
+        }
+        return memo[root.Id];
     }
 
     private static IrTerm RewriteNode(
         IrFactory factory,
         IrTerm term,
-        ImmutableDictionary<IrId, IrTerm> memo)
+        Dictionary<IrId, IrTerm> memo)
     {
         return term.Accept(RewriteVisitor.Instance, (factory, memo));
     }
 
-    private sealed class RewriteVisitor : IIrTermVisitor<(IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo), IrTerm>
+    private sealed class RewriteVisitor : IIrTermVisitor<(IrFactory Factory, Dictionary<IrId, IrTerm> Memo), IrTerm>
     {
         internal static RewriteVisitor Instance { get; } = new();
 
-        public IrTerm Visit(IrBooleanTerm term, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrBooleanTerm term, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             term = RepositoryParameterGuard.NotNull(term, nameof(term));
             return term;
         }
 
-        public IrTerm Visit(IrIntegerTerm term, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrIntegerTerm term, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             term = RepositoryParameterGuard.NotNull(term, nameof(term));
             return term;
         }
 
-        public IrTerm Visit(IrStringTerm term, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrStringTerm term, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             term = RepositoryParameterGuard.NotNull(term, nameof(term));
             return term;
         }
 
-        public IrTerm Visit(IrNullTerm term, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrNullTerm term, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             term = RepositoryParameterGuard.NotNull(term, nameof(term));
             return term;
         }
 
-        public IrTerm Visit(IrEmptyArrayTerm term, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrEmptyArrayTerm term, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             term = RepositoryParameterGuard.NotNull(term, nameof(term));
             return term;
         }
 
-        public IrTerm Visit(IrVariableTerm term, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrVariableTerm term, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             term = RepositoryParameterGuard.NotNull(term, nameof(term));
             return term;
         }
 
-        public IrTerm Visit(IrOpaqueTerm opaque, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrOpaqueTerm opaque, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             var receiver = IrSubstitution.VisitNullable(state.Memo, opaque.Receiver);
             ImmutableArray<IrTerm>.Builder? argumentBuilder = null;
@@ -295,7 +317,7 @@ internal static class IrSubstitution
                 opaque.Member, receiver, arguments, opaque.Purity, opaque.Operation);
         }
 
-        public IrTerm Visit(IrUnaryTerm unary, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrUnaryTerm unary, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             unary = RepositoryParameterGuard.NotNull(unary, nameof(unary));
             var operand = IrSubstitution.Visit(state.Memo, unary.Operand);
@@ -304,7 +326,7 @@ internal static class IrSubstitution
                 : state.Factory.Unary(unary.Operator, operand);
         }
 
-        public IrTerm Visit(IrBinaryTerm binary, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrBinaryTerm binary, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
             var left = IrSubstitution.Visit(state.Memo, binary.Left);
@@ -316,7 +338,7 @@ internal static class IrSubstitution
                 : state.Factory.RewriteBinary(binary.Operator, left, right);
         }
 
-        public IrTerm Visit(IrConditionalTerm conditional, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrConditionalTerm conditional, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             conditional = RepositoryParameterGuard.NotNull(conditional, nameof(conditional));
             var condition = IrSubstitution.Visit(state.Memo, conditional.Condition);
@@ -329,7 +351,7 @@ internal static class IrSubstitution
                 : state.Factory.Conditional(condition, whenTrue, whenFalse);
         }
 
-        public IrTerm Visit(IrCastTerm cast, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrCastTerm cast, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             cast = RepositoryParameterGuard.NotNull(cast, nameof(cast));
             var operand = IrSubstitution.Visit(state.Memo, cast.Operand);
@@ -338,7 +360,7 @@ internal static class IrSubstitution
                 : state.Factory.Cast(cast.Type, operand);
         }
 
-        public IrTerm Visit(IrTypeTestTerm test, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrTypeTestTerm test, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             test = RepositoryParameterGuard.NotNull(test, nameof(test));
             var value = IrSubstitution.Visit(state.Memo, test.Value);
@@ -347,7 +369,7 @@ internal static class IrSubstitution
                 : state.Factory.TypeTest(value, test.Tested, test.Exact);
         }
 
-        public IrTerm Visit(IrLengthTerm length, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrLengthTerm length, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             length = RepositoryParameterGuard.NotNull(length, nameof(length));
             var value = IrSubstitution.Visit(state.Memo, length.Value);
@@ -356,7 +378,7 @@ internal static class IrSubstitution
                 : state.Factory.Length(value);
         }
 
-        public IrTerm Visit(IrSequenceAccessTerm access, (IrFactory Factory, ImmutableDictionary<IrId, IrTerm> Memo) state)
+        public IrTerm Visit(IrSequenceAccessTerm access, (IrFactory Factory, Dictionary<IrId, IrTerm> Memo) state)
         {
             access = RepositoryParameterGuard.NotNull(access, nameof(access));
             var sequence = IrSubstitution.Visit(state.Memo, access.Sequence);
@@ -368,12 +390,12 @@ internal static class IrSubstitution
         }
     }
 
-    private static IrTerm Visit(ImmutableDictionary<IrId, IrTerm> memo, IrTerm child)
+    private static IrTerm Visit(Dictionary<IrId, IrTerm> memo, IrTerm child)
     {
         return memo[child.Id];
     }
 
-    private static IrTerm? VisitNullable(ImmutableDictionary<IrId, IrTerm> memo, IrTerm? child)
+    private static IrTerm? VisitNullable(Dictionary<IrId, IrTerm> memo, IrTerm? child)
     {
         return child == null ? null : Visit(memo, child);
     }

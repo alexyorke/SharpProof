@@ -17,11 +17,16 @@ internal static class CompilerReachableSourceCollector
         var capturedTrees = trees;
         if (capturedTrees.Length < compilation.SyntaxTrees.Length)
         { throw new ArgumentException("Snapshot array must cover every compilation syntax tree.", nameof(trees)); }
-        var ordinals = compilation.SyntaxTrees.Select((tree, ordinal) => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : ((tree, ordinal)))
-            .ToImmutableDictionary(item => item.tree, item => item.ordinal);
-        var pending = ImmutableQueue<IMethodSymbol>.Empty;
+        var syntaxTrees = compilation.SyntaxTrees;
+        var ordinals = new Dictionary<SyntaxTree, int>(syntaxTrees.Length);
+        for (var ordinal = 0; ordinal < syntaxTrees.Length; ordinal++)
+        {
+            var tree = syntaxTrees[ordinal] ?? throw new ArgumentNullException(nameof(compilation));
+            ordinals.Add(tree, ordinal);
+        }
+        var pending = new Queue<IMethodSymbol>();
         var bodies = ImmutableDictionary.CreateBuilder<string, CompilerSourceBodyArtifact>(StringComparer.Ordinal);
-        var methods = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
+        var methods = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
         var roots = ImmutableArray.CreateBuilder<CompilerSourceRootArtifact>();
         var complete = true;
         var apiSpecs = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
@@ -37,11 +42,11 @@ internal static class CompilerReachableSourceCollector
             { complete = false; }
         }
         var emission = new InvocationEmissionPolicy(compilation);
-        while (!pending.IsEmpty)
+        var operationStack = new Stack<IOperation>();
+        while (pending.Count != 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var method = pending.Peek();
-            pending = pending.Dequeue();
+            var method = pending.Dequeue();
             var syntax = method.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken);
             var body = bodies[Id(syntax)];
             body = UpdateRegisteredBody(body with
@@ -51,22 +56,21 @@ internal static class CompilerReachableSourceCollector
             });
             var model = SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
             var operation = model.GetOperation(syntax, cancellationToken);
-            var calls = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+            var calls = new HashSet<string>(StringComparer.Ordinal);
             body = UpdateRegisteredBody(body with { CallsComplete = operation != null });
             if (operation == null)
             { complete = false; }
             if (operation != null)
             {
-                var stack = ImmutableStack<IOperation>.Empty;
-                stack = stack.Push(operation);
+                operationStack.Clear();
+                operationStack.Push(operation);
                 var remaining = CompilerArtifactLimits.MaximumInstructions;
-                while (!stack.IsEmpty)
+                while (operationStack.Count != 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (--remaining < 0)
                     { body = UpdateRegisteredBody(body with { CallsComplete = false }); complete = false; break; }
-                    var current = stack.Peek();
-                    stack = stack.Pop();
+                    var current = operationStack.Pop();
                     // Deferred bodies belong to their own invocation, not to
                     // the enclosing method's execution.
                     if (current is INameOfOperation or IAnonymousFunctionOperation ||
@@ -92,10 +96,10 @@ internal static class CompilerReachableSourceCollector
                         }
                     }
                     foreach (var child in current.ChildOperations)
-                    { stack = stack.Push(child); }
+                    { operationStack.Push(child); }
                 }
             }
-            body = UpdateRegisteredBody(body with { Callees = [.. calls.ToImmutable().OrderBy(id => id, StringComparer.Ordinal)] });
+            body = UpdateRegisteredBody(body with { Callees = [.. calls.OrderBy(id => id, StringComparer.Ordinal)] });
             // Calls stay as shadow boundaries rather than expanding bodies.
             if (syntax is MethodDeclarationSyntax declaration && method.IsStatic && !method.IsGenericMethod &&
                 !method.ContainingType.IsGenericType &&
@@ -104,7 +108,7 @@ internal static class CompilerReachableSourceCollector
                     CSharpOperationSemantics.IsValueDomain(parameter.Type)) &&
                 (method.ReturnsVoid || CSharpOperationSemantics.IsValueDomain(method.ReturnType)))
             {
-                var context = new TotalLoweringContext(new IrFactory(), method,
+                var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), method,
                     tree => capturedTrees[ordinals[tree]].Path);
                 var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context,
                     cancellationToken: cancellationToken);
@@ -145,34 +149,30 @@ internal static class CompilerReachableSourceCollector
         }
         // The compiler CFG can omit statically unreachable calls. Retain only
         // bodies connected by the final IR edges (or an incomplete boundary).
-        var retained = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
-        var reachable = ImmutableStack<string>.Empty;
+        var retained = new HashSet<string>(StringComparer.Ordinal);
+        var reachable = new Stack<string>();
         foreach (var root in roots)
-        { reachable = reachable.Push(root.BodyId); }
-        while (!reachable.IsEmpty)
+        { reachable.Push(root.BodyId); }
+        while (reachable.Count != 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var id = reachable.Peek();
-            reachable = reachable.Pop();
-            if (retained.Contains(id))
+            var id = reachable.Pop();
+            if (!retained.Add(id))
             { continue; }
-            retained.Add(id);
             foreach (var callee in bodies[id].Callees)
-            { reachable = reachable.Push(callee); }
+            { reachable.Push(callee); }
         }
-        foreach (var id in bodies.Keys.Where(id => !retained.Contains(id)).ToImmutableArray())
-        { bodies.Remove(id); }
-        var frozenBodies = bodies.ToImmutable();
+        var retainedBodies = bodies.Values.Where(body => retained.Contains(body.BodyId)).ToList();
         return new()
         {
             CollectionComplete = complete,
             Roots = [.. roots.ToImmutable().OrderBy(root => root.CallableId, StringComparer.Ordinal)],
-            Bodies = [.. frozenBodies.Values.OrderBy(body => body.BodyId, StringComparer.Ordinal)],
-            Documents = [.. frozenBodies.Values.Select(body => body.SourceTreeOrdinal).Distinct().OrderBy(ordinal => ordinal)
+            Bodies = [.. retainedBodies.OrderBy(body => body.BodyId, StringComparer.Ordinal)],
+            Documents = [.. retainedBodies.Select(body => body.SourceTreeOrdinal).Distinct().OrderBy(ordinal => ordinal)
                 .Select(ordinal => ((ordinal < 0) ? throw new System.ArgumentException("Value must be initialized.", nameof(ordinal)) : (new CompilerSourceDocumentArtifact
                 {
                     SourceTreeOrdinal = ordinal, Path = capturedTrees[ordinal].Path,
-                    MaximumBodyEnd = frozenBodies.Values.Where(body => body.SourceTreeOrdinal == ordinal)
+                    MaximumBodyEnd = retainedBodies.Where(body => body.SourceTreeOrdinal == ordinal)
                         .Max(body => body.Start + body.Length)
                 })))]
         };
@@ -219,7 +219,7 @@ internal static class CompilerReachableSourceCollector
                 method.Parameters.All(parameter => CSharpOperationSemantics.IsValueDomain(parameter.Type)) &&
                 (method.ReturnsVoid || CSharpOperationSemantics.IsValueDomain(method.ReturnType)))
             {
-                var signatureFactory = new IrFactory();
+                var signatureFactory = new IrFactory(singleThreaded: true);
                 var mapper = new RoslynTypeMapper(signatureFactory);
                 body = body with
                 {
@@ -232,8 +232,8 @@ internal static class CompilerReachableSourceCollector
                     CompilerReachableSourceValidator.TypeKey(signatureFactory, mapper.GetTypeId(method.ReturnType))
                 };
             }
-            bodies.AddUnique(id, body);
-            pending = pending.Enqueue(method);
+            bodies.Add(id, body);
+            pending.Enqueue(method);
             return body;
         }
     }
@@ -316,16 +316,15 @@ internal static class CompilerReachableSourceCollector
     private static bool RestoreEmittedSpecifications(IOperation operation, TotalLoweringContext context,
         InvocationEmissionPolicy emission, CancellationToken cancellationToken)
     {
-        var pending = ImmutableStack<IOperation>.Empty;
-        pending = pending.Push(operation);
+        var pending = new Stack<IOperation>();
+        pending.Push(operation);
         var remaining = CompilerArtifactLimits.MaximumInstructions;
-        while (!pending.IsEmpty)
+        while (pending.Count != 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (--remaining < 0)
             { return false; }
-            var current = pending.Peek();
-            pending = pending.Pop();
+            var current = pending.Pop();
             if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
             { continue; }
             if (current is IInvocationOperation invocation && context.IsSpecificationOperation(current))
@@ -335,7 +334,7 @@ internal static class CompilerReachableSourceCollector
                 continue;
             }
             foreach (var child in current.ChildOperations)
-            { pending = pending.Push(child); }
+            { pending.Push(child); }
         }
         return true;
     }

@@ -5,6 +5,8 @@ namespace SharpProof.Analyzer;
 internal sealed partial class SharpProofAnalyzerEngine
 {
     private const int ActivationCancellationCheckInterval = 256;
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MetadataReader, System.Runtime.CompilerServices.StrongBox<bool>>
+        s_moduleClosedPreconditions = new();
     private readonly IAnalyzerSessionFactory _sessionFactory;
 
     internal SharpProofAnalyzerEngine()
@@ -497,17 +499,20 @@ internal sealed partial class SharpProofAnalyzerEngine
     private static bool ModuleContainsClosedPrecondition(
         MetadataReader reader)
     {
-        foreach (var handle in reader.CustomAttributes)
+        return s_moduleClosedPreconditions.GetValue(reader, static current =>
         {
-            var attribute = reader.GetCustomAttribute(handle);
-            if (attribute.Parent.Kind == HandleKind.Parameter &&
-                IsClosedContractAttribute(reader, attribute))
+            foreach (var handle in current.CustomAttributes)
             {
-                return true;
+                var attribute = current.GetCustomAttribute(handle);
+                if (attribute.Parent.Kind == HandleKind.Parameter &&
+                    IsClosedContractAttribute(current, attribute))
+                {
+                    return new(true);
+                }
             }
-        }
 
-        return false;
+            return new(false);
+        }).Value;
     }
 
     private static bool IsClosedContractAttribute(

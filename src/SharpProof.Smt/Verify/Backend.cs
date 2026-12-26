@@ -98,23 +98,33 @@ internal sealed class VerificationQuery
             modelVariables = [];
         }
 
-        if (modelVariables.Distinct().Count() != modelVariables.Length)
+        var collected = new HashSet<IrVarId>();
+        for (var index = 0; index < modelVariables.Length; index++)
         {
-            throw new ArgumentException("Model variables cannot contain duplicates.", nameof(modelVariables));
-        }
-
-        foreach (var variable in modelVariables)
-        {
+            var variable = modelVariables[index];
+            if (!collected.Add(variable))
+            {
+                throw new ArgumentException("Model variables cannot contain duplicates.", nameof(modelVariables));
+            }
             factory.GetVariableInfo(variable);
         }
 
-        ModelVariables = [.. IrTraversal.CollectVariables(
-                Assumptions
-                    .Select(static assumption => assumption.Predicate)
-                    .Append(goal.Predicate))
-            .Concat(modelVariables)
-            .Distinct()
-            .OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))];
+        var visited = new HashSet<IrId>();
+        var pending = new Stack<IrTerm>();
+        for (var index = 0; index < Assumptions.Length; index++)
+        {
+            IrTraversal.CollectVariablesInto(Assumptions[index].Predicate, collected, visited, pending);
+        }
+        IrTraversal.CollectVariablesInto(goal.Predicate, collected, visited, pending);
+
+        var ordered = new IrVarId[collected.Count];
+        var position = 0;
+        foreach (var variable in collected)
+        {
+            ordered[position++] = variable.IsDefault ? throw new ArgumentOutOfRangeException(nameof(modelVariables)) : variable;
+        }
+        Array.Sort(ordered, static (left, right) => left.Value.CompareTo(right.Value));
+        ModelVariables = [.. ordered];
     }
 
     public IrFactory Factory
@@ -133,4 +143,9 @@ internal sealed class VerificationQuery
     {
         get;
     }
+    internal bool RequireModel
+    {
+        get;
+        init;
+    } = true;
 }

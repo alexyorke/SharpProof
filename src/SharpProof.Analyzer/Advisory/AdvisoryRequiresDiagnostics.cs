@@ -94,26 +94,19 @@ internal static class AdvisoryRequiresDiagnostics
 
     private static ImmutableArray<IrVarId> Variables(IrProgram program)
     {
-        var variables = ImmutableHashSet.CreateBuilder<IrVarId>();
-        var terms = ImmutableStack<IrTerm>.Empty;
-        foreach (var instruction in program.Blocks.SelectMany(static block => block.Instructions))
+        var variables = new HashSet<IrVarId>();
+        var visited = new HashSet<IrId>();
+        var pending = new Stack<IrTerm>();
+        foreach (var block in program.Blocks)
         {
-            variables.UnionWith(IrInstructionFacts.WrittenVariables(instruction));
-            foreach (var term in IrInstructionFacts.ReadTerms(instruction))
-            { terms = terms.Push(term); }
+            foreach (var instruction in block.Instructions)
+            {
+                variables.UnionWith(IrInstructionFacts.WrittenVariables(instruction));
+                foreach (var term in IrInstructionFacts.ReadTerms(instruction))
+                { IrTraversal.CollectVariablesInto(term, variables, visited, pending); }
+            }
         }
-        var visited = ImmutableHashSet.CreateBuilder<IrId>();
-        while (!terms.IsEmpty)
-        {
-            var term = terms.Peek();
-            terms = terms.Pop();
-            if (!visited.Add(term.Id))
-            { continue; }
-            if (term is IrVariableTerm variable)
-            { variables.Add(variable.Variable); }
-            terms = IrTraversal.PushChildren(term, terms);
-        }
-        return [.. variables.ToImmutable().OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))];
+        return [.. variables.OrderBy(static variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (variable.Value))];
     }
 
     // The marker names its callee by identity. The call-site syntax can bind

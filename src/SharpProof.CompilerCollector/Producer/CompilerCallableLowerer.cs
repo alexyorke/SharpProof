@@ -10,6 +10,7 @@ internal sealed class CompilerCallableLowerer
     private readonly CompilerTaskCarrierCollector _taskCarriers;
     private readonly ImmutableArray<CompilerSyntaxTreeSnapshot>? _capturedTrees;
     private readonly ImmutableArray<CompilerReferenceSnapshot>? _capturedReferences;
+    private readonly Dictionary<SyntaxTree, string>? _capturedDocuments;
     private readonly ContractBinder _contracts;
     private readonly CompilerSpecificationPackConfiguration _specificationPackAuthority;
     private readonly CompilerContractExports _contractExports;
@@ -29,7 +30,8 @@ internal sealed class CompilerCallableLowerer
         CompilerSpecificationPackConfiguration specificationPackAuthority,
         ImmutableArray<CompilerSyntaxTreeSnapshot>? capturedTrees = null,
         ImmutableArray<CompilerReferenceSnapshot>? capturedReferences = null,
-        CompilerContractExports? contractExports = null)
+        CompilerContractExports? contractExports = null,
+        Dictionary<SyntaxTree, string>? capturedDocuments = null)
     {
         compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         _compilation = compilation;
@@ -37,6 +39,7 @@ internal sealed class CompilerCallableLowerer
         _taskCarriers = new(compilation);
         _capturedTrees = capturedTrees is { IsDefault: true } ? throw new ArgumentNullException(nameof(capturedTrees)) : capturedTrees;
         _capturedReferences = capturedReferences is { IsDefault: true } ? throw new ArgumentNullException(nameof(capturedReferences)) : capturedReferences;
+        _capturedDocuments = capturedDocuments;
         _specificationPackAuthority = ArgumentNullGuard.NotNull(specificationPackAuthority, nameof(specificationPackAuthority));
         _contracts = new ContractBinder(compilation);
     }
@@ -48,9 +51,9 @@ internal sealed class CompilerCallableLowerer
         WorkerDiagnosticContext? diagnostic = null;
         var total = CompilerTotalCallableLowerer.Prepare(_compilation, target, capturedTrees,
             _capturedReferences.HasValue ? _capturedReferences.Value : null, _specificationPackAuthority, cancellationToken, detail => { if (detail is null) { throw new ArgumentNullException(nameof(detail)); } diagnostic = detail; },
-            _contractExports);
+            _contractExports, _capturedDocuments);
         var entry = total == null
-            ? CompilerTotalCallableLowerer.PrepareEntry(_compilation, target, capturedTrees, cancellationToken)
+            ? CompilerTotalCallableLowerer.PrepareEntry(_compilation, target, capturedTrees, cancellationToken, _capturedDocuments)
             : new CompilerTotalEntryPreparation(total.CallableId, total.Program.Factory, total.Parameters,
                 [.. total.Clauses.Where(clause => clause.Kind == CompilerContractKind.Requires)])
             { HasReceiver = total.HasReceiver };
