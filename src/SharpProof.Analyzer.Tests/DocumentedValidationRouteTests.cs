@@ -391,6 +391,30 @@ public sealed class DocumentedValidationRouteTests
     }
 
     [Test]
+    public async Task ControllerQueryModelPropertiesUseParameterSchemas()
+    {
+        var source = ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { }
+            }
+            public sealed class Filter {
+                [Microsoft.AspNetCore.Mvc.FromQuery] public int Limit { get; set; }
+            }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items")]
+                public int Get(Filter filter) => filter.Limit;
+            }
+            """;
+        const string document = """
+            {"openapi":"3.1.0","paths":{"/items":{"get":{"parameters":[
+             {"name":"limit","in":"query","schema":{"type":"integer","minimum":1}}]}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", document));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [Test]
     public async Task AControllerWithoutApiControllerDoesNotEnforceTheAnnotation()
     {
         var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(

@@ -197,6 +197,17 @@ internal static class HttpEntryCatalog
         return false;
     }
 
+    // An ordinary MVC controller binds a complex argument from named inputs
+    // unless the action explicitly requests a body. API controllers infer a body.
+    internal static DeclarationScope ObjectParameterScope(IMethodSymbol handler, IParameterSymbol parameter)
+    {
+        handler = RepositoryParameterGuard.NotNull(handler, nameof(handler));
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        return IsControllerClass(handler.ContainingType) && !HasApiControllerAttribute(handler.ContainingType) &&
+            !parameter.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "FromBodyAttribute")
+            ? DeclarationScope.Parameters : DeclarationScope.Body;
+    }
+
     // [ApiController] applies to its class and to the classes that derive from it.
     private static bool HasApiControllerAttribute(INamedTypeSymbol type)
     {
