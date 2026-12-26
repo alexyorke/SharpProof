@@ -478,6 +478,25 @@ public sealed class DocumentedValidationRouteTests
     }
 
     [Test]
+    public async Task QueryCollectionsDoNotUseTheBodyElementSchema()
+    {
+        var source = ControllerStubs + BodyTypes + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { }
+            }
+            public sealed class Filter { public int Quantity { get; set; } }
+            [Microsoft.AspNetCore.Mvc.ApiController]
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpPost("items")]
+                public int Post([Microsoft.AspNetCore.Mvc.FromQuery] Filter[] filters, CreateItemRequest[] items) => 0;
+            }
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", CollectionBodyDocument(50)));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
     public async Task AControllerWithoutApiControllerDoesNotEnforceTheAnnotation()
     {
         var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(

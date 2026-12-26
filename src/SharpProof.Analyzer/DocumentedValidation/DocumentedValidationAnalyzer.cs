@@ -187,6 +187,10 @@ internal static class DocumentedValidationAnalyzer
         // the request body's elements. Runtime checks are read only on the bound object's own
         // properties, so an element's evidence is its DataAnnotations.
         var element = HttpEntryCatalog.BodyElementType(bound.Type);
+        // Query collection elements have indexed parameter names and do
+        // not share the schema of a separate JSON body collection.
+        if (element != null && memberScope == DeclarationScope.Parameters)
+        { return; }
         var scope = element is null ? memberScope : DeclarationScope.Elements;
         var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken, bound);
         foreach (var property in RequestProperties(element ?? bound.Type))
