@@ -1081,10 +1081,11 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         }
         for (var owner = method.ContainingType; owner != null; owner = owner.ContainingType)
         {
-            // A field read in the caller uses the constructed field type.
-            // Preserve that same type for the inlined member's receiver,
-            // including type arguments inherited through another helper.
-            frame.SpecializeSourceReferenceType(owner.OriginalDefinition, caller.RuntimeType(owner));
+            // An instance call must preserve the constructed receiver type
+            // through nested calls, including calls on a generic field.
+            // Constructor storage and static calls have no incoming receiver.
+            frame.SpecializeSourceReferenceType(owner.OriginalDefinition, instance != null && !extension
+                ? caller.RuntimeType(owner) : caller.SpecializeSourceType(owner)!);
             if (!Spend(owner.TypeArguments.Length + 1))
             { frame = null; return false; }
             for (var ordinal = 0; ordinal < owner.TypeArguments.Length; ordinal++)
