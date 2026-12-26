@@ -2303,12 +2303,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private IFieldSymbol BoundField(IFieldSymbol field)
     {
-        // Only concrete scalar substitutions add storage support here. Open and
-        // reference-dependent fields retain their existing identity/replay boundary.
-        if (_context.KnownScalarType(field.Type) != null && _context.SpecializeSourceType(field.ContainingType) is INamedTypeSymbol owner &&
-            !SymbolEqualityComparer.Default.Equals(owner, field.ContainingType))
+        // A field declared as T[] or C<T> is a slot on the closed owner.
+        // Only bind a plain T when its value representation is known.
+        if (field.ContainingType is { IsReferenceType: true, IsGenericType: true } &&
+            (CSharpOperationSemantics.IsReferenceDomain(field.Type) || _context.KnownScalarType(field.Type) != null) &&
+            _context.RuntimeType(field.ContainingType) is INamedTypeSymbol constructed &&
+            !SymbolEqualityComparer.Default.Equals(constructed, field.ContainingType))
         {
-            return owner.GetMembers(field.Name).OfType<IFieldSymbol>().Single(candidate => SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, field.OriginalDefinition));
+            return constructed.GetMembers(field.Name).OfType<IFieldSymbol>().Single(candidate => SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, field.OriginalDefinition));
         }
         return field;
     }
@@ -2325,9 +2327,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // does not change under substitution must name the same slot there
         // and at a constructed caller. Generic-dependent storage stays distinct.
         var definition = field.OriginalDefinition;
-        var identity = SymbolEqualityComparer.Default.Equals(field.Type, definition.Type) ? definition : field;
-        return _factory.GetOrCreateMember(CompilerIdentityBridge.InternSymbol(_factory, identity), _factory.ObjectType,
-            s_fieldSiteNames.GetValue(identity, static read => IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(read)),
+        var dependent = !SymbolEqualityComparer.Default.Equals(field.Type, definition.Type);
+        var identity = CompilerIdentityBridge.InternSymbol(_factory, definition);
+        if (dependent)
+        {
+            // Tuple element names and dynamic/object spellings do not split
+            // a single instantiated field into independent storage.
+            identity = _factory.InternExternalIdentity((identity, CompilerIdentityBridge.InternType(_factory, field.ContainingType)),
+                EqualityComparer<(IrIdentityId, IrIdentityId)>.Default);
+        }
+        return _factory.GetOrCreateMember(identity, _factory.ObjectType,
+            s_fieldSiteNames.GetValue(dependent ? field : definition, static read => IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(read)),
             _context.Type(field.Type), false);
     }
 
@@ -2464,10 +2474,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        if (receiver != null && region is IrWriteRegion.Field or IrWriteRegion.Parameter && FieldMember(field) is { } member &&
-            _factory.GetMemberInfo(member).ReturnType == value.Type)
-        { _builder!.FieldStore(block, site, region, AsObject(receiver), member, value); }
-        else if (field.IsStatic)
+        if (receiver != null && region is IrWriteRegion.Field or IrWriteRegion.Parameter && FieldMember(field) is { } member)
+        {
+            var storedType = _factory.GetMemberInfo(member).ReturnType;
+            // The null conversion was bound against the generic declaration.
+            // A null value can be stored directly in the closed reference slot.
+            if (storedType != value.Type && value is IrNullTerm && CSharpOperationSemantics.IsReferenceDomain(field.Type))
+            { value = _factory.Null(storedType); }
+            if (storedType == value.Type)
+            {
+                _builder!.FieldStore(block, site, region, AsObject(receiver), member, value);
+                return;
+            }
+        }
+        if (field.IsStatic)
         { _builder!.Write(block, site, IrWriteRegion.Static); }
         else
         { WriteFieldEffect(block, site, receiver); }

@@ -154,6 +154,92 @@ internal sealed class NativeAliasingBoundaryTests
         Assert.That(await Verify(source), Is.EqualTo(outcome));
     }
 
+    [TestCase("object", "dynamic", "!= null", WorkerClaimOutcome.Proven)]
+    [TestCase("object", "dynamic", "== null", WorkerClaimOutcome.Refuted)]
+    [TestCase("(int x, int y)", "(int a, int b)", "!= null", WorkerClaimOutcome.Proven)]
+    [TestCase("(int x, int y)", "(int a, int b)", "== null", WorkerClaimOutcome.Refuted)]
+    public async Task AlternateSpellingsOfTheSameConstructedOwnerShareFields(string type, string alias, string comparison, WorkerClaimOutcome expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(type);
+        System.ArgumentNullException.ThrowIfNull(alias);
+        System.ArgumentNullException.ThrowIfNull(comparison);
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Cell<T> { public Cell<T> Next; }
+            public static class C {
+                public static bool Target(Cell<{{type}}> cell) {
+                    Contract.Requires(cell != null);
+                    Contract.Ensures(Contract.Result<bool>());
+                    cell.Next = null;
+                    Cell<{{alias}}> via = cell;
+                    via.Next = via;
+                    return cell.Next {{comparison}};
+                }
+            }
+            """;
+        Assert.That(await Verify(source, true), Is.EqualTo(expected));
+    }
+
+    [TestCase("Set<A>(cell);", 7, WorkerClaimOutcome.Proven)]
+    [TestCase("Set<A>(cell);", 3, WorkerClaimOutcome.Refuted)]
+    [TestCase("cell.Set(7);", 7, WorkerClaimOutcome.Proven)]
+    [TestCase("cell.Set(7);", 3, WorkerClaimOutcome.Refuted)]
+    public async Task ScalarFieldKeepsTheOtherTypeArgumentOfItsOwner(string mutation, int expected, WorkerClaimOutcome outcome)
+    {
+        System.ArgumentNullException.ThrowIfNull(mutation);
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class A {}
+            public sealed class Cell<T, U> { public U Value; public void Set(U value) { Value = value; } }
+            public static class C {
+                static void Set<T>(Cell<T, int> cell) { cell.Value = 7; }
+                public static int Target(Cell<A, int> cell) {
+                    Contract.Requires(cell != null);
+                    Contract.Ensures(Contract.Result<int>() == {{expected}});
+                    cell.Value = 3;
+                    {{mutation}}
+                    return cell.Value;
+                }
+            }
+            """;
+        Assert.That(await Verify(source, true), Is.EqualTo(outcome));
+    }
+
+    [TestCase("T[]", "A", "null", "System.Array.Empty<T>()", "!= null", WorkerClaimOutcome.Proven)]
+    [TestCase("T[]", "A", "null", "System.Array.Empty<T>()", "== null", WorkerClaimOutcome.Refuted)]
+    [TestCase("Comparer<T>", "int", "Comparer<int>.Default", "null", "== null", WorkerClaimOutcome.Proven)]
+    [TestCase("Comparer<T>", "int", "Comparer<int>.Default", "null", "!= null", WorkerClaimOutcome.Refuted)]
+    [TestCase("Cell<T>", "int", "cell", "null", "== null", WorkerClaimOutcome.Proven)]
+    [TestCase("Cell<T>", "int", "cell", "null", "!= null", WorkerClaimOutcome.Refuted)]
+    public async Task ConstructedReferenceFieldsUseTheCallersSlot(string field, string type, string before, string after,
+        string comparison, WorkerClaimOutcome expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(field);
+        System.ArgumentNullException.ThrowIfNull(type);
+        System.ArgumentNullException.ThrowIfNull(before);
+        System.ArgumentNullException.ThrowIfNull(after);
+        System.ArgumentNullException.ThrowIfNull(comparison);
+        var source = $$"""
+            using SharpProof.Attributes;
+            using System.Collections.Generic;
+            public sealed class A {}
+            public sealed class Cell<T> {
+                public {{field}} Items;
+                public void Reset() { Items = {{after}}; }
+            }
+            public static class C {
+                public static bool Target(Cell<{{type}}> cell) {
+                    Contract.Requires(cell != null);
+                    Contract.Ensures(Contract.Result<bool>());
+                    cell.Items = {{before}};
+                    cell.Reset();
+                    return cell.Items {{comparison}};
+                }
+            }
+            """;
+        Assert.That(await Verify(source, true), Is.EqualTo(expected));
+    }
+
     [TestCase("int", "3", "7", "7", WorkerClaimOutcome.Proven)]
     [TestCase("int", "3", "7", "3", WorkerClaimOutcome.Refuted)]
     [TestCase("string", "\"before\"", "\"after\"", "\"after\"", WorkerClaimOutcome.Unknown)]
@@ -282,13 +368,16 @@ internal sealed class NativeAliasingBoundaryTests
         Assert.That(await Verify(source), Is.EqualTo(WorkerClaimOutcome.Proven));
     }
 
-    private static async Task<WorkerClaimOutcome> Verify(string source)
+    private static async Task<WorkerClaimOutcome> Verify(string source, bool requireDecision = false)
     {
         System.ArgumentNullException.ThrowIfNull(source);
         using var project = new ShadowTestProject(source);
         using var worker = SharpProofWorker.Create(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.Errors, Is.Empty);
-        return response.DeclaredClaims().Single().Outcome;
+        var claim = response.DeclaredClaims().Single();
+        if (requireDecision)
+        { Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString()); }
+        return claim.Outcome;
     }
 }

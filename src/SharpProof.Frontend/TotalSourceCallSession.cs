@@ -1027,6 +1027,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         {
             if (IsEmptyParamsArray(argument) && argument.Value.Type is IArrayTypeSymbol empty)
             { frame.SpecializeSourceReferenceType(method.OriginalDefinition.Parameters[argument.Parameter!.Ordinal].Type, caller.RuntimeType(empty)); }
+            // A by-value parameter of a constructed source class uses the
+            // caller's closed type. A cast to the open class can otherwise
+            // lose the correspondence between the receiver and its fields.
+            if (argument.Parameter is { RefKind: RefKind.None, Type: INamedTypeSymbol { TypeKind: TypeKind.Class, IsGenericType: true } actual } classParameter &&
+                method.OriginalDefinition.Parameters[classParameter.Ordinal].Type is INamedTypeSymbol { TypeKind: TypeKind.Class } declared &&
+                SymbolEqualityComparer.Default.Equals(declared.OriginalDefinition, actual.OriginalDefinition) &&
+                SymbolEqualityComparer.Default.Equals(actual.ContainingAssembly, method.ContainingAssembly) &&
+                !SymbolEqualityComparer.Default.Equals(declared, actual))
+            { frame.SpecializeSourceReferenceType(declared, caller.RuntimeType(actual)); }
         }
         // Value and array parameters keep their representation through rebinding. Interface
         // provenance requires immutable storage without captures or ref escapes.
