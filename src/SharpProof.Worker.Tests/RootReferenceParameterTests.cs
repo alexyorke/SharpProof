@@ -71,6 +71,7 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(out Cell x) { x = default; return 1 / (x.Number + 1); }")]
     [TestCase("[DoesNotThrow] public static int M(int v, out Cell x) { x = new Cell(v); return v; }")]
     [TestCase("[DoesNotThrow] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
+    [TestCase("[DoesNotThrow] public static int M(in int x, bool b) { if (x != 1) return 0; return 1 / x.CompareTo(b ? 0 : -1); }")]
     public async Task ReferenceParametersAreModeled(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -158,6 +159,7 @@ public sealed class RootReferenceParameterTests
     [TestCase("[EnforcePure] public static bool M(System.Collections.Generic.Dictionary<string, int> d, string k, out int v) { return d.TryGetValue(k, out v); }")]
     [TestCase("[EnforcePure] public static void M(ref int x) { System.Threading.Interlocked.Increment(ref x); }")]
     [TestCase("public static int M(ref int x, ref int y) { Contract.Ensures(Contract.Result<int>() == 0); x = 0; System.Threading.Interlocked.Exchange(ref y, 5); return x; }")]
+    [TestCase("[DoesNotThrow] public static int M(in int x, ref int y, bool b) { if (x != 1) return 0; return 1 / x.CompareTo(b ? (y = 0) : -1); }")]
     public async Task CallerVisibleStoresAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
