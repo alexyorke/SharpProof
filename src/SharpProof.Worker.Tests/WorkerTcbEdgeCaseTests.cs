@@ -265,6 +265,20 @@ internal sealed class WorkerTcbEdgeCaseTests
     }
 
     [Test]
+    public async Task InterruptedSolverIsNotReusedForTheNextPostcondition()
+    {
+        using var project = new ShadowTestProject(AbstractWithTwoPostconditions);
+        var backend = new ScriptedBackend([
+            BackendCheckResult.Satisfiable(new BackendModel([])),
+            BackendCheckResult.Unknown(BackendFailureReason.UnsupportedEncoding),
+            BackendCheckResult.Unknown(BackendFailureReason.Timeout),
+            BackendCheckResult.Unsatisfiable([])]);
+        var results = await VerifyNativeClaimsAsync(project.Snapshot.Callables.Single(), backend, project.Request.Budgets);
+        Assert.That(backend.CallCount, Is.EqualTo(3));
+        Assert.That(results.Select(static result => result.Reason), Is.All.EqualTo(WorkerClaimReason.MethodTimeout));
+    }
+
+    [Test]
     public async Task FatalSiblingClaimCannotHideATimedOutBackendFromRetirement()
     {
         using var project = new ShadowTestProject(AbstractWithTwoPostconditions);
