@@ -970,11 +970,9 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // A loop over a collection that is not an array casts a value of any type, and a loop variable of another type than the
-    // element type is a cast that can fail: both stay refused.
-    [TestCase("System.Collections.ArrayList data, string k", "n += k.Length;")]
-    [TestCase("object[] data, string k", "n += k.Length;")]
-    [TestCase("System.Exception[] data, System.ArgumentException k", "n++;")]
+    // A loop over a multidimensional array or casting to an unbridged array type stays refused.
+    [TestCase("System.Collections.ArrayList data, int[] k", "n += k.Length;")]
+    [TestCase("object[] data, int[] k", "n += k.Length;")]
     [TestCase("string[,] data, string k", "n += k.Length;")]
     public void AForEachCastThatCanFailKeepsItsRefusal(string loop, string body)
     {

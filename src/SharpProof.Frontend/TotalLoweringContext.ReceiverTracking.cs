@@ -675,9 +675,10 @@ internal sealed partial class TotalLoweringContext
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
-        // Transport admits sequence-to-object and reference-to-reference
-        // identities. Keep both steps when an opaque interface stores an array.
-        if (Factory.GetTypeInfo(value.Type).Kind == IrTypeKind.Sequence &&
+        // Transport admits sequence-to-object, string-to-object and
+        // reference-to-reference identities. Keep both steps when an opaque
+        // interface stores an array or string.
+        if (Factory.GetTypeInfo(value.Type).Kind is IrTypeKind.Sequence or IrTypeKind.String &&
             Factory.GetTypeInfo(type).Kind == IrTypeKind.Reference && type != Factory.ObjectType)
         { value = Factory.Cast(Factory.ObjectType, value); }
         if (value.Type == type)

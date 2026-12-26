@@ -115,7 +115,7 @@ class ToolingTests(unittest.TestCase):
         for key in ("SHARPPROOF_TOOLING_IMAGE", "SHARPPROOF_WINDOWS_NATIVE_CACHE",
                     "SHARPPROOF_MUSL_NATIVE_CACHE", "SHARPPROOF_FREEBSD_NATIVE_CACHE",
                     "SHARPPROOF_IMAGE_REGISTRY", "SHARPPROOF_IMAGE_PUSH",
-                    "SHARPPROOF_LINT_IMAGE_REGISTRY", "SHARPPROOF_LINT_IMAGE_PUSH",
+                    "SHARPPROOF_LINT_CACHE",
                     "GITHUB_STEP_SUMMARY"):
             self.env.pop(key, None)
         # PowerShell initializes profile/cache directories before loading a script.
@@ -327,44 +327,36 @@ class ToolingTests(unittest.TestCase):
         result = self.ci("projects", env=dict(self.env, MOCK_PROJECTS_STATUS="1"))
         self.assertNotEqual(0, result.returncode)
 
-    def test_lint_image_cache_verifies_attestation_and_publisher_reports_digest(self):
+    def test_lint_image_cache_key_and_payload_context(self):
+        self.copy("eng/container/Dockerfile")
+        self.copy("eng/lint/Dockerfile")
         self.initialize_git()
-        registry = "ghcr.io/alexyorke/sharpproof-lint"
-        self.command("gh", '''
-            import os, sys
-            if sys.argv[1] == "--version":
-                print("gh version " + os.environ["MOCK_GH_VERSION"])
-            else:
-                sys.exit(int(os.environ["MOCK_ATTESTATION_STATUS"]))
-        ''')
-        # Verified pull skips docker buildx build.
-        env = dict(self.env, SHARPPROOF_LINT_IMAGE_REGISTRY=registry,
-                   MOCK_GH_VERSION="2.104.0", MOCK_ATTESTATION_STATUS="0", MOCK_PULL_STATUS="0")
-        result = self.ci("lint-image", env=env)
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        calls = [call["args"] for call in self.calls()]
-        self.assertTrue(any(a[0] == "pull" and a[-1] == registry + "@sha256:" + "a" * 64 for a in calls))
-        self.assertFalse(any(a[:2] == ["buildx", "build"] for a in calls))
+        key = self.ci("lint-image-key")
+        self.assertEqual(0, key.returncode, key.stdout + key.stderr)
+        self.assertRegex(key.stdout.strip(), r"^sharpproof-lint-tools-[0-9a-f]{64}$")
 
-        # Failed attestation falls back to local build.
-        self.log.unlink()
-        fallback = self.ci("lint-image", env=dict(env, MOCK_ATTESTATION_STATUS="1"))
-        self.assertEqual(0, fallback.returncode, fallback.stdout + fallback.stderr)
+        # Cache miss exports lint-payload to SHARPPROOF_LINT_CACHE and then builds lint from it.
+        cache_dir = self.root / "lint-cache"
+        miss = self.ci("lint-image", env=dict(self.env, SHARPPROOF_LINT_CACHE=str(cache_dir)))
+        self.assertEqual(0, miss.returncode, miss.stdout + miss.stderr)
         calls = [call["args"] for call in self.calls()]
-        self.assertFalse(any(a[0] == "pull" for a in calls))
-        self.assertTrue(any(a[:2] == ["buildx", "build"] for a in calls))
+        self.assertEqual(2, len(calls))
+        self.assertIn("lint-payload", calls[0])
+        self.assertIn(f"type=local,dest={cache_dir}", calls[0])
+        self.assertIn("lint", calls[1])
+        self.assertIn(f"lint-payload={cache_dir}", calls[1])
 
-        # Publisher always builds fresh, pushes, and writes lint-image outputs.
+        # Populated cache skips the lint-payload export and builds lint directly from the cached context.
         self.log.unlink()
-        output = self.root / "lint-outputs"
-        publish_env = dict(self.env, SHARPPROOF_LINT_IMAGE_REGISTRY=registry,
-                           SHARPPROOF_LINT_IMAGE_PUSH="1", GITHUB_OUTPUT=str(output))
-        published = self.ci("lint-image", env=publish_env)
-        self.assertEqual(0, published.returncode, published.stdout + published.stderr)
+        payload = cache_dir / "payload/lint-payload.tar"
+        payload.parent.mkdir(parents=True, exist_ok=True)
+        payload.write_bytes(b"mock-tar")
+        hit = self.ci("lint-image", env=dict(self.env, SHARPPROOF_LINT_CACHE=str(cache_dir)))
+        self.assertEqual(0, hit.returncode, hit.stdout + hit.stderr)
         calls = [call["args"] for call in self.calls()]
-        self.assertEqual(["buildx", "tag", "push", "buildx"], [args[0] for args in calls])
-        self.assertEqual(["lint-image-name=" + registry, "lint-image-digest=sha256:" + "a" * 64],
-                         output.read_text().splitlines())
+        self.assertEqual(1, len(calls))
+        self.assertIn("lint", calls[0])
+        self.assertIn(f"lint-payload={cache_dir}", calls[0])
 
     def test_linked_worktree_mounts_metadata_for_all_compose_lanes(self):
         self.initialize_git()

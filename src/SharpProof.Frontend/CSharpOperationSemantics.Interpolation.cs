@@ -10,6 +10,7 @@ internal enum InterpolationPart
     Integer,
     Formatted,
     OptionalFormatted,
+    CharSpan,
     Reference,
     Value
 }
@@ -21,10 +22,8 @@ internal static partial class CSharpOperationSemantics
     // built-in integer, enum, built-in floating-point or decimal, Guid,
     // DateTime, DateTimeOffset or TimeSpan, a nullable of one of those, a
     // reference of a class, interface, array or delegate type, or another
-    // value of a struct or type-parameter type that is not ref-like. Only
-    // the holes that call a formatting method may have an alignment or a
-    // format: a string, char or bool hole may not.
-    // Default when any part is outside these shapes.
+    // value of a struct or type-parameter type that is not ref-like, or a
+    // ReadOnlySpan<char>. Default when any part is outside these shapes.
     internal static ImmutableArray<InterpolationPart> InterpolationParts(IInterpolatedStringOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -44,9 +43,7 @@ internal static partial class CSharpOperationSemantics
                 parts.Add(InterpolationPart.Text);
                 continue;
             }
-            if (part is not IInterpolationOperation { Expression.Type: { } type } hole || HoleKind(type) is not { } kind ||
-                (hole.Alignment != null || hole.FormatString != null) &&
-                kind is InterpolationPart.String or InterpolationPart.Character or InterpolationPart.Boolean)
+            if (part is not IInterpolationOperation { Expression.Type: { } type } hole || HoleKind(type) is not { } kind)
             { return default; }
             parts.Add(kind);
         }
@@ -63,7 +60,8 @@ internal static partial class CSharpOperationSemantics
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
         var parts = InterpolationParts(operation);
-        if (parts.IsDefault || !parts.All(static part => part is InterpolationPart.Text or InterpolationPart.String))
+        if (parts.IsDefault || !parts.All(static part => part is InterpolationPart.Text or InterpolationPart.String) ||
+            operation.Parts.Any(static part => part is IInterpolationOperation { Alignment: not null } or IInterpolationOperation { FormatString: not null }))
         { return default; }
         var operands = ImmutableArray.CreateBuilder<IOperation>(operation.Parts.Length);
         foreach (var part in operation.Parts)
@@ -94,9 +92,16 @@ internal static partial class CSharpOperationSemantics
         { return InterpolationPart.Formatted; }
         if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable)
         {
-            return HoleKind(nullable.TypeArguments[0]) is InterpolationPart.Character or InterpolationPart.Boolean or InterpolationPart.Integer or
-                InterpolationPart.Formatted ? InterpolationPart.OptionalFormatted : null;
+            return HoleKind(nullable.TypeArguments[0]) is InterpolationPart.Character or InterpolationPart.Boolean or
+                InterpolationPart.Integer or InterpolationPart.Formatted
+                ? InterpolationPart.OptionalFormatted : InterpolationPart.Value;
         }
+        if (type is INamedTypeSymbol
+            {
+                ContainingType: null, MetadataName: "ReadOnlySpan`1", TypeArguments.Length: 1,
+                ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
+            } span && span.TypeArguments[0].SpecialType == SpecialType.System_Char && IsFrameworkSymbol(span.OriginalDefinition))
+        { return InterpolationPart.CharSpan; }
         if (type is not ITypeParameterSymbol && type.IsReferenceType)
         {
             return type.TypeKind is TypeKind.Class or TypeKind.Interface or TypeKind.Array or TypeKind.Delegate

@@ -984,7 +984,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 opaqueParams = true;
                 continue;
             }
-            var value = _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
+            var value = (graph == null && callee.SourceCallPreconditions.IsEmpty && !parameter.IsParams
+                ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1)
+                : null) ?? _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
             block = value.Continuation;
             if (!value.Classification.IsExact)
             { return new(marker, block, value.Classification); }

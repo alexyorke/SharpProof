@@ -264,6 +264,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
+            UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,
@@ -639,6 +640,12 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _context.RecordFieldCapture(otherFieldCapture.Id, otherField);
                     return pinned.Continuation;
                 }
+            case IFlowCaptureOperation { Value: IFieldReferenceOperation { Field.IsStatic: true, Instance: null } staticField } staticFieldCapture
+                when _context.IsStoreTargetCapture(staticFieldCapture.Id) &&
+                    (CSharpOperationSemantics.IsSupportedFieldWrite(staticField.Field, _context.Target.ContainingAssembly, simpleAssignment: true) ||
+                        _expressions.IsInitializedStaticWrite(staticField.Field, simpleAssignment: true)):
+                _context.RecordFieldCapture(staticFieldCapture.Id, staticField);
+                return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
                 when CSharpOperationSemantics.IsSupportedFieldRead(field.Field) && _expressions.IsImplicitThis(field.Instance) &&
                     !_context.IsManagedValueReceiverCapture(fieldCapture.Id) && _mergedCaptures?.Contains(fieldCapture.Id) != true:

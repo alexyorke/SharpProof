@@ -58,6 +58,20 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared);
     }
 
+    // When another type declares an explicit static constructor (no
+    // beforefieldinit), accessing one of its statics runs that constructor no
+    // earlier than the access itself. Recording it marks the body's
+    // initialization effects incomplete and returns the constructor for an
+    // opaque call at the access.
+    internal IMethodSymbol? TryTakeUnknownInitializer(INamedTypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        if (!MayRunUnknownInitializer(type))
+        { return null; }
+        SourceInitializationEffectsComplete = false;
+        return type.StaticConstructors.First(static constructor => !constructor.IsImplicitlyDeclared);
+    }
+
     // Without a model for the receiver there is no value to write back.
     // Only the verifier's ordinary unknown-call retry may bind this contract.
     // Keep computing field getters on their separate initialization path.

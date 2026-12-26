@@ -53,11 +53,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // it here as a `+` operand means the splice did not happen: refuse.
         if (CSharpOperationSemantics.StringOnlyInterpolationOperands(operation) is { IsDefault: false })
         {
-            if (CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax))
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            var spliced = CSharpOperationSemantics.IsConcatenationOperand(operation.Syntax) || IsSplicedHole(operation);
             var leaves = ImmutableArray.CreateBuilder<IOperation>();
             var handled = CollectSplicedOperands(operation, depth, leaves);
-            var deferred = operation.Parent is IFlowCaptureOperation && IsSplicedHole(operation);
+            var deferred = operation.Parent is IFlowCaptureOperation && spliced;
             return ConcatenateLeaves(operation, leaves.ToImmutable(), block, depth, deferred, handled);
         }
         // A formatted interpolation is a standalone string even as a `+` operand:
@@ -83,7 +82,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(parts.IsDefault, nameof(parts), "Array must be initialized.");
-        var calls = parts.Any(static part => IsFormatting(part));
+        var calls = false;
+        for (var index = 0; index < parts.Length; index++)
+        { calls |= IsFormattingPart(operation, parts, index); }
         if (calls && !AllowOpaqueCalls && !ShadowCallSkeleton)
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         var compilation = _context.Compilation ?? operation.SemanticModel?.Compilation;
@@ -106,7 +107,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         {
             // Appending a string after any prefix can exceed the runtime
             // length limit, before a later hoisted expression runs.
-            if (IsFormatting(parts[index]) || parts[index] == InterpolationPart.String && lastHoisted > 1)
+            if (IsFormattingPart(operation, parts, index) || parts[index] == InterpolationPart.String && lastHoisted > 1)
             { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
         }
         long reserved = 0;
@@ -135,36 +136,64 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 block = MayFault(hole, _factory.Binary(IrBinaryOperator.GreaterThan,
                     _factory.Integer((int)reserved), remaining), "interpolation:prefix", block);
             }
+            var shaped = hole.Alignment != null || hole.FormatString != null;
             IMethodSymbol? format = null;
-            if (kind == InterpolationPart.Integer)
+            if (kind is InterpolationPart.Integer or InterpolationPart.OptionalFormatted or InterpolationPart.CharSpan ||
+                shaped && kind is InterpolationPart.Character or InterpolationPart.Boolean)
             { format = ParameterlessToString(hole.Expression.Type!); }
             else if (kind == InterpolationPart.Formatted)
             { format = FormattedToString(hole.Expression.Type!, compilation); }
-            else if (kind == InterpolationPart.OptionalFormatted)
-            { format = ParameterlessToString(hole.Expression.Type!); }
-            else if (kind is InterpolationPart.Reference or InterpolationPart.Value)
+            else if (kind is InterpolationPart.Reference or InterpolationPart.Value || shaped && kind == InterpolationPart.String)
             { format = objectFormat; }
-            var shaped = hole.Alignment != null || hole.FormatString != null;
             var value = LowerBodyValue(hole.Expression, block, depth + 1);
             // A formatting hole with no method to call is refused like its value.
-            var missing = format == null && IsFormatting(kind);
+            var missing = format == null && (IsFormatting(kind) || shaped);
             if (missing || !value.Classification.IsExact)
             { return Approximate(operation, value.Continuation, missing ? FrontendAbstention.UnsupportedInvocationShape : value.Classification.Abstention); }
             block = value.Continuation;
             switch (kind)
             {
                 case InterpolationPart.String:
-                    lengths.Add(value.Value);
-                    remaining = _factory.Binary(IrBinaryOperator.Subtract,
-                        remaining ?? _factory.Integer(MaximumStringLength), _factory.Length(value.Value));
+                    if (shaped)
+                    {
+                        unbounded = true;
+                        block = FormatHole(hole, format!, value.Value, block, IrOpaqueCallEffects.Allocates);
+                    }
+                    else
+                    {
+                        lengths.Add(value.Value);
+                        remaining = _factory.Binary(IrBinaryOperator.Subtract,
+                            remaining ?? _factory.Integer(MaximumStringLength), _factory.Length(value.Value));
+                    }
                     break;
                 case InterpolationPart.Character:
-                    reserved += 1;
                     nonempty = true;
+                    if (shaped)
+                    {
+                        unbounded = true;
+                        block = FormatHole(hole, format!, value.Value, block,
+                            IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates);
+                    }
+                    else
+                    { reserved += 1; }
                     break;
                 case InterpolationPart.Boolean:
-                    reserved += 5;
-                    nonempty = true;
+                    if (shaped)
+                    {
+                        unbounded = true;
+                        block = FormatHole(hole, format!, value.Value, block,
+                            IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.ReadsAmbient | IrOpaqueCallEffects.Allocates);
+                    }
+                    else
+                    {
+                        reserved += 5;
+                        nonempty = true;
+                    }
+                    break;
+                case InterpolationPart.CharSpan:
+                    unbounded = true;
+                    block = FormatHole(hole, format!, value.Value, block,
+                        IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Allocates);
                     break;
                 case InterpolationPart.Integer:
                     reserved += MaximumFormattedIntegerLength;
@@ -222,7 +251,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private static bool IsFormatting(InterpolationPart part)
     {
         return part is InterpolationPart.Integer or InterpolationPart.Formatted or InterpolationPart.OptionalFormatted or
-            InterpolationPart.Reference or InterpolationPart.Value;
+            InterpolationPart.CharSpan or InterpolationPart.Reference or InterpolationPart.Value;
+    }
+
+    private static bool IsFormattingPart(IInterpolatedStringOperation operation, ImmutableArray<InterpolationPart> parts, int index)
+    {
+        return IsFormatting(parts[index]) ||
+            operation.Parts[index] is IInterpolationOperation { Alignment: not null } or IInterpolationOperation { FormatString: not null };
     }
 
     // The formatting call for one hole: an effect site only, since the

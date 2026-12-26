@@ -32,6 +32,14 @@ public sealed class InterpolatedStringLoweringTests
         Assert.That(FormattingEffects(subject), Is.EqualTo(IrOpaqueCallEffects.All));
     }
 
+    [Test]
+    public void NestedNullableSystemTimeSpanUsesFullEffects()
+    {
+        const string declarations = "namespace System { public class Box { public struct TimeSpan { } } }";
+        using var subject = TypedProgramSubject.Create("string Target(System.Box.TimeSpan? p) => $\"{p}\";", declarations);
+        Assert.That(FormattingEffects(subject), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
     [TestCase("System.Guid")]
     [TestCase("System.DateTime")]
     [TestCase("System.DateTimeOffset")]
@@ -88,6 +96,14 @@ public sealed class InterpolatedStringLoweringTests
     [TestCase("string Target(object o) => $\"{o:X}\";", "")]
     [TestCase("string Target(object o) => $\"{o,5}\";", "")]
     [TestCase("string Target(P p) => $\"{p:X}\";", "public struct P : System.IFormattable { public string ToString(string f, System.IFormatProvider p) => f; }")]
+    [TestCase("string Target(System.ReadOnlySpan<char> s) => $\"{s}\";", "")]
+    [TestCase("string Target(P? p) => $\"{p}\";", "public struct P { public override string ToString() => \"p\"; }")]
+    [TestCase("string Target(string s) => $\"{s,5}\";", "")]
+    [TestCase("string Target(string s) => $\"{s:X}\";", "")]
+    [TestCase("string Target(char c) => $\"{c,3}\";", "")]
+    [TestCase("string Target(bool b) => $\"{b:X}\";", "")]
+    [TestCase("string Target(string a, string b, bool f) => $\"{a}{(f ? \"\" : $\":{b}\")}->\" + $\"{b}\";", "")]
+    [TestCase("void Target(System.Text.StringBuilder sb, int x, string s) { sb.Append($\"x={x}, s={s}\"); }", "")]
     public void ValueTypeHolesLowerExactly(string member, string declarations)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -98,16 +114,9 @@ public sealed class InterpolatedStringLoweringTests
             string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    // Holes outside those shapes stay refused: a ref struct, a nullable of a
-    // user struct, and an alignment or format on a string, char or bool, whose
-    // padded or formatted text is not modeled.
-    [TestCase("string Target(System.ReadOnlySpan<char> s) => $\"{s}\";", "")]
-    [TestCase("string Target(P? p) => $\"{p}\";", "public struct P { public override string ToString() => \"p\"; }")]
-    [TestCase("string Target(System.Box.TimeSpan? p) => $\"{p}\";", "namespace System { public class Box { public struct TimeSpan { } } }")]
-    [TestCase("string Target(string s) => $\"{s,5}\";", "")]
-    [TestCase("string Target(string s) => $\"{s:X}\";", "")]
-    [TestCase("string Target(char c) => $\"{c,3}\";", "")]
-    [TestCase("string Target(bool b) => $\"{b:X}\";", "")]
+    // Holes outside those shapes stay refused: a dynamic operand or ill-formed UTF-16 text.
+    [TestCase("string Target(dynamic d) => $\"{d}\";", "")]
+    [TestCase("string Target(int x) => $\"\\uD800{x}\";", "")]
     public void UnmodeledValueHolesStayRefused(string member, string declarations)
     {
         System.ArgumentNullException.ThrowIfNull(member);

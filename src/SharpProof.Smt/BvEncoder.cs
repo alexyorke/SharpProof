@@ -229,10 +229,10 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         // A concatenated string used as an object has its evaluation's identity.
         if (cast.Type != factory.StringType && source.Kind == IrTypeKind.String)
         { return EncodeStringObject(cast.Operand, meter); }
-        // All references share one sort: widening to object and casts between
-        // class types keep the reference itself.
+        // All references share one sort: widening to object and casts from a
+        // reference to a class, interface or string keep the reference itself.
         if (cast.Type == factory.ObjectType && source.Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ||
-            source.Kind == IrTypeKind.Reference && target.Kind == IrTypeKind.Reference)
+            source.Kind == IrTypeKind.Reference && target.Kind is IrTypeKind.Reference or IrTypeKind.String)
         { return Encode(cast.Operand, meter); }
         if (!IsInteger(source) || !IsInteger(target))
         {

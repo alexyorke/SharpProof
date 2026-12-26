@@ -6,26 +6,33 @@ using SharpProof.Ir;
 
 namespace SharpProof.Frontend;
 
-// `x is { P: 1 }`, `x is T { P: > 0, Q: null } t` and `x is not { P: "a" }` over a
-// reference. The value is tested for its type and for null, then each property is
-// read in the order written, on the value the type test passed, and its subpattern
-// applied; the first subpattern that fails ends the pattern without reading the
-// rest. The reads are ordinary member reads, so a getter that is not modeled runs
-// as the unknown call it is.
+// Recursive patterns over a reference, opaque struct or framework tuple:
+//   - `x is { P: 1 }`, `x is T { P: > 0, Q: null } t`, `x is not { P: "a" }`
+//   - nested property, type, declaration and positional subpatterns
+//   - positional `Deconstruct` patterns (`Either<L, R>.Right(var v)`)
+//   - framework tuple patterns (`(a, b) switch { (true, _) => ... }`).
+// The outer value is tested for its type and null first (when applicable), then
+// deconstructed (if positional) and each subpattern tested in left-to-right
+// order; the first subpattern that fails ends the pattern without reading or
+// deconstructing the rest.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     // The value a property subpattern's member is read from: Roslyn's implicit
     // `PatternInput` instance of the member reference.
     private IrTerm? _patternInput;
 
-    // A property pattern, possibly under one `not`: a recursive pattern with
-    // property subpatterns and no deconstruction.
-    private static IRecursivePatternOperation? PropertyPatternCore(IPatternOperation pattern)
+    private static bool IsRecursivePatternCandidate(ITypeSymbol? inputType, IPatternOperation pattern)
     {
         var core = pattern is INegatedPatternOperation negated ? negated.Pattern : pattern;
-        return core is IRecursivePatternOperation { DeconstructSymbol: null, DeconstructionSubpatterns.IsEmpty: true, PropertySubpatterns.IsEmpty: false } recursive &&
-            recursive.PropertySubpatterns.All(static subpattern => IsPatternInputMember(subpattern.Member))
-            ? recursive : null;
+        if (core is not IRecursivePatternOperation recursive ||
+            recursive.DeconstructionSubpatterns.IsEmpty && recursive.PropertySubpatterns.IsEmpty ||
+            !recursive.PropertySubpatterns.All(static subpattern => IsPatternInputMember(subpattern.Member)))
+        { return false; }
+        if (IsReferenceInput(inputType))
+        { return true; }
+        // A framework tuple or opaque struct value matched by a recursive pattern.
+        return inputType != null && IsFrameworkTuplePattern(inputType, recursive) ||
+            IsOpaqueStructPatternTarget(inputType);
     }
 
     private static bool IsPatternInputMember(IOperation member)
@@ -82,88 +89,223 @@ internal sealed partial class RoslynTotalExpressionLowerer
             (member is IPropertyReferenceOperation property ? !CSharpOperationSemantics.IsLength(property) : canMutate));
     }
 
-    private TotalBodyValue? PropertyPattern(IOperation operation, IIsPatternOperation pattern, IOperation input, IrBlockId block, int depth)
+    private TotalBodyValue? RecursivePattern(IOperation operation, IIsPatternOperation pattern, IOperation input, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var recursive = PropertyPatternCore(pattern.Pattern)!;
+        var recursive = (IRecursivePatternOperation)(pattern.Pattern is INegatedPatternOperation negated ? negated.Pattern : pattern.Pattern);
         if (MayReuseMemberRead(pattern.Pattern, recursive))
         { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
-        var negated = pattern.Pattern is INegatedPatternOperation;
-        var matched = recursive.MatchedType;
-        var declared = recursive.DeclaredSymbol as ILocalSymbol;
-        if (matched is not { IsReferenceType: true } || matched is ITypeParameterSymbol || matched.TypeKind == TypeKind.Dynamic ||
-            // As for a type pattern with a variable, an object is not bridged to a
-            // string or an array.
-            (matched is IArrayTypeSymbol || matched.SpecialType == SpecialType.System_String) &&
-            !SymbolEqualityComparer.Default.Equals(input.Type, matched) ||
-            declared != null && (declared.RefKind != RefKind.None || RootClosure?.Captures.Contains(declared, SymbolEqualityComparer.Default) == true))
+        var isNegated = pattern.Pattern is INegatedPatternOperation;
+        if (!CanLowerRecursivePattern(input.Type!, recursive))
         { return null; }
         var value = LowerBodyValue(input, block, depth + 1);
         if (!value.Classification.IsExact)
         { return Approximate(operation, value.Continuation, value.Classification.Abstention); }
         var site = _context.Site(operation);
-        var current = value.Continuation;
-        var asks = AsksObject(input, input.Type, matched);
-        if (asks && !AllowOpaqueCalls)
-        { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
-        var test = asks ? AskedTest(operation, value.Value, ref current) : TypeTest(value.Value, input.Type, matched);
-        var type = _context.Type(matched);
-        var narrowed = SymbolEqualityComparer.Default.Equals(input.Type, matched) ? value.Value : _context.BridgeValue(value.Value, type);
-        // The compiler saves the tested value once. A getter that runs for an earlier
-        // subpattern, or a variable it reads, cannot change what a later one reads.
-        var held = _context.Temporary(type);
-        var heldValue = _factory.Variable(held);
-        _builder!.Assign(current, site, held, _factory.Conditional(test, narrowed, _factory.Null(type)));
-        if (declared != null)
-        {
-            // C# lets the variable be read only where the whole pattern matched, so
-            // giving it the value early is unobservable.
-            var mutation = _builder.Assign(current, site, _context.Variable(declared), heldValue);
-            _builder.Write(current, mutation.Operation, IrWriteRegion.Local);
-        }
         var result = _context.Temporary(_factory.BooleanType);
         var skipped = _builder!.CreateBlock("pattern:skip");
         var join = _builder.CreateBlock("pattern:join");
         _builder.Assign(skipped, site, result, _factory.Boolean(false));
         _builder.Goto(skipped, site, join);
-        var read = _builder.CreateBlock("pattern:read");
-        _builder.Branch(current, site, test, read, skipped);
-        current = read;
-        TotalBodyValue Abstain(IrBlockId open, FrontendAbstention reason)
+        var outcome = MatchRecursivePattern(operation, recursive, input, input.Type!, value.Value, value.Continuation, skipped, depth);
+        if (!outcome.Classification.IsExact)
         {
-            _builder.Goto(open, site, join);
-            return Approximate(operation, join, reason);
+            _builder.Goto(outcome.Continuation, site, join);
+            return Approximate(operation, join, outcome.Classification.Abstention);
         }
-        var saved = _patternInput;
-        _patternInput = heldValue;
-        try
+        _builder.Assign(outcome.Continuation, site, result, outcome.Value);
+        _builder.Goto(outcome.Continuation, site, join);
+        var matchedValue = _factory.Variable(result);
+        return Capture(operation, new(isNegated ? Not(matchedValue) : matchedValue, join, FrontendSubsetClassification.Exact));
+    }
+
+    private bool CanLowerRecursivePattern(ITypeSymbol inputType, IRecursivePatternOperation recursive)
+    {
+        var matched = recursive.MatchedType;
+        var declared = recursive.DeclaredSymbol as ILocalSymbol;
+        if (IsFrameworkTuplePattern(inputType, recursive))
+        { return AllowOpaqueCalls; }
+        if (IsReferenceInput(inputType))
         {
-            for (var index = 0; index < recursive.PropertySubpatterns.Length; index++)
+            if (matched is not { IsReferenceType: true } && !IsOpaqueStructPatternTarget(matched) ||
+                matched is IArrayTypeSymbol && !SymbolEqualityComparer.Default.Equals(inputType, matched) ||
+                !CanMatchPatternType(inputType, matched, declared))
+            { return false; }
+        }
+        else if (!IsOpaqueStructPatternTarget(inputType) || !SymbolEqualityComparer.Default.Equals(inputType, matched))
+        { return false; }
+        if (!recursive.DeconstructionSubpatterns.IsEmpty)
+        {
+            if (!AllowOpaqueCalls || recursive.DeconstructSymbol is not IMethodSymbol deconstruct ||
+                !CanCallDeconstructPattern(matched, deconstruct, recursive.DeconstructionSubpatterns.Length))
+            { return false; }
+        }
+        return true;
+    }
+
+    private static bool IsFrameworkTuplePattern(ITypeSymbol inputType, IRecursivePatternOperation recursive)
+    {
+        return CSharpOperationSemantics.IsFrameworkTupleType(inputType) &&
+            recursive.DeconstructSymbol == null &&
+            recursive.DeconstructionSubpatterns.Length == ((INamedTypeSymbol)inputType).TupleElements.Length;
+    }
+
+    private bool CanCallDeconstructPattern(ITypeSymbol matched, IMethodSymbol method, int elementCount)
+    {
+        var receiverType = _context.SpecializeSourceType(matched) ?? matched;
+        var extension = method.IsExtensionMethod;
+        var first = extension ? 1 : 0;
+        var declaredHere = !method.DeclaringSyntaxReferences.IsEmpty;
+        return method is { Name: "Deconstruct", ReturnsVoid: true } &&
+            !IsSharpProofApi(method.ContainingNamespace) && !RoslynVersionCompatibility.IsExtension(method.ContainingType) &&
+            method.IsStatic == extension && method.Parameters.Length == elementCount + first &&
+            CSharpOperationSemantics.IsValueDomain(matched) &&
+            (!extension || method.Parameters[0].RefKind == RefKind.None &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, matched)) &&
+            (extension || method.IsReadOnly || !CSharpOperationSemantics.IsMutableModeledStruct(receiverType)) &&
+            method.Parameters.Skip(first).All(static parameter =>
+                parameter.RefKind == RefKind.Out && CSharpOperationSemantics.IsValueDomain(parameter.Type)) &&
+            (declaredHere
+                ? method.IsImplicitlyDeclared && method.ContainingType.IsRecord || HasNoPreconditions?.Invoke(method, _context) == true
+                : MetadataCallee?.Invoke(method) == null);
+    }
+
+    private TotalBodyValue MatchRecursivePattern(IOperation operation, IRecursivePatternOperation recursive, IOperation? inputOperation,
+        ITypeSymbol inputType, IrTerm inputValue, IrBlockId current, IrBlockId skipped, int depth)
+    {
+        Spend?.Invoke();
+        if (depth >= 256 || !CanLowerRecursivePattern(inputType, recursive))
+        { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
+        var site = _context.Site(operation);
+        var matched = recursive.MatchedType;
+        var declared = recursive.DeclaredSymbol as ILocalSymbol;
+        IrTerm heldValue;
+        if (IsFrameworkTuplePattern(inputType, recursive))
+        {
+            heldValue = inputValue;
+            if (declared != null)
+            { BindPatternLocal(operation, declared, heldValue, current); }
+            var tuple = (INamedTypeSymbol)inputType;
+            for (var index = 0; index < recursive.DeconstructionSubpatterns.Length; index++)
             {
-                Spend?.Invoke();
-                var subpattern = recursive.PropertySubpatterns[index];
-                var member = LowerBodyValue(subpattern.Member, current, depth + 1);
-                // Where the pattern abstains, the open block still leads to the join.
-                if (!member.Classification.IsExact)
-                { return Abstain(member.Continuation, member.Classification.Abstention); }
-                if (subpattern.Member.Type is not { } memberType || BuiltInPattern(subpattern.Pattern, memberType, member.Value, depth + 1) is not { } passed)
-                { return Abstain(member.Continuation, FrontendAbstention.UnsupportedOperationKind); }
-                if (index == recursive.PropertySubpatterns.Length - 1)
+                var subpattern = recursive.DeconstructionSubpatterns[index];
+                if (subpattern is IDiscardPatternOperation)
+                { continue; }
+                var elementType = tuple.TupleElements[index].Type;
+                var element = _context.Temporary(_context.Type(elementType));
+                _builder!.Havoc(current, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, element);
+                var sub = MatchSubpattern(operation, subpattern, elementType, _factory.Variable(element), current, skipped, depth + 1);
+                if (!sub.Classification.IsExact)
+                { return sub; }
+                current = BranchOnSubpattern(sub.Value, sub.Continuation, skipped, site);
+            }
+        }
+        else
+        {
+            if (IsReferenceInput(inputType))
+            {
+                var test = EvaluatePatternTypeTest(operation, inputOperation, inputType, matched, inputValue, ref current);
+                if (test == null)
+                { return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind); }
+                if (declared != null)
+                { BindPatternLocal(operation, declared, CSharpOperationSemantics.DefaultValue(_factory, _context.Type(matched)), current); }
+                current = BranchOnSubpattern(test, current, skipped, site);
+                var narrowed = NarrowPatternValue(operation, inputType, matched, inputValue, _factory.Boolean(true), current);
+                var held = _context.Temporary(_context.Type(matched));
+                heldValue = _factory.Variable(held);
+                _builder!.Assign(current, site, held, narrowed);
+                if (declared != null)
+                { BindPatternLocal(operation, declared, heldValue, current); }
+            }
+            else
+            {
+                heldValue = inputValue;
+                if (declared != null)
+                { BindPatternLocal(operation, declared, heldValue, current); }
+            }
+            if (!recursive.DeconstructionSubpatterns.IsEmpty)
+            {
+                var deconstruct = (IMethodSymbol)recursive.DeconstructSymbol!;
+                var extension = deconstruct.IsExtensionMethod;
+                var first = extension ? 1 : 0;
+                var values = ImmutableArray.CreateBuilder<IrTerm>(deconstruct.Parameters.Length);
+                if (extension)
+                { values.Add(heldValue); }
+                foreach (var parameter in deconstruct.Parameters.Skip(first))
+                { values.Add(CSharpOperationSemantics.DefaultValue(_factory, _context.Type(parameter.Type))); }
+                var declaredHere = !deconstruct.DeclaringSyntaxReferences.IsEmpty;
+                var dispatched = deconstruct.IsVirtual || deconstruct.IsAbstract || deconstruct.IsOverride ||
+                    deconstruct.ContainingType.TypeKind == TypeKind.Interface;
+                current = EmitOpaqueCall(operation, deconstruct, values.MoveToImmutable(), current, null,
+                    (dispatched || declaredHere ? null : OpaqueEffects?.Invoke(deconstruct)) ?? IrOpaqueCallEffects.All).Continuation;
+                for (var index = 0; index < recursive.DeconstructionSubpatterns.Length; index++)
                 {
-                    _builder.Assign(member.Continuation, site, result, passed);
-                    _builder.Goto(member.Continuation, site, join);
-                }
-                else
-                {
-                    var next = _builder.CreateBlock("pattern:next");
-                    _builder.Branch(member.Continuation, site, passed, next, skipped);
-                    current = next;
+                    var subpattern = recursive.DeconstructionSubpatterns[index];
+                    if (subpattern is IDiscardPatternOperation)
+                    { continue; }
+                    var paramType = deconstruct.Parameters[index + first].Type;
+                    var output = _context.Temporary(_context.Type(paramType));
+                    _builder!.Havoc(current, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, output);
+                    var sub = MatchSubpattern(operation, subpattern, paramType, _factory.Variable(output), current, skipped, depth + 1);
+                    if (!sub.Classification.IsExact)
+                    { return sub; }
+                    current = BranchOnSubpattern(sub.Value, sub.Continuation, skipped, site);
                 }
             }
         }
-        finally
-        { _patternInput = saved; }
-        var matchedValue = _factory.Variable(result);
-        return Capture(operation, new(negated ? Not(matchedValue) : matchedValue, join, FrontendSubsetClassification.Exact));
+        if (!recursive.PropertySubpatterns.IsEmpty)
+        {
+            var saved = _patternInput;
+            _patternInput = heldValue;
+            try
+            {
+                for (var index = 0; index < recursive.PropertySubpatterns.Length; index++)
+                {
+                    Spend?.Invoke();
+                    var subpattern = recursive.PropertySubpatterns[index];
+                    var member = LowerBodyValue(subpattern.Member, current, depth + 1);
+                    if (!member.Classification.IsExact)
+                    { return member; }
+                    var sub = MatchSubpattern(operation, subpattern.Pattern, subpattern.Member.Type!, member.Value, member.Continuation, skipped, depth + 1);
+                    if (!sub.Classification.IsExact)
+                    { return sub; }
+                    current = BranchOnSubpattern(sub.Value, sub.Continuation, skipped, site);
+                }
+            }
+            finally
+            { _patternInput = saved; }
+        }
+        return new(_factory.Boolean(true), current, FrontendSubsetClassification.Exact);
+    }
+
+    private IrBlockId BranchOnSubpattern(IrTerm passed, IrBlockId current, IrBlockId skipped, OperationId site)
+    {
+        var next = _builder!.CreateBlock("pattern:next");
+        _builder.Branch(current, site, passed, next, skipped);
+        return next;
+    }
+
+    private TotalBodyValue MatchSubpattern(IOperation operation, IPatternOperation subpattern, ITypeSymbol valueType, IrTerm value,
+        IrBlockId current, IrBlockId skipped, int depth)
+    {
+        if (subpattern is IDeclarationPatternOperation { MatchesNull: true } varDeclaration)
+        {
+            if (varDeclaration.DeclaredSymbol is ILocalSymbol declared)
+            { BindPatternLocal(operation, declared, value, current); }
+            return new(_factory.Boolean(true), current, FrontendSubsetClassification.Exact);
+        }
+        if (BuiltInPattern(subpattern, valueType, value, depth + 1) is { } builtIn)
+        { return new(builtIn, current, FrontendSubsetClassification.Exact); }
+        if (IsReferenceInput(valueType) && TryExtractTypePattern(subpattern, out var matched, out var declaredLocal, out var negated) &&
+            CanMatchPatternType(valueType, matched, declaredLocal) &&
+            EvaluatePatternTypeTest(operation, null, valueType, matched, value, ref current) is { } test)
+        {
+            if (declaredLocal != null)
+            { BindNarrowedPatternLocal(operation, valueType, matched, declaredLocal, value, test, ref current); }
+            return new(negated ? Not(test) : test, current, FrontendSubsetClassification.Exact);
+        }
+        if (subpattern is IRecursivePatternOperation nested && IsRecursivePatternCandidate(valueType, nested))
+        { return MatchRecursivePattern(operation, nested, null, valueType, value, current, skipped, depth + 1); }
+        return Approximate(operation, current, FrontendAbstention.UnsupportedOperationKind);
     }
 }
