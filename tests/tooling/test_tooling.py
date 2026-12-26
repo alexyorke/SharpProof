@@ -302,7 +302,7 @@ class ToolingTests(unittest.TestCase):
 
     def test_lint_image_cache_verifies_attestation_and_publisher_reports_digest(self):
         self.initialize_git()
-        registry = "ghcr.io/alexyorke/sharpproof-lint"
+        registry = "ghcr.io/alexyorke/sharpproof-tooling"
         self.command("gh", '''
             import os, sys
             if sys.argv[1] == "--version":
@@ -336,6 +336,7 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual(0, published.returncode, published.stdout + published.stderr)
         calls = [call["args"] for call in self.calls()]
         self.assertEqual(["buildx", "tag", "push", "buildx"], [args[0] for args in calls])
+        self.assertTrue(calls[2][-1].startswith(registry + ":lint-"), calls[2])
         self.assertEqual(["lint-image-name=" + registry, "lint-image-digest=sha256:" + "a" * 64],
                          output.read_text().splitlines())
 
