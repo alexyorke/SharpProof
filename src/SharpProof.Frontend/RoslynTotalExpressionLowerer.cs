@@ -1077,7 +1077,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
         // A handler can fail while appending a prefix, before a later hole
         // with control flow that the CFG has already evaluated into a capture.
-        if (handled && leaves.Skip(2).Any(static leaf => leaf is IFlowCaptureReferenceOperation))
+        if (handled && leaves.Skip(2).Any(HasHoistedValue))
         { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
         var operands = ImmutableArray.CreateBuilder<IrTerm>();
         var constant = ImmutableArray.CreateBuilder<string>();

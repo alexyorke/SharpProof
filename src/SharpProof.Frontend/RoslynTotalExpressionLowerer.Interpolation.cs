@@ -71,6 +71,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
             is { DeclaringSyntaxReferences.IsEmpty: false };
     }
 
+    // An index or argument inside an otherwise ordinary hole can have its
+    // own control flow. The CFG can hoist just that subexpression.
+    private static bool HasHoistedValue(IOperation operation)
+    {
+        return operation.DescendantsAndSelf().Any(static part => part is IFlowCaptureReferenceOperation);
+    }
+
     private TotalBodyValue LowerFormattedInterpolation(IInterpolatedStringOperation operation, ImmutableArray<InterpolationPart> parts,
         IrBlockId block, int depth)
     {
@@ -92,7 +99,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var lastHoisted = -1;
         for (var index = 0; index < parts.Length; index++)
         {
-            if (operation.Parts[index] is IInterpolationOperation { Expression: IFlowCaptureReferenceOperation })
+            if (operation.Parts[index] is IInterpolationOperation hole && HasHoistedValue(hole.Expression))
             { lastHoisted = index; }
         }
         for (var index = 0; index < lastHoisted; index++)
