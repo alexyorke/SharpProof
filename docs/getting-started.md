@@ -47,7 +47,24 @@ public static class Counter
 }
 ```
 
-The default is full verification with `strict`, `require-proven`, and assumption policy `error`. The build automatically selects the packaged worker and architecture-matched solver. Keep the single standard reference without `PrivateAssets="all"` so the contract API's application/runtime dependency can propagate when your project is consumed or packed. Only that propagates: a project that reaches SharpProof through another project or package gets the contract API, not verification, analyzers or the SDK 10 requirement. Reference SharpProof directly in each project you want verified.
+The default is full verification with `strict`, `require-proven`, and assumption policy `error`. The build automatically selects the packaged worker and architecture-matched solver. For applications, keep the single standard reference without `PrivateAssets="all"` so the contract API's dependency propagates cleanly.
+
+## Library authors: keep verifier assets private
+
+If you publish a reusable NuGet library and want downstream consumers to receive only the lightweight, zero-dependency `SharpProof.Attributes` package (without downloading `SharpProof.Verifier` or native solver payloads), reference the two packages directly with `PrivateAssets="all"` on the verifier:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="SharpProof.Attributes" Version="1.0.0-preview.2" />
+  <PackageReference Include="SharpProof.Verifier" Version="1.0.0-preview.2" PrivateAssets="all" />
+</ItemGroup>
+```
+
+Your library still runs full strict verification on build, while `dotnet pack` emits a package whose only SharpProof dependency is `SharpProof.Attributes`.
+
+## Zero-install Dev Container
+
+To evaluate or contribute without installing local toolchains, open this repository in VS Code Dev Containers or GitHub Codespaces using [.devcontainer/devcontainer.json](../.devcontainer/devcontainer.json), which launches the pinned Linux amd64 toolchain image automatically.
 
 ## Your first proof
 
@@ -90,7 +107,7 @@ For deliberate analysis without native proofs, opt out explicitly on the same si
 </PropertyGroup>
 ```
 
-This explicit portable-only configuration requires SDK 9.0.300+/Roslyn 4.14+ and does not run native proofs. The default configuration still requires SDK 10.0.100+ and runs full verification. `SharpProofProfile=off` disables analysis as well. The portable template (`dotnet new sharpproof --verification portable`) and [diagnostic tutorial](tutorials/02-diagnostics.md) demonstrate the advisory alternative, including the SP0027 precondition warning. Editor design-time feedback remains portable; normal builds run the verifier by default.
+This explicit portable-only configuration requires SDK 8.0.400+/Roslyn 4.11+ and does not run native proofs. The default configuration runs full verification under .NET SDK 8.0.400+ or Visual Studio 2022 17.11+/2026. `SharpProofProfile=off` disables analysis as well. The portable template (`dotnet new sharpproof --verification portable`) and [diagnostic tutorial](tutorials/02-diagnostics.md) demonstrate the advisory alternative, including the SP0027 precondition warning. Editor design-time feedback remains portable; normal builds run the verifier by default.
 
 ## Next steps
 

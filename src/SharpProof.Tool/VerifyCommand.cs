@@ -15,7 +15,10 @@ internal static class VerifyCommand
         string? assumptionPolicy,
         bool noRestore,
         string? packageVersion,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? sarifPath = null,
+        string? baselinePath = null,
+        string? writeBaselinePath = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
         return RunAsync(
@@ -27,7 +30,10 @@ internal static class VerifyCommand
             noRestore,
             packageVersion,
             ToolProcess.RunAsync,
-            cancellationToken);
+            cancellationToken,
+            sarifPath,
+            baselinePath,
+            writeBaselinePath);
     }
 
     internal static async Task<(int ExitCode, string Message)> RunAsync(
@@ -39,11 +45,18 @@ internal static class VerifyCommand
         bool noRestore,
         string? packageVersion,
         Func<string, string, TimeSpan, CancellationToken, string[], Task<(int ExitCode, string Output)>> runProcess,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? sarifPath = null,
+        string? baselinePath = null,
+        string? writeBaselinePath = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
         ArgumentNullException.ThrowIfNull(runProcess);
         cancellationToken.ThrowIfCancellationRequested();
+        if (!string.IsNullOrWhiteSpace(baselinePath) && !string.IsNullOrWhiteSpace(writeBaselinePath))
+        {
+            throw new ArgumentException("Specify either --baseline or --write-baseline, not both.");
+        }
 
         var fullProjectPath = Path.GetFullPath(projectPath);
         if (!File.Exists(fullProjectPath))
@@ -53,8 +66,14 @@ internal static class VerifyCommand
 
         var projectDirectory = Path.GetDirectoryName(fullProjectPath)!;
         string? temporaryDirectory = null;
+        string? baselineResultPath = null;
         try
         {
+            var usesBaseline = !string.IsNullOrWhiteSpace(baselinePath) || !string.IsNullOrWhiteSpace(writeBaselinePath);
+            var effectivePolicy = !string.IsNullOrWhiteSpace(verifyPolicy)
+                ? verifyPolicy.Trim()
+                : (usesBaseline ? "warn-on-unknown" : null);
+
             var arguments = new List<string>
             {
                 "build",
@@ -72,19 +91,22 @@ internal static class VerifyCommand
                 arguments.Add("-f");
                 arguments.Add(framework.Trim());
             }
-            if (!string.IsNullOrWhiteSpace(verifyPolicy))
+            if (!string.IsNullOrWhiteSpace(effectivePolicy))
             {
-                arguments.Add("-p:SharpProofVerifyPolicy=" + verifyPolicy.Trim());
+                arguments.Add("-p:SharpProofVerifyPolicy=" + effectivePolicy);
             }
             if (!string.IsNullOrWhiteSpace(assumptionPolicy))
             {
                 arguments.Add("-p:SharpProofAssumptionPolicy=" + assumptionPolicy.Trim());
             }
+            if (!string.IsNullOrWhiteSpace(sarifPath))
+            {
+                arguments.Add("-p:SharpProofVerifySarifFile=" + Path.GetFullPath(sarifPath));
+            }
             if (noRestore)
             {
                 arguments.Add("--no-restore");
             }
-
             // Evaluate imports and conditions under the same properties as the build.
             // A comment or an unrelated item named SharpProof does not activate verification.
             var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference,PackageVersion",
@@ -191,12 +213,20 @@ internal static class VerifyCommand
             }
 
             var alreadyReferenced = missing.Count == 0;
+            if (!alreadyReferenced || usesBaseline)
+            {
+                temporaryDirectory = Path.Combine(Path.GetTempPath(), "sharpproof-verify-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
+                Directory.CreateDirectory(temporaryDirectory);
+            }
+            if (usesBaseline)
+            {
+                baselineResultPath = Path.Combine(temporaryDirectory!, "result.json");
+                arguments.Add("-p:SharpProofVerifyResultFile=" + baselineResultPath);
+            }
             if (!alreadyReferenced)
             {
                 var version = ResolvePackageVersion(packageVersion);
-                temporaryDirectory = Path.Combine(Path.GetTempPath(), "sharpproof-verify-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
-                Directory.CreateDirectory(temporaryDirectory);
-                var injectProps = Path.Combine(temporaryDirectory, "SharpProof.ZeroInvasion.props");
+                var injectProps = Path.Combine(temporaryDirectory!, "SharpProof.ZeroInvasion.props");
                 var references = new List<XElement>();
                 foreach (var group in missing.GroupBy(static item => (item.VersionAttribute, item.AddVersion)))
                 {
@@ -243,6 +273,29 @@ internal static class VerifyCommand
             var mode = alreadyReferenced ? "project-referenced" : "zero-invasion";
             var summary = string.Create(CultureInfo.InvariantCulture,
                 $"SharpProof verify ({mode}) exited with code {result.ExitCode}.{Environment.NewLine}{result.Output}");
+
+            if (usesBaseline && File.Exists(baselineResultPath))
+            {
+                var response = EvidenceSet.LoadExplainable(baselineResultPath!, null, null, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(writeBaselinePath))
+                {
+                    var baseline = BaselineRatchet.Create(response);
+                    await BaselineRatchet.WriteAsync(baseline, writeBaselinePath, cancellationToken).ConfigureAwait(false);
+                    var fullBaseline = Path.GetFullPath(writeBaselinePath);
+                    summary += string.Create(CultureInfo.InvariantCulture,
+                        $"{Environment.NewLine}Baseline written to {fullBaseline} ({baseline.UnknownClaims.Length} unknown, {baseline.ProvenClaimIds.Length} proven).");
+                    return (result.ExitCode == 0 ? 0 : 1, summary.TrimEnd());
+                }
+
+                var loadedBaseline = await BaselineRatchet.ReadAsync(baselinePath!, cancellationToken).ConfigureAwait(false);
+                var evaluation = BaselineRatchet.Evaluate(loadedBaseline, response);
+                using var writer = new StringWriter(CultureInfo.InvariantCulture);
+                BaselineRatchet.WriteSummary(writer, evaluation);
+                summary += Environment.NewLine + writer.ToString();
+                var exit = evaluation.HasRegressions || result.ExitCode != 0 ? 1 : 0;
+                return (exit, summary.TrimEnd());
+            }
+
             return (result.ExitCode == 0 ? 0 : 1, summary.TrimEnd());
         }
         finally

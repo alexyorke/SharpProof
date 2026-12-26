@@ -871,4 +871,75 @@ public sealed partial class PackageLayoutSmokeTests
                 "SPB020: SharpProof verification is not supported on this build host")
                 .And.Contain("process architecture X86"));
     }
+
+    [Test]
+    public async Task LibraryAuthorSplitVerifiesAndPacksOnlyAttributesDependency()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var feed = await PackagedProductFeed.GetAsync();
+        using var workspace = PackageWorkspace.Create();
+        var libraryDirectory = Path.Combine(workspace.ConsumerDirectory, "Library");
+        Directory.CreateDirectory(libraryDirectory);
+        var libraryProject = Path.Combine(libraryDirectory, "MyVerifiedLibrary.csproj");
+        await File.WriteAllTextAsync(libraryProject, $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+                <PackageId>MyVerifiedLibrary</PackageId>
+                <Version>1.0.0</Version>
+                <RestoreSources>{SecurityElement.Escape(feed.Source)}</RestoreSources>
+                <RestorePackagesPath>{SecurityElement.Escape(workspace.PackageCache)}</RestorePackagesPath>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="SharpProof.Attributes" Version="{feed.Version}" />
+                <PackageReference Include="SharpProof.Verifier" Version="{feed.Version}" PrivateAssets="all" />
+              </ItemGroup>
+            </Project>
+            """, ct);
+        await File.WriteAllTextAsync(Path.Combine(libraryDirectory, "Counter.cs"), """
+            using SharpProof.Attributes;
+
+            public static class Counter
+            {
+                public static int Next(int value)
+                {
+                    Contract.Requires(value >= 0 && value < int.MaxValue);
+                    Contract.Ensures(Contract.Result<int>() == Contract.Old(value) + 1);
+                    return checked(value + 1);
+                }
+            }
+            """, ct);
+
+        var packDirectory = Path.Combine(workspace.ConsumerDirectory, "packed");
+        Directory.CreateDirectory(packDirectory);
+        await BuildOkAsync(RunDotNetAsync(
+            libraryDirectory,
+            [
+                "pack",
+                libraryProject,
+                "-c",
+                "Release",
+                "--nologo",
+                "/nodeReuse:false",
+                "-o",
+                packDirectory
+            ]));
+
+        var resultPath = Path.Combine(libraryDirectory, "obj", "Release", "net8.0", "SharpProof", "result.json");
+        Assert.That(File.Exists(resultPath), Is.True, "Library build with SharpProof.Verifier PrivateAssets=all must still publish verification evidence.");
+        var resultJson = await File.ReadAllTextAsync(resultPath, ct);
+        Assert.That(resultJson, Does.Contain("\"Proven\""));
+
+        var packagePath = Path.Combine(packDirectory, "MyVerifiedLibrary.1.0.0.nupkg");
+        Assert.That(File.Exists(packagePath), Is.True);
+        await using var archive = await ZipFile.OpenReadAsync(packagePath, ct);
+        var nuspecEntry = archive.Entries.Single(static entry => entry.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
+        await using var stream = await nuspecEntry.OpenAsync(ct);
+        var nuspec = XDocument.Load(stream);
+        var dependencyIds = nuspec.Descendants()
+            .Where(static element => element.Name.LocalName == "dependency")
+            .Select(static element => element.Attribute("id")?.Value)
+            .ToImmutableArray();
+        Assert.That(dependencyIds, Is.EqualTo(ImmutableArray.Create(PackagedProductFeed.AttributesPackageId)));
+    }
 }

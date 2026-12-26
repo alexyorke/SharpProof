@@ -289,6 +289,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task, ICancelableTas
 
     public int TerminationGraceMilliseconds { get; set; } = 1_000;
 
+    public string NativeCacheDirectory { get; set; } = string.Empty;
+
     [Output]
     public int ExitCode { get; set; }
 
@@ -302,7 +304,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task, ICancelableTas
             [nameof(Executable)] = Executable,
             [nameof(WorkingDirectory)] = WorkingDirectory,
             [nameof(ProjectWallTimeMilliseconds)] = ProjectWallTimeMilliseconds.ToString(CultureInfo.InvariantCulture),
-            [nameof(TerminationGraceMilliseconds)] = TerminationGraceMilliseconds.ToString(CultureInfo.InvariantCulture)
+            [nameof(TerminationGraceMilliseconds)] = TerminationGraceMilliseconds.ToString(CultureInfo.InvariantCulture),
+            [nameof(NativeCacheDirectory)] = NativeCacheDirectory
         };
         var items = new Dictionary<string, ITaskItem[]>(StringComparer.Ordinal)
         {

@@ -173,7 +173,7 @@ internal static class VerificationReport
             foreach (var value in result.Model)
             {
                 var label = result.Outcome == WorkerClaimOutcome.Refuted ? "Counterexample" : "Candidate model";
-                writer.WriteLine($"  {label} {VariableName(result, value.Variable)}: {value.Value} ({value.Kind})");
+                writer.WriteLine($"  {label} {VariableName(result, value.Variable)}: {FormatModelValue(value)} ({value.Kind})");
             }
             if (claim.CallPrecondition is { } call)
             {
@@ -238,5 +238,11 @@ internal static class VerificationReport
             return presentation.ParameterNames[ordinal];
         }
         return variable;
+    }
+
+    internal static string FormatModelValue(WorkerModelValue modelValue)
+    {
+        ArgumentNullException.ThrowIfNull(modelValue);
+        return WorkerModelValueFormatter.Format(modelValue);
     }
 }

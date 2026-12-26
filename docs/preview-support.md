@@ -10,7 +10,7 @@ This document describes the implemented verifier host/filesystem boundary and th
 | Older application targets | SDK-style Framework 4.6.1/4.6.2/4.7.2/4.8/4.8.1, Standard 2.0, Core 2.0/3.1, .NET 5-10 | Actual default proof/refutation tests on a modern build host; see [legacy compatibility and qualification limits](legacy-compatibility.md) |
 | Explicit advisory-only analyzer consumers | Windows, macOS and Linux, x64 or ARM64; SDK 8.0.400+ / Roslyn 4.11+ | Portable diagnostics without running the SMT worker |
 | Full verification | Canonical Linux amd64 container | Pinned .NET 10 SDK/runtime, payload, Docker resource isolation |
-| Full verification | Native Windows x64/ARM64/x86, fixed local NTFS; SDK 8.0.400+ (or .NET 6/7 via `tools/net6`) | Multi-targeted worker/tasks (`tools/net6`, `tools/net8`, `tools/net10`); architecture-matched solver (`win-x64`, `win-arm64`, `win-x86`) with static C++ runtime (UCRT + KERNEL32 only) |
+| Full verification | Native Windows x64/ARM64/x86, fixed local NTFS or `ReFS` (Dev Drive); SDK 8.0.400+ (or .NET 6/7 via `tools/net6`) | Multi-targeted worker/tasks (`tools/net6`, `tools/net8`, `tools/net10`); architecture-matched solver (`win-x64`, `win-arm64`, `win-x86`) with static C++ runtime (UCRT + KERNEL32 only) |
 | Full verification | Native macOS ARM64/x64; SDK 8.0.400+ | Multi-targeted worker/tasks (`tools/net6` / `tools/net8` / `tools/net10`); architecture-matched packaged solver |
 | Full verification | Native Linux x64/ARM64 (glibc and Alpine/musl); SDK 8.0.400+ | Multi-targeted worker/tasks (`tools/net6` / `tools/net8` / `tools/net10`); glibc payloads require glibc 2.17+ (`manylinux2014`) on both x64 and ARM64; Alpine/musl payloads link LLVM C++ runtime statically and need only host `libc.so` |
 | Full verification | Native FreeBSD 14+ x64/ARM64; SDK 8.0.400+ | Multi-targeted worker/tasks (`tools/net6` / `tools/net8` / `tools/net10`); cross-built `freebsd-x64`/`freebsd-arm64` Z3 4.12.2 depending only on FreeBSD base libraries |
@@ -35,7 +35,7 @@ The standard `SharpProof` reference automatically enables strict full verificati
 - Docker Engine or Docker Desktop with Compose v2, running the pinned Linux amd64 container.
 - Core MSBuild and `dotnet build` inside that canonical container.
 - Native Linux x64 or ARM64 Core MSBuild and `dotnet build` on a .NET 10-supported glibc distribution with SDK 10.0.100+ and the native runtime dependencies below.
-- Native Windows x64 or ARM64 Core MSBuild and `dotnet build` with SDK 10.0.100 or later, consuming the architecture-matched packaged verifier on fixed local NTFS volumes. See [native Windows verification](windows-native-verifier.md).
+- Native Windows x64 or ARM64 Core MSBuild and `dotnet build` with SDK 8.0.400 or later, consuming the architecture-matched packaged verifier on fixed local NTFS or `ReFS` (Windows Dev Drive) volumes. See [native Windows verification](windows-native-verifier.md).
 - Native Core MSBuild and `dotnet build` on macOS ARM64 or x64, using the architecture-matched pinned Z3 payload in the verifier package.
 - Packaged portable analyzer and bounded out-of-process verifier, cache, and optional SARIF.
 - Local publication paths, including spaces, percent characters, Unicode, and long paths.
@@ -60,12 +60,21 @@ Hostile concurrent host mutation after validation is outside this preview threat
 
 Attributes is fully strong-named with a deliberately public, stable open-source identity key for Framework compatibility. This is not publisher authentication or proof authority; exact assembly/payload admission and pinned inputs remain required. Public-release build-provenance attestations have separate subject/workflow/source checks in the [release process](../eng/release/README.md); the current workflow does not emit an SPDX SBOM attestation. Packages are not author-signed merely because the assembly has a strong name or the workflow uses OIDC; NuGet repository signatures and original GitHub release-asset digests are separate verification domains.
 
+## Enterprise environments
+
+Enterprise build hosts with strict execution policies (`AppLocker`, `WDAC`, macOS Gatekeeper, or `noexec` `/tmp`) or air-gapped networks can configure SharpProof without weakening integrity checks:
+
+- **Allowlisted native staging:** Set `SHARPPROOF_NATIVE_CACHE_DIR` in the environment or `<SharpProofNativeCacheDir>` in MSBuild to an approved, fully qualified local directory. Native solver snapshot staging uses that directory instead of the system temp folder, while retaining exact byte-length and SHA-256 verification before loading.
+- **Verification result cache:** Point `<SharpProofVerifyCacheDirectory>` to a trusted local or per-agent directory for offline builds.
+- **Offline and air-gapped feeds:** Mirror `SharpProof`, `SharpProof.Verifier`, and `SharpProof.Attributes` (plus `SharpProof.Tool` if used) to an internal NuGet feed. No solver binaries are downloaded at build time; every native payload is bundled and SHA-256 pinned inside `SharpProof.Verifier`.
+- **Signing and provenance:** Verify published NuGet signatures and release-asset digests/attestations per [release verification](../eng/release/README.md) before importing packages into an internal feed.
+
 ## Unsupported hosts and workflows
 
 - Native Windows/Linux/macOS repository build/test/pack workflows outside the canonical container.
-- Default verification in full-framework MSBuild older than 18, or a separate interactive IDE integration guarantee. MSBuild 18+ uses the .NET task-host path described above and requires its own exact-artifact qualification.
+- Default verification in full-framework MSBuild older than 17.11, or a separate interactive IDE integration guarantee. MSBuild 18+ uses the .NET task-host path described above and requires its own exact-artifact qualification.
 - Classic non-SDK projects, `packages.config`, Visual Studio 2019 or older, and local verifier execution on Windows XP/7/8/8.1. Modern-host builds targeting an older framework do not establish old-OS deployment execution.
-- musl Linux and native OS/architecture combinations beyond Windows, macOS, and glibc Linux on x64/ARM64.
+- Native OS/architecture combinations beyond Windows (x64/ARM64/x86), macOS (ARM64/x64), Linux (`glibc` and Alpine/`musl` x64/ARM64), and FreeBSD 14+ (x64/ARM64).
 - UNC, NFS, CIFS/SMB, SSHFS, mapped-network, or cross-host publication.
 - Hostile concurrent mutation of the trusted host filesystem.
 
