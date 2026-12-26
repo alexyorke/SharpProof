@@ -867,8 +867,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             if (method.MethodKind == MethodKind.LocalFunction && parameter.RefKind == RefKind.None &&
                 parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
                 SymbolEqualityComparer.Default.Equals(argument.Value.Type, parameter.Type) &&
-                (argument.Value is IInvocationOperation
-                    { TargetMethod: { Name: "Empty", ContainingType.SpecialType: SpecialType.System_Array }, Arguments.IsEmpty: true } ||
+                (argument.Value is IInvocationOperation { TargetMethod: { Name: "Empty", ContainingType.SpecialType: SpecialType.System_Array }, Arguments.IsEmpty: true } ||
                     CSharpOperationSemantics.EmptyCollectionElement(argument.Value) != null))
             { continue; }
             if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
