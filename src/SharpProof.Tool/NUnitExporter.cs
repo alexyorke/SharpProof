@@ -21,6 +21,11 @@ internal enum RegressionTestFramework
 
 internal static class NUnitExporter
 {
+    // Keep consumer types out of the test framework's namespace, including
+    // types with names such as NUnit.Framework.Assert.
+    private const string ConsumerAlias = "SharpProofConsumer";
+    private const string ConsumerImport = "extern alias " + ConsumerAlias + ";\n";
+
     internal static RegressionTestFramework ParseTestFramework(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -207,10 +212,10 @@ internal static class NUnitExporter
         // A public type named @var can turn inferred locals into user-defined
         // conversions. Use the recorded scalar types in both the probe and test.
         var resultType = ScalarTypeName(symbol.ReturnType);
-        var probe = CSharpSyntaxTree.ParseText("sealed class SharpProofRegression { void Replay() {\n" +
+        var probe = CSharpSyntaxTree.ParseText(ConsumerImport + "sealed class SharpProofRegression { void Replay() {\n" +
             string.Join("\n", variables) + "\n" + resultType + " result = " + call + ";\n} }", cancellationToken: cancellationToken);
         var consumer = CSharpCompilation.Create("SharpProof.Regression", [probe],
-            compilation.References.Append(compilation.ToMetadataReference()),
+            compilation.References.Append(compilation.ToMetadataReference(aliases: [ConsumerAlias])),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var probeRoot = await probe.GetRootAsync(cancellationToken).ConfigureAwait(false);
         var replay = probeRoot.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
@@ -218,17 +223,6 @@ internal static class NUnitExporter
             !SymbolEqualityComparer.Default.Equals(SharpProof.Frontend.Host.CompilationModelProvider.GetRootSemanticModel(consumer, probe).GetSymbolInfo(replay, cancellationToken).Symbol, symbol))
         {
             throw new InvalidOperationException("The public nongeneric synchronous static method cannot be called unambiguously from the regression project.");
-        }
-
-        var frameworkRoot = framework switch
-        {
-            RegressionTestFramework.XUnit => "Xunit",
-            RegressionTestFramework.MSTest => "Microsoft",
-            _ => "NUnit"
-        };
-        if (consumer.GlobalNamespace.GetTypeMembers(frameworkRoot, 0).Any(static type => type.DeclaredAccessibility == Accessibility.Public))
-        {
-            throw new InvalidOperationException("A public type conflicts with the regression framework namespace " + frameworkRoot + ".");
         }
 
         var checkedKeyword = snapshot.Options.CheckOverflow ? "checked" : "unchecked";
@@ -245,6 +239,7 @@ internal static class NUnitExporter
                 new XElement("ManagePackageVersionsCentrally", "false")),
             new XElement("ItemGroup", [
                 new XElement("ProjectReference", new XAttribute("Include", ToolProcess.EscapeMsBuildPath(projectReference)),
+                    new XAttribute("Aliases", ConsumerAlias),
                     new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))),
                 Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), .. FrameworkPackages(framework)])));
         var parent = Path.GetDirectoryName(outputDirectory)!;
@@ -286,7 +281,7 @@ internal static class NUnitExporter
         ArgumentException.ThrowIfNullOrEmpty(checkedKeyword);
         ArgumentException.ThrowIfNullOrEmpty(assertion);
         var header = "// Generated from validated SharpProof claim " + System.Text.Json.JsonSerializer.Serialize(claimId) + ".\n" +
-            "// Expected to fail until the implementation satisfies its original contract.\n";
+            "// Expected to fail until the implementation satisfies its original contract.\n" + ConsumerImport;
         var body = string.Join("\n", variables) + "\n        " + resultType + " _sharpProofResult = " + call + ";\n";
         return framework switch
         {
@@ -689,7 +684,7 @@ internal static class NUnitExporter
         { parts.Push("@" + current.Name); }
         for (var current = type.ContainingNamespace; !current.IsGlobalNamespace; current = current.ContainingNamespace)
         { parts.Push("@" + current.Name); }
-        return "global::" + string.Join(".", parts);
+        return ConsumerAlias + "::" + string.Join(".", parts);
     }
 
     internal sealed class ScalarContractRewriter

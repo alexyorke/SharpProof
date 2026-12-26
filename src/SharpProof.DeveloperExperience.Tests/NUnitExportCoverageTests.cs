@@ -48,14 +48,13 @@ public sealed class NUnitExportCoverageTests
             Assert.That(project.Descendants("PackageReference").Select(static item =>
                 (item ?? throw new ArgumentNullException(nameof(item))).Attribute("Include")!.Value),
                 Is.EquivalentTo(ImmutableArray.Create("Microsoft.NET.Test.Sdk", "NUnit", "NUnit3TestAdapter")));
-            Assert.That(source, Does.Contain("global::@Api.@Run(_argument0)"));
+            Assert.That(source, Does.Contain("SharpProofConsumer::@Api.@Run(_argument0)"));
             Assert.That(source, Does.Contain(checkOverflow ? "Assert.That(checked(" : "Assert.That(unchecked("));
             Assert.That(source, Does.Not.Contain("Contract.Result").And.Not.Contain("Contract.Ensures"));
             Assert.That(Directory.GetDirectories(fixture.Root, ".sharpproof-export-*"), Is.Empty);
         }
 
-        var compilation = fixture.Compilation.AddReferences(MetadataReference.CreateFromFile(typeof(Assert).Assembly.Location))
-            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(source));
+        var compilation = CompileReplay(fixture, CSharpSyntaxTree.ParseText(source));
         AssertNoCompilerErrors(compilation);
     }
 
@@ -108,10 +107,7 @@ public sealed class NUnitExportCoverageTests
         await fixture.ExportAsync(token);
         var source = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), token);
         var tree = CSharpSyntaxTree.ParseText(source);
-        var consumer = CSharpCompilation.Create("Replay", [tree],
-            fixture.Compilation.References.Append(fixture.Compilation.ToMetadataReference())
-                .Append(MetadataReference.CreateFromFile(typeof(Assert).Assembly.Location)),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var consumer = CompileReplay(fixture, tree);
         AssertNoCompilerErrors(consumer);
         var model = consumer.GetSemanticModel(tree);
         var locals = (await tree.GetRootAsync(token)).DescendantNodes().OfType<VariableDeclarationSyntax>();
@@ -119,11 +115,29 @@ public sealed class NUnitExportCoverageTests
             Is.EqualTo(new[] { SpecialType.System_Int32, SpecialType.System_Int32 }));
     }
 
-    [Test]
-    public void ConsumerTypeConflictingWithFrameworkNamespaceIsRejected()
+    [TestCase("public class NUnit { }")]
+    [TestCase("namespace NUnit { public class Framework { } }")]
+    [TestCase("namespace NUnit.Framework { public class Assert { } }")]
+    public async Task ConsumerNamesCannotCollideWithFrameworkReferences(string declaration)
     {
-        using var fixture = new ExportFixture(DefaultSource + " public class NUnit { }");
-        AssertExportRejected<InvalidOperationException>(fixture, "framework namespace");
+        ArgumentNullException.ThrowIfNull(declaration);
+        using var fixture = new ExportFixture(DefaultSource + " " + declaration);
+        var token = TestContext.CurrentContext.CancellationToken;
+        await fixture.ExportAsync(token);
+        var generated = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), token);
+        AssertNoCompilerErrors(CompileReplay(fixture, CSharpSyntaxTree.ParseText(generated)));
+    }
+
+    internal static CSharpCompilation CompileReplay(ExportFixture fixture, SyntaxTree tree)
+    {
+        ArgumentNullException.ThrowIfNull(fixture);
+        ArgumentNullException.ThrowIfNull(tree);
+        var project = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
+        var alias = project.Descendants("ProjectReference").Single().Attribute("Aliases")!.Value;
+        var reference = fixture.Compilation.ToMetadataReference(aliases: [alias]);
+        return CSharpCompilation.Create("Replay", [tree],
+            fixture.Compilation.References.Append(reference).Append(MetadataReference.CreateFromFile(typeof(Assert).Assembly.Location)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
     }
 
     [Test]
@@ -139,8 +153,7 @@ public sealed class NUnitExportCoverageTests
         await fixture.ExportAsync(token);
         var source = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), token);
         var tree = CSharpSyntaxTree.ParseText(source);
-        var compilation = fixture.Compilation.AddReferences(MetadataReference.CreateFromFile(typeof(Assert).Assembly.Location))
-            .AddSyntaxTrees(tree);
+        var compilation = CompileReplay(fixture, tree);
         AssertNoCompilerErrors(compilation);
         var model = compilation.GetSemanticModel(tree);
         var call = (await tree.GetRootAsync(token)).DescendantNodes().OfType<InvocationExpressionSyntax>().Single(
@@ -158,9 +171,8 @@ public sealed class NUnitExportCoverageTests
         fixture.Result = fixture.Result with { Model = [new() { Variable = "parameter:0", Kind = "Boolean", Value = "true" }] };
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
         var generated = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), TestContext.CurrentContext.CancellationToken);
-        Assert.That(generated, Does.Contain("bool _argument0 = true;").And.Contain("global::@event.@class.@struct.@switch(_argument0)"));
-        AssertNoCompilerErrors(fixture.Compilation.AddReferences(MetadataReference.CreateFromFile(typeof(Assert).Assembly.Location))
-            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(generated)));
+        Assert.That(generated, Does.Contain("bool _argument0 = true;").And.Contain("SharpProofConsumer::@event.@class.@struct.@switch(_argument0)"));
+        AssertNoCompilerErrors(CompileReplay(fixture, CSharpSyntaxTree.ParseText(generated)));
     }
 
     [Test]
@@ -169,9 +181,8 @@ public sealed class NUnitExportCoverageTests
         using var fixture = new ExportFixture("using SharpProof.Attributes; public static class Api { public static int Run() { Contract.Ensures(Contract.Result<int>() > 0); return 0; } }");
         await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
         var generated = await File.ReadAllTextAsync(Path.Combine(fixture.OutputPath, "Regression.cs"), TestContext.CurrentContext.CancellationToken);
-        Assert.That(generated, Does.Contain("global::@Api.@Run()").And.Not.Contain("_argument"));
-        AssertNoCompilerErrors(fixture.Compilation.AddReferences(MetadataReference.CreateFromFile(typeof(Assert).Assembly.Location))
-            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(generated)));
+        Assert.That(generated, Does.Contain("SharpProofConsumer::@Api.@Run()").And.Not.Contain("_argument"));
+        AssertNoCompilerErrors(CompileReplay(fixture, CSharpSyntaxTree.ParseText(generated)));
     }
 
     [Test]
