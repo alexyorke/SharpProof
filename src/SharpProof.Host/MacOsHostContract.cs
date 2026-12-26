@@ -54,15 +54,20 @@ internal sealed class MacOsHostContract
         var contract = ValidateRequired();
         var (tools, runtimeFolder) = GetPackageToolsDirectory();
         var library = Path.GetFullPath(Path.Combine(tools, "native", contract.Platform, "libz3.dylib"));
-        ValidatePayload(library, contract.Z3LibraryBytes, contract.Z3LibrarySha256, "native");
+        using var verifiedNative = NativePayloadCache.OpenVerifiedNativeLibrary(
+            library,
+            contract.Z3LibraryBytes,
+            contract.Z3LibrarySha256,
+            missingMessage: "The SharpProof macOS Z3 native payload is missing.",
+            digestMismatchMessage: "The SharpProof macOS Z3 native payload does not match its pinned digest.");
         using var catalog = ReadToolchain();
         var managed = catalog.RootElement.GetProperty("z3");
         ValidatePayload(
-            Path.Combine(tools, runtimeFolder, "Microsoft.Z3.dll"),
+            PackageAssemblyResolver.ResolveManagedZ3Path(tools, runtimeFolder),
             managed.GetProperty("managedAssemblyBytes").GetInt64(),
             managed.GetProperty("managedAssemblySha256").GetString()!,
             "managed");
-        return library;
+        return verifiedNative.Name;
     }
 
     internal string GetZ3LibrarySha256Required()

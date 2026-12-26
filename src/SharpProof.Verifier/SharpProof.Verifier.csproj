@@ -63,7 +63,9 @@
            Text="SharpProof.Verifier packages must be built inside the canonical Linux amd64 container." />
     <PropertyGroup>
       <_SharpProofNativePayloadRoot Condition="'$(_SharpProofNativePayloadRoot)' == ''">$(SHARPPROOF_NATIVE_ROOT)</_SharpProofNativePayloadRoot>
-      <NuspecProperties>$(_SharpProofNuspecPrefix);nativeroot=$(_SharpProofNativePayloadRoot);$(_SharpProofNuspecSuffix)</NuspecProperties>
+      <_SharpProofNativeCompressedRoot>$([System.IO.Path]::GetFullPath('$(BaseIntermediateOutputPath)native-br'))</_SharpProofNativeCompressedRoot>
+      <NuspecProperties>$(_SharpProofNuspecPrefix);nativeroot=$(_SharpProofNativePayloadRoot);nativebrroot=$(_SharpProofNativeCompressedRoot);$(_SharpProofNuspecSuffix)</NuspecProperties>
     </PropertyGroup>
+    <Exec Command="pwsh -NoLogo -NoProfile -File &quot;$(MSBuildThisFileDirectory)..\..\eng\scripts\Compress-SharpProofNativePayloads.ps1&quot; -NativeRoot &quot;$(_SharpProofNativePayloadRoot)&quot; -OutputRoot &quot;$(_SharpProofNativeCompressedRoot)&quot; -CatalogPath &quot;$(MSBuildThisFileDirectory)..\..\eng\container\toolchain.json&quot;" />
   </Target>
 </Project>
