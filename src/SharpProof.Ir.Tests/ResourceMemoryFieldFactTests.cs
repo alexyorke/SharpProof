@@ -23,6 +23,7 @@ public sealed class ResourceMemoryFieldFactTests
         factory.RegisterObjectStorageType(node, [boolean ? ResourceStorageKind.Byte : ResourceStorageKind.Word32]);
         var scalar = boolean ? factory.BooleanType : factory.IntegerType;
         var field = factory.GetOrCreateMember(factory.CreateIdentity(), factory.ObjectType, IrFieldSites.Prefix + "flag", scalar, false);
+        Assert.That(IrFieldSites.IsCollectionStorage(factory, field), Is.False);
         var builder = new IrProgramBuilder(factory);
         var entry = builder.CreateBlock();
         var yes = builder.CreateBlock();

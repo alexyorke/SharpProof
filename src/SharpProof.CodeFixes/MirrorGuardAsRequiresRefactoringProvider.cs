@@ -120,6 +120,13 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
 
         if (statement is IfStatementSyntax { Else: null } ifStatement && IsThrowOnly(ifStatement.Statement))
         {
+            var dataFlow = model.AnalyzeDataFlow(ifStatement.Condition);
+            if (dataFlow == null || !dataFlow.Succeeded || !dataFlow.WrittenInside.IsEmpty ||
+                dataFlow.ReadInside.Any(static symbol => symbol is not IParameterSymbol))
+            {
+                return null;
+            }
+
             // Negating a truthy value could bind a user-defined ! instead of
             // negating the Boolean that the original condition tested.
             if (model.GetTypeInfo(ifStatement.Condition, cancellationToken).Type?.SpecialType != SpecialType.System_Boolean ||
@@ -127,13 +134,6 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
                 !CanRepeatGuard(conditional.Condition.DescendantsAndSelf(),
                     model.Compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly))
             { return null; }
-
-            var dataFlow = model.AnalyzeDataFlow(ifStatement.Condition);
-            if (dataFlow == null || !dataFlow.Succeeded || !dataFlow.WrittenInside.IsEmpty ||
-                dataFlow.ReadInside.Any(static symbol => symbol is not IParameterSymbol))
-            {
-                return null;
-            }
 
             return NegateCondition(ifStatement.Condition, model, cancellationToken);
         }
