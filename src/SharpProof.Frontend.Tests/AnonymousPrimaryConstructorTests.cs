@@ -34,6 +34,26 @@ public sealed class AnonymousPrimaryConstructorTests
     }
 
     [Test]
+    public void PrimaryConstructorParameterInExpressionTreeLowers()
+    {
+        const string source = "public class C(int value) { public System.Linq.Expressions.Expression<System.Func<int>> Target() => () => value; }";
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
+        var compilation = CSharpCompilation.Create("PrimaryExpressionTree", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static item => item.Identifier.ValueText == "Target");
+        var conversion = model.GetOperation(method, token)!.Descendants().OfType<IConversionOperation>().Single();
+        Assert.That(AnonymousFunctionCreation.Captures(conversion, compilation, token), Is.True);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method, token)!) { Compilation = compilation };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model, token)!, context, static _ => true, null,
+            token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
     public void NameOfPrimaryParameterDoesNotCaptureTheReceiver()
     {
         const string source = "public class C(int value) { public System.Func<string> Target() => () => nameof(value); }";
@@ -42,7 +62,7 @@ public sealed class AnonymousPrimaryConstructorTests
         Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, TestContext.CurrentContext.CancellationToken), Is.False);
     }
 
-    [TestCase("public class C(int value) { public System.Action Target() { object local = null; return () => { value++; local = null; }; } }")]
+    [TestCase("public class C(int value) { public object Target() { object local = null; System.Action a = () => { value++; local = null; }; a(); return local; } }")]
     public void OwnedMutableCapturesAndAForeignCaptureOfAPrimaryParameterRemainUnsupported(string source)
     {
         var (compilation, model, method, _) = Subject(source);
