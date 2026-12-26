@@ -143,6 +143,15 @@ class ToolingTests(unittest.TestCase):
                 print("sha256:" + "a" * 64)
             if args[0] == "pull":
                 sys.exit(int(os.environ.get("MOCK_PULL_STATUS", "0")))
+            if "-TaskGroup" in args and args[args.index("-TaskGroup") + 1] == "Projects":
+                reports = pathlib.Path("artifacts/api-coverage")
+                reports.mkdir(parents=True, exist_ok=True)
+                for kind in ("catalog", "intrinsic"):
+                    for extension in ("json", "md"):
+                        path = reports / f"{kind}-test-evidence.{extension}"
+                        if path.name != os.environ.get("MOCK_MISSING_REPORT"):
+                            path.write_text(kind + " evidence")
+                sys.exit(int(os.environ.get("MOCK_PROJECTS_STATUS", "0")))
             if "SHARPPROOF_LONGFUZZ_OUTPUT=/workspace/LongFuzzOutput" in args:
                 mount = next(m for m in mounts if m.endswith(":/workspace/LongFuzzOutput"))
                 output = pathlib.Path(mount.rsplit(":", 1)[0])
@@ -201,13 +210,8 @@ class ToolingTests(unittest.TestCase):
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
-    def evidence(self):
-        self.write("artifacts/api-coverage/catalog-test-evidence.json", "{}")
-        self.write("artifacts/api-coverage/intrinsic-test-evidence.json", "{}")
-
     def test_image_override_reaches_build_lint_and_scan(self):
         self.initialize_git()
-        self.evidence()
         self.env["SHARPPROOF_TOOLING_IMAGE"] = "example.invalid/custom:tested"
         result = self.ci("image", "repository", "self-apply")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
@@ -276,14 +280,31 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual(["image-name=" + registry, "image-digest=sha256:" + "a" * 64],
                          output.read_text().splitlines())
 
+    def test_projects_requires_fresh_api_evidence_and_keeps_coverage_failures(self):
+        self.initialize_git()
+        summary = self.root / "summary"
+        self.env["GITHUB_STEP_SUMMARY"] = str(summary)
+        result = self.ci("projects")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("catalog evidence", summary.read_text())
+        self.assertIn("intrinsic evidence", summary.read_text())
+        for report in ("catalog-test-evidence.json", "intrinsic-test-evidence.json",
+                       "catalog-test-evidence.md", "intrinsic-test-evidence.md"):
+            with self.subTest(report=report):
+                self.write("artifacts/api-coverage/" + report, "stale")
+                result = self.ci("projects", env=dict(self.env, MOCK_MISSING_REPORT=report))
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(report, result.stderr)
+        result = self.ci("projects", env=dict(self.env, MOCK_PROJECTS_STATUS="1"))
+        self.assertNotEqual(0, result.returncode)
+
     def test_linked_worktree_mounts_metadata_for_all_compose_lanes(self):
         self.initialize_git()
         common = self.repo / ".git"
         linked = self.root / "linked"
         self.git("worktree", "add", "--detach", str(linked), "HEAD")
         self.repo = linked
-        self.evidence()
-        result = self.ci("build", "repository", "self-apply", "worker-b", "fuzz-0")
+        result = self.ci("build", "repository", "self-apply", "worker-b", "projects", "fuzz-0")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         calls = [call for call in self.calls() if call["args"][:1] == ["compose"] and "run" in call["args"]]
         # The lint run reuses the lint image built from the pulled tooling image.
@@ -296,8 +317,10 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual({"security", "format-check", "lint", "docs", "layout", "test", "coverage", "self-apply"},
                          {command[0] for command in commands})
         self.assertIn(["coverage", "-CoveragePart", "Isolated"], commands)
-        self.assertEqual({"FullyQualifiedName~DotnetApiInventoryTests|FullyQualifiedName~ApiSpecRuntimeOracleTests", "TestCategory=LongFuzz"},
-                         {command[command.index("-TestFilter") + 1] for command in commands if "-TestFilter" in command})
+        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "Projects"], commands)
+        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "WorkerB"], commands)
+        self.assertEqual(["TestCategory=LongFuzz"],
+                         [command[command.index("-TestFilter") + 1] for command in commands if "-TestFilter" in command])
         for call in calls:
             self.assertIn(str(common) + ":/git-common:ro", call["args"])
             self.assertEqual(1, len(call["pointers"]))

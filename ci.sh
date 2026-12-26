@@ -192,13 +192,21 @@ lint() {
     compose_run -e GITHUB_TOKEN lint
 }
 
-# One container builds both evidence projects; their dependency closures
-# almost coincide, so separate containers built them twice.
-api_evidence() {
-  tooling test -Target SharpProof.ApiEvidence.Tests.slnf \
-    -TestFilter 'FullyQualifiedName~DotnetApiInventoryTests|FullyQualifiedName~ApiSpecRuntimeOracleTests' &&
-    test -s artifacts/api-coverage/catalog-test-evidence.json &&
-    test -s artifacts/api-coverage/intrinsic-test-evidence.json
+# Projects already runs the API inventory and catalog tests under coverage.
+# Require fresh reports from this run even in a reused local checkout.
+project_coverage() {
+  local report reports=(artifacts/api-coverage/{catalog,intrinsic}-test-evidence.{json,md})
+  rm -f -- "${reports[@]}" || return
+  coverage_shard -CoveragePart Semantic -TaskGroup Projects || return
+  for report in "${reports[@]}"; do
+    if [[ ! -s "$report" ]]; then
+      echo "Missing or empty API evidence: $report" >&2
+      return 1
+    fi
+  done
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    cat artifacts/api-coverage/{catalog,intrinsic}-test-evidence.md >> "$GITHUB_STEP_SUMMARY"
+  fi
 }
 
 scan_image() {
@@ -364,7 +372,6 @@ consumer_baseline() { bash eng/scripts/Test-SharpProofConsumerBaseline.sh; }
 isolated_coverage() { tooling coverage -CoveragePart Isolated; }
 security_format() { tooling security -Configuration Release && tooling format-check; }
 self_apply_check() { tooling self-apply -Configuration Release; }
-worker_b_coverage() { coverage_shard -CoveragePart Semantic -TaskGroup WorkerB; }
 gates_corpus_a() { coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusA; }
 
 run_lane() {
@@ -375,15 +382,8 @@ run_lane() {
     build) all_of security_format isolated_coverage ;;
     # Semantic coverage groups and package partitions, balanced near 5-6 minutes.
     worker-a4) coverage_shard -CoveragePart Semantic -TaskGroup WorkerA4 ;;
-    worker-b)
-      local status=0
-      all_of worker_b_coverage api_evidence || status=$?
-      if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-        cat artifacts/api-coverage/*.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
-      fi
-      return "$status"
-      ;;
-    projects) coverage_shard -CoveragePart Semantic -TaskGroup Projects ;;
+    worker-b) coverage_shard -CoveragePart Semantic -TaskGroup WorkerB ;;
+    projects) project_coverage ;;
     gates-corpus-b) coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusB ;;
     gates-shards) coverage_shard -CoveragePart Semantic -TaskGroup GatesShards ;;
     package-[0-3]) coverage_shard -CoveragePart Package -PackagePartitionCount 4 -PackagePartition "${1#package-}" ;;
