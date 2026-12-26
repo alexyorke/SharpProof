@@ -557,7 +557,25 @@ internal static class TypeInitialization
                 // object, which the runtime makes once per type; it runs no
                 // type initializer. A type of this assembly or of the core
                 // library always loads.
-                case ITypeOfOperation typeOf when !immutableValues && (IsOwnTypeParameter(typeOf.TypeOperand, owner, constructor) || IsLoadedTypeOf(typeOf)):
+                case ITypeOfOperation typeOf when !immutableValues && IsAdmittedTypeOf(typeOf, owner, constructor):
+                    return InitializationEffect.FreshValues;
+                // Equality or inequality of two admitted runtime type handles
+                // compares metadata handles without invoking user code.
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, LeftOperand: ITypeOfOperation leftType, RightOperand: ITypeOfOperation rightType } typeCompare
+                    when !immutableValues &&
+                        (typeCompare.OperatorMethod == null || CSharpOperationSemantics.IsBoundFrameworkType(typeCompare.OperatorMethod.ContainingType, "System.Type", _compilation)) &&
+                        IsAdmittedTypeOf(leftType, owner, constructor) && IsAdmittedTypeOf(rightType, owner, constructor):
+                    return InitializationEffect.FreshValues;
+                // `typeof(A).IsAssignableFrom(typeof(B))` queries CLR type
+                // hierarchy metadata without running type initializers or user code.
+                case IInvocationOperation
+                {
+                    Instance: ITypeOfOperation targetType, Arguments.Length: 1,
+                    TargetMethod: { IsStatic: false, Name: "IsAssignableFrom", Parameters.Length: 1 } assignable
+                } assignCall when !immutableValues &&
+                    CSharpOperationSemantics.IsBoundFrameworkType(assignable.ContainingType, "System.Type", _compilation) &&
+                    assignCall.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, Value: ITypeOfOperation argType } &&
+                    IsAdmittedTypeOf(targetType, owner, constructor) && IsAdmittedTypeOf(argType, owner, constructor):
                     return InitializationEffect.FreshValues;
                 // The name or namespace of a type that always loads. The runtime reads
                 // them from the type's metadata, and runs no code of the type.
@@ -566,8 +584,18 @@ internal static class TypeInitialization
                     Instance: ITypeOfOperation named, Arguments.IsEmpty: true, Property: { IsStatic: false } nameProperty
                 } when !immutableValues &&
                     CSharpOperationSemantics.IsTypeNameProperty(nameProperty, _compilation) &&
-                    (IsOwnTypeParameter(named.TypeOperand, owner, constructor) || IsLoadedTypeOf(named)):
+                    IsAdmittedTypeOf(named, owner, constructor):
                     return InitializationEffect.FreshValues;
+                // `RuntimeHelpers.IsReferenceOrContainsReferences<T>()` is a
+                // pure CLR metadata query over T's layout.
+                case IInvocationOperation
+                {
+                    Instance: null, Arguments.IsEmpty: true,
+                    TargetMethod: { IsStatic: true, Name: "IsReferenceOrContainsReferences", IsGenericMethod: true, TypeArguments.Length: 1, Parameters.IsEmpty: true } isRefMethod
+                } when !immutableValues &&
+                    CSharpOperationSemantics.IsBoundFrameworkType(isRefMethod.ContainingType, "System.Runtime.CompilerServices.RuntimeHelpers", _compilation) &&
+                    (IsOwnTypeParameter(isRefMethod.TypeArguments[0], owner, constructor) || IsLoadedType(isRefMethod.TypeArguments[0])):
+                    return InitializationEffect.None;
                 case IObjectCreationOperation creation when !immutableValues:
                     return Creation(creation, owner, constructor);
                 // `Array.Empty<T>()` returns one cached zero-length array per
@@ -646,6 +674,9 @@ internal static class TypeInitialization
                 return current != null;
             }
         }
+
+        private bool IsAdmittedTypeOf(ITypeOfOperation typeOf, INamedTypeSymbol owner, IMethodSymbol? constructor)
+        { return IsOwnTypeParameter(typeOf.TypeOperand, owner, constructor) || IsLoadedTypeOf(typeOf); }
 
         // `typeof` of a type that always loads.
         private bool IsLoadedTypeOf(ITypeOfOperation typeOf)
@@ -987,7 +1018,7 @@ internal static class TypeInitialization
             var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
             if (!IsSource(type) || type.IsAbstract && !asBase || type.IsStatic || type.IsRecord && immutableValues ||
                 type.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
-                sourceBase && (immutableValues || !CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken)) ||
+                sourceBase && (immutableValues || !HasAdmittedSourceBaseChain(type)) ||
                 // The finalizer of every constructed instance runs later.
                 type.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }) ||
                 !_activeConstructors.Add(constructor))
@@ -1003,7 +1034,7 @@ internal static class TypeInitialization
                 {
                     return !constructor.Parameters.IsEmpty ? InitializationEffect.Effectful
                         : !sourceBase ? effect
-                        : CSharpOperationSemantics.TryImplicitBaseConstructor(type, cancellationToken, out var implicitBase) && implicitBase != null
+                        : TryAdmittedImplicitBaseConstructor(type, out var implicitBase) && implicitBase != null
                         ? Max(effect, BaseConstructor(implicitBase, type, owner, [], constructor))
                         : InitializationEffect.Effectful;
                 }
@@ -1013,7 +1044,7 @@ internal static class TypeInitialization
                 {
                     return !sourceBase ? effect
                         : primary.BaseList?.Types.OfType<PrimaryConstructorBaseTypeSyntax>().Any() != true &&
-                            CSharpOperationSemantics.TryImplicitBaseConstructor(type, cancellationToken, out var primaryBase) && primaryBase != null
+                            TryAdmittedImplicitBaseConstructor(type, out var primaryBase) && primaryBase != null
                         ? Max(effect, BaseConstructor(primaryBase, type, owner, [], constructor))
                         : InitializationEffect.Effectful;
                 }
@@ -1053,6 +1084,50 @@ internal static class TypeInitialization
                 { _baseConstructors--; }
                 _activeConstructors.Remove(constructor);
             }
+        }
+
+        // Source base chain for initializer construction: extends
+        // HasSourceBaseChain to parameterless record class ancestors whose
+        // parameterless constructors never copy from a possibly null instance.
+        private bool HasAdmittedSourceBaseChain(INamedTypeSymbol type)
+        {
+            if (CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken))
+            { return true; }
+            if (type.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }))
+            { return false; }
+            var depth = 0;
+            for (var ancestor = type.BaseType; ancestor is not { SpecialType: SpecialType.System_Object }; ancestor = ancestor.BaseType)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (ancestor is not { TypeKind: TypeKind.Class } || ++depth > 16 ||
+                    ancestor.DeclaringSyntaxReferences.IsEmpty ||
+                    !SymbolEqualityComparer.Default.Equals(ancestor.ContainingAssembly, type.ContainingAssembly) ||
+                    ancestor.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }))
+                { return false; }
+                foreach (var reference in ancestor.DeclaringSyntaxReferences)
+                {
+                    if (reference.GetSyntax(cancellationToken) is not TypeDeclarationSyntax { ParameterList: null })
+                    { return false; }
+                }
+            }
+            return true;
+        }
+
+        private static bool TryAdmittedImplicitBaseConstructor(INamedTypeSymbol type, out IMethodSymbol? constructor)
+        {
+            constructor = null;
+            foreach (var candidate in type.BaseType!.InstanceConstructors)
+            {
+                if (candidate.Parameters.IsEmpty)
+                {
+                    if (constructor != null || candidate.DeclaredAccessibility == Accessibility.Private)
+                    { return false; }
+                    constructor = candidate;
+                }
+                else if (candidate.Parameters.All(static parameter => parameter.IsOptional || parameter.IsParams))
+                { return false; }
+            }
+            return constructor != null;
         }
 
         // Running a base constructor may run its class's type initializer,

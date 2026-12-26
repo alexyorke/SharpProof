@@ -258,8 +258,14 @@ internal sealed partial class RoslynTotalProgramLowerer
         var directConstructor = CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken);
         var opaqueStruct = _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
             CSharpOperationSemantics.IsUnmodeledStructConstruction(creation);
+        var unknownInitializerConstructor = _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
+            _calls != null && (creation.Initializer?.Initializers ?? []).IsEmpty &&
+            (constructor.ContainingType.TypeKind == TypeKind.Struct ||
+                constructor.ContainingType.TypeKind == TypeKind.Class && HasNoUncheckedBeforeFieldInitBase(constructor.ContainingType)) &&
+            !_calls.HasNoTypeInitialization(constructor.ContainingType) &&
+            _calls.MayRunUnknownInitializer(constructor.ContainingType);
         var canCallOpaque = _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
-            (constructor.ContainingType.TypeKind == TypeKind.Class || opaqueStruct);
+            (constructor.ContainingType.TypeKind == TypeKind.Class || opaqueStruct || unknownInitializerConstructor);
         var opaqueConstructor = false;
         if (!directConstructor && !canCallOpaque || opaqueStruct && !(creation.Initializer?.Initializers ?? []).IsEmpty)
         { return null; }
@@ -273,9 +279,10 @@ internal sealed partial class RoslynTotalProgramLowerer
                 })
             { return null; }
         }
-        // An unmodeled struct has no stored fields to initialize or to assign.
+        // An unmodeled struct or an unverified explicit-.cctor construction has
+        // no pre-allocated fields to initialize before the opaque call runs.
         ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers = [];
-        if (opaqueStruct)
+        if (opaqueStruct || unknownInitializerConstructor)
         {
             directConstructor = false;
             opaqueConstructor = true;
@@ -406,7 +413,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 return StoreConstructionInitializers(baseInitializers, created!, current, depth, fresh: true);
             }
         }
-        if (InlineSourceMember(creation, constructor, null, creation.Arguments, block, depth, prelude: opaqueStruct ? null : Allocate,
+        if (InlineSourceMember(creation, constructor, null, creation.Arguments, block, depth,
+            prelude: opaqueStruct || unknownInitializerConstructor ? null : Allocate,
             constructedReceiver: () => created, opaqueConstructor: opaqueConstructor) is not { } body)
         { return null; }
         if (created == null)
@@ -513,6 +521,18 @@ internal sealed partial class RoslynTotalProgramLowerer
         return false;
     }
 
+    // Whether constructing `type` cannot silently reach an unverified
+    // beforefieldinit source base class initializer.
+    private bool HasNoUncheckedBeforeFieldInitBase(INamedTypeSymbol type)
+    {
+        for (var baseType = type.BaseType; baseType != null && baseType.SpecialType != SpecialType.System_Object; baseType = baseType.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(baseType.ContainingAssembly, _context.Target.ContainingAssembly) &&
+                !_calls!.HasNoTypeInitialization(baseType) && !_calls.MayRunUnknownInitializer(baseType))
+            { return false; }
+        }
+        return true;
+    }
     // `: this(arguments)` evaluates its arguments, then runs the other
     // constructor on the object under construction: its instance
     // initializers, unless it chains on, and its body. The object was
@@ -970,10 +990,19 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return null; }
         // Dispatch can select an implementation with a different contract.
         // Keep the call unchecked, with all effects and no inductive premise.
+        // Same-type dispatch and types with an explicit static constructor (no
+        // beforefieldinit) cannot trigger an earlier beforefieldinit initializer.
         if (unexpanded && dispatchedReferences)
         {
-            if (!_calls!.HasNoTypeInitialization(method.ContainingType))
-            { return null; }
+            var sameType = !_context.UncheckedTypeInitialization &&
+                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, method.ContainingType);
+            if (!sameType && method.ContainingType.TypeKind is not (TypeKind.Interface or TypeKind.Delegate) &&
+                !_calls!.HasNoTypeInitialization(method.ContainingType))
+            {
+                if (!_calls.MayRunUnknownInitializer(method.ContainingType))
+                { return null; }
+                _calls.TryTakeUnknownInitializer(method.ContainingType);
+            }
             return _expressions.LowerDispatchedReferenceCall((IInvocationOperation)invocation, references ?? readOnly!.Value, block, depth);
         }
         // An unknown call could change the variable a mutating call is on,
@@ -989,6 +1018,17 @@ internal sealed partial class RoslynTotalProgramLowerer
         var unknownConstructorReads = constructedReceiver != null && readOnly != null && !protectedInputs;
         TotalLoweringContext? frame;
         ControlFlowGraph? graph;
+        // Only consume a reference result where the caller takes a value.
+        var copyResult = invocation is IInvocationOperation
+        {
+            Parent: ISimpleAssignmentOperation
+            {
+                IsRef: false, Target: ILocalReferenceOperation { IsDeclaration: true, Local.RefKind: RefKind.None }
+            } or IArgumentOperation
+            {
+                ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, InConversion.IsIdentity: true
+            }
+        };
         // The first binding of a call, which may scan the whole callee, is the
         // callees' work.
         var poolMark = _calls?.ExpansionMark() ?? 0;
@@ -999,28 +1039,33 @@ internal sealed partial class RoslynTotalProgramLowerer
                     constructorInitializers: constructedReceiver != null, operands: operands, referenceArguments: references != null,
                     exactTarget: exactTarget, contractOnly: opaqueConstructor || unexpanded, unexpanded: unexpanded,
                     readOnlyArguments: opaqueConstructor ? unknownConstructorReads : readOnly != null,
-                    // Only consume a reference result where the caller takes a value.
-                    copyResult: invocation is IInvocationOperation
-                    {
-                        Parent: ISimpleAssignmentOperation
-                        {
-                            IsRef: false, Target: ILocalReferenceOperation { IsDeclaration: true, Local.RefKind: RefKind.None }
-                        } or IArgumentOperation
-                        {
-                            ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, InConversion.IsIdentity: true
-                        }
-                    },
+                    copyResult: copyResult,
                     sharedReferences: opaqueConstructor && !unknownConstructorReads ? default : sharedArguments, awaited: awaited,
                     detached: detached) &&
-                (opaqueConstructor || awaited || !(_expressions.AllowOpaqueCalls && references == null && writeBack == null &&
-                    (_calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
+                !(_expressions.AllowOpaqueCalls && writeBack == null && (
+                    !opaqueConstructor && !awaited && references == null &&
+                    _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null, contractOnly: true,
                         constructorInitializers: constructedReceiver != null, operands: operands, exactTarget: exactTarget,
                         readOnlyArguments: unknownConstructorReads, sharedReferences: unknownConstructorReads ? sharedArguments : default) ||
-                        // The call runs a static constructor that is not admitted:
-                        // it is an unknown call, at the point that constructor runs.
-                        constructedReceiver == null && _calls.MayRunUnknownInitializer(method.ContainingType) &&
-                        _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
-                            contractOnly: true, operands: operands, exactTarget: exactTarget, unknownInitializer: true)))))
+                    // The call runs an explicit static constructor that is not
+                    // admitted: it is an unknown call, at the point that
+                    // constructor runs.
+                    _calls.MayRunUnknownInitializer(method.ContainingType) && (
+                        constructedReceiver != null
+                            ? opaqueConstructor && references == null && !awaited &&
+                                _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
+                                    contractOnly: true, constructorInitializers: true, operands: operands, exactTarget: exactTarget,
+                                    readOnlyArguments: unknownConstructorReads, sharedReferences: unknownConstructorReads ? sharedArguments : default,
+                                    unknownInitializer: true)
+                            : unexpanded
+                                ? _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
+                                    contractOnly: true, unexpanded: true, operands: operands, referenceArguments: references != null,
+                                    exactTarget: exactTarget, readOnlyArguments: readOnly != null, copyResult: copyResult,
+                                    sharedReferences: sharedArguments, awaited: awaited, detached: detached, unknownInitializer: true)
+                                : references == null && readOnly == null && (!awaited || TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition)) &&
+                                    _calls.TryPrepare(_context, method, instance, callArguments, out frame, out graph, assigned != null,
+                                        contractOnly: true, operands: operands, exactTarget: exactTarget, awaited: awaited,
+                                        detached: detached, unknownInitializer: true)))))
             { return null; }
         }
         var callee = frame!;
@@ -1033,13 +1078,20 @@ internal sealed partial class RoslynTotalProgramLowerer
         var callerRegion = _regionGraph == null ? null : _regionSource.EnclosingRegion;
         var callerFilter = callerRegion == null ? null : EnclosingRegionFilter(callerRegion);
         var externalFilterSearch = _externalFilterSearch || callerFilter != null || HasEnclosingCatchFilter(callerRegion);
+        var detachedSuspends = detached && graph != null && MaySuspend(callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken));
+        // An unexpanded opaque fallback for a beforefieldinit instance call
+        // must be decided before emitting receiver checks or arguments into
+        // `block`, so refusing it leaves the caller's block untouched.
+        if (callee.UncheckedTypeInitialization && graph != null && (detachedSuspends || externalFilterSearch && awaited) &&
+            (!_expressions.AllowOpaqueCalls || !_calls.HasNoBeforeFieldInitStaticAccess(callee.Target, callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken))))
+        { return null; }
         var returned = callee.Result is { } result
             ? _context.Temporary(unexpanded || graph == null ? _context.Type(method.ReturnType) : _context.Factory.GetVariableInfo(result).Type)
             : (IrVarId?)null;
         // A generic container's declaration types bridge to the caller's.
         var awaitedType = awaited ? TotalLoweringContext.ReturnedType(method) : null;
         // A detached call can return a task or have no value at all.
-        IrTerm marker = (detached || awaited && unexpanded) && !method.ReturnsVoid ? _context.Factory.Null(_context.Type(method.ReturnType))
+        IrTerm marker = (detached || awaited && (unexpanded || graph == null)) && !method.ReturnsVoid ? _context.Factory.Null(_context.Type(method.ReturnType))
             : returned is { } resultStorage
             ? Bridge(_context.Factory.Variable(resultStorage), _context.Type(awaited ? awaitedType : method.ReturnType))
             : _context.Factory.Boolean(false);
@@ -1056,8 +1108,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // an unknown call, which needs another frame.
         (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result)? trial = null;
         if (!expansionFailed && graph != null && (writeBack == null || _calls.UnknownInitializerCalls) &&
-            _expressions.AllowOpaqueCalls && !(externalFilterSearch && awaited) &&
-            !(detached && MaySuspend(callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken))))
+            _expressions.AllowOpaqueCalls && !(externalFilterSearch && awaited) && !detachedSuspends)
         {
             var canMemoizeUnlowerable = !callee.HasCallerSpecialization &&
                 callee.CaptureOwner == null &&
@@ -1196,6 +1247,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 continue;
             }
             if (argument.ArgumentKind == ArgumentKind.ParamArray && callee.SourceCallPreconditions.IsEmpty &&
+                (!callee.UncheckedTypeInitialization || _calls.HasNoBeforeFieldInitStaticAccess(callee.Target, callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken))) &&
                 argument.Value is IArrayCreationOperation { IsImplicit: true, Type: IArrayTypeSymbol { IsSZArray: true }, Initializer.ElementValues.IsEmpty: false } array &&
                 _calls.RunsWithOpaqueParams(method, array))
             {
@@ -1316,11 +1368,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         // A detached callee that may suspend lets its caller go on while the
         // rest of its body runs, or never ends: the caller does not wait for
         // it, so its body is not inlined, and the call is an unknown call.
-        if (detached && MaySuspend(callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken)))
-        {
-            return _expressions.AllowOpaqueCalls ? Opaque()
-                : new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape));
-        }
+        if (detachedSuspends)
+        { return _expressions.AllowOpaqueCalls ? Opaque() : new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
         // A detached callee's exceptions fault its task, but a shared frame
         // sends them to the caller's handlers.
         if (externalFilterSearch && detached)
@@ -1330,10 +1379,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // faults its task, which the await then rethrows, so it is not shared:
         // the call and its await are unknown calls.
         if (externalFilterSearch && awaited)
-        {
-            return _expressions.AllowOpaqueCalls ? Opaque()
-                : new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape));
-        }
+        { return _expressions.AllowOpaqueCalls ? Opaque() : new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
         if (externalFilterSearch)
         {
             if (!_calls.Spend(callee.Parameters.Length + 2))

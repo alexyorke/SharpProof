@@ -1,0 +1,706 @@
+using System.Collections.Immutable;
+using System.Runtime.Loader;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using NUnit.Framework;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend.Test;
+
+// Sound lowering of:
+// 1. Instance methods on beforefieldinit classes and structs (both expanded
+//    and unexpanded via HasNoBeforeFieldInitStaticAccess), plus runtime
+//    verification that calling static-free instance methods does not run .cctor.
+// 2. Dispatched virtual/interface/delegate ref/out calls on initialized types.
+// 3. Explicit static constructor calls (ref/out/in, generic, awaited, struct
+//    instance, declared & implicit constructors) and static field writes,
+//    mutations, volatile reads, and static field-like events.
+// 4. Newly admitted initializer values, netstandard2.0 HashSet collection
+//    expressions, parameterless record base chains, and ClosedInitializerEvaluator
+//    string/shift/ScaleB/capture-target/base-chain rules.
+[TestFixture]
+public sealed class BeforeFieldInitAndExplicitInitializerTests
+{
+    private const string SharedDeclarations = """
+        public static class Side
+        {
+            public static int Hits;
+            public static int Touch() { Hits++; return 1; }
+        }
+
+        public sealed class QueryBox
+        {
+            public QueryBox Where(System.Func<int, bool> predicate) => this;
+            public QueryBox Select(System.Func<int, int> selector) => this;
+        }
+
+        public class BeforeInitBase
+        {
+            private static readonly int s_base = Side.Touch();
+            public virtual int BaseProp => 1;
+            public virtual int BaseStaticProp => s_base;
+            public virtual int BaseVirt(ref int x) { x++; return x; }
+        }
+
+        public interface IRefReader
+        {
+            int Read(ref int x);
+        }
+
+        public class OuterWithInit
+        {
+            private static readonly int s_outer;
+            static OuterWithInit() { s_outer = Side.Touch(); }
+            public interface INestedRef { int Read(ref int x); }
+            public delegate int NestedRefDel(ref int x);
+            public virtual int VirtRef(ref int x) { x += s_outer; return x; }
+        }
+
+        public struct CompoundOpStruct
+        {
+            private static readonly int s_token = Side.Touch();
+            public int Value;
+            public static CompoundOpStruct operator +(CompoundOpStruct a, int b) => new() { Value = a.Value + b };
+            public static CompoundOpStruct operator ++(CompoundOpStruct a) => new() { Value = a.Value + 1 };
+        }
+
+        public struct SafeEnumStruct
+        {
+            public int Current => 1;
+            public bool MoveNext() => false;
+            public SafeEnumStruct GetEnumerator() => this;
+            public void Dispose() { }
+        }
+
+        public struct UnsafeEnumStruct
+        {
+            private static readonly int s_token = Side.Touch();
+            public int Current => s_token;
+            public bool MoveNext() => false;
+            public UnsafeEnumStruct GetEnumerator() => this;
+            public void Dispose() { }
+        }
+
+        public struct SafeAwaiter : System.Runtime.CompilerServices.INotifyCompletion
+        {
+            public bool IsCompleted => true;
+            public int GetResult() => 1;
+            public void OnCompleted(System.Action continuation) { }
+            public SafeAwaiter GetAwaiter() => this;
+        }
+
+        public struct UnsafeAwaiter : System.Runtime.CompilerServices.INotifyCompletion
+        {
+            private static readonly int s_token = Side.Touch();
+            public bool IsCompleted => s_token > 0;
+            public int GetResult() => 1;
+            public void OnCompleted(System.Action continuation) { }
+            public UnsafeAwaiter GetAwaiter() => this;
+        }
+
+        public struct SafeDisposable : System.IDisposable
+        {
+            public void Dispose() { }
+        }
+
+        public struct UnsafeDisposable : System.IDisposable
+        {
+            private static readonly int s_token = Side.Touch();
+            public void Dispose() { _ = s_token; }
+        }
+
+        public class SafeDeconstructable
+        {
+            public void Deconstruct(out int a, out int b) { a = 1; b = 2; }
+        }
+
+        public class UnsafeDeconstructable
+        {
+            private static readonly int s_token = Side.Touch();
+            public void Deconstruct(out int a, out int b) { a = s_token; b = 2; }
+        }
+
+        public class SafeIndexerHost
+        {
+            public int Length => 3;
+            public int this[int i] { get => i; set { } }
+            public SafeIndexerHost Slice(int start, int length) => this;
+        }
+
+        public class UnsafeIndexerHost
+        {
+            private static readonly int s_token = Side.Touch();
+            public int Length => s_token;
+            public int this[int i] { get => i + s_token; set { _ = s_token; } }
+            public UnsafeIndexerHost Slice(int start, int length) { _ = s_token; return this; }
+        }
+
+        public partial class BeforeInitClass : BeforeInitBase
+        {
+            private static readonly int s_token = Side.Touch();
+            private int _count;
+            private string? _text;
+            private int _refSlot;
+            public ref int RefProp => ref _refSlot;
+            public string? NullableProp { get => _text; set { _text = value; } }
+            public string? UnsafeSetterProp { get => _text; set { _text = value; _ = s_token; } }
+            public event System.Action? FieldEvent;
+            public event System.Action? CustomSafeEvent { add { _count++; } remove { _count--; } }
+            public event System.Action? CustomUnsafeEvent { add { _ = s_token; } remove { _ = s_token; } }
+
+            public int PlainMethod(int x) => _count + x;
+            public int UnmodeledMethod() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+            public int CallsStaticField() => s_token;
+            public int CallsBasePropSafe() => base.BaseProp;
+            public int CallsBasePropUnsafe() => base.BaseStaticProp;
+            public int CallsMethodGroupSafe() { System.Func<int> f = UnmodeledMethod; return f(); }
+            public int CallsMethodGroupUnsafe() { System.Func<int> f = CallsStaticField; return f(); }
+            public int UsesCompoundOperator(CompoundOpStruct s) { s += 1; return s.Value; }
+            public int UsesIncrementOperator(CompoundOpStruct s) { s++; return s.Value; }
+            public int UsesCoalesceSafe() { NullableProp ??= "x"; return 1; }
+            public int UsesCoalesceUnsafe() { UnsafeSetterProp ??= "x"; return 1; }
+            public int UsesRefPropWrite() { RefProp = 5; return _refSlot; }
+            public int UsesFieldEvent(System.Action h) { FieldEvent += h; return 1; }
+            public int UsesCustomSafeEvent(System.Action h) { CustomSafeEvent += h; return 1; }
+            public int UsesCustomUnsafeEvent(System.Action h) { CustomUnsafeEvent += h; return 1; }
+            public int UsesForEachSafe(SafeEnumStruct e) { int n = 0; foreach (var x in e) { n += x; } return n; }
+            public int UsesForEachUnsafe(UnsafeEnumStruct e) { int n = 0; foreach (var x in e) { n += x; } return n; }
+            public int UsesForEachArray(int[] a) { int n = 0; foreach (var x in a) { n += x; } return n; }
+            public async System.Threading.Tasks.Task<int> UsesAwaitSafe(SafeAwaiter a) => await a;
+            public async System.Threading.Tasks.Task<int> UsesAwaitUnsafe(UnsafeAwaiter a) => await a;
+            public async System.Threading.Tasks.Task<int> DetachedSafeAsync() { await System.Threading.Tasks.Task.Yield(); return _count; }
+            public async System.Threading.Tasks.Task<int> DetachedUnsafeAsync() { await System.Threading.Tasks.Task.Yield(); return s_token; }
+            public int UsesUsingSafe(SafeDisposable d) { using (d) { return 1; } }
+            public int UsesUsingUnsafe(UnsafeDisposable d) { using (d) { return 1; } }
+            public int UsesUsingDeclSafe() { using var d = new SafeDisposable(); return 1; }
+            public int UsesUsingDeclUnsafe(UnsafeDisposable d) { using var copy = d; return 1; }
+            public int UsesUsingClass(System.IDisposable d) { using (d) { return 1; } }
+            public int UsesPatternDeconstructSafe(SafeDeconstructable d) => d is (1, 2) ? 1 : 0;
+            public int UsesPatternDeconstructUnsafe(UnsafeDeconstructable d) => d is (1, 2) ? 1 : 0;
+            public int UsesTupleDeconstruct() { var (a, b) = (1, 2); return a + b; }
+            public int UsesCustomDeconstruct(SafeDeconstructable d) { var (a, b) = d; return a + b; }
+            public int UsesImplicitIndexerSafe(SafeIndexerHost h, string s, int[] a) => h[^1] + h[0..1].Length + s[0..1].Length + a[^1] + a[0..1].Length;
+            public int UsesImplicitIndexerUnsafe(UnsafeIndexerHost h) => h[^1];
+            public int UsesNewTypeParam<T>() where T : new() { var x = new T(); return x == null ? 0 : 1; }
+            public int UsesQuery(QueryBox a) { var q = from x in a where x > 0 select x; return q == null ? 0 : 1; }
+            public partial int PartialMethod(int x);
+            public partial int PartialMethod(int x) => _count + x;
+        }
+
+        public readonly struct BeforeInitStruct
+        {
+            public static readonly int s_token = Side.Touch();
+            public readonly int Value;
+            public BeforeInitStruct(int value) { Value = value; }
+            public int Compute(int x) => Value + x;
+            public int UnmodeledCompute() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+            public int ReadStatic() => s_token;
+        }
+
+        public struct UnmodeledBeforeInitStruct
+        {
+            public static readonly int s_token = Side.Touch();
+            public string Text;
+            public int Compute() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+            public int ReadStatic() => s_token;
+        }
+
+        public ref struct BeforeInitRefStruct
+        {
+            public static readonly int s_token = Side.Touch();
+            public int Value;
+            public int Compute() => Value + 1;
+            public int ReadStatic() => s_token;
+        }
+
+        public class ExplicitInitType
+        {
+            static ExplicitInitType() { Side.Touch(); }
+            public static int Counter;
+            public static string? Text;
+            public static volatile int VolatileFlag;
+            public static event System.Action? OnTick;
+            public static int ReadRef(ref int x) { x += 1; return x; }
+            public static int ReadIn(in int x) => x;
+            public static T[] MakeArray<T>(T x) => new[] { x };
+            public static ref int RefReturn() => ref Counter;
+            public static async System.Threading.Tasks.Task RunAsync() { await System.Threading.Tasks.Task.Yield(); }
+            public static async System.Threading.Tasks.Task<int> RunValueAsync() { await System.Threading.Tasks.Task.Yield(); return 7; }
+            public static async System.Threading.Tasks.ValueTask<int> RunValueTaskAsync() { await System.Threading.Tasks.Task.Yield(); return 9; }
+            public static int Positive(int x) { SharpProof.Attributes.Contract.Requires(x > 0); return x; }
+            public ExplicitInitType() { }
+            public ExplicitInitType(int x) { Counter = x; }
+            public ExplicitInitType(in int x, bool flag) { Counter = flag ? x : 0; }
+            public ExplicitInitType(int x, string requiresTag) { SharpProof.Attributes.Contract.Requires(x > 0); }
+        }
+
+        public class ExplicitDerivedFromBeforeInit : BeforeInitBase
+        {
+            static ExplicitDerivedFromBeforeInit() { Side.Touch(); }
+            public ExplicitDerivedFromBeforeInit() { }
+        }
+
+        public class SameVirtRef
+        {
+            private static readonly int s_token = Side.Touch();
+            public virtual int Virt(ref int x) { x += s_token; return x; }
+            public int CallWithStatic(int x) { _ = s_token; return Virt(ref x); }
+        }
+
+        public struct ExplicitInitStruct
+        {
+            static ExplicitInitStruct() { Side.Touch(); }
+            public int Value;
+            public ExplicitInitStruct(int v) { Value = v; }
+            public int Compute() => Value + 1;
+        }
+        """;
+
+    // Runtime control: on real CoreCLR Linux amd64, calling a static-free
+    // instance method on a beforefieldinit class or struct does not trigger .cctor.
+    [Test]
+    public void RuntimeControlBeforeFieldInitInstanceMethodsDoNotRunStaticConstructor()
+    {
+        const string source = """
+            public static class Tracker { public static int ClassInit; public static int StructInit; }
+            public class BeforeClass
+            {
+                private static readonly int s_token = Record();
+                private static int Record() { Tracker.ClassInit++; return 42; }
+                private readonly int _v;
+                public BeforeClass(int v) { _v = v; }
+                public int InstanceOnly(int x) => _v + x;
+                public int TouchesStatic() => s_token;
+            }
+            public readonly struct BeforeStruct
+            {
+                private static readonly int s_token = Record();
+                private static int Record() { Tracker.StructInit++; return 99; }
+                private readonly int _v;
+                public BeforeStruct(int v) { _v = v; }
+                public int InstanceOnly(int x) => _v + x;
+                public int TouchesStatic() => s_token;
+            }
+            public static class Runner
+            {
+                public static int RunInstanceOnly()
+                {
+                    var c = new BeforeClass(3);
+                    var s = new BeforeStruct(4);
+                    return c.InstanceOnly(1) + s.InstanceOnly(2);
+                }
+                public static int RunStaticAccess()
+                {
+                    var c = new BeforeClass(3);
+                    var s = new BeforeStruct(4);
+                    return c.TouchesStatic() + s.TouchesStatic();
+                }
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var compilation = CSharpCompilation.Create("BeforeFieldInitControl",
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token)],
+            TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream, cancellationToken: token);
+        Assert.That(emit.Success, Is.True, string.Join("\n", emit.Diagnostics));
+        stream.Position = 0;
+        var context = new AssemblyLoadContext("BeforeFieldInitControl", isCollectible: true);
+        try
+        {
+            var assembly = context.LoadFromStream(stream);
+            var runner = assembly.GetType("Runner")!;
+            var tracker = assembly.GetType("Tracker")!;
+            Assert.That(runner.GetMethod("RunInstanceOnly")!.Invoke(null, null), Is.EqualTo(10));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(tracker.GetField("ClassInit")!.GetValue(null), Is.EqualTo(0));
+                Assert.That(tracker.GetField("StructInit")!.GetValue(null), Is.EqualTo(0));
+            }
+            Assert.That(runner.GetMethod("RunStaticAccess")!.Invoke(null, null), Is.EqualTo(141));
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(tracker.GetField("ClassInit")!.GetValue(null), Is.EqualTo(1));
+                Assert.That(tracker.GetField("StructInit")!.GetValue(null), Is.EqualTo(1));
+            }
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    [TestCase("int Target(BeforeInitClass c, int x) => c.PlainMethod(x);", true)]
+    [TestCase("int Target(BeforeInitClass c) => c.UnmodeledMethod();", true)]
+    [TestCase("int Target(BeforeInitClass c, int x) => c.PartialMethod(x);", true)]
+    [TestCase("int Target(BeforeInitClass c) => c.CallsStaticField();", false)]
+    [TestCase("int Target(BeforeInitStruct s, int x) => s.Compute(x);", true)]
+    [TestCase("int Target(BeforeInitStruct s) => s.UnmodeledCompute();", true)]
+    [TestCase("int Target(BeforeInitStruct s) => s.ReadStatic();", false)]
+    [TestCase("int Target(UnmodeledBeforeInitStruct s) => s.Compute();", true)]
+    [TestCase("int Target(UnmodeledBeforeInitStruct s) => s.ReadStatic();", false)]
+    [TestCase("int Target(ref BeforeInitRefStruct s) => s.Compute();", true)]
+    [TestCase("int Target(ref BeforeInitRefStruct s) => s.ReadStatic();", false)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(BeforeInitClass c) => c.DetachedSafeAsync();", true)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(BeforeInitClass c) => c.DetachedUnsafeAsync();", false)]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(BeforeInitClass c) { try { return await c.DetachedSafeAsync(); } catch (System.Exception e) when (e != null) { return 0; } }", true)]
+    [TestCase("async System.Threading.Tasks.Task<int> Target(BeforeInitClass c) { try { return await c.DetachedUnsafeAsync(); } catch (System.Exception e) when (e != null) { return 0; } }", false)]
+    // Explicit-.cctor and same-type dispatched ref calls lower soundly;
+    // cross-type beforefieldinit virtual ref calls stay refused.
+    [TestCase("int Target(OuterWithInit o, int x) => o.VirtRef(ref x);", true)]
+    [TestCase("int Target(OuterWithInit.INestedRef r, int x) => r.Read(ref x);", true)]
+    [TestCase("int Target(OuterWithInit.NestedRefDel d, int x) => d(ref x);", true)]
+    [TestCase("int Target(BeforeInitBase b, int x) => b.BaseVirt(ref x);", false)]
+    [TestCase("int Target(int x) => new SameVirtRef().CallWithStatic(x);", false)]
+    public void BeforeFieldInitInstanceMethodsAndDispatchedRefsFollowSoundnessRules(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, SharedDeclarations);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+            AdmitsAsync = subject.Context.Target.IsAsync
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static callee =>
+        {
+            if (callee.Target.Name == "Positive" || callee.Target.Parameters.Any(static p => p.Name == "requiresTag"))
+            {
+                callee.SourceCallPreconditions = [new(callee.Factory.Boolean(true), callee.Factory.Boolean(true),
+                    callee.Factory.CreateOperation("requires"))];
+            }
+            return true;
+        }, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [Test]
+    public void SameTypeVirtualRefCallOnInitializedTypeLowersDirectly()
+    {
+        const string source = """
+            public class SameVirt
+            {
+                private static readonly int s_token = System.Environment.ProcessorCount;
+                public virtual int Virt(ref int x) { x += s_token; return x; }
+                public int Target(ref int x) => Virt(ref x);
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
+        var compilation = CSharpCompilation.Create("SameVirtRefTest", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var syntax = tree.GetRoot(token).DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Single(static m => m.Identifier.ValueText == "Target");
+        var model = compilation.GetSemanticModel(tree);
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(syntax, token)!)
+        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
+        context.ModelReceiver();
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, token)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ExplicitStaticFieldLikeEventReadFromNestedTypeFollowsUnknownInitializerAdmission(bool admitUnknownInitializers)
+    {
+        const string source = """
+            public class ExplicitEventHost
+            {
+                static ExplicitEventHost() { System.Console.WriteLine(); }
+                public static event System.Action? OnTick;
+
+                public static class Nested
+                {
+                    public static System.Action? Target() => ExplicitEventHost.OnTick;
+                }
+            }
+            """;
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
+        var compilation = CSharpCompilation.Create("ExplicitEventRead", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var syntax = tree.GetRoot(token).DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Single(static m => m.Identifier.ValueText == "Target");
+        var model = compilation.GetSemanticModel(tree);
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(syntax, token)!)
+        { AdmitsUnknownInitializerCalls = admitUnknownInitializers };
+        var graph = Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(syntax, model, token)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitUnknownInitializers), lowered.Classification.Abstention.ToString());
+        if (admitUnknownInitializers)
+        { Assert.That(lowered.SourceInitializationEffectsComplete, Is.False); }
+    }
+
+    // Exercise every hardened branch in HasNoBeforeFieldInitStaticAccess directly.
+    [TestCase("int Target(BeforeInitClass c, int x) => c.PlainMethod(x);", true)]
+    [TestCase("int Target(BeforeInitClass c, int x) => c.PartialMethod(x);", true)]
+    [TestCase("int Target(BeforeInitClass c) => c.CallsBasePropSafe();", true)]
+    [TestCase("int Target(BeforeInitClass c) => c.CallsBasePropUnsafe();", false)]
+    [TestCase("int Target(BeforeInitClass c) => c.CallsMethodGroupSafe();", true)]
+    [TestCase("int Target(BeforeInitClass c) => c.CallsMethodGroupUnsafe();", false)]
+    [TestCase("int Target(BeforeInitClass c, CompoundOpStruct s) => c.UsesCompoundOperator(s);", false)]
+    [TestCase("int Target(BeforeInitClass c, CompoundOpStruct s) => c.UsesIncrementOperator(s);", false)]
+    [TestCase("int Target(BeforeInitClass c) => c.UsesCoalesceSafe();", true)]
+    [TestCase("int Target(BeforeInitClass c) => c.UsesCoalesceUnsafe();", false)]
+    [TestCase("int Target(BeforeInitClass c) => c.UsesRefPropWrite();", true)]
+    [TestCase("int Target(BeforeInitClass c, System.Action h) => c.UsesFieldEvent(h);", true)]
+    [TestCase("int Target(BeforeInitClass c, System.Action h) => c.UsesCustomSafeEvent(h);", true)]
+    [TestCase("int Target(BeforeInitClass c, System.Action h) => c.UsesCustomUnsafeEvent(h);", false)]
+    [TestCase("int Target(BeforeInitClass c, SafeEnumStruct e) => c.UsesForEachSafe(e);", true)]
+    [TestCase("int Target(BeforeInitClass c, UnsafeEnumStruct e) => c.UsesForEachUnsafe(e);", false)]
+    [TestCase("int Target(BeforeInitClass c, int[] a) => c.UsesForEachArray(a);", true)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(BeforeInitClass c, SafeAwaiter a) => c.UsesAwaitSafe(a);", true)]
+    [TestCase("System.Threading.Tasks.Task<int> Target(BeforeInitClass c, UnsafeAwaiter a) => c.UsesAwaitUnsafe(a);", false)]
+    [TestCase("int Target(BeforeInitClass c, SafeDisposable d) => c.UsesUsingSafe(d);", true)]
+    [TestCase("int Target(BeforeInitClass c, UnsafeDisposable d) => c.UsesUsingUnsafe(d);", false)]
+    [TestCase("int Target(BeforeInitClass c) => c.UsesUsingDeclSafe();", true)]
+    [TestCase("int Target(BeforeInitClass c, UnsafeDisposable d) => c.UsesUsingDeclUnsafe(d);", false)]
+    [TestCase("int Target(BeforeInitClass c, System.IDisposable d) => c.UsesUsingClass(d);", true)]
+    [TestCase("int Target(BeforeInitClass c, SafeDeconstructable d) => c.UsesPatternDeconstructSafe(d);", true)]
+    [TestCase("int Target(BeforeInitClass c, UnsafeDeconstructable d) => c.UsesPatternDeconstructUnsafe(d);", false)]
+    [TestCase("int Target(BeforeInitClass c) => c.UsesTupleDeconstruct();", true)]
+    [TestCase("int Target(BeforeInitClass c, SafeDeconstructable d) => c.UsesCustomDeconstruct(d);", false)]
+    [TestCase("int Target(BeforeInitClass c, SafeIndexerHost h, string s, int[] a) => c.UsesImplicitIndexerSafe(h, s, a);", true)]
+    [TestCase("int Target(BeforeInitClass c, UnsafeIndexerHost h) => c.UsesImplicitIndexerUnsafe(h);", false)]
+    [TestCase("int Target(BeforeInitClass c) => c.UsesNewTypeParam<object>();", false)]
+    [TestCase("int Target(BeforeInitClass c, QueryBox a) => c.UsesQuery(a);", false)]
+    public void HardenedBeforeFieldInitScanChecksEveryImplicitOperation(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, SharedDeclarations);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, refusesExpansion: true, unknownInitializerCalls: true);
+        var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session)
+            .Lower(subject.Graph);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target(int x) => ExplicitInitType.ReadRef(ref x);", true)]
+    [TestCase("int Target(int x) => ExplicitInitType.ReadIn(in x);", true)]
+    [TestCase("int[] Target(int x) => ExplicitInitType.MakeArray(x);", true)]
+    [TestCase("int Target() { var v = ExplicitInitType.RefReturn(); return v; }", true)]
+    [TestCase("async System.Threading.Tasks.Task Target() { await ExplicitInitType.RunAsync(); }", true)]
+    [TestCase("async System.Threading.Tasks.Task<int> Target() => await ExplicitInitType.RunValueAsync();", true)]
+    [TestCase("async System.Threading.Tasks.Task<int> Target() => await ExplicitInitType.RunValueTaskAsync();", true)]
+    [TestCase("ExplicitInitType Target() => new ExplicitInitType();", true)]
+    [TestCase("ExplicitInitType Target(int x) => new ExplicitInitType(x);", true)]
+    [TestCase("ExplicitInitType Target(int x) => new ExplicitInitType(in x, true);", true)]
+    [TestCase("ExplicitInitStruct Target(int x) => new ExplicitInitStruct(x);", true)]
+    [TestCase("int Target(ExplicitInitStruct s) => s.Compute();", true)]
+    [TestCase("void Target(int x) { ExplicitInitType.Counter = x; }", true)]
+    [TestCase("void Target(bool f, string a, string b) { ExplicitInitType.Text = f ? a : b; }", true)]
+    [TestCase("string Target(string fallback) => ExplicitInitType.Text ??= fallback;", true)]
+    [TestCase("int Target() => ExplicitInitType.Counter++;", true)]
+    [TestCase("int Target(int x) { ExplicitInitType.Counter += x; return ExplicitInitType.Counter; }", true)]
+    [TestCase("int Target() => ExplicitInitType.VolatileFlag;", true)]
+    [TestCase("void Target(System.Action h) { ExplicitInitType.OnTick += h; }", true)]
+    // Preconditions and unchecked beforefieldinit base classes stay refused.
+    [TestCase("int Target() => ExplicitInitType.Positive(1);", false)]
+    [TestCase("ExplicitInitType Target() => new ExplicitInitType(1, \"req\");", false)]
+    [TestCase("ExplicitDerivedFromBeforeInit Target() => new ExplicitDerivedFromBeforeInit();", false)]
+    public void ExplicitStaticConstructorCallsConstructionsAndFieldAccessesFollowSoundnessRules(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, SharedDeclarations);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsReferenceParameters = true,
+            AdmitsAsync = subject.Context.Target.IsAsync
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static callee =>
+        {
+            if (callee.Target.Name == "Positive" || callee.Target.Parameters.Any(static p => p.Name == "requiresTag"))
+            {
+                callee.SourceCallPreconditions = [new(callee.Factory.Boolean(true), callee.Factory.Boolean(true),
+                    callee.Factory.CreateOperation("requires"))];
+            }
+            return true;
+        }, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        { Assert.That(lowered.SourceInitializationEffectsComplete, Is.False); }
+    }
+
+    [TestCase("void Target(int x) { ExplicitInitType.Counter = x; }")]
+    [TestCase("void Target(bool f, string a, string b) { ExplicitInitType.Text = f ? a : b; }")]
+    [TestCase("string Target(string fallback) => ExplicitInitType.Text ??= fallback;")]
+    [TestCase("int Target() => ExplicitInitType.Counter++;")]
+    [TestCase("int Target() => ExplicitInitType.VolatileFlag;")]
+    [TestCase("void Target(System.Action h) { ExplicitInitType.OnTick += h; }")]
+    public void ExplicitStaticFieldWritesAndEventsStayRefusedWithoutUnknownInitializerAdmission(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, SharedDeclarations);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        { AdmitsUnknownInitializerCalls = false };
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static callee =>
+        {
+            if (callee.Target.Name == "Positive" || callee.Target.Parameters.Any(static p => p.Name == "requiresTag"))
+            {
+                callee.SourceCallPreconditions = [new(callee.Factory.Boolean(true), callee.Factory.Boolean(true),
+                    callee.Factory.CreateOperation("requires"))];
+            }
+            return true;
+        }, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [Test]
+    public void NetStandard20HashSetCollectionExpressionChecksForEnsureCapacityExtensions()
+    {
+        var nugetRoot = Environment.GetEnvironmentVariable("NUGET_PACKAGES")
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
+        var netstandard20 = Path.Combine(nugetRoot, "netstandard.library", "2.0.3", "build", "netstandard2.0", "ref", "netstandard.dll");
+        Assert.That(File.Exists(netstandard20), Is.True, netstandard20);
+        var references = ImmutableArray.Create<MetadataReference>(MetadataReference.CreateFromFile(netstandard20));
+        var token = TestContext.CurrentContext.CancellationToken;
+        var parse = new CSharpParseOptions(LanguageVersion.CSharp12);
+
+        const string safeSource = """
+            public static class Subject
+            {
+                private static readonly System.Collections.Generic.HashSet<string> Values = ["a", "b"];
+            }
+            """;
+        var safeComp = CSharpCompilation.Create("Ns20Safe", [CSharpSyntaxTree.ParseText(safeSource, parse, cancellationToken: token)],
+            references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(TypeInitialization.Classify(safeComp, safeComp.GetTypeByMetadataName("Subject")!, token),
+            Is.EqualTo(InitializationEffect.FreshValues));
+
+        const string unsafeExtSource = """
+            public static class HashSetExt
+            {
+                public static int EnsureCapacity(this System.Collections.Generic.HashSet<string> set, int capacity) => throw new System.Exception();
+            }
+            public static class Subject
+            {
+                private static readonly System.Collections.Generic.HashSet<string> Values = ["a", "b"];
+            }
+            """;
+        var unsafeComp = CSharpCompilation.Create("Ns20Unsafe", [CSharpSyntaxTree.ParseText(unsafeExtSource, parse, cancellationToken: token)],
+            references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(TypeInitialization.Classify(unsafeComp, unsafeComp.GetTypeByMetadataName("Subject")!, token),
+            Is.EqualTo(InitializationEffect.Effectful));
+    }
+
+    [TestCase("private static readonly System.Threading.Tasks.Task T = System.Threading.Tasks.Task.Delay(1);", "Effectful")]
+    [TestCase("private static readonly System.Threading.Tasks.Task T = System.Threading.Tasks.Task.Delay(-1);", "Effectful")]
+    [TestCase("private static int ms = 0; private static readonly System.Threading.Tasks.Task T = System.Threading.Tasks.Task.Delay(ms);", "Effectful")]
+    [TestCase("private static readonly bool Same = typeof(System.Uri) == typeof(int);", "Effectful")]
+    [TestCase("private static readonly bool Same = typeof(object).IsAssignableFrom(typeof(System.Uri));", "Effectful")]
+    [TestCase("private static readonly bool IsRef = System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<System.Uri>();", "Effectful")]
+    [TestCase("private static readonly System.Numerics.BigInteger TooBig = System.Numerics.BigInteger.One << 9000;", "Effectful")]
+    [TestCase("private static readonly System.Numerics.BigInteger NegShift = System.Numerics.BigInteger.One << -1;", "Effectful")]
+    [TestCase("private static readonly char BadIdx; static C() { string s = \"a\"; BadIdx = s[5]; }", "Effectful")]
+    [TestCase("private static readonly char NegIdx; static C() { string s = \"a\"; NegIdx = s[-1]; }", "Effectful")]
+    [TestCase("private static readonly char NullIdx; static C() { string s = null; NullIdx = s[0]; }", "Effectful")]
+    [TestCase("private static readonly int NullLen; static C() { string s = null; NullLen = s.Length; }", "Effectful")]
+    [TestCase("private static readonly bool SameStr; static C() { string a = \"x\"; string b = \"x\"; SameStr = (object)a == (object)b; }", "Effectful")]
+    [TestCase("private static readonly bool NullCmp; static C() { string a = \"x\"; NullCmp = a != null; }", "None")]
+    [TestCase("private static readonly DerivedRec D = new(); private abstract record BaseRec { ~BaseRec() { } } private sealed record DerivedRec : BaseRec;", "Effectful")]
+    [TestCase("private static readonly DerivedDtor D = new(); private abstract record BaseRec; private sealed record DerivedDtor : BaseRec { ~DerivedDtor() { } }", "Effectful")]
+    [TestCase("private static readonly DerivedPrimary D = new(); private record BasePrimary(int X) { protected BasePrimary() : this(0) { } } private sealed record DerivedPrimary : BasePrimary;", "Effectful")]
+    [TestCase("private static readonly BasePriv.NestedRec D = new(); private record BasePriv { private BasePriv() { } public sealed record NestedRec : BasePriv; }", "Effectful")]
+    [TestCase("private static readonly DerivedRec D = new(); private record BaseRec { private BaseRec() { } protected BaseRec(int x) { } } private sealed record DerivedRec : BaseRec { public DerivedRec() : base(1) { } }", "FreshValues")]
+    [TestCase("private static readonly DerivedOpt D = new(); private record BaseOpt { public BaseOpt() { } public BaseOpt(int x = 1) { } } private sealed record DerivedOpt : BaseOpt;", "Effectful")]
+    [TestCase("private static readonly DerivedCls D = new(); private class BaseCls { public static readonly int Bad = System.Environment.ProcessorCount; } private sealed class DerivedCls : BaseCls { public DerivedCls() { int x = 1; } }", "Effectful")]
+    [TestCase("private static readonly DerivedImp D = new(); private class BaseImp { public int X = 2; } private sealed class DerivedImp : BaseImp { public int Y = 3; }", "FreshValues")]
+    [TestCase("private static readonly DerivedImpBad D = new(); private class BaseImpBad { public static readonly int Bad = System.Environment.ProcessorCount; } private sealed class DerivedImpBad : BaseImpBad { public int Y = 3; }", "Effectful")]
+    [TestCase("private static readonly DerivedClosed D = new(); private class BaseClosed { public int X; public BaseClosed(int x) { X = x; } } private sealed class DerivedClosed : BaseClosed { public int Y; public DerivedClosed() : base(1) { Y = X + 1; } }", "FreshValues")]
+    public void NewInitializerRulesAndClosedEvaluatorEdgeCases(string members, string expectedName)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(expectedName);
+        var expected = Enum.Parse<InitializationEffect>(expectedName);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText("public static class C { " + members + " }",
+            new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
+        var compilation = CSharpCompilation.Create("NewInitEdge", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var errors = compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        Assert.That(errors, Is.Empty, string.Join("\n", errors.Select(static e => e.ToString())));
+        Assert.That(TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, token), Is.EqualTo(expected));
+    }
+
+    [TestCase("public class OptBase { public OptBase() { } public OptBase(int x = 1) { } } public sealed class DerivedOpt : OptBase { } public static class C { private static readonly DerivedOpt D; static C() { D = new DerivedOpt(); } }", "Effectful")]
+    [TestCase("public class BadBase { public static readonly int Bad = System.Environment.ProcessorCount; } public sealed class DerivedBad : BadBase { } public static class C { private static readonly DerivedBad D; static C() { D = new DerivedBad(); } }", "Effectful")]
+    [TestCase("public class GoodBase { public int X = 2; } public sealed class DerivedGood : GoodBase { public int Y = 3; } public static class C { private static readonly DerivedGood D; static C() { int k = \"ab\".Length; D = new DerivedGood(); } }", "FreshValues")]
+    public void ClosedEvaluatorImplicitBaseConstructorHandlesSourceBaseChains(string source, string expectedName)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(expectedName);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
+        var compilation = CSharpCompilation.Create("ClosedImplicitBase", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var errors = compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        Assert.That(errors, Is.Empty, string.Join("\n", errors.Select(static e => e.ToString())));
+        Assert.That(TypeInitialization.Classify(compilation, compilation.GetTypeByMetadataName("C")!, token),
+            Is.EqualTo(Enum.Parse<InitializationEffect>(expectedName)));
+    }
+
+    [TestCase("System.Threading.Tasks.Task Target(UncheckedAsync target) => target.UnsafeAsync();", false)]
+    [TestCase("System.Threading.Tasks.Task Target(UncheckedAsync target) => target.SafeAsync();", true)]
+    [TestCase("async System.Threading.Tasks.Task Target(UncheckedAsync target) { try { await target.UnsafeAsync(); } catch (System.Exception ex) when (ex != null) { } }", false)]
+    [TestCase("async System.Threading.Tasks.Task Target(UncheckedAsync target) { try { await target.SafeAsync(); } catch (System.Exception ex) when (ex != null) { } }", true)]
+    [TestCase("void Target(UncheckedAsync target) => target.UnsafeParams(new object(), new object());", false)]
+    [TestCase("void Target(UncheckedAsync target) => target.SafeParams(new object(), new object());", true)]
+    public void BeforeFieldInitDetachedOrFilterAwaitedUnsafeCallDoesNotCorruptBlock(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string declarations = """
+            public sealed class UncheckedAsync
+            {
+                private static readonly int Boot = System.Environment.ProcessorCount;
+
+                public async System.Threading.Tasks.Task UnsafeAsync()
+                {
+                    await System.Threading.Tasks.Task.Yield();
+                    _ = Boot;
+                }
+
+                public async System.Threading.Tasks.Task SafeAsync()
+                {
+                    await System.Threading.Tasks.Task.Yield();
+                }
+
+                public void UnsafeParams(params object[] values)
+                {
+                    _ = Boot;
+                    _ = values;
+                }
+
+                public void SafeParams(params object[] values)
+                {
+                    _ = values;
+                }
+            }
+            """;
+
+        using var subject = TypedProgramSubject.Create(member, declarations);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        {
+            AdmitsUnknownInitializerCalls = true,
+            AdmitsAsync = subject.Context.Target.IsAsync
+        };
+        var lowered = RoslynProgramLowering.LowerCandidate(subject.Graph, context, static callee =>
+        {
+            if (callee.Target.Name == "Positive" || callee.Target.Parameters.Any(static p => p.Name == "requiresTag"))
+            {
+                callee.SourceCallPreconditions = [new(callee.Factory.Boolean(true), callee.Factory.Boolean(true),
+                    callee.Factory.CreateOperation("requires"))];
+            }
+            return true;
+        }, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
+}
