@@ -26,8 +26,7 @@ internal sealed class EffectiveContractSourceResolver
         ImmutableArray<ContractForSymbolMatcher.CompanionDescriptor>>
         _companionsByTarget;
     private readonly ConcurrentDictionary<
-        IMethodSymbol, EffectiveContractSourceResolution> _cache =
-        new(SymbolEqualityComparer.IncludeNullability);
+        IMethodSymbol, EffectiveContractSourceResolution> _cache;
 
     internal EffectiveContractSourceResolver(
         Compilation compilation,
@@ -35,9 +34,14 @@ internal sealed class EffectiveContractSourceResolver
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         _clauses = ArgumentNullGuard.NotNull(clauses, nameof(clauses));
+        _cache = new(
+            Environment.ProcessorCount,
+            Math.Max(31, clauses.TreeCount * 4),
+            SymbolEqualityComparer.IncludeNullability);
         _companions = ContractForSymbolMatcher.DiscoverCompanions(
-            ArgumentNullGuard.NotNull(compilation, nameof(compilation)),
+            compilation,
             cancellationToken: cancellationToken);
         _companionsByTarget = ContractForSymbolMatcher
             .BuildCompanionTargetIndex(_companions);

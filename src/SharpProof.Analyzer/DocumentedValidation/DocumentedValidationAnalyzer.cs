@@ -54,79 +54,86 @@ internal static class DocumentedValidationAnalyzer
             }
 
             var root = tree.GetRoot(cancellationToken);
-            foreach (var declaration in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+            foreach (var node in root.DescendantNodes())
             {
-                if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method ||
-                    Suppressed(method, session, cancellationToken))
+                switch (node)
                 {
-                    continue;
-                }
+                    case MethodDeclarationSyntax declaration:
+                        if (entries.IsEmpty && !declaration.HasStructuredTrivia && !declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
+                        {
+                            continue;
+                        }
+                        if (model.GetDeclaredSymbol(declaration, cancellationToken) is not IMethodSymbol method ||
+                            Suppressed(method, session, cancellationToken))
+                        {
+                            continue;
+                        }
 
-                // An endpoint's handler overrides a framework method, so it is not an ordinary candidate.
-                if (HttpEntryCatalog.IsEndpointHandler(method))
-                {
-                    if (entries.TryGetValue(method, out var endpointRoutes))
-                    {
-                        AnalyzeEndpointHandler(compilation, method, endpointRoutes, openApi, context.ReportDiagnostic, cancellationToken);
-                    }
+                        // An endpoint's handler overrides a framework method, so it is not an ordinary candidate.
+                        if (HttpEntryCatalog.IsEndpointHandler(method))
+                        {
+                            if (entries.TryGetValue(method, out var endpointRoutes))
+                            {
+                                AnalyzeEndpointHandler(compilation, method, endpointRoutes, openApi, context.ReportDiagnostic, cancellationToken);
+                            }
 
-                    continue;
-                }
+                            continue;
+                        }
 
-                if (!IsCandidate(method))
-                {
-                    continue;
-                }
+                        if (!IsCandidate(method))
+                        {
+                            continue;
+                        }
 
-                var routes = entries.TryGetValue(method, out var registered)
-                    ? registered
-                    : ImmutableArray<HttpEntryRoute>.Empty;
-                var documentation = method.GetDocumentationCommentXml(cancellationToken: cancellationToken) ?? string.Empty;
-                var documented = !string.IsNullOrWhiteSpace(documentation);
-                if (!documented && routes.IsEmpty)
-                {
-                    continue;
-                }
+                        var routes = entries.TryGetValue(method, out var registered)
+                            ? registered
+                            : ImmutableArray<HttpEntryRoute>.Empty;
+                        var documentation = method.GetDocumentationCommentXml(cancellationToken: cancellationToken) ?? string.Empty;
+                        var documented = !string.IsNullOrWhiteSpace(documentation);
+                        if (!documented && routes.IsEmpty)
+                        {
+                            continue;
+                        }
 
-                var resolution = EffectiveContractSourceResolver
-                    .ForCompilation(compilation, cancellationToken)
-                    .Resolve(method, null, cancellationToken);
+                        var resolution = EffectiveContractSourceResolver
+                            .ForCompilation(compilation, cancellationToken)
+                            .Resolve(method, null, cancellationToken);
 
-                // A companion's contract declares another method's clauses, and a
-                // failed binding has no reliable contract. Neither is compared.
-                if (resolution.UsesCompanion || resolution.Failure != ContractBindingFailure.None)
-                {
-                    continue;
-                }
+                        // A companion's contract declares another method's clauses, and a
+                        // failed binding has no reliable contract. Neither is compared.
+                        if (resolution.UsesCompanion || resolution.Failure != ContractBindingFailure.None)
+                        {
+                            continue;
+                        }
 
-                AnalyzeMethod(
-                    compilation,
-                    method,
-                    documented,
-                    ReviewMethodClaims(method, documentation, sidecar, context.ReportDiagnostic),
-                    routes,
-                    resolution,
-                    openApi,
-                    context.ReportDiagnostic,
-                    cancellationToken);
-            }
+                        AnalyzeMethod(
+                            compilation,
+                            method,
+                            documented,
+                            ReviewMethodClaims(method, documentation, sidecar, context.ReportDiagnostic),
+                            routes,
+                            resolution,
+                            openApi,
+                            context.ReportDiagnostic,
+                            cancellationToken);
+                        break;
 
-            foreach (var declaration in root.DescendantNodes().OfType<PropertyDeclarationSyntax>())
-            {
-                if (model.GetDeclaredSymbol(declaration, cancellationToken) is IPropertySymbol property &&
-                    !SuppressedProperty(property, session, cancellationToken))
-                {
-                    AnalyzeProperty(property, sidecar, context.ReportDiagnostic, cancellationToken);
-                }
-            }
+                    case PropertyDeclarationSyntax declaration:
+                        if (model.GetDeclaredSymbol(declaration, cancellationToken) is IPropertySymbol property &&
+                            !SuppressedProperty(property, session, cancellationToken))
+                        {
+                            AnalyzeProperty(property, sidecar, context.ReportDiagnostic, cancellationToken);
+                        }
+                        break;
 
-            foreach (var lambda in root.DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>())
-            {
-                if (model.GetSymbolInfo(lambda, cancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } handler &&
-                    entries.TryGetValue(handler, out var lambdaRoutes) &&
-                    !Suppressed(handler, session, cancellationToken))
-                {
-                    AnalyzeHandlerLambda(compilation, handler, lambdaRoutes, openApi, context.ReportDiagnostic, cancellationToken);
+                    case AnonymousFunctionExpressionSyntax lambda when !entries.IsEmpty:
+                        if (model.GetSymbolInfo(lambda, cancellationToken).Symbol is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } handler &&
+                            entries.TryGetValue(handler, out var lambdaRoutes) &&
+                            !Suppressed(handler, session, cancellationToken))
+                        {
+                            AnalyzeHandlerLambda(compilation, handler, lambdaRoutes, openApi, context.ReportDiagnostic, cancellationToken);
+                        }
+                        break;
                 }
             }
         }
