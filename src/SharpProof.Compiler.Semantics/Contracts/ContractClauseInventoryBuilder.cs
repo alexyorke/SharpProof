@@ -14,7 +14,9 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
         .Select(static (tree, ordinal) => tree is null ? throw new System.ArgumentNullException(nameof(tree)) : ((tree, ordinal)))
         .ToImmutableDictionary(static item => item.tree, static item => item.ordinal);
     private readonly ConcurrentDictionary<IMethodSymbol, ContractClauseInventory> _cache =
-        new(SymbolEqualityComparer.IncludeNullability);
+        new(Environment.ProcessorCount, Math.Max(31, compilation.SyntaxTrees.Count() * 4), SymbolEqualityComparer.IncludeNullability);
+
+    internal int TreeCount => _treeOrdinals.Count;
 
     internal static ContractClauseInventoryBuilder ForCompilation(Compilation compilation)
     {
@@ -150,7 +152,8 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
             {
                 var hasOwnedBlockBody = declared.Length == 1 &&
                     callable.MethodKind != MethodKind.AnonymousFunction &&
-                    declared[0] is BlockSyntax { Parent: BaseMethodDeclarationSyntax or AccessorDeclarationSyntax or LocalFunctionStatementSyntax };
+                    (declared[0] is BlockSyntax { Parent: BaseMethodDeclarationSyntax or AccessorDeclarationSyntax or LocalFunctionStatementSyntax } ||
+                     declared[0] is ExpressionSyntax { IsMissing: false, Parent: ArrowExpressionClauseSyntax { Parent: BaseMethodDeclarationSyntax or AccessorDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or LocalFunctionStatementSyntax } } and not AnonymousFunctionExpressionSyntax);
                 return new ContractClauseInventory(
                     callable,
                     _api != null,
@@ -511,17 +514,15 @@ internal sealed class ContractClauseInventoryBuilder(Compilation compilation)
         IMethodSymbol callable,
         CancellationToken cancellationToken)
     {
-        var bodies = ImmutableArray.CreateBuilder<SyntaxNode>();
-        foreach (var reference in callable.DeclaringSyntaxReferences)
+        var references = callable.DeclaringSyntaxReferences;
+        if (references.IsEmpty)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (GetBody(reference.GetSyntax(cancellationToken)) is { } body)
-            {
-                bodies.Add(body);
-            }
+            return [];
         }
-
-        return bodies.ToImmutable();
+        cancellationToken.ThrowIfCancellationRequested();
+        return GetBody(references[0].GetSyntax(cancellationToken)) is { } body
+            ? [body]
+            : [];
     }
 
     internal static SyntaxNode? GetBody(SyntaxNode syntax)

@@ -13,6 +13,15 @@ internal sealed class IrProgramBuilder(IrFactory factory)
     private IrStringId? _callContinuedName;
     private bool _built;
 
+    internal void EnsureBlockCapacity(int additionalBlocks)
+    {
+        var needed = _blocks.Count + additionalBlocks;
+        if (_blocks.Capacity < needed)
+        {
+            _blocks.Capacity = needed;
+        }
+    }
+
     public IrBlockId CreateBlock(string? name = null)
     {
         EnsureMutable();
@@ -778,7 +787,7 @@ internal sealed class IrProgramBuilder(IrFactory factory)
         }
     }
 
-    private sealed class BlockDraft(IrBlockId id, IrStringId? name, int capacity = 4)
+    private sealed class BlockDraft(IrBlockId id, IrStringId? name, int capacity = 8)
     {
         internal IrBlockId Id { get; } = (id.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(id)) : id);
         internal IrStringId? Name { get; } = name;

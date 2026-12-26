@@ -7,11 +7,11 @@ internal sealed class IrFactory
     // Every table below is read and written only under _gate and is never
     // enumerated in an order-dependent way, so hashed and array-backed
     // collections give the same results as persistent ones, in O(1).
-    private readonly Dictionary<ExternalIdentityBucketKey, ExternalIdentityBucket> _externalIdentityBuckets = new(ExternalIdentityBucketKeyComparer.Instance);
-    private readonly Dictionary<string, IrStringId> _stringIds = new(StringComparer.Ordinal);
-    private readonly List<string> _strings = [];
-    private readonly Dictionary<(IrTypeKind Kind, int Identity, int ElementType, int Width, bool Signed), IrTypeId> _typeIds = [];
-    private readonly List<IrTypeInfo> _types = [];
+    private readonly Dictionary<ExternalIdentityBucketKey, ExternalIdentityBucket> _externalIdentityBuckets = new(16, ExternalIdentityBucketKeyComparer.Instance);
+    private readonly Dictionary<string, IrStringId> _stringIds = new(32, StringComparer.Ordinal);
+    private readonly List<string> _strings = new(32);
+    private readonly Dictionary<(IrTypeKind Kind, int Identity, int ElementType, int Width, bool Signed), IrTypeId> _typeIds = new(16);
+    private readonly List<IrTypeInfo> _types = new(16);
     private IrTypeId _int8Type;
     private IrTypeId _uint8Type;
     private IrTypeId _int16Type;
@@ -34,15 +34,15 @@ internal sealed class IrFactory
     private Dictionary<(IrTypeId Runtime, IrTypeId Target), bool>? _runtimeConversions;
     private Dictionary<OperationId, IrTypeId>? _allocationRuntimeTypes;
     private bool _hasTypeTests;
-    private readonly List<IrVariableInfo> _variables = [];
+    private readonly List<IrVariableInfo> _variables = new(16);
     // The term of each variable, by the variable's number. Variables are most of
     // a lowering's terms, and an entry of _termIds is seven times the size.
-    private readonly List<IrVariableTerm?> _variableTerms = [];
+    private readonly List<IrVariableTerm?> _variableTerms = new(16);
     private readonly Dictionary<StructuralKey, IrMemberId> _memberIds = new(StructuralKeyComparer.Instance);
     private readonly List<IrMemberInfo> _members = [];
-    private readonly List<IrOperationInfo> _operations = [];
-    private readonly Dictionary<StructuralKey, IrTerm> _termIds = new(StructuralKeyComparer.Instance);
-    private readonly List<IrTerm> _terms = [];
+    private readonly List<IrOperationInfo> _operations = new(16);
+    private readonly Dictionary<StructuralKey, IrTerm> _termIds = new(32, StructuralKeyComparer.Instance);
+    private readonly List<IrTerm> _terms = new(32);
     private Dictionary<IrTypeId, IrValue>? _emptyArrays;
     private Dictionary<IrTypeId, IrTypeId?>? _closedClassReferenceBases;
     private HashSet<IrTypeId>? _interfaceReferenceTypes;
@@ -54,6 +54,7 @@ internal sealed class IrFactory
     private bool _threadSafe;
     private int _identityCount;
     private long _stringEvaluations;
+    internal object? RuntimeTypeRelationsState;
 
     public IrFactory()
         : this(singleThreaded: false)

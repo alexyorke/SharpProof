@@ -26,15 +26,19 @@ internal static class AnalyzerGeneratedCodePolicy
         tree = RepositoryParameterGuard.NotNull(tree, nameof(tree));
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
 
+        var cache = GeneratedCodeCache.GetValue(
+            compilation,
+            static value => new GeneratedCodeCacheState(value));
         var generated = GetGeneratedCode(
             tree,
             compilation,
+            cache,
             cancellationToken);
         return generated.IsGenerated ||
             generated.Kind is not (
                 GeneratedKind.MarkedGenerated or
                 GeneratedKind.NotGenerated) &&
-            HasGeneratedCodeAttribute(symbol, compilation);
+            HasGeneratedCodeAttribute(symbol, cache.GeneratedCodeAttribute);
     }
 
     internal static bool IsGenerated(
@@ -44,18 +48,19 @@ internal static class AnalyzerGeneratedCodePolicy
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         tree = RepositoryParameterGuard.NotNull(tree, nameof(tree));
-        return GetGeneratedCode(tree, compilation, cancellationToken).IsGenerated;
+        var cache = GeneratedCodeCache.GetValue(
+            compilation,
+            static value => new GeneratedCodeCacheState(value));
+        return GetGeneratedCode(tree, compilation, cache, cancellationToken).IsGenerated;
     }
 
     private static GeneratedCodeResult GetGeneratedCode(
         SyntaxTree tree,
         Compilation compilation,
+        GeneratedCodeCacheState cache,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var cache = GeneratedCodeCache.GetValue(
-            compilation,
-            static _ => new());
         if (Volatile.Read(ref cache.Values).TryGetValue(tree, out var cached))
         {
             return cached;
@@ -76,8 +81,11 @@ internal static class AnalyzerGeneratedCodePolicy
         return result;
     }
 
-    private sealed class GeneratedCodeCacheState
+    private sealed class GeneratedCodeCacheState(Compilation compilation)
     {
+        internal INamedTypeSymbol? GeneratedCodeAttribute { get; } =
+            RepositoryParameterGuard.NotNull(compilation, nameof(compilation))
+                .GetTypeByMetadataName(FrameworkTypeMetadataNames.GeneratedCodeAttribute)?.OriginalDefinition;
         internal ImmutableDictionary<SyntaxTree, GeneratedCodeResult> Values =
             ImmutableDictionary.Create<SyntaxTree, GeneratedCodeResult>(ReferenceComparer<SyntaxTree>.Instance);
     }
@@ -126,39 +134,45 @@ internal static class AnalyzerGeneratedCodePolicy
 
     private static bool HasGeneratedCodeAttribute(
         ISymbol symbol,
-        Compilation compilation)
+        INamedTypeSymbol? generatedCode)
     {
-        var generatedCode = compilation.GetTypeByMetadataName(
-            FrameworkTypeMetadataNames.GeneratedCodeAttribute);
         if (generatedCode == null)
         {
             return false;
         }
 
-        var scopes = ImmutableArray.CreateBuilder<ISymbol>();
-        scopes.Add(symbol);
-        if (symbol is IMethodSymbol { AssociatedSymbol: { } associated })
+        if (HasAttribute(symbol, generatedCode) ||
+            symbol is IMethodSymbol { AssociatedSymbol: { } associated } &&
+            HasAttribute(associated, generatedCode))
         {
-            scopes.Add(associated);
+            return true;
         }
+
         for (var type = symbol.ContainingType;
              type != null;
              type = type.ContainingType)
         {
-            scopes.Add(type);
-        }
-
-        foreach (var scope in scopes.ToImmutable())
-        {
-            if (scope.GetAttributes().Any(attribute =>
-                    SymbolEqualityComparer.Default.Equals(
-                        attribute.AttributeClass?.OriginalDefinition,
-                        generatedCode.OriginalDefinition)))
+            if (HasAttribute(type, generatedCode))
             {
                 return true;
             }
         }
 
+        return false;
+    }
+
+    private static bool HasAttribute(ISymbol symbol, INamedTypeSymbol generatedCode)
+    {
+        var attributes = symbol.GetAttributes();
+        for (var index = 0; index < attributes.Length; index++)
+        {
+            if (SymbolEqualityComparer.Default.Equals(
+                    attributes[index].AttributeClass?.OriginalDefinition,
+                    generatedCode))
+            {
+                return true;
+            }
+        }
         return false;
     }
 }

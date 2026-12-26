@@ -23,6 +23,7 @@ internal sealed class CompilerSemanticSession
         new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<INamedTypeSymbol, DirectCallReachability> _typeInitializerReachability =
         new(SymbolEqualityComparer.Default);
+    private readonly Lazy<CompilationPreconditionScan> _preconditionScan;
     private readonly bool _hasContractApi;
 
     internal CompilerSemanticSession(Compilation compilation, CancellationToken cancellationToken)
@@ -39,6 +40,7 @@ internal sealed class CompilerSemanticSession
         _contractIntrinsics = CreateLazy(() => new ContractIntrinsicValidator(compilation));
         _contractBinder = CreateLazy(() => ContractBinder.CreateWithContractSources(compilation,
             GetValue(_contractClauses), GetValue(_contractSources)));
+        _preconditionScan = CreateLazy(ComputeCompilationPreconditionScan);
     }
 
     internal Compilation Compilation { get; }
@@ -68,6 +70,19 @@ internal sealed class CompilerSemanticSession
     }
 
     private bool ComputeHasPotentialCallPreconditions(IMethodSymbol method)
+    {
+        if (!method.DeclaringSyntaxReferences.IsEmpty &&
+            SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, Compilation.Assembly) &&
+            _preconditionScan.IsValueCreated &&
+            _preconditionScan.Value.ExactSourcePreconditions is { } knownSource)
+        {
+            return knownSource.Contains(method);
+        }
+
+        return ComputeHasPotentialCallPreconditionsCore(method);
+    }
+
+    private bool ComputeHasPotentialCallPreconditionsCore(IMethodSymbol method)
     {
         var parameters = method.Parameters;
         for (var index = 0; index < parameters.Length; index++)
@@ -148,6 +163,8 @@ internal sealed class CompilerSemanticSession
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         cancellationToken.ThrowIfCancellationRequested();
+        if (!GetValue(_preconditionScan).MayReachAnyCallPrecondition)
+        { return false; }
         var normalized = NormalizeMethod(method);
         if (_mayReachCallPrecondition.TryGetValue(normalized, out var cached))
         { return cached; }
@@ -165,6 +182,193 @@ internal sealed class CompilerSemanticSession
         foreach (var item in visited)
         { _mayReachCallPrecondition[item] = false; }
         return false;
+    }
+
+    private readonly struct CompilationPreconditionScan(
+        bool mayReachAnyCallPrecondition,
+        HashSet<IMethodSymbol>? exactSourcePreconditions)
+    {
+        internal bool MayReachAnyCallPrecondition { get; } = mayReachAnyCallPrecondition;
+        internal HashSet<IMethodSymbol>? ExactSourcePreconditions { get; } = exactSourcePreconditions;
+    }
+
+    private CompilationPreconditionScan ComputeCompilationPreconditionScan()
+    {
+        if (!_hasContractApi || GetValue(_contractSources).HasCompanions)
+        { return new(mayReachAnyCallPrecondition: true, exactSourcePreconditions: null); }
+
+        var exactSourcePreconditions = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+        var hasNonNamedPrecondition = false;
+        HashSet<string>? candidateNames = null;
+        HashSet<SyntaxToken>? declarationTokens = null;
+
+        foreach (var tree in Compilation.SyntaxTrees)
+        {
+            _cancellationToken.ThrowIfCancellationRequested();
+            if (!TryScanTreePreconditionCandidates(
+                    tree,
+                    exactSourcePreconditions,
+                    ref hasNonNamedPrecondition,
+                    ref candidateNames,
+                    ref declarationTokens))
+            {
+                return new(mayReachAnyCallPrecondition: true, exactSourcePreconditions: null);
+            }
+        }
+
+        if (hasNonNamedPrecondition || HasMetadataClosedContractCandidate())
+        {
+            return new(mayReachAnyCallPrecondition: true, exactSourcePreconditions);
+        }
+
+        if (candidateNames == null)
+        {
+            return new(mayReachAnyCallPrecondition: false, exactSourcePreconditions);
+        }
+
+        foreach (var tree in Compilation.SyntaxTrees)
+        {
+            _cancellationToken.ThrowIfCancellationRequested();
+            foreach (var token in tree.GetRoot(_cancellationToken).DescendantTokens())
+            {
+                if (token.IsKind(SyntaxKind.IdentifierToken) &&
+                    candidateNames.Contains(token.ValueText) &&
+                    !declarationTokens!.Contains(token))
+                {
+                    return new(mayReachAnyCallPrecondition: true, exactSourcePreconditions);
+                }
+            }
+        }
+
+        return new(mayReachAnyCallPrecondition: false, exactSourcePreconditions);
+    }
+
+    private bool HasMetadataClosedContractCandidate()
+    {
+        var contractAssembly = Attributes.NonNull?.ContainingAssembly;
+        if (contractAssembly == null ||
+            Compilation.GetTypesByMetadataName(ContractApiMetadata.NonNull).Length > 1 ||
+            Compilation.GetTypesByMetadataName(ContractApiMetadata.Positive).Length > 1 ||
+            Compilation.GetTypesByMetadataName(ContractApiMetadata.InRange).Length > 1)
+        { return true; }
+        var contractAssemblyName = contractAssembly.Identity.Name;
+        foreach (var referenced in Compilation.SourceModule.ReferencedAssemblySymbols)
+        {
+            if (SymbolEqualityComparer.Default.Equals(referenced, contractAssembly))
+            { continue; }
+            foreach (var module in referenced.Modules)
+            {
+                foreach (var dependency in module.ReferencedAssemblies)
+                {
+                    if (StringComparer.OrdinalIgnoreCase.Equals(dependency.Name, contractAssemblyName))
+                    { return true; }
+                }
+            }
+        }
+        return false;
+    }
+
+    private bool TryScanTreePreconditionCandidates(
+        SyntaxTree tree,
+        HashSet<IMethodSymbol> exactSourcePreconditions,
+        ref bool hasNonNamedPrecondition,
+        ref HashSet<string>? candidateNames,
+        ref HashSet<SyntaxToken>? declarationTokens)
+    {
+        var root = tree.GetRoot(_cancellationToken);
+        var hasUsingAlias = false;
+        SemanticModel? model = null;
+        HashSet<SyntaxNode>? checkedOwners = null;
+
+        foreach (var node in root.DescendantNodes())
+        {
+            if (node is UsingDirectiveSyntax { Alias: not null })
+            {
+                hasUsingAlias = true;
+                continue;
+            }
+            if (!(node is InvocationExpressionSyntax invocation &&
+                  IsClauseInvocationName(invocation.Expression) ||
+                  node is ParameterSyntax { AttributeLists.Count: > 0 } parameter &&
+                  (hasUsingAlias || HasClosedContractAttributeSyntax(parameter))))
+            {
+                continue;
+            }
+
+            var owner = FindEnclosingPreconditionCallable(node);
+            if (owner == null)
+            { return false; }
+            if (!(checkedOwners ??= []).Add(owner))
+            { continue; }
+
+            model ??= CompilationModelProvider.GetSemanticModel(Compilation, tree);
+            var declared = model.GetDeclaredSymbol(owner, _cancellationToken);
+            var symbol = declared is IPropertySymbol propertySymbol
+                ? propertySymbol.GetMethod!
+                : (IMethodSymbol)declared!;
+
+            var normalized = NormalizeMethod(symbol);
+            if (!ComputeHasPotentialCallPreconditionsCore(normalized))
+            { continue; }
+
+            exactSourcePreconditions.Add(normalized);
+            var identifier = owner switch
+            {
+                MethodDeclarationSyntax method => method.Identifier,
+                LocalFunctionStatementSyntax local => local.Identifier,
+                _ => default
+            };
+            if (identifier.IsKind(SyntaxKind.None))
+            {
+                hasNonNamedPrecondition = true;
+                continue;
+            }
+            (candidateNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(identifier.ValueText);
+            (declarationTokens ??= []).Add(identifier);
+        }
+        return true;
+    }
+
+    private static bool IsClauseInvocationName(ExpressionSyntax expression)
+    {
+        var name = expression switch
+        {
+            MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            _ => null
+        };
+        return name is
+            ContractApiMetadata.RequiresMethodName or
+            ContractApiMetadata.EnsuresMethodName or
+            ContractApiMetadata.AssumeMethodName;
+    }
+
+    private static bool HasClosedContractAttributeSyntax(ParameterSyntax parameter)
+    {
+        foreach (var list in parameter.AttributeLists)
+        {
+            foreach (var attribute in list.Attributes)
+            {
+                var name = attribute.Name switch
+                {
+                    QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+                    _ => attribute.Name.ToString()
+                };
+                if (name is "NonNull" or "NonNullAttribute" or "Positive" or "PositiveAttribute" or "InRange" or "InRangeAttribute")
+                { return true; }
+            }
+        }
+        return false;
+    }
+
+    private static SyntaxNode? FindEnclosingPreconditionCallable(SyntaxNode node)
+    {
+        for (var current = node.Parent; current != null; current = current.Parent)
+        {
+            if (current is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or LocalFunctionStatementSyntax)
+            { return current; }
+        }
+        return null;
     }
 
     private bool MaySourceCalleesReachPrecondition(
