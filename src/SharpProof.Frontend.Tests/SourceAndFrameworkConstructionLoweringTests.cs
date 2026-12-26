@@ -324,6 +324,28 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
     }
 
+    [Test]
+    public void UnmodeledStructFieldReadAbstainsWhenReceiverDoesNotLower()
+    {
+        var metadata = EmitReference("ExternalUnmodeledReceiver", """
+            public struct UnmodeledBox
+            {
+                public int Value;
+                public object? Payload;
+            }
+            """);
+        var tree = CSharpSyntaxTree.ParseText("""
+            public static class Caller
+            {
+                public static int Read(int flag) => new UnmodeledBox { Value = flag }.Value;
+            }
+            """, new CSharpParseOptions(LanguageVersion.CSharp13), "Caller.cs");
+        var compilation = CSharpCompilation.Create("CallerAssembly", [tree], [.. TestMetadataReferences.Platform, metadata],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var lowered = LowerMethod(compilation, tree, "Read");
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     private static PortableExecutableReference EmitReference(string assemblyName, string source)
     {
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), assemblyName + ".cs");
