@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
@@ -114,8 +115,16 @@ public sealed class NaNPublicBuildWorkflowAuditTests
             await File.ReadAllTextAsync(Path.Combine(publication, "result.json")))!;
         var packageRoot = Path.Combine(packageCache, "sharpproof.verifier", feed.Version);
         var packageWorker = Path.Combine(packageRoot, "tools", "net10", "SharpProof.Worker.dll");
-        var packageNative = Path.Combine(packageRoot, "tools", "native", "linux-x64", "libz3.so");
-        var nativeSha256 = WorkerProtocolJson.ComputeSha256((await File.ReadAllBytesAsync(packageNative)).ToImmutableArray());
+        var packageNative = Path.Combine(packageRoot, "tools", "native", "linux-x64", "libz3.so.br");
+        byte[] nativeBytes;
+        using (var compressed = File.OpenRead(packageNative))
+        using (var brotli = new BrotliStream(compressed, CompressionMode.Decompress))
+        using (var decompressed = new MemoryStream())
+        {
+            await brotli.CopyToAsync(decompressed, TestContext.CurrentContext.CancellationToken);
+            nativeBytes = decompressed.ToArray();
+        }
+        var nativeSha256 = WorkerProtocolJson.ComputeSha256(nativeBytes.ToImmutableArray());
         var workerSha256 = WorkerBinaryIdentity.ComputeSha256(packageWorker, nativeSha256);
         var identity = WorkerCacheIdentity.Current;
         var expectedInputHash = CompilerArtifactInputHash.Compute(

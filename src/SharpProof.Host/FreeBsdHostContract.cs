@@ -55,11 +55,16 @@ internal sealed class FreeBsdHostContract
         var contract = ValidateRequired();
         var (tools, runtimeFolder) = GetPackageToolsDirectory();
         var library = Path.GetFullPath(Path.Combine(tools, "native", contract.Platform, "libz3.so"));
-        ValidatePayload(library, (contract.Z3LibraryBytes, contract.Z3LibrarySha256), "native");
+        using var verifiedNative = NativePayloadCache.OpenVerifiedNativeLibrary(
+            library,
+            contract.Z3LibraryBytes,
+            contract.Z3LibrarySha256,
+            missingMessage: "The SharpProof FreeBSD Z3 native payload is missing.",
+            digestMismatchMessage: "The SharpProof FreeBSD Z3 native payload does not match its pinned digest.");
         using var catalog = ReadToolchain();
         var managedPin = ReadPin(catalog.RootElement.GetProperty("z3"), "managedAssemblyBytes", "managedAssemblySha256");
-        ValidatePayload(Path.Combine(tools, runtimeFolder, "Microsoft.Z3.dll"), managedPin, "managed");
-        return library;
+        ValidatePayload(PackageAssemblyResolver.ResolveManagedZ3Path(tools, runtimeFolder), managedPin, "managed");
+        return verifiedNative.Name;
     }
 
     internal string GetZ3LibrarySha256Required()

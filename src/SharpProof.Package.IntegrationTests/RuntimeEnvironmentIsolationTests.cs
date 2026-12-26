@@ -195,6 +195,9 @@ namespace SharpProof.Package.Test
             inheritedBuilder["TEMP"] = "C:\\Temp";
             inheritedBuilder["TMP"] = "C:\\Temp";
             inheritedBuilder["USERPROFILE"] = "C:\\Users\\Proof";
+            inheritedBuilder["LOCALAPPDATA"] = "C:\\Users\\Proof\\AppData\\Local";
+            inheritedBuilder["XDG_CACHE_HOME"] = "/var/cache/proof";
+            inheritedBuilder["SHARPPROOF_NATIVE_CACHE_DIR"] = "/var/cache/sharpproof-native";
             inheritedBuilder["DOTNET_STARTUP_HOOKS"] = "C:\\untrusted.dll";
             var inherited = inheritedBuilder.ToImmutable();
             var startInfo = new System.Diagnostics.ProcessStartInfo();
@@ -205,6 +208,9 @@ namespace SharpProof.Package.Test
                 Assert.That(startInfo.Environment["TEMP"], Is.EqualTo("C:\\Temp"));
                 Assert.That(startInfo.Environment["TMP"], Is.EqualTo("C:\\Temp"));
                 Assert.That(startInfo.Environment["USERPROFILE"], Is.EqualTo("C:\\Users\\Proof"));
+                Assert.That(startInfo.Environment["LOCALAPPDATA"], Is.EqualTo("C:\\Users\\Proof\\AppData\\Local"));
+                Assert.That(startInfo.Environment["XDG_CACHE_HOME"], Is.EqualTo("/var/cache/proof"));
+                Assert.That(startInfo.Environment["SHARPPROOF_NATIVE_CACHE_DIR"], Is.EqualTo("/var/cache/sharpproof-native"));
                 Assert.That(startInfo.Environment.ContainsKey("DOTNET_STARTUP_HOOKS"), Is.False);
             }
         }

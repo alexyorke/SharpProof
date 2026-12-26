@@ -2,6 +2,7 @@ using SharpProof.Worker;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using SharpProof.CompilerArtifact;
@@ -21,9 +22,16 @@ internal static class Program
     private const string RefutedContractDiagnosticCode =
         VerifierDiagnosticCodes.RefutedContract;
 
+    [ModuleInitializer]
+    internal static void InitializeAssemblyResolver()
+    {
+        PackageAssemblyResolver.EnsureRegistered(typeof(Program).Assembly);
+    }
+
     internal static async Task<int> Main(string[] args)
     {
         System.ArgumentNullException.ThrowIfNull(args, nameof(args));
+        PackageAssemblyResolver.EnsureRegistered(typeof(Program).Assembly);
         if (TrustedChildEnvironment.FindUnsafeRuntimeVariable() is { } variable)
         {
             Log.Error(
@@ -33,8 +41,13 @@ internal static class Program
         }
         using var cancellation = new ConsoleCancellationScope();
         cancellation.Token.ThrowIfCancellationRequested();
-        return await RunMain(args.ToImmutableArray(), verify: null, validatePreflight: null,
-            cancellation.Token).ConfigureAwait(false);
+        return await RunMainEntry(args, cancellation.Token).ConfigureAwait(false);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Task<int> RunMainEntry(string[] args, CancellationToken cancellationToken)
+    {
+        return RunMain(args.ToImmutableArray(), verify: null, validatePreflight: null, cancellationToken);
     }
 
     internal static async Task<int> RunMain(
