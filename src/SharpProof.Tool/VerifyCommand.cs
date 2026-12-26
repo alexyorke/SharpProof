@@ -87,7 +87,8 @@ internal static class VerifyCommand
 
             // Evaluate imports and conditions under the same properties as the build.
             // A comment or an unrelated item named SharpProof does not activate verification.
-            var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference", "-getProperty:TargetFrameworks" };
+            var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference",
+                "-getProperty:TargetFrameworks,SharpProofProfile,_SharpProofToolsDirectory,ManagePackageVersionsCentrally" };
             query.AddRange(arguments.Where(static argument => argument.StartsWith("-p:", StringComparison.Ordinal)));
             if (!string.IsNullOrWhiteSpace(configuration))
             {
@@ -95,7 +96,7 @@ internal static class VerifyCommand
             }
             var targets = new Queue<string>();
             targets.Enqueue(framework?.Trim() ?? string.Empty);
-            var missing = new List<string>();
+            var missing = new List<(string Framework, bool Central)>();
             var multiTarget = false;
             try
             {
@@ -129,6 +130,18 @@ internal static class VerifyCommand
                             }
                         }
                     }
+                    // Check inner builds individually. A successful compilation
+                    // alone does not show that the verifier targets participated.
+                    if (properties.ValueKind == JsonValueKind.Object && properties.TryGetProperty("SharpProofProfile", out var profile) &&
+                        string.Equals(profile.GetString()?.Trim(), "off", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return (1, "SharpProofProfile is off. Enable a verification profile before running verify.");
+                    }
+                    if (noRestore && (properties.ValueKind != JsonValueKind.Object ||
+                        !properties.TryGetProperty("_SharpProofToolsDirectory", out var tools) || string.IsNullOrWhiteSpace(tools.GetString())))
+                    {
+                        return (1, "SharpProof verifier targets are missing. Run verify without --no-restore to restore them.");
+                    }
                     if (!root.GetProperty("Items").GetProperty("PackageReference").EnumerateArray().Any(static item =>
                     {
                         global::SharpProof.Internal.InputValidation.Require(item, nameof(item));
@@ -137,7 +150,10 @@ internal static class VerifyCommand
                             string.Equals(id, "SharpProof.Verifier", StringComparison.OrdinalIgnoreCase);
                     }))
                     {
-                        missing.Add(target);
+                        var central = properties.ValueKind == JsonValueKind.Object &&
+                            properties.TryGetProperty("ManagePackageVersionsCentrally", out var managed) &&
+                            string.Equals(managed.GetString(), "true", StringComparison.OrdinalIgnoreCase);
+                        missing.Add((target, central));
                     }
                 }
             }
@@ -153,22 +169,26 @@ internal static class VerifyCommand
                 temporaryDirectory = Path.Combine(Path.GetTempPath(), "sharpproof-verify-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
                 Directory.CreateDirectory(temporaryDirectory);
                 var injectProps = Path.Combine(temporaryDirectory, "SharpProof.ZeroInvasion.props");
-                var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"),
-                    new XAttribute("Version", version), new XAttribute("PrivateAssets", "all"));
-                if (multiTarget || !string.IsNullOrWhiteSpace(framework))
+                var references = new List<XElement>();
+                foreach (var group in missing.GroupBy(static item => item.Central))
                 {
-                    // TargetFrameworks may be declared only in the outer build.
-                    // In a single-target restore this early import can also run
-                    // before the project has assigned TargetFramework.
-                    var condition = string.Join(" Or ", missing.Select(static target =>
-                        "'$(TargetFramework)' == '" + target + "'"));
-                    reference.SetAttributeValue("Condition", multiTarget ? condition : "'$(TargetFramework)' == '' Or " + condition);
+                    var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"),
+                        new XAttribute(group.Key ? "VersionOverride" : "Version", version), new XAttribute("PrivateAssets", "all"));
+                    if (multiTarget || !string.IsNullOrWhiteSpace(framework))
+                    {
+                        // A single-target restore can import this before the
+                        // project has assigned TargetFramework.
+                        var condition = string.Join(" Or ", group.Select(static item =>
+                            "'$(TargetFramework)' == '" + item.Framework + "'"));
+                        reference.SetAttributeValue("Condition", multiTarget ? condition : "'$(TargetFramework)' == '' Or " + condition);
+                    }
+                    references.Add(reference);
                 }
                 // The global import also runs in project references. Only the
                 // selected project was evaluated for a missing package.
                 var projectCondition = "'$(MSBuildProjectFullPath)' == '" + ToolProcess.EscapeMsBuildPath(fullProjectPath) + "'";
                 var propsContent = new XElement("Project", new XElement("ItemGroup",
-                    new XAttribute("Condition", projectCondition), reference)).ToString();
+                    new XAttribute("Condition", projectCondition), references)).ToString();
                 await File.WriteAllTextAsync(injectProps, propsContent, cancellationToken).ConfigureAwait(false);
                 arguments.Add("-p:CustomBeforeMicrosoftCommonProps=" + injectProps);
             }

@@ -79,6 +79,15 @@ public sealed class DeveloperErgonomicsTests
         }
     }
 
+    [TestCase("1")]
+    [TestCase("unknown,+1")]
+    [TestCase(" ")]
+    public void OutcomeFiltersMustNameAnOutcome(string raw)
+    {
+        ArgumentNullException.ThrowIfNull(raw);
+        Assert.Throws<ArgumentException>((Action)(() => ExplainFilter.ParseOutcomes(raw, onlyFailures: false)));
+    }
+
     [Test]
     public void ExplainFilterAndVerificationReportFilterByOutcomeAndMethod()
     {
