@@ -121,7 +121,7 @@ internal static class NUnitExporter
         }
 
         var directory = Path.GetDirectoryName(projectPath)!;
-        var evaluated = await ToolProcess.RunAsync("dotnet", directory, cancellationToken, "msbuild", projectPath, "-nologo", "-getProperty:AssemblyName,TargetFramework,TargetFrameworks").ConfigureAwait(false);
+        var evaluated = await ToolProcess.RunAsync("dotnet", directory, cancellationToken, "msbuild", projectPath, "-nologo", "-getProperty:AssemblyName,PackageId,TargetFramework,TargetFrameworks").ConfigureAwait(false);
         if (evaluated.ExitCode != 0)
         {
             throw new InvalidOperationException("The consumer project could not be evaluated.");
@@ -217,7 +217,8 @@ internal static class NUnitExporter
         // An extern alias disambiguates types, but the two assemblies must
         // also have distinct identities when the test host loads them.
         var reserved = compilation.ReferencedAssemblyNames.Select(static identity => identity.Name)
-            .Append(snapshot.AssemblyName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Append(snapshot.AssemblyName).Append(properties.GetProperty("PackageId").GetString()!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var replayAssembly = "SharpProof.Regression";
         for (var suffix = 1; reserved.Contains(replayAssembly); suffix++)
         { replayAssembly = "SharpProof.Regression.Tests" + suffix.ToString(CultureInfo.InvariantCulture); }
@@ -242,6 +243,7 @@ internal static class NUnitExporter
         var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
             new XElement("PropertyGroup", new XElement("TargetFramework", testFramework),
                 new XElement("AssemblyName", replayAssembly),
+                new XElement("PackageId", replayAssembly),
                 new XElement("LangVersion", LanguageVersionFacts.ToDisplayString(hostLanguage)),
                 new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"),
                 new XElement("ManagePackageVersionsCentrally", "false")),

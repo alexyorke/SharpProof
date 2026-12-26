@@ -87,7 +87,7 @@ internal static class VerifyCommand
 
             // Evaluate imports and conditions under the same properties as the build.
             // A comment or an unrelated item named SharpProof does not activate verification.
-            var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference",
+            var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference,PackageVersion",
                 "-getProperty:TargetFrameworks,SharpProofProfile,_SharpProofToolsDirectory,ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled" };
             query.AddRange(arguments.Where(static argument => argument.StartsWith("-p:", StringComparison.Ordinal)));
             if (!string.IsNullOrWhiteSpace(configuration))
@@ -96,7 +96,7 @@ internal static class VerifyCommand
             }
             var targets = new Queue<string>();
             targets.Enqueue(framework?.Trim() ?? string.Empty);
-            var missing = new List<(string Framework, string? VersionAttribute)>();
+            var missing = new List<(string Framework, string? VersionAttribute, bool AddVersion)>();
             var multiTarget = false;
             try
             {
@@ -154,9 +154,23 @@ internal static class VerifyCommand
                         var central = properties.ValueKind == JsonValueKind.Object &&
                             properties.TryGetProperty("ManagePackageVersionsCentrally", out var managed) &&
                             string.Equals(managed.GetString(), "true", StringComparison.OrdinalIgnoreCase);
-                        var pinned = central && properties.TryGetProperty("CentralPackageVersionOverrideEnabled", out var enabled) &&
+                        var noOverrides = central && properties.TryGetProperty("CentralPackageVersionOverrideEnabled", out var enabled) &&
                             string.Equals(enabled.GetString(), "false", StringComparison.OrdinalIgnoreCase);
-                        missing.Add((target, !central ? "Version" : pinned ? null : "VersionOverride"));
+                        string? pinned = null;
+                        if (noOverrides)
+                        {
+                            foreach (var item in root.GetProperty("Items").GetProperty("PackageVersion").EnumerateArray())
+                            {
+                                if (string.Equals(item.GetProperty("Identity").GetString(), "SharpProof", StringComparison.OrdinalIgnoreCase))
+                                { pinned = item.GetProperty("Version").GetString(); }
+                            }
+                            if (pinned != null && !string.IsNullOrWhiteSpace(packageVersion) &&
+                                !string.Equals(packageVersion.Trim(), pinned, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return (1, $"SharpProof is centrally pinned to {pinned}. Version overrides are disabled.");
+                            }
+                        }
+                        missing.Add((target, !central ? "Version" : noOverrides ? null : "VersionOverride", noOverrides && pinned == null));
                     }
                     else if (!references.Any(IncludesBuildAssets))
                     {
@@ -177,10 +191,10 @@ internal static class VerifyCommand
                 Directory.CreateDirectory(temporaryDirectory);
                 var injectProps = Path.Combine(temporaryDirectory, "SharpProof.ZeroInvasion.props");
                 var references = new List<XElement>();
-                foreach (var group in missing.GroupBy(static item => item.VersionAttribute))
+                foreach (var group in missing.GroupBy(static item => (item.VersionAttribute, item.AddVersion)))
                 {
                     var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"),
-                        group.Key == null ? null : new XAttribute(group.Key, version), new XAttribute("PrivateAssets", "all"));
+                        group.Key.VersionAttribute == null ? null : new XAttribute(group.Key.VersionAttribute, version), new XAttribute("PrivateAssets", "all"));
                     if (multiTarget || !string.IsNullOrWhiteSpace(framework))
                     {
                         // A single-target restore can import this before the
@@ -190,12 +204,24 @@ internal static class VerifyCommand
                         reference.SetAttributeValue("Condition", multiTarget ? condition : "'$(TargetFramework)' == '' Or " + condition);
                     }
                     references.Add(reference);
+                    if (group.Key.AddVersion)
+                    {
+                        references.Add(new XElement("PackageVersion", new XAttribute("Include", "SharpProof"),
+                            new XAttribute("Version", version), reference.Attribute("Condition")));
+                    }
                 }
                 // The global import also runs in project references. Only the
                 // selected project was evaluated for a missing package.
                 var projectCondition = "'$(MSBuildProjectFullPath)' == '" + ToolProcess.EscapeMsBuildPath(fullProjectPath) + "'";
-                var propsContent = new XElement("Project", new XElement("ItemGroup",
-                    new XAttribute("Condition", projectCondition), references)).ToString();
+                // Later project items can remove the early PackageReference.
+                // Check activation in the actual inner build after all imports.
+                var propsContent = new XElement("Project",
+                    new XElement("ItemGroup", new XAttribute("Condition", projectCondition), references),
+                    new XElement("Target", new XAttribute("Name", "_SharpProofRequireInjectedVerification"),
+                        new XAttribute("AfterTargets", "Build"),
+                        new XAttribute("Condition", projectCondition + " And '$(IsCrossTargetingBuild)' != 'true'"),
+                        new XElement("Error", new XAttribute("Condition", "'$(_SharpProofVerifyActive)' != 'true'"),
+                            new XAttribute("Text", "SharpProof verification did not run. Check the project's package references and build settings.")))).ToString();
                 await File.WriteAllTextAsync(injectProps, propsContent, cancellationToken).ConfigureAwait(false);
                 arguments.Add("-p:CustomBeforeMicrosoftCommonProps=" + injectProps);
             }

@@ -124,9 +124,20 @@ internal static class CompanionScaffolding
             // The scaffold is unconditional. Keep it out of configurations
             // where the target or a method signature might be absent.
             var root = await reference.SyntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
-            var depth = 0;
-            foreach (var directive in root.DescendantTrivia().TakeWhile(trivia => trivia.SpanStart < reference.Span.Start))
+            var declaration = await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false);
+            var signatureEnd = declaration switch
             {
+                TypeDeclarationSyntax type => type.OpenBraceToken.SpanStart,
+                MethodDeclarationSyntax method => method.Body?.SpanStart ?? method.ExpressionBody?.SpanStart ?? reference.Span.End,
+                _ => reference.Span.End
+            };
+            var depth = 0;
+            foreach (var directive in root.DescendantTrivia().TakeWhile(trivia => trivia.SpanStart < signatureEnd))
+            {
+                if (directive.SpanStart >= reference.Span.Start &&
+                    directive.Kind() is SyntaxKind.IfDirectiveTrivia or SyntaxKind.ElseDirectiveTrivia or
+                        SyntaxKind.ElifDirectiveTrivia or SyntaxKind.EndIfDirectiveTrivia)
+                { return false; }
                 if (directive.IsKind(SyntaxKind.IfDirectiveTrivia))
                 { depth++; }
                 else if (directive.IsKind(SyntaxKind.EndIfDirectiveTrivia))

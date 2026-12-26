@@ -18,7 +18,8 @@ internal static class CodeFixCompilationValidation
         var added = root.GetAnnotatedNodes(marker).Select(node => model.GetDeclaredSymbol(node, cancellationToken)!)
             .ToImmutableHashSet(SymbolEqualityComparer.Default);
         var names = added.Select(static symbol => symbol!.Name).ToImmutableHashSet(StringComparer.Ordinal);
-        foreach (var document in changed.Project.Documents)
+        var generated = await changed.Project.GetSourceGeneratedDocumentsAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var document in changed.Project.Documents.Concat(generated))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var treeRoot = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;

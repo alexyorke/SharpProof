@@ -95,10 +95,10 @@ internal static class DeveloperCommands
                     break;
                 case "explain":
                     options.Allow("result", "request", "compiler-manifest", "claim", "outcome", "only-failures", "method", "format");
-                    var explainResultPath = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
                     var outcomes = ExplainFilter.ParseOutcomes(options.Get("outcome"), options.Has("only-failures"));
                     var filter = new ExplainFilter(options.Has("claim") ? options.Required("claim") : null,
                         outcomes.IsEmpty ? null : outcomes, options.Has("method") ? options.Required("method") : null);
+                    var explainResultPath = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
                     var explained = EvidenceSet.LoadExplainable(explainResultPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
                     VerificationReport.Write(rendered, explained, filter);
                     exitCode = 0;
@@ -318,7 +318,8 @@ internal sealed class CommandOptions
             }
             else
             {
-                if (++index == args.Length || args[index].StartsWith("--", StringComparison.Ordinal))
+                if (++index == args.Length || args[index].StartsWith("--", StringComparison.Ordinal) ||
+                    TryExpandShortOption(args[index], out _))
                 {
                     throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_MissingOptionValue), key));
                 }
