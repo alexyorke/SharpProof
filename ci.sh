@@ -148,7 +148,7 @@ tooling_tag() {
 }
 
 lint_tag() {
-  git ls-files --stage eng/container eng/lint | sha256sum | cut -c1-64
+  printf 'lint-%s\n' "$(git ls-files --stage eng/container eng/lint | sha256sum | cut -c1-64)"
 }
 
 verify_and_pull_image() {
