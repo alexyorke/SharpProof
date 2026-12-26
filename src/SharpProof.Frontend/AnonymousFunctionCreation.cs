@@ -231,6 +231,10 @@ internal static partial class AnonymousFunctionCreation
                 if (at == body)
                 { continue; }
             }
+            // A filter runs during exception search. It can expose a captured
+            // reference before a lexically earlier finally reads that reference.
+            if (at.FirstAncestorOrSelf<CatchFilterClauseSyntax>() != null)
+            { return false; }
             if (at.SpanStart < exposure)
             {
                 exposure = at.SpanStart;
