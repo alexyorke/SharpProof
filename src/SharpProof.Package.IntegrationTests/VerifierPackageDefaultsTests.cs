@@ -11,7 +11,8 @@ public sealed class VerifierPackageDefaultsTests
 {
     private static readonly TempDirectory s_packageCache = TempDirectory.CreateOwned(
         "SharpProof.Verifier.Defaults.Test", "package-cache-", "Refusing to remove an unexpected verifier-defaults package cache.");
-    private static readonly string s_sharedCompilationServerId = "sharpproof-verifier-defaults-" + Guid.NewGuid().ToString("N");
+    private static readonly string s_sharedCompilationServerId = SharedCompilerServer.Register(
+        "sharpproof-verifier-defaults-" + Guid.NewGuid().ToString("N"));
 
     private const string Source = """
         using SharpProof.Attributes;

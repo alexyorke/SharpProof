@@ -40,7 +40,7 @@ public sealed partial class WorkerMsBuildIntegrationTests
                     Path.Combine(project.Root, "bin-" + name) +
                     Path.DirectorySeparatorChar),                 ("DefaultItemExcludesInProjectFolder",
                     "obj-*/**"),                 ("SharedCompilationId",
-                    s_sharedCompilationServerId + "-" + name),                 ("SharpProofFeatures", features),                 ("SharpProofVerifyRequestFile", request),                 ("SharpProofVerifyResultFile", result),                 ("SharpProofCompilerManifestFile", manifest),                 ("SharpProofVerifySarifFile", sarif)]);
+                    SharedCompilerServer.Register(s_sharedCompilationServerId + "-" + name)),                 ("SharpProofFeatures", features),                 ("SharpProofVerifyRequestFile", request),                 ("SharpProofVerifyResultFile", result),                 ("SharpProofCompilerManifestFile", manifest),                 ("SharpProofVerifySarifFile", sarif)]);
         }
 
         var firstIntermediate = Path.Combine(project.Root, "obj-first") +

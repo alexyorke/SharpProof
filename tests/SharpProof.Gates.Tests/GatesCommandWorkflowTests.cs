@@ -12,12 +12,15 @@ public sealed class GatesCommandWorkflowTests : IDisposable
 {
     private TempDirectory? repository;
     private string? runtimeDirectory;
+    private string? corpusObservationCacheDirectory;
 
     [OneTimeSetUp]
     public void CopyOrdinaryBuiltExecutableIntoAnIsolatedRepository()
     {
         repository = new TempDirectory("SharpProof-gates-command-");
         runtimeDirectory = Path.Combine(repository.FullName, "runtime");
+        corpusObservationCacheDirectory = Path.Combine(repository.FullName, "corpus-observation-cache");
+        Directory.CreateDirectory(corpusObservationCacheDirectory);
         var builtDirectory = Path.GetDirectoryName(typeof(CorpusGate).Assembly.Location)!;
         CopyDirectory(builtDirectory, runtimeDirectory);
         var root = RepositoryLayout.FindRoot();
@@ -137,6 +140,7 @@ public sealed class GatesCommandWorkflowTests : IDisposable
             start.ArgumentList.Add(argument);
         }
         start.Environment.Remove(OpenSourceCorpusImporter.SourceEnvironmentVariable);
+        start.Environment[CorpusObservationCache.CacheDirectoryEnvironmentVariable] = corpusObservationCacheDirectory!;
         return GateProcess.RunCapturedAsync(start, TestContext.CurrentContext.CancellationToken);
     }
 
