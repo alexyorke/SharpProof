@@ -13,6 +13,14 @@ public sealed class DocumentedValidationRouteTests
     private const string OpenApiRule = "SP0062";
 
     [Test]
+    public async Task GroupAssignmentInTheOppositeBranchCannotReachARegistration()
+    {
+        const string registration = "var g = app.MapGroup(\"old\"); if (Environment.TickCount < 0) g = app.MapGroup(\"new\"); else g.MapGet(\"/items/{id}\", Handlers.Act);";
+        await AssertSilent(registration, "get", "/new/items/{id}");
+        await AssertRoute(registration, "get", "/old/items/{id}", "GET /old/items/{id}");
+    }
+
+    [Test]
     public async Task NestedGroupReassignmentIsVisibleInsideItsBlock()
     {
         const string registration = "object g = app.MapGroup(\"old\"); { g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act); }";
@@ -62,6 +70,33 @@ public sealed class DocumentedValidationRouteTests
         var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
             DocumentedValidationSidecar.Named("openapi.json", api));
         AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task QueryObjectPropertyInheritsQueryBindingWhenHeaderSharesItsName()
+    {
+        const string source = ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { }
+                public sealed class FromHeaderAttribute : System.Attribute { public string Name { get; set; } = ""; }
+            }
+            public sealed class Filter { public int Limit { get; set; } }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromQuery] Filter filter,
+                    [Microsoft.AspNetCore.Mvc.FromHeader(Name = "limit")] int header) => filter.Limit;
+            }
+            """;
+        const string api = """
+            {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[
+                {"name":"limit","in":"query","schema":{"type":"integer","minimum":1}},
+                {"name":"limit","in":"header","schema":{"type":"integer"}}
+            ]}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", api));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "'Limit'");
     }
 
     [Test]

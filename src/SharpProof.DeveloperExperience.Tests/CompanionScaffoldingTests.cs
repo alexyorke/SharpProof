@@ -246,13 +246,16 @@ public sealed class CompanionScaffoldingTests
         Assert.That(await RefactoringsAsync(document), Has.Length.EqualTo(1));
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task ConditionalMemberCannotBeCopiedUnconditionally(bool repair)
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    public async Task ConditionalMemberCannotBeCopiedUnconditionally(bool repair, bool conditionalSignature)
     {
         using var workspace = new AdhocWorkspace();
         var document = CreateDocument(workspace,
-            "public interface Api {\n#if !RELEASE\nDebugType Read();\n#endif\n}\n#if !RELEASE\npublic class DebugType {}\n#endif",
+            (conditionalSignature ? "public interface Api { int Read(\n#if !RELEASE\nDebugType value\n#else\nint value\n#endif\n); }"
+                : "public interface Api {\n#if !RELEASE\nDebugType Read();\n#endif\n}") + "\n#if !RELEASE\npublic class DebugType {}\n#endif",
             repair ? "[SharpProof.Attributes.ContractFor(typeof(Api))] public static class ApiContracts { }" : null);
         Assert.That(await CompilerErrorsAsync(document), Is.Empty);
         if (repair)

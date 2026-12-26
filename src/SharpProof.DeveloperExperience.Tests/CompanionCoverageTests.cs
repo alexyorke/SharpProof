@@ -269,6 +269,15 @@ public sealed class CompanionCoverageTests
     }
 
     [Test]
+    public async Task GeneratedConsumersKeepExistingCompanionNameBindings()
+    {
+        using var workspace = new AdhocWorkspace();
+        var original = CreateDocument(workspace, "public interface Api {} namespace N { public static class Service { public static int Read() => 1; } }");
+        var document = original.Project.AddAnalyzerReference(new CompanionGeneratorReference()).GetDocument(original.Id)!;
+        Assert.That(await RefactoringsAsync(document, "Service"), Is.Empty);
+    }
+
+    [Test]
     public async Task MissingMemberRepairDeclinesASourceGeneratedCompanion()
     {
         using var workspace = new AdhocWorkspace();
@@ -340,7 +349,9 @@ public sealed class CompanionCoverageTests
             {
                 global::SharpProof.Internal.InputValidation.Require(outputContext, nameof(outputContext));
                 outputContext.AddSource("GeneratedContracts.g.cs", SourceText.From(
-                    "[SharpProof.Attributes.ContractFor(typeof(Api))] public static class GeneratedContracts { }", System.Text.Encoding.UTF8));
+                    "using Other; [SharpProof.Attributes.ContractFor(typeof(Api))] public static class GeneratedContracts { } " +
+                    "namespace Other { public static class ServiceContracts { public static int Read() => 2; } } " +
+                    "namespace N { public class Existing { public int Run() => ServiceContracts.Read(); } }", System.Text.Encoding.UTF8));
             });
         }
     }

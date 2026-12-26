@@ -9,6 +9,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("(byte?)x", "int", 1)]
     [TestCase("(int?)x", "int", 0)]
     [TestCase("(long?)x", "int", 0)]
+    [TestCase("(char?)x", "ushort", 0)]
     [TestCase("(E)x", "object", 0)]
     public async Task ConversionPreservesTheOverflowContext(string cast, string type, int expected)
     {
@@ -29,19 +30,21 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     }
 
     [TestCase("++v", "v++")]
+    [TestCase("unchecked(v <<= 1)", "checked(v <<= 1)", "byte")]
     [TestCase("(v += 1)", "(v -= 1)")]
-    public async Task LambdaMutationOperatorsAreDistinct(string inherited, string local)
+    public async Task LambdaMutationOperatorsAreDistinct(string inherited, string local, string type = "int")
     {
+        System.ArgumentNullException.ThrowIfNull(type);
         System.ArgumentNullException.ThrowIfNull(inherited);
         System.ArgumentNullException.ThrowIfNull(local);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
             public class Target {
-                public virtual void Read(int[] xs) { Contract.Requires(System.Array.TrueForAll(xs, v => {{inherited}} > 0)); }
+                public virtual void Read({{type}}[] xs) { Contract.Requires(System.Array.TrueForAll(xs, v => {{inherited}} > 0)); }
             }
             public class Derived : Target {
-                public override void Read(int[] xs) { Contract.Requires(System.Array.TrueForAll(xs, v => {{local}} > 0)); }
+                public override void Read({{type}}[] xs) { Contract.Requires(System.Array.TrueForAll(xs, v => {{local}} > 0)); }
             }
             """, "contracts", ["SP0024"]);
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
@@ -64,6 +67,8 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     }
 
     [TestCase("Ok(x)", "base.Ok(x)", 1)]
+    [TestCase("Ok(x)", "Ok(x)", 0)]
+    [TestCase("Enabled", "Enabled", 0)]
     [TestCase("Enabled", "base.Enabled", 1)]
     [TestCase("Fixed(x)", "base.Fixed(x)", 0)]
     [TestCase("Ready", "base.Ready", 0)]
