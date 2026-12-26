@@ -47,6 +47,9 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         const string trace = "static void Trace(int n) { } static readonly int R; static C() { int x = 0; Trace(++x > 0 ? 1 : 2); R = 1 / x; }";
         yield return ("conditional-call-omitted", "[System.Diagnostics.Conditional(\"NEVER\")] " + trace);
         yield return ("conditional-call-present", trace);
+        const string bag = "sealed class Bag : System.Collections.IEnumerable { ATTR public void Add(int x) { } public System.Collections.IEnumerator GetEnumerator() => null; } static readonly int R; static C() { int x = 0; var b = new Bag { ++x > 0 ? 1 : 2 }; R = 1 / x; }";
+        yield return ("conditional-add-omitted", bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"NEVER\")]", StringComparison.Ordinal));
+        yield return ("conditional-add-present", bag.Replace("ATTR", "", StringComparison.Ordinal));
         foreach (var item in MoreSnippets())
         {
             yield return item;
@@ -197,6 +200,8 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     {
         ["conditional-call-omitted"] = InitializationEffect.Effectful,
         ["conditional-call-present"] = InitializationEffect.None,
+        ["conditional-add-omitted"] = InitializationEffect.Effectful,
+        ["conditional-add-present"] = InitializationEffect.FreshValues,
         ["api-statics"] = InitializationEffect.FreshValues,
         ["array-bad-index"] = InitializationEffect.Effectful,
         ["array-budget"] = InitializationEffect.FreshValues,

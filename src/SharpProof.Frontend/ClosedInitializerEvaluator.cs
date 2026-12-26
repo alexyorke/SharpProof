@@ -336,6 +336,12 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
 
     private bool Statement(IOperation operation, Frame frame)
     {
+        // A collection initializer has no invocation syntax linking an
+        // implicit Add to arguments already evaluated in preceding blocks.
+        // Do not retain their effects when the compiler can omit the call.
+        var expression = operation is IExpressionStatementOperation wrapper ? wrapper.Operation : operation;
+        if (expression is IInvocationOperation { IsImplicit: true, TargetMethod: { Name: "Add", IsConditional: true } })
+        { return false; }
         switch (operation)
         {
             case IFlowCaptureOperation capture:
