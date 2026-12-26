@@ -47,6 +47,7 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("int x = n; int y = 0; System.Func<int> f = () => { (x, (y, _)) = (1, (2, 3)); return y; }; sink(f); return x;", "x,y")]
     [TestCase("int x = n; System.Func<int> f = () => { int.TryParse(\"1\", out x); return 0; }; sink(f); return x;", "x")]
     [TestCase("System.Func<int> f = () => --n; sink(f); return n;", "n")]
+    [TestCase("int x = n; int[] a = { 1 }; System.Func<int> f = () => x++ + a[0]; return x;", "")]
     public void ALambdaMayWriteACapturedScalar(string body, string expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
@@ -65,8 +66,8 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("int x = n; var f = ref int (ref int r) => { x++; return ref r; }; return x;")]
     [TestCase("int x = n; System.Func<int> f = () => { ref int r = ref x; return r; }; return x;")]
     [TestCase("int x = n; object d = 1; System.Action f = () => ((dynamic)d).Bump(ref x); return x;")]
-    // A write beside a capture that is not a scalar.
-    [TestCase("int x = n; int[] a = { 1 }; System.Func<int> f = () => x++ + a[0]; return x;")]
+    // A write beside a captured string that is read after exposure.
+    [TestCase("int x = n; string s = n.ToString(); System.Func<int> f = () => x++ + s.Length; sink(f); return x + s.Length;")]
     [TestCase("var p = (n, n); System.Func<int> f = () => p.Item1++; return p.Item2;")]
     public void OtherWritesAreRefused(string body)
     {
@@ -81,6 +82,10 @@ public sealed class CapturedStorageLoweringTests
     [TestCase("int x = n; object o = n; System.Func<int> f = () => x++ + o.GetHashCode(); sink(f); return x + o.GetHashCode();", "o,x")]
     [TestCase("System.Threading.CancellationToken t = default; System.Func<int> f = () => t.GetHashCode(); sink(f); return t.GetHashCode();", "t")]
     [TestCase("var o = new object(); for (var i = 0; i < 2; i++) { sink(() => o.GetHashCode()); } return o.GetHashCode();", "o")]
+    [TestCase("int? x = n; System.Func<int> f = () => x ?? 0; sink(f); return x ?? 0;", "x")]
+    [TestCase("System.DateTime? d = default; System.Func<int> f = () => d.HasValue ? 1 : 0; sink(f); return d.HasValue ? 1 : 0;", "d")]
+    [TestCase("var o = new object(); System.Func<int> f = () => { int local = 0; void Inner() { local++; } Inner(); return o.GetHashCode() + local; }; sink(f); return o.GetHashCode();", "o")]
+    [TestCase("var o = new object(); var s = n.ToString(); System.Func<int> f = () => o.GetHashCode() + s.Length; sink(f); return o.GetHashCode();", "o")]
     public void AnEscapedDelegateForgetsCapturedReferences(string body, string expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
@@ -143,6 +148,53 @@ public sealed class CapturedStorageLoweringTests
     public void AnExpressionTreeOverAStringReadLaterIsRefused()
     {
         Assert.That(Lower("var s = n.ToString(); System.Linq.Expressions.Expression<System.Func<int>> e = () => s.Length; return s.Length;").Lowered, Is.False);
+    }
+
+    // Non-captured using disposables, earlier non-capturing lambdas, loop-local
+    // captures unread in the owner, and unread lambda writes (including async
+    // and reference writes) are admitted soundly.
+    [TestCase("using var stream = new System.IO.MemoryStream(); var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); return 0;")]
+    [TestCase("using (var stream = new System.IO.MemoryStream()) { var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); } return 0;")]
+    [TestCase("using (new System.IO.MemoryStream()) { var s = n.ToString(); System.Func<int> f = () => s.Length; sink(f); } return 0;")]
+    [TestCase("var s = n.ToString(); sink(() => 1); var before = s.Length; sink(() => s.Length); return before;")]
+    [TestCase("for (var i = 0; i < 2; i++) { var s = n.ToString(); sink(() => s.Length); } return 0;")]
+    [TestCase("int x = n; int before = x; System.Func<System.Threading.Tasks.Task<int>> f = async () => { await System.Threading.Tasks.Task.Yield(); return x++; }; System.GC.KeepAlive(f); return before;")]
+    [TestCase("object o = null; System.Func<int> f = () => { o = new object(); return 0; }; sink(f); return 0;")]
+    [TestCase("System.DateTimeOffset t = default; System.Func<int> f = () => { t = System.DateTimeOffset.UtcNow; return 0; }; sink(f); return 0;")]
+    [TestCase("int x = 0; object o = new object(); System.Func<System.Threading.Tasks.Task> f = async () => { using var m = new System.IO.MemoryStream(); await System.Threading.Tasks.Task.Yield(); x++; System.GC.KeepAlive(o); }; System.GC.KeepAlive(f); return o.GetHashCode();")]
+    [TestCase("System.Func<System.Threading.Tasks.Task<int>> f = static async () => { int local = 0; async System.Threading.Tasks.Task Bump() { await System.Threading.Tasks.Task.Yield(); local++; } await Bump(); return local; }; System.GC.KeepAlive(f); return 0;")]
+    public void UnreadLambdaWritesAndNonExposingConstructsLower(string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        Assert.That(Lower(body).Lowered, Is.True);
+    }
+
+    // A captured using resource is read by its implicit Dispose at scope exit,
+    // and a captured string read in a loop before exposure can repeat after it.
+    [TestCase("var s = n.ToString(); for (var i = 0; i < 2; i++) { if (s.Length > 0) { sink(() => s.Length); } } return 0;")]
+    [TestCase("int x = 0; for (var i = 0; i < 2; i++) { if (x > 0) { System.GC.KeepAlive((System.Func<System.Threading.Tasks.Task>)(async () => { await System.Threading.Tasks.Task.Yield(); x++; })); } } return 0;")]
+    public void LoopExposureWithReadOrWatchedUsingStaysRefused(string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        Assert.That(Lower(body).Lowered, Is.False);
+    }
+
+    // A null-coalescing expression over a captured type parameter is read-only.
+    [Test]
+    public void CoalescingCapturedTypeParameterInExpressionTreeLowers()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(
+            "public static class C { public static System.Linq.Expressions.Expression<System.Func<T, T>> Target<T>(T def) => v => v ?? def; }",
+            new CSharpParseOptions(LanguageVersion.CSharp12), cancellationToken: token);
+        var compilation = CSharpCompilation.Create("CoalesceCapture", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var method = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(method, token)!) { Compilation = compilation };
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model, token)!, context, static _ => true, null,
+            token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     // The names of the variables that receive an unknown value after a call.
