@@ -643,16 +643,42 @@ internal sealed partial class TotalLoweringContext
             ? receiver : null;
     }
 
+    internal void CertifySequenceUpcast(IrTypeId source, IrTypeId target)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(source.IsDefault, nameof(source));
+        RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
+        if (source == target || target == Factory.ObjectType || Factory.GetTypeInfo(target).Kind != IrTypeKind.Reference)
+        { return; }
+        var sourceKind = Factory.GetTypeInfo(source).Kind;
+        if (sourceKind == IrTypeKind.Sequence)
+        {
+            Factory.RegisterRuntimeType(source);
+            Factory.RegisterRuntimeConversion(source, target, converts: true);
+        }
+        else if (source != Factory.ObjectType && sourceKind == IrTypeKind.Reference)
+        {
+            foreach (var runtime in Factory.RuntimeTypes)
+            {
+                if (Factory.GetTypeInfo(runtime).Kind == IrTypeKind.Sequence &&
+                    Factory.TryGetRuntimeConversion(runtime, source, out var converts) && converts)
+                { Factory.RegisterRuntimeConversion(runtime, target, converts: true); }
+            }
+        }
+    }
+
     internal IrTerm BridgeValue(IrTerm value, IrTypeId type)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        var sourceType = value.Type;
         // Transport admits sequence-to-object, string-to-object and
         // reference-to-reference identities. Keep both steps when an opaque
         // interface stores an array or string.
-        if (Factory.GetTypeInfo(value.Type).Kind is IrTypeKind.Sequence or IrTypeKind.String &&
+        if (Factory.GetTypeInfo(sourceType).Kind is IrTypeKind.Sequence or IrTypeKind.String &&
             Factory.GetTypeInfo(type).Kind == IrTypeKind.Reference && type != Factory.ObjectType)
-        { value = Factory.Cast(Factory.ObjectType, value); }
+        {
+            value = Factory.Cast(Factory.ObjectType, value);
+        }
         if (value.Type == type)
         {
             return value;
@@ -664,6 +690,7 @@ internal sealed partial class TotalLoweringContext
             throw new FrontendLoweringRejectionException(FrontendAbstention.UnsupportedType);
         }
 
+        CertifySequenceUpcast(sourceType, type);
         return Factory.Cast(type, value);
     }
 
