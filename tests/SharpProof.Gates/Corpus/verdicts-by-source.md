@@ -6,10 +6,10 @@
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Proven | 52 | 17 | 3 | 23 | 9 |
 | Refuted | 51 | 9 | 33 | 9 | 0 |
-| SP0002 | 311 | 149 | 48 | 48 | 66 |
+| SP0002 | 313 | 149 | 48 | 48 | 68 |
 | SP0047 `Advisory:Lowering:UnsupportedOperationKind` | 71 | 18 | 13 | 20 | 20 |
 | SP0047 `Advisory:ContractBinding:UnsupportedTarget` | 9 | 6 | 1 | 0 | 2 |
-| SP0047 `Advisory:Lowering:UnsupportedControlFlow` | 3 | 1 | 0 | 0 | 2 |
 | SP0047 `Advisory:Lowering:UnsupportedType` | 2 | 0 | 2 | 0 | 0 |
 | SP0047 `Advisory:EntryInitialization:TypeInitializer` | 1 | 0 | 0 | 0 | 1 |
+| SP0047 `Advisory:Lowering:UnsupportedControlFlow` | 1 | 1 | 0 | 0 | 0 |
 | **Total** | 500 | 200 | 100 | 100 | 100 |

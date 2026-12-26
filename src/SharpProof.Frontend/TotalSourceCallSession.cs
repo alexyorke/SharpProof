@@ -787,7 +787,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         // the declaration's body, so no value has to cross from e.g. T[]
         // to int[]. The call produces a fresh value of the constructed type.
         var opaqueMethod = contractOnly && unexpanded && method.MethodKind == MethodKind.Ordinary;
-        var opaqueCallable = opaqueMethod || contractOnly && (unexpanded || unknownInitializer) &&
+        var opaqueConstructor = contractOnly && method.MethodKind == MethodKind.Constructor &&
+            method.ContainingType.TypeKind == TypeKind.Class;
+        var opaqueCallable = opaqueMethod || opaqueConstructor || contractOnly && (unexpanded || unknownInitializer) &&
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet;
         // A C# extension block passes its receiver as the first argument
         // of a static method. Its containing class owns the initializer.
@@ -848,9 +850,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                     !(referenceArguments && parameter.RefKind is RefKind.Ref or RefKind.Out) &&
                     !(readOnlyArguments && parameter.RefKind == RefKind.In) ||
                 parameter.IsParams && parameter.Type is not IArrayTypeSymbol { IsSZArray: true } &&
-                    !(opaqueMethod && parameter.Type is INamedTypeSymbol { IsReferenceType: true }) ||
+                    !(opaqueCallable && parameter.Type is INamedTypeSymbol { IsReferenceType: true }) ||
                 !CSharpOperationSemantics.IsValueDomain(parameter.Type) &&
-                    !(opaqueMethod && (parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
+                    !(opaqueCallable && (parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
                         IsOmittedNullArray(parameter, arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal))))) ||
             !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, _compilation.Assembly) ||
@@ -933,7 +935,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 (parameter.Type is not IArrayTypeSymbol { IsSZArray: true } constructed ||
                  caller.ConcreteArray(argument.Value) is not { } array || caller.Type(constructed.ElementType) != caller.Type(array.ElementType)))
             {
-                if (!opaqueMethod || parameter.RefKind != RefKind.None)
+                if (!opaqueCallable || parameter.RefKind != RefKind.None)
                 { return false; }
                 useCallSiteArguments = true;
             }
@@ -1025,7 +1027,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         }
         if (opaqueAsync && method.ReturnType.TypeKind == TypeKind.Interface && !iterator ||
             contractOnly && !unknownInitializer && !unexpanded && !IsActive(method) && !iterator &&
-                !(method.MethodKind == MethodKind.Constructor && !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken)))
+                method.MethodKind != MethodKind.Constructor)
         { return false; }
         // A callee declared in the caller's own type runs under the initializer
         // the caller's frame already answers for: its body is as if written in
