@@ -97,6 +97,25 @@ public sealed class SupportedCanonicalCacheWorkflowControls
     }
 
     [Test]
+    public async Task LocalGenericMethodHasSeparateCachesForClassArguments()
+    {
+        const string source = """
+            #undef SHARPPROOF_CONTRACTS
+            using SharpProof.Attributes;
+            public sealed class A { }
+            public sealed class B { }
+            public static class Subject {
+                public static bool Target() {
+                    Contract.Ensures(Contract.Result<bool>());
+                    return object.ReferenceEquals(Get<A>(), Get<B>());
+                    static object Get<T>() => System.Array.Empty<T>();
+                }
+            }
+            """;
+        await CheckRuntimeAndProofAsync(source, false);
+    }
+
+    [Test]
     public async Task ForwardedTypeArgumentsKeepTheClosedOwnerIdentity()
     {
         const string source = """
