@@ -4,17 +4,19 @@ namespace SharpProof.Smt;
 
 internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3ExpressionOwner owner, bool enableInvariantRelations = false, Func<IrOpaqueTerm, IrValue?>? /* SPINT001: all values valid - null leaves framework values symbolic */ concreteOpaqueValueProvider = null)
 {
-    private readonly ImmutableDictionary<IrId, Expr>.Builder _encoded = (owner is null ? throw new System.ArgumentNullException(nameof(owner)) : (factory is null ? throw new System.ArgumentNullException(nameof(factory)) : (context is null ? throw new System.ArgumentNullException(nameof(context)) : ImmutableDictionary.CreateBuilder<IrId, Expr>())));
-    private readonly ImmutableDictionary<IrVarId, Expr>.Builder _variables = ImmutableDictionary.CreateBuilder<IrVarId, Expr>();
+    private readonly Dictionary<IrId, Expr> _encoded = (owner is null ? throw new System.ArgumentNullException(nameof(owner)) : (factory is null ? throw new System.ArgumentNullException(nameof(factory)) : (context is null ? throw new System.ArgumentNullException(nameof(context)) : [])));
+    private readonly Dictionary<IrVarId, Expr> _variables = [];
 
     internal void ValidateQuery(VerificationQuery query, SmtQueryResourceMeter meter, CancellationToken cancellationToken)
     {
-        var depths = ImmutableDictionary.CreateBuilder<IrId, int>();
+        var depths = new Dictionary<IrId, int>();
+        var pending = new Stack<(IrTerm Term, int Depth)>();
+        var children = new Stack<IrTerm>();
         foreach (var assumption in query.Assumptions)
         {
-            SmtEncodingDepth.Validate(assumption.Predicate, depths, meter, cancellationToken);
+            SmtEncodingDepth.Validate(assumption.Predicate, depths, pending, children, meter, cancellationToken);
         }
-        SmtEncodingDepth.Validate(query.Goal.Predicate, depths, meter, cancellationToken);
+        SmtEncodingDepth.Validate(query.Goal.Predicate, depths, pending, children, meter, cancellationToken);
         foreach (var variable in query.ModelVariables)
         {
             GetVariable(variable, meter);
@@ -41,7 +43,7 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
             : throw new UnsupportedIrEncodingException();
         // A zero-length string input need not be the interned "" literal:
         // the CLR can allocate distinct empty strings (e.g. string.Copy("")).
-        _variables.AddUnique(variable, expression);
+        _variables.Add(variable, expression);
         return expression;
     }
 
@@ -77,23 +79,23 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
             IrOpaqueTerm field when IrFieldSites.IsFieldRead(factory, field) => EncodeFieldRead(field, meter),
             IrOpaqueTerm singleton when IrOpaqueCallSite.DefaultComparerValueKind(factory, singleton) != null =>
                 EncodeDefaultComparerValue(singleton, meter),
-            IrOpaqueTerm relation when Relations != null && IrInvariantRelations.IsRelation(factory, relation) =>
+            IrOpaqueTerm relation when _relations != null && IrInvariantRelations.IsRelation(factory, relation) =>
                 EncodeRelation(relation, meter),
             _ => throw new UnsupportedIrEncodingException()
         };
-        _encoded.AddUnique(term.Id, expression);
+        _encoded.Add(term.Id, expression);
         return expression;
     }
 
     internal Func<IrOpaqueTerm, IrValue?>? ConcreteOpaqueValueProvider { get; } = concreteOpaqueValueProvider;
-    private readonly ImmutableDictionary<IrMemberId, (IrTypeId Type, Expr Value, IrOpaqueTerm Term)>.Builder _defaultComparers = ImmutableDictionary.CreateBuilder<IrMemberId, (IrTypeId Type, Expr Value, IrOpaqueTerm Term)>();
-    private readonly ImmutableArray<(IrTypeId Type, Expr Value, IrOpaqueTerm Term)>.Builder _defaultComparerOrder = ImmutableArray.CreateBuilder<(IrTypeId Type, Expr Value, IrOpaqueTerm Term)>();
+    private readonly Dictionary<IrMemberId, (IrTypeId Type, Expr Value, IrOpaqueTerm Term)> _defaultComparers = [];
+    private readonly List<(IrTypeId Type, Expr Value, IrOpaqueTerm Term)> _defaultComparerOrder = [];
 
     private Expr EncodeDefaultComparerValue(IrOpaqueTerm term, SmtQueryResourceMeter meter)
     {
         var value = owner.Own(context.MkConst("defaultComparer" + term.Member.Value.ToString(CultureInfo.InvariantCulture), ReferenceSort));
         AddReferenceFact(owner.Own(context.MkNot(owner.Own(context.MkEq(value, NullReference)))));
-        foreach (var previous in _defaultComparerOrder.ToImmutable())
+        foreach (var previous in _defaultComparerOrder)
         {
             meter.Consume();
             // Distinct certified closed class views cannot share an instance
@@ -102,18 +104,18 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
                 factory.TryGetClosedClassReferenceBase(previous.Type, out _) && !KnownNominalCompatibility(term.Type, previous.Type, meter))
             { AddDistinctReferenceFact(value, previous.Value); }
         }
-        _defaultComparers.AddUnique(term.Member, (term.Type, value, term));
+        _defaultComparers.Add(term.Member, (term.Type, value, term));
         _defaultComparerOrder.Add((term.Type, value, term));
         return value;
     }
 
     // Only a Horn search encodes unknown invariants, as uninterpreted relations.
-    private readonly ImmutableDictionary<IrMemberId, FuncDecl>.Builder? _relations =
-        enableInvariantRelations ? ImmutableDictionary.CreateBuilder<IrMemberId, FuncDecl>() : null;
-    private readonly ImmutableList<KeyValuePair<IrMemberId, FuncDecl>>.Builder _relationDeclarations =
-        ImmutableList.CreateBuilder<KeyValuePair<IrMemberId, FuncDecl>>();
-    internal ImmutableDictionary<IrMemberId, FuncDecl>? Relations => _relations?.ToImmutable();
-    internal ImmutableList<KeyValuePair<IrMemberId, FuncDecl>> RelationDeclarations => _relationDeclarations.ToImmutable();
+    private readonly Dictionary<IrMemberId, FuncDecl>? _relations = enableInvariantRelations ? [] : null;
+    private readonly HashSet<string>? _relationNames = enableInvariantRelations ? new HashSet<string>(StringComparer.Ordinal) : null;
+    private readonly List<KeyValuePair<IrMemberId, FuncDecl>> _relationDeclarations = [];
+    internal Dictionary<IrMemberId, FuncDecl>? Relations => _relations;
+    internal HashSet<string>? RelationNames => _relationNames;
+    internal List<KeyValuePair<IrMemberId, FuncDecl>> RelationDeclarations => _relationDeclarations;
 
     private Expr EncodeRelation(IrOpaqueTerm relation, SmtQueryResourceMeter meter)
     {
@@ -121,9 +123,11 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
         var relations = _relations ?? throw new InvalidOperationException("Invariant relations require Relations to be set.");
         if (!relations.TryGetValue(relation.Member, out var declaration))
         {
-            declaration = context.MkFuncDecl("invariant" + relation.Member.Value.ToString(CultureInfo.InvariantCulture),
+            var name = "invariant" + relation.Member.Value.ToString(CultureInfo.InvariantCulture);
+            declaration = context.MkFuncDecl(name,
                 [.. arguments.Select(argument => argument.Sort)], context.BoolSort);
             relations.Add(relation.Member, declaration);
+            _relationNames!.Add(name);
             _relationDeclarations.Add(new(relation.Member, declaration));
         }
         return owner.Own(context.MkApp(declaration, arguments));
@@ -324,37 +328,36 @@ internal sealed partial class BvEncoder(Context context, IrFactory factory, Z3Ex
 
 internal static class SmtEncodingDepth
 {
-    internal static void Validate(IrTerm root, ImmutableDictionary<IrId, int>.Builder maximumDepths,
+    internal static void Validate(IrTerm root, Dictionary<IrId, int> maximumDepths,
+        Stack<(IrTerm Term, int Depth)> pending, Stack<IrTerm> children,
         SmtQueryResourceMeter meter, CancellationToken cancellationToken)
     {
         maximumDepths = RepositoryParameterGuard.NotNull(maximumDepths, nameof(maximumDepths));
+        pending = RepositoryParameterGuard.NotNull(pending, nameof(pending));
+        children = RepositoryParameterGuard.NotNull(children, nameof(children));
         meter = RepositoryParameterGuard.NotNull(meter, nameof(meter));
         root = RepositoryParameterGuard.NotNull(root, nameof(root));
-        var depths = maximumDepths;
-        var pending = ImmutableStack<(IrTerm Term, int Depth)>.Empty;
-        var children = ImmutableStack<IrTerm>.Empty;
-        pending = pending.Push((root, 1));
-        while (!pending.IsEmpty)
+        pending.Clear();
+        pending.Push((root, 1));
+        while (pending.Count != 0)
         {
             meter.Consume();
             cancellationToken.ThrowIfCancellationRequested();
-            var (term, depth) = pending.Peek();
-            pending = pending.Pop();
+            var (term, depth) = pending.Pop();
             if (depth > 256)
             {
                 throw new UnsupportedIrEncodingException();
             }
-            if (depths.TryGetValue(term.Id, out var previous) && previous >= depth)
+            if (maximumDepths.TryGetValue(term.Id, out var previous) && previous >= depth)
             {
                 continue;
             }
-            depths[term.Id] = depth;
-            children = ImmutableStack<IrTerm>.Empty;
-            children = IrTraversal.PushChildren(term, children);
-            while (!children.IsEmpty)
+            maximumDepths[term.Id] = depth;
+            children.Clear();
+            IrTraversal.PushChildren(term, children);
+            while (children.Count != 0)
             {
-                pending = pending.Push((children.Peek(), depth + 1));
-                children = children.Pop();
+                pending.Push((children.Pop(), depth + 1));
             }
         }
     }

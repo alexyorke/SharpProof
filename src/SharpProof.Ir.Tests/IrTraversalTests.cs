@@ -95,6 +95,18 @@ public sealed class IrTraversalTests
                 pushed.ToImmutable(),
                 Is.EqualTo(shape.Children.Reverse()),
                 shape.Kind + " push order");
+
+            var mutablePending = new Stack<IrTerm>();
+            IrTraversal.PushChildren(shape.Term, mutablePending);
+            var mutablePushed = ImmutableArray.CreateBuilder<IrTerm>();
+            while (mutablePending.Count != 0)
+            {
+                mutablePushed.Add(mutablePending.Pop());
+            }
+            Assert.That(
+                mutablePushed.ToImmutable(),
+                Is.EqualTo(shape.Children.Reverse()),
+                shape.Kind + " mutable push order");
         }
     }
 
@@ -124,5 +136,13 @@ public sealed class IrTraversalTests
         Assert.That(
             IrTraversal.CollectVariables(root),
             Is.EquivalentTo(ImmutableArray.Create(condition, first, second)));
+
+        Assert.That(
+            IrTraversal.CollectVariables(factory.Variable(first)),
+            Is.EquivalentTo(ImmutableArray.Create(first)));
+
+        Assert.That(
+            IrTraversal.CollectVariables(factory.Integer(1)),
+            Is.Empty);
     }
 }

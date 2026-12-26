@@ -19,7 +19,7 @@ internal static class ArtifactValidator
             throw new InvalidDataException("The compiler artifact digest does not match the request.");
         }
         var artifact = CompilerManifestArtifactJson.DeserializePrepared(
-            new UTF8Encoding(false, true).GetString(bytes.AsSpan()), out var callables, cancellationToken);
+            bytes.AsSpan(), out var callables, cancellationToken);
         return new ValidatedArtifact(artifact, callables, digest);
     }
 

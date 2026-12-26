@@ -5,6 +5,7 @@ namespace SharpProof.Worker;
 // count, so method meters can use one monotonic reader across the lane.
 internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
 {
+    private static int s_nativeProbed;
     private readonly IrSmtBackendOptions _options;
     private CallableSolverSession? _session;
     private IrFactory? _factory;
@@ -14,8 +15,12 @@ internal sealed class NativeCallableBackend : ISmtBackend, IDisposable
     internal NativeCallableBackend(IrSmtBackendOptions options)
     {
         _options = ArgumentNullGuard.NotNull(options, nameof(options));
-        // Match the existing worker's eager native-library availability check.
-        using var probe = new Microsoft.Z3.Context();
+        // Match the existing worker's eager native-library availability check once per process.
+        if (Volatile.Read(ref s_nativeProbed) == 0)
+        {
+            using var probe = new Microsoft.Z3.Context();
+            Volatile.Write(ref s_nativeProbed, 1);
+        }
     }
 
     internal long ConsumedResourceCount => _completedResourceCount + (_session?.ConsumedResourceCount ?? 0);

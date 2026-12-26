@@ -8,12 +8,12 @@ internal sealed partial class BvEncoder
     private readonly Dictionary<(IrTypeId Tested, bool Exact), FuncDecl> _unknownInstances = [];
     private FuncDecl? _nominalWitnessTags;
     private Expr? _nullReference;
-    private readonly ImmutableDictionary<IrTypeId, Expr>.Builder _emptyArrays = ImmutableDictionary.CreateBuilder<IrTypeId, Expr>();
-    private readonly ImmutableList<KeyValuePair<IrTypeId, Expr>>.Builder _emptyArrayOrder = ImmutableList.CreateBuilder<KeyValuePair<IrTypeId, Expr>>();
-    private readonly ImmutableDictionary<IrStringId, Expr>.Builder _stringLiterals = ImmutableDictionary.CreateBuilder<IrStringId, Expr>();
-    private readonly ImmutableList<KeyValuePair<IrStringId, Expr>>.Builder _stringLiteralOrder = ImmutableList.CreateBuilder<KeyValuePair<IrStringId, Expr>>();
-    private readonly ImmutableList<BoolExpr>.Builder _referenceFacts = ImmutableList.CreateBuilder<BoolExpr>();
-    internal ImmutableList<BoolExpr> ReferenceFacts => _referenceFacts.ToImmutable();
+    private readonly Dictionary<IrTypeId, Expr> _emptyArrays = [];
+    private readonly List<KeyValuePair<IrTypeId, Expr>> _emptyArrayOrder = [];
+    private readonly Dictionary<IrStringId, Expr> _stringLiterals = [];
+    private readonly List<KeyValuePair<IrStringId, Expr>> _stringLiteralOrder = [];
+    private readonly List<BoolExpr> _referenceFacts = [];
+    internal List<BoolExpr> ReferenceFacts => _referenceFacts;
 
     private void AddReferenceFact(BoolExpr fact)
     {
@@ -36,13 +36,13 @@ internal sealed partial class BvEncoder
                     owner.Own(context.MkBV(MaximumSmallReference, 32)))));
             }
         }
-        foreach (var field in _fieldOrder.ToImmutable())
+        foreach (var field in _fieldOrder)
         {
             meter.Consume();
             var member = factory.GetMemberInfo(field.Key);
             if (member.ParameterTypes.IsEmpty && member.ReturnType == factory.IntegerType && factory.GetString(member.Name) is IrFieldSites.Prefix + "list:count" or IrFieldSites.Prefix + "queue:count" or IrFieldSites.Prefix + "stack:count" or IrFieldSites.Prefix + "hash-set:count" or IrFieldSites.Prefix + "dictionary:count")
             {
-                foreach (var observed in _fieldReads[field.Key].ToImmutable())
+                foreach (var observed in _fieldReads[field.Key])
                 {
                     meter.Consume();
                     var count = owner.Own(context.MkApp(field.Value, observed.Owner));
@@ -67,9 +67,9 @@ internal sealed partial class BvEncoder
         // than sampling SSA values whose later aliases can evade the sample.
         // Compatible types may share tags; uncertain required aliases can
         // still abstain. These are never proof premises.
-        var groups = ImmutableDictionary.CreateBuilder<IrTypeId, int>();
-        var groupOrder = ImmutableArray.CreateBuilder<KeyValuePair<IrTypeId, int>>();
-        foreach (var field in _fieldOrder.ToImmutable())
+        var groups = new Dictionary<IrTypeId, int>();
+        var groupOrder = new List<KeyValuePair<IrTypeId, int>>();
+        foreach (var field in _fieldOrder)
         {
             meter.Consume();
             AddType(factory.GetMemberInfo(field.Key).ReturnType);
@@ -79,7 +79,6 @@ internal sealed partial class BvEncoder
             meter.Consume();
             AddType(factory.GetVariableInfo(variable).Type);
         }
-        var orderedGroups = groupOrder.ToImmutable();
         if (groups.Count != 0)
         {
             if (_nominalWitnessTags == null)
@@ -87,12 +86,11 @@ internal sealed partial class BvEncoder
                 using var result = context.MkBitVecSort(MaximumNominalWitnessTypes);
                 _nominalWitnessTags = context.MkFreshFuncDecl("nominal_witness_tags", [ReferenceSort], result);
             }
-            var masks = ImmutableArray.CreateBuilder<ulong>(groups.Count);
-            masks.Count = groups.Count;
-            foreach (var first in orderedGroups)
+            var masks = new ulong[groups.Count];
+            foreach (var first in groupOrder)
             {
                 var mask = 1UL << first.Value;
-                foreach (var second in orderedGroups)
+                foreach (var second in groupOrder)
                 {
                     meter.Consume();
                     if (!KnownNominalCompatibility(first.Key, second.Key, meter))
@@ -100,13 +98,12 @@ internal sealed partial class BvEncoder
                 }
                 masks[first.Value] = mask;
             }
-            var maskSnapshot = masks.MoveToImmutable();
-            foreach (var field in _fieldOrder.ToImmutable())
+            foreach (var field in _fieldOrder)
             {
                 meter.Consume();
                 if (!groups.TryGetValue(factory.GetMemberInfo(field.Key).ReturnType, out var group))
                 { continue; }
-                foreach (var observed in _fieldReads[field.Key].ToImmutable())
+                foreach (var observed in _fieldReads[field.Key])
                 {
                     meter.Consume();
                     var application = observed.Key == null ? context.MkApp(field.Value, observed.Owner)
@@ -123,10 +120,10 @@ internal sealed partial class BvEncoder
 
             void AddMembership(int group, Expr value)
             {
-                RepositoryParameterGuard.ThrowIfInvalid(group < 0 || group >= maskSnapshot.Length, nameof(group));
+                RepositoryParameterGuard.ThrowIfInvalid(group < 0 || group >= masks.Length, nameof(group));
                 meter.Consume();
                 var tags = (BitVecExpr)owner.Own(context.MkApp(_nominalWitnessTags, value));
-                var masked = owner.Own(context.MkBVAND(tags, owner.Own(context.MkBV(maskSnapshot[group], MaximumNominalWitnessTypes))));
+                var masked = owner.Own(context.MkBVAND(tags, owner.Own(context.MkBV(masks[group], MaximumNominalWitnessTypes))));
                 bounds.Add(owner.Own(context.MkOr(owner.Own(context.MkEq(value, NullReference)),
                     owner.Own(context.MkEq(masked, owner.Own(context.MkBV(1UL << group, MaximumNominalWitnessTypes)))))));
             }
@@ -141,7 +138,7 @@ internal sealed partial class BvEncoder
                 factory.GetTypeInfo(type).Kind == IrTypeKind.Reference && !groups.ContainsKey(type))
             {
                 var group = groups.Count;
-                groups.AddUnique(type, group);
+                groups.Add(type, group);
                 groupOrder.Add(new(type, group));
             }
         }
@@ -180,12 +177,17 @@ internal sealed partial class BvEncoder
         AddReferenceFact(owner.Own(context.MkNot(owner.Own(context.MkEq(value, NullReference)))));
         AddReferenceFact(owner.Own(context.MkEq(EncodeLength(value, meter),
             owner.Own(context.MkBV(factory.GetString(term.Value).Length, 32)))));
-        foreach (var literal in _stringLiteralOrder.ToImmutable().Select(static literal => literal.Value).Concat(_emptyArrayOrder.ToImmutable().Select(static empty => empty.Value)))
+        foreach (var literal in _stringLiteralOrder)
         {
             meter.Consume();
-            AddDistinctReferenceFact(value, literal);
+            AddDistinctReferenceFact(value, literal.Value);
         }
-        _stringLiterals.AddUnique(term.Value, value);
+        foreach (var empty in _emptyArrayOrder)
+        {
+            meter.Consume();
+            AddDistinctReferenceFact(value, empty.Value);
+        }
+        _stringLiterals.Add(term.Value, value);
         _stringLiteralOrder.Add(new(term.Value, value));
         if (_text != null)
         { EnsureText(meter); }
@@ -242,18 +244,18 @@ internal sealed partial class BvEncoder
         var value = owner.Own(context.MkConst("empty" + term.Type.Value.ToString(CultureInfo.InvariantCulture), ReferenceSort));
         AddReferenceFact(owner.Own(context.MkNot(owner.Own(context.MkEq(value, NullReference)))));
         AddReferenceFact(owner.Own(context.MkEq(EncodeLength(value, meter), owner.Own(context.MkBV(0, 32)))));
-        foreach (var previous in _emptyArrayOrder.ToImmutable())
+        foreach (var previous in _emptyArrayOrder)
         {
             meter.Consume();
             if (HaveDistinctScalarElements(term.Type, previous.Key))
             { AddDistinctReferenceFact(value, previous.Value); }
         }
-        foreach (var literal in _stringLiteralOrder.ToImmutable().Select(static literal => literal.Value))
+        foreach (var literal in _stringLiteralOrder)
         {
             meter.Consume();
-            AddDistinctReferenceFact(value, literal);
+            AddDistinctReferenceFact(value, literal.Value);
         }
-        _emptyArrays.AddUnique(term.Type, value);
+        _emptyArrays.Add(term.Type, value);
         _emptyArrayOrder.Add(new(term.Type, value));
         return value;
     }
@@ -365,15 +367,15 @@ internal sealed partial class BvEncoder
         model = RepositoryParameterGuard.NotNull(model, nameof(model));
         query = RepositoryParameterGuard.NotNull(query, nameof(query));
         var values = ImmutableDictionary.CreateBuilder<IrVarId, IrValue>();
-        var aliases = ImmutableDictionary.CreateBuilder<(IrTypeId Type, string Token), IrValue>();
-        var certifiedTypes = ImmutableDictionary.CreateBuilder<string, IrTypeId>(StringComparer.Ordinal);
-        var shared = ImmutableDictionary.CreateBuilder<string, object>(StringComparer.Ordinal);
-        var classTypes = ImmutableDictionary.CreateBuilder<string, ImmutableArray<IrTypeId>.Builder>(StringComparer.Ordinal);
+        var aliases = new Dictionary<(IrTypeId Type, string Token), IrValue>();
+        var certifiedTypes = new Dictionary<string, IrTypeId>(StringComparer.Ordinal);
+        var shared = new Dictionary<string, object>(StringComparer.Ordinal);
+        var classTypes = new Dictionary<string, List<IrTypeId>>(StringComparer.Ordinal);
         var unknownRuntimeTypes = new HashSet<string>(StringComparer.Ordinal);
-        var cacheTypes = ImmutableDictionary.CreateBuilder<string, ImmutableHashSet<IrTypeId>.Builder>(StringComparer.Ordinal);
+        var cacheTypes = new Dictionary<string, HashSet<IrTypeId>>(StringComparer.Ordinal);
         // Preserve observed framework cache aliases in every SSA/object view.
         // Unavailable observations stay symbolic and cannot confirm a witness.
-        foreach (var cache in _defaultComparerOrder.ToImmutable())
+        foreach (var cache in _defaultComparerOrder)
         {
             meter.Consume();
             if (ConcreteOpaqueValueProvider?.Invoke(cache.Term) is not { } observed)
@@ -387,39 +389,39 @@ internal sealed partial class BvEncoder
             shared[token] = observed.Reference!;
             aliases[(cache.Type, token)] = observed;
             if (!cacheTypes.TryGetValue(token, out var cacheViews))
-            { cacheTypes.Add(token, cacheViews = ImmutableHashSet.CreateBuilder<IrTypeId>()); }
+            { cacheTypes.Add(token, cacheViews = []); }
             cacheViews.Add(cache.Type);
             if (cache.Type != factory.ObjectType)
             {
                 if (!classTypes.TryGetValue(token, out var types))
-                { classTypes.Add(token, types = ImmutableArray.CreateBuilder<IrTypeId>()); }
+                { classTypes.Add(token, types = []); }
                 if (!types.Contains(cache.Type))
                 { types.Add(cache.Type); }
             }
         }
-        foreach (var empty in _emptyArrayOrder.ToImmutable())
+        foreach (var empty in _emptyArrayOrder)
         {
             meter.Consume();
             using var evaluated = model.Evaluate(empty.Value, true);
             var token = evaluated.ToString();
             var value = factory.CreateEmptyArrayValue(empty.Key);
             CertifyType(token, empty.Key);
-            aliases.AddUnique((empty.Key, token), value);
+            aliases.Add((empty.Key, token), value);
             if (!shared.ContainsKey(token))
-            { shared.AddUnique(token, value); }
+            { shared.Add(token, value); }
         }
-        var identities = ImmutableDictionary.CreateBuilder<string, object>(StringComparer.Ordinal);
+        var identities = new Dictionary<string, object>(StringComparer.Ordinal);
         string? emptyStringToken = null;
-        foreach (var literal in _stringLiteralOrder.ToImmutable())
+        foreach (var literal in _stringLiteralOrder)
         {
             meter.Consume();
             using var evaluated = model.Evaluate(literal.Value, true);
             var token = evaluated.ToString();
             var text = factory.GetString(literal.Key);
             CertifyType(token, factory.StringType);
-            aliases.AddUnique((factory.StringType, token), factory.CreateStringValue(text));
+            aliases.Add((factory.StringType, token), factory.CreateStringValue(text));
             if (!shared.ContainsKey(token))
-            { shared.AddUnique(token, text); }
+            { shared.Add(token, text); }
             if (text.Length == 0)
             { emptyStringToken = token; }
         }
@@ -528,7 +530,7 @@ internal sealed partial class BvEncoder
             if (info.Kind == IrTypeKind.Reference && type != factory.ObjectType)
             {
                 if (!classTypes.TryGetValue(token, out var previousTypes))
-                { classTypes.AddUnique(token, previousTypes = ImmutableArray.CreateBuilder<IrTypeId>()); }
+                { classTypes.Add(token, previousTypes = []); }
                 foreach (var previous in previousTypes)
                 {
                     meter.Consume();
@@ -547,11 +549,11 @@ internal sealed partial class BvEncoder
                 if (!identities.TryGetValue(token, out var identity))
                 {
                     if (shared.TryGetValue(token, out var view))
-                    { identities.AddUnique(token, identity = view); }
+                    { identities.Add(token, identity = view); }
                     else
                     {
                         var state = new IrObjectState();
-                        identities.AddUnique(token, identity = state);
+                        identities.Add(token, identity = state);
                         if (token != modelToken)
                         { identities[modelToken] = state; }
                         FillObjectState(state, evaluated, model, meter, Decode);
@@ -570,7 +572,7 @@ internal sealed partial class BvEncoder
                     factory.GetTypeInfo(previous).Kind == IrTypeKind.Reference)
                 { throw new UnsupportedIrEncodingException(); }
                 if (!certifiedTypes.ContainsKey(token))
-                { certifiedTypes.AddUnique(token, type); }
+                { certifiedTypes.Add(token, type); }
                 using var length = model.Evaluate(EncodeLength(evaluated, meter), true);
                 // Completed EncodeLength values are BV32 numerals with a zero high bit.
                 var count = SmtNativeUtilities.ReadNonnegativeInt32(length)!.Value;
@@ -593,7 +595,7 @@ internal sealed partial class BvEncoder
                     IrArrayStorage.CompatibleIntegerViews(factory, array.Type, type))
                 { value = IrValue.WithSequenceIdentity(value, array); }
                 if (!shared.ContainsKey(token))
-                { shared.AddUnique(token, info.Kind == IrTypeKind.String ? value.String : value); }
+                { shared.Add(token, info.Kind == IrTypeKind.String ? value.String : value); }
             }
             // A cyclic object may already have aliased itself while its
             // fields decoded.
@@ -622,7 +624,7 @@ internal sealed partial class BvEncoder
 
     internal void DisposeReferences()
     {
-        foreach (var element in _elementOrder.ToImmutable())
+        foreach (var element in _elementOrder)
         { element.Dispose(); }
         _length?.Dispose();
         _runtimeType?.Dispose();

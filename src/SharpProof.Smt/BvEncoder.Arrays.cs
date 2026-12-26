@@ -2,10 +2,10 @@ namespace SharpProof.Smt;
 
 internal sealed partial class BvEncoder
 {
-    private readonly ImmutableDictionary<IrTypeId, FuncDecl>.Builder _elements = ImmutableDictionary.CreateBuilder<IrTypeId, FuncDecl>();
-    private readonly ImmutableList<FuncDecl>.Builder _elementOrder = ImmutableList.CreateBuilder<FuncDecl>();
-    private readonly ImmutableHashSet<IrSequenceAccessTerm>.Builder _arrayAccesses = ImmutableHashSet.CreateBuilder<IrSequenceAccessTerm>();
-    private readonly ImmutableList<IrSequenceAccessTerm>.Builder _arrayAccessOrder = ImmutableList.CreateBuilder<IrSequenceAccessTerm>();
+    private readonly Dictionary<IrTypeId, FuncDecl> _elements = [];
+    private readonly List<FuncDecl> _elementOrder = [];
+    private readonly HashSet<IrSequenceAccessTerm> _arrayAccesses = [];
+    private readonly List<IrSequenceAccessTerm> _arrayAccessOrder = [];
 
     private Expr EncodeArrayAccess(IrSequenceAccessTerm access, SmtQueryResourceMeter meter)
     {
@@ -20,7 +20,7 @@ internal sealed partial class BvEncoder
             using var indexSort = context.MkBitVecSort(32);
             using Sort valueSort = info.Kind == IrTypeKind.Boolean ? context.MkBoolSort() : context.MkBitVecSort((uint)info.Width);
             element = context.MkFuncDecl("element" + _elements.Count.ToString(CultureInfo.InvariantCulture), [ReferenceSort, indexSort], valueSort);
-            _elements.AddUnique(storageType, element);
+            _elements.Add(storageType, element);
             _elementOrder.Add(element);
         }
         var length = (BitVecExpr)EncodeLength(array, meter);
@@ -34,10 +34,10 @@ internal sealed partial class BvEncoder
         return owner.Own(context.MkITE(valid, owner.Own(context.MkApp(element, array, index)), empty));
     }
 
-    private ImmutableDictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>> DecodeArrayObservations(Model model, SmtQueryResourceMeter meter)
+    private Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>> DecodeArrayObservations(Model model, SmtQueryResourceMeter meter)
     {
-        var observations = ImmutableDictionary.CreateBuilder<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>.Builder>();
-        foreach (var access in _arrayAccessOrder.ToImmutable())
+        var observations = new Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>.Builder>();
+        foreach (var access in _arrayAccessOrder)
         {
             meter.Consume();
             using var array = model.Evaluate(Encode(access.Sequence, meter), true);
@@ -56,7 +56,10 @@ internal sealed partial class BvEncoder
             }
             elements[(int)number.UInt64] = decoded;
         }
-        return observations.ToImmutableDictionary(static entry => entry.Key, static entry => entry.Value.ToImmutable());
+        var result = new Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>>(observations.Count);
+        foreach (var entry in observations)
+        { result.Add(entry.Key, entry.Value.ToImmutable()); }
+        return result;
     }
 
     // Signedness changes the numeric interpretation, not the array's bits.
@@ -68,7 +71,7 @@ internal sealed partial class BvEncoder
     }
 
     private IrValue DecodeArrayWitness(IrTypeId type, int count, string token,
-        ImmutableDictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>> observations)
+        Dictionary<(IrTypeId Type, string Token), ImmutableDictionary<int, IrValue>> observations)
     {
         var elementType = factory.GetTypeInfo(type).ElementType
             ?? throw new UnsupportedIrEncodingException();
