@@ -87,6 +87,13 @@ public sealed class ContractPrologueRefactoringProvider : CodeRefactoringProvide
         // A nested type or alias named Contract can silently win over the added using.
         var model = (await changedDocument.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
         var root = await model.SyntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
+        // A new import can be inserted before a closing #endif. An existing
+        // import inside that conditional is also unavailable in other builds.
+        if (root is CompilationUnitSyntax unit && unit.Usings.Any(static directive =>
+            directive.ContainsDirectives && directive.DescendantTrivia().Any(static trivia =>
+                trivia.IsKind(SyntaxKind.IfDirectiveTrivia) || trivia.IsKind(SyntaxKind.ElifDirectiveTrivia) ||
+                trivia.IsKind(SyntaxKind.ElseDirectiveTrivia))))
+        { return false; }
         return root.GetAnnotatedNodes(marker).Cast<StatementSyntax>().All(statement =>
             MoveContractClauseToPrologueCodeFixProvider.IsContractClauseStatement(statement, model, cancellationToken));
     }

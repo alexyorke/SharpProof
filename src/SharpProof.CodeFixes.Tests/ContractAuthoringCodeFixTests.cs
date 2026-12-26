@@ -178,6 +178,9 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("", "#if !DEBUG\nif (x < 0) throw new ArgumentException();\n#endif", 0)]
     [TestCase("#if !DEBUG\nif (x > 50) throw new ArgumentException();", "if (x < 0) throw new ArgumentException();\n#endif", 0)]
     [TestCase("if (Reset(a)) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (a is (0, 0)) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if ((a[0] = 1) < 0) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (++a[0] < 0) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(x, Reset(a).ToString());", "if (a[0] < 0) throw new ArgumentException();", 0)]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(x);", "if (a[0] < 0) throw new ArgumentException();", 1)]
     [TestCase("if (x > 50) throw new ArgumentException();", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 1)]
@@ -193,6 +196,7 @@ public sealed class ContractAuthoringCodeFixTests
             }
             public static class Sample {
                 private static bool Reset(int[] a) { a[0] = 0; return false; }
+                public static void Deconstruct(this int[] a, out int p, out int q) { a[0] = 0; p = q = 1; }
                 public static int Run(int x, string name, double amount, float ratio, decimal cost, int[] a) {
                     {{before}}
                     {{guard}}
@@ -209,6 +213,31 @@ public sealed class ContractAuthoringCodeFixTests
         await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
             new CodeRefactoringContext(document, method.Body!.Statements[^2].Span, actions.Add, token));
         Assert.That(actions, Has.Count.EqualTo(expected));
+    }
+
+    [TestCase("using System;")]
+    [TestCase("using SharpProof.Attributes;")]
+    public async Task RefactoringsDeclineConditionalContractImports(string import)
+    {
+        ArgumentNullException.ThrowIfNull(import);
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, $$"""
+            #if !DEBUG
+            {{import}}
+            #endif
+            public static class C {
+                public static void Run(int x) { if (x < 0) throw new System.Exception(); }
+            }
+            """);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var root = (await document.GetSyntaxRootAsync(token))!;
+        var method = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
+        var actions = new List<CodeAction>();
+        await new ContractPrologueRefactoringProvider().ComputeRefactoringsAsync(
+            new CodeRefactoringContext(document, method.Identifier.Span, actions.Add, token));
+        await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
+            new CodeRefactoringContext(document, method.Body!.Statements[0].Span, actions.Add, token));
+        Assert.That(actions, Is.Empty);
     }
 
     [Test]

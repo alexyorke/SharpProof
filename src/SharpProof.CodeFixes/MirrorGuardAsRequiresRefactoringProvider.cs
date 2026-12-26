@@ -61,6 +61,8 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
                 : model.GetOperation(((ExpressionStatementSyntax)prior).Expression, context.CancellationToken)?.Descendants();
             if (evaluated == null || evaluated.Any(static part => part is IInvocationOperation or IDynamicInvocationOperation or
                     IPropertyReferenceOperation or IObjectCreationOperation or
+                    IRecursivePatternOperation { DeconstructSymbol: not null } or IListPatternOperation or
+                    IAssignmentOperation or IIncrementOrDecrementOperation or
                     IBinaryOperation { OperatorMethod: not null } or IUnaryOperation { OperatorMethod: not null } or
                     IConversionOperation { OperatorMethod: not null }))
             { return; }
