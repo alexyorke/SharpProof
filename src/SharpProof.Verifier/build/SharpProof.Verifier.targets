@@ -413,6 +413,26 @@
     <OnError ExecuteTargets="_SharpProofCleanupInvocation" />
   </Target>
 
+  <!-- Out-of-process modern Roslyn 4.14 collector for pre-VS 2019 (VS 2015/2017/2019),
+       MSBuild 14-15, .NET 6/7 SDK, Mono mcs, or locked-down build servers that cannot host
+       modern Roslyn analyzers in-process. Opt in via SharpProofOutOfProcessCollector=true. -->
+  <Target Name="_SharpProofCollectOutOfProcess"
+          BeforeTargets="_SharpProofVerifyCore"
+          AfterTargets="CoreCompile"
+          DependsOnTargets="_SharpProofResolveVerificationPaths"
+          Condition="'$(_SharpProofVerifyActive)' == 'true' AND '$(SharpProofOutOfProcessCollector)' == 'true'">
+    <PropertyGroup>
+      <_SharpProofOutOfProcessCollectorTool Condition="'$(SharpProofOutOfProcessCollectorTool)' != ''">$(SharpProofOutOfProcessCollectorTool)</_SharpProofOutOfProcessCollectorTool>
+      <_SharpProofOutOfProcessCollectorTool Condition="'$(_SharpProofOutOfProcessCollectorTool)' == ''">dotnet sharpproof</_SharpProofOutOfProcessCollectorTool>
+      <_SharpProofOopCaptureArg Condition="Exists('$(_SharpProofCompilerCaptureRequestPath)')"> --capture-request &quot;$(_SharpProofCompilerCaptureRequestPath)&quot;</_SharpProofOopCaptureArg>
+      <_SharpProofOopDefineArg Condition="'$(DefineConstants)' != ''"> --define &quot;$(DefineConstants)&quot;</_SharpProofOopDefineArg>
+      <_SharpProofOopSourcesArg>@(Compile->'--source &quot;%(FullPath)&quot;', ' ')</_SharpProofOopSourcesArg>
+      <_SharpProofOopRefsArg>@(ReferencePath->'--reference &quot;%(FullPath)&quot;', ' ')</_SharpProofOopRefsArg>
+    </PropertyGroup>
+    <Exec Command="$(_SharpProofOutOfProcessCollectorTool) collect --output &quot;$(_SharpProofCompilerManifestStagingPath)&quot; --assembly-name &quot;$(AssemblyName)&quot; --target-framework &quot;$(TargetFramework)&quot; --project-directory &quot;$(MSBuildProjectDirectory)&quot;$(_SharpProofOopCaptureArg)$(_SharpProofOopDefineArg) $(_SharpProofOopSourcesArg) $(_SharpProofOopRefsArg)"
+          WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+
   <Target Name="SharpProofVerify"
           AfterTargets="CoreCompile"
           DependsOnTargets="_SharpProofVerifyCore"

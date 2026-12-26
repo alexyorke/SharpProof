@@ -46,7 +46,14 @@ public sealed class ProjectDagTests
             new("SharpProof.Ir", []),
             new("SharpProof.Smt", ["SharpProof.Ir"]),
             new("SharpProof.Specs", ["SharpProof.Ir"]),
-            new("SharpProof.Tool", ["SharpProof.Worker.Protocol", "SharpProof.CompilerArtifact", "SharpProof.Specs", "SharpProof.Frontend"]),
+            new("SharpProof.Tool", [
+                "SharpProof.Worker.Protocol",
+                "SharpProof.CompilerArtifact",
+                "SharpProof.Specs",
+                "SharpProof.Frontend",
+                "SharpProof.Compiler.Semantics",
+                "SharpProof.CompilerCollector"
+            ]),
             new("SharpProof.Worker", [
                 "SharpProof.CompilerArtifact",
                 "SharpProof.Host",

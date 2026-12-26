@@ -179,7 +179,7 @@ class ToolingTests(unittest.TestCase):
         self.initialize_git()
         self.evidence()
         self.env["SHARPPROOF_TOOLING_IMAGE"] = "example.invalid/custom:tested"
-        result = self.ci("image", "repository")
+        result = self.ci("image", "repository", "self-apply")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         calls = [call["args"] for call in self.calls()]
         self.assertTrue(any("--tag" in a and a[a.index("--tag") + 1] == self.env["SHARPPROOF_TOOLING_IMAGE"] for a in calls))
@@ -228,7 +228,7 @@ class ToolingTests(unittest.TestCase):
         self.git("worktree", "add", "--detach", str(linked), "HEAD")
         self.repo = linked
         self.evidence()
-        result = self.ci("build", "repository", "evidence", "fuzz-0")
+        result = self.ci("build", "repository", "self-apply", "worker-b", "fuzz-0")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         calls = [call for call in self.calls() if call["args"][:1] == ["compose"] and "run" in call["args"]]
         # The lint run reuses the lint image built from the pulled tooling image.
@@ -238,7 +238,7 @@ class ToolingTests(unittest.TestCase):
             self.assertEqual(["compose", "-f", "compose.yaml", "-f", "eng/ci/compose.prebuilt-lint.yaml", "run"], args[:6])
         commands = [call["args"][call["args"].index("tooling") + 1:]
                     if "tooling" in call["args"] else [call["args"][-1]] for call in calls]
-        self.assertEqual({"security", "format-check", "lint", "docs", "layout", "test", "coverage"},
+        self.assertEqual({"security", "format-check", "lint", "docs", "layout", "test", "coverage", "self-apply"},
                          {command[0] for command in commands})
         self.assertIn(["coverage", "-CoveragePart", "Isolated"], commands)
         self.assertEqual({"FullyQualifiedName~DotnetApiInventoryTests|FullyQualifiedName~ApiSpecRuntimeOracleTests", "TestCategory=LongFuzz"},
