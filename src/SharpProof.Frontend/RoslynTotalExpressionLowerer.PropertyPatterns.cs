@@ -42,9 +42,17 @@ internal sealed partial class RoslynTotalExpressionLowerer
             member is IFieldReferenceOperation { Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.PatternInput } };
     }
 
+    // An extended path can start and end with a field while invoking a
+    // getter in between. Inspect the entire pattern, including implicit nodes.
+    private static bool MayMutatePatternInput(IPatternOperation pattern)
+    {
+        pattern = RepositoryParameterGuard.NotNull(pattern, nameof(pattern));
+        return pattern.DescendantsAndSelf().Any(static part => part is IPropertyReferenceOperation property &&
+            !CSharpOperationSemantics.IsLength(property) || part is IRecursivePatternOperation { DeconstructSymbol: not null });
+    }
+
     // A switch decision DAG may reuse a getter result or a field read made
-    // before a guard changed the field. Independently lowering those tests
-    // is safe for one property pattern and for immutable Length reads.
+    // before a guard changed the field.
     private bool MayReuseMemberRead(IPatternOperation pattern, IRecursivePatternOperation recursive)
     {
         var parent = pattern.Syntax.Parent;
@@ -61,8 +69,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
         if (arms == null)
         { return false; }
-        var canMutate = recursive.PropertySubpatterns.Any(static part =>
-            part.Member is IPropertyReferenceOperation property && !CSharpOperationSemantics.IsLength(property));
+        var canMutate = MayMutatePatternInput(recursive);
         var model = _context.Compilation is { } compilation
             ? CompilationModelProvider.GetSemanticModel(compilation, pattern.Syntax.SyntaxTree) : pattern.SemanticModel;
         var reads = new HashSet<string>(StringComparer.Ordinal);
@@ -72,15 +79,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
             canMutate |= guard != null;
             if (arm.Span.Contains(pattern.Syntax.Span))
             { continue; }
+            // An intervening getter can also change the cached value.
+            canMutate = canMutate || model?.GetOperation(arm) is not IPatternOperation other || MayMutatePatternInput(other);
             foreach (var subpattern in arm.DescendantNodes().OfType<SubpatternSyntax>())
             {
                 Spend?.Invoke();
                 if (subpattern.ExpressionColon is { } colon)
                 {
                     reads.Add(colon.Expression.GetFirstToken().ValueText);
-                    // A getter in an intervening arm can change a field
-                    // whose earlier value is still in the decision DAG.
-                    canMutate = canMutate || model?.GetSymbolInfo(colon.Expression).Symbol is not IFieldSymbol;
                 }
             }
         }
@@ -255,6 +261,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         if (!recursive.PropertySubpatterns.IsEmpty)
         {
+            // Extended patterns such as Child.X and Child.Y can share a
+            // single read of Child. Re-evaluating that prefix can repeat a
+            // getter or observe a field that another getter has changed.
+            var reads = recursive.PropertySubpatterns.Length > 1 && MayMutatePatternInput(recursive)
+                ? new HashSet<ISymbol>(SymbolEqualityComparer.Default) : null;
             var saved = _patternInput;
             _patternInput = heldValue;
             try
@@ -263,6 +274,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 {
                     Spend?.Invoke();
                     var subpattern = recursive.PropertySubpatterns[index];
+                    if (reads != null && subpattern.Member is IMemberReferenceOperation reference && !reads.Add(reference.Member))
+                    { return Approximate(operation, current, FrontendAbstention.UnsupportedControlFlow); }
                     var member = LowerBodyValue(subpattern.Member, current, depth + 1);
                     if (!member.Classification.IsExact)
                     { return member; }
