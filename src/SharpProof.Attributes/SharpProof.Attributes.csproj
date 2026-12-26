@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="..\..\eng\Packaging.props" />
   <PropertyGroup>
-    <TargetFrameworks>net35;net40;net45;netstandard2.0</TargetFrameworks>
+    <TargetFrameworks>net35;net40;net45;netstandard2.0;net8.0</TargetFrameworks>
     <SignAssembly>true</SignAssembly>
     <PublicSign>false</PublicSign>
     <AssemblyOriginatorKeyFile>..\..\eng\signing\SharpProof.Attributes.snk</AssemblyOriginatorKeyFile>
@@ -14,9 +14,17 @@
     <Title>SharpProof Attributes</Title>
     <PackageReleaseNotes>First public preview: compiler-bound Contract APIs, closed contract attributes, explicit suppression and trust declarations, and composable effect contracts.</PackageReleaseNotes>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <AssemblyMetadata Include="IsTrimmable" Value="True" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\Polyfills\NotNullAttribute.cs"
-             Link="Polyfills\NotNullAttribute.cs" />
+             Link="Polyfills\NotNullAttribute.cs"
+             Condition="'$(TargetFramework)' != 'net8.0'" />
     <Compile Include="..\Shared\Polyfills\EmbeddedAttribute.cs"
              Link="Polyfills\EmbeddedAttribute.cs" />
     <None Remove="README.md" />

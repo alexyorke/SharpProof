@@ -54,10 +54,18 @@ public sealed class ResourceTaskRuntimeUpperBoundAttribute : Attribute
     /// <exception cref="ArgumentException">The evidence is malformed.</exception>
     public ResourceTaskRuntimeUpperBoundAttribute(ResourceTaskRuntimeQuantity quantity, long upperBound, string evidence)
     {
+#if NET8_0_OR_GREATER
+        if (quantity == ResourceTaskRuntimeQuantity.Unspecified || !Enum.IsDefined(quantity))
+#else
         if (quantity == ResourceTaskRuntimeQuantity.Unspecified || !Enum.IsDefined(typeof(ResourceTaskRuntimeQuantity), quantity))
+#endif
         { throw new ArgumentOutOfRangeException(nameof(quantity)); }
+#if NET8_0_OR_GREATER
+        ArgumentOutOfRangeException.ThrowIfNegative(upperBound);
+#else
         if (upperBound < 0)
         { throw new ArgumentOutOfRangeException(nameof(upperBound)); }
+#endif
         if (SharpProofAttributeValidation.IsNullOrWhiteSpace(evidence) || evidence.Length > 1024 || evidence.Any(static character => char.IsControl(character)))
         { throw new ArgumentException("Printable runtime quantity evidence is required.", nameof(evidence)); }
         Quantity = quantity;
