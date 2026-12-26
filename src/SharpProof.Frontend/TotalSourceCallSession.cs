@@ -1081,7 +1081,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         }
         for (var owner = method.ContainingType; owner != null; owner = owner.ContainingType)
         {
-            frame.SpecializeSourceReferenceType(owner.OriginalDefinition, caller.SpecializeSourceType(owner)!);
+            // A field read in the caller uses the constructed field type.
+            // Preserve that same type for the inlined member's receiver,
+            // including type arguments inherited through another helper.
+            frame.SpecializeSourceReferenceType(owner.OriginalDefinition, caller.RuntimeType(owner));
             if (!Spend(owner.TypeArguments.Length + 1))
             { frame = null; return false; }
             for (var ordinal = 0; ordinal < owner.TypeArguments.Length; ordinal++)
