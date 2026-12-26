@@ -85,12 +85,18 @@ function Get-ChangedSourceLine {
         $base = @(Invoke-ChangedGit merge-base HEAD $upstream)[0]
     }
     Write-Host "Comparing with $base."
+    # Match the preflight plan. Renames and deletions need not have a
+    # destination header in the line diff below.
+    foreach ($path in Invoke-ChangedGit diff --name-only --no-renames $base -- 'src/*.cs') {
+        if ($path -match '^src/([^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests))/') {
+            [void]$crossSuites.Add("src/$($Matches[1])/$($Matches[1]).csproj")
+        }
+    }
     $file = $null
     foreach ($line in Invoke-ChangedGit diff --unified=0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ $base -- 'src/*.cs') {
         if ($line.StartsWith('+++ ', [StringComparison]::Ordinal)) {
             $file = if ($line.StartsWith('+++ b/', [StringComparison]::Ordinal)) { $line.Substring(6).TrimEnd("`t") } else { $null }
             if ($file -match '^src/([^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests))/') {
-                [void]$crossSuites.Add("src/$($Matches[1])/$($Matches[1]).csproj")
                 $file = $null
             }
         }

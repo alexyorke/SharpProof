@@ -141,21 +141,31 @@ internal static class CompanionScaffolding
         {
             TypeDeclarationSyntax type => type.OpenBraceToken.SpanStart,
             MethodDeclarationSyntax method => method.Body?.SpanStart ?? method.ExpressionBody?.SpanStart ?? declaration.Span.End,
+            LocalFunctionStatementSyntax local => local.Body?.SpanStart ?? local.ExpressionBody?.SpanStart ?? declaration.Span.End,
             _ => declaration.Span.End
         };
         if (IsConditional(declaration.SyntaxTree.GetRoot(cancellationToken), declaration.SpanStart, signatureEnd))
         { return true; }
-        // Global aliases may be declared in another source file and select
+        // Global imports may be declared in another source file and select
         // a different type in a different build configuration.
         foreach (var name in declaration.DescendantNodes(node => node.SpanStart < signatureEnd)
             .OfType<IdentifierNameSyntax>().TakeWhile(node => node.SpanStart < signatureEnd))
         {
-            if (model.GetAliasInfo(name, cancellationToken) is not { } alias)
-            { continue; }
-            foreach (var import in alias.DeclaringSyntaxReferences)
+            if (model.GetAliasInfo(name, cancellationToken) is { } alias)
             {
-                if (IsConditional(import.SyntaxTree.GetRoot(cancellationToken), import.Span.Start, import.Span.End))
+                if (alias.DeclaringSyntaxReferences.Any(import =>
+                    IsConditional(import.SyntaxTree.GetRoot(cancellationToken), import.Span.Start, import.Span.End)))
                 { return true; }
+            }
+            else if (model.GetSymbolInfo(name, cancellationToken).Symbol is INamedTypeSymbol type)
+            {
+                foreach (var scope in model.GetImportScopes(name.SpanStart, cancellationToken))
+                {
+                    if (scope.Imports.Any(import => import.DeclaringSyntaxReference is { } directive &&
+                        SymbolEqualityComparer.Default.Equals(import.NamespaceOrType, type.ContainingSymbol) &&
+                        IsConditional(directive.SyntaxTree.GetRoot(cancellationToken), directive.Span.Start, directive.Span.End)))
+                    { return true; }
+                }
             }
         }
         return false;
@@ -188,6 +198,28 @@ internal static class CompanionScaffolding
             }
         }
         return depth != 0;
+    }
+
+    // Entire declarations in disabled source are missing from the active
+    // compilation's symbols, including partial declarations in other files.
+    internal static async Task<bool> HasInactiveCompanionAsync(Compilation compilation, string name,
+        ImmutableHashSet<string>? missingMembers, CancellationToken cancellationToken)
+    {
+        global::SharpProof.Internal.CodeFixInputValidation.Require(compilation, nameof(compilation));
+        global::SharpProof.Internal.CodeFixInputValidation.Require(name, nameof(name));
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var root = await tree.GetRootAsync(cancellationToken).ConfigureAwait(false);
+            if (!root.ContainsDirectives)
+            { continue; }
+            var identifiers = root.DescendantTrivia().Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+                .SelectMany(static trivia => SyntaxFactory.ParseTokens(trivia.ToString()))
+                .Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
+                .Select(static token => token.ValueText).ToImmutableHashSet(StringComparer.Ordinal);
+            if (identifiers.Contains(name) && (missingMembers == null || identifiers.Overlaps(missingMembers)))
+            { return true; }
+        }
+        return false;
     }
 
     internal static INamedTypeSymbol? ContractTarget(INamedTypeSymbol companion, Compilation compilation)

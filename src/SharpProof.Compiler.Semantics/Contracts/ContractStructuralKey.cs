@@ -65,7 +65,7 @@ internal static class ContractStructuralKey
     private static void AppendMember(StringBuilder builder, ISymbol member, INamedTypeSymbol? containingType, bool dispatch = false)
     {
         var bound = member;
-        if (dispatch || member.IsOverride && member.IsSealed)
+        if (dispatch || member is IMethodSymbol or IPropertySymbol && member.IsOverride && member.IsSealed)
         {
             // An override and its base declaration use the same dispatch slot.
             // Keep the type arguments of the call, including constructed methods.

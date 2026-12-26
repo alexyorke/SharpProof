@@ -67,23 +67,9 @@ public sealed class MissingCompanionMemberCodeFixProvider : CodeFixProvider
         if (reference == null || await reference.GetSyntaxAsync(context.CancellationToken).ConfigureAwait(false) is not ClassDeclarationSyntax declaration ||
             context.Document.Project.Solution.GetDocument(reference.SyntaxTree) is not { } document || document is SourceGeneratedDocument)
         { return; }
-        // A whole partial declaration can be inactive and therefore absent
-        // from DeclaringSyntaxReferences, even in a different document.
-        if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
-        {
-            foreach (var tree in model.Compilation.SyntaxTrees)
-            {
-                var other = await tree.GetRootAsync(context.CancellationToken).ConfigureAwait(false);
-                if (!other.ContainsDirectives)
-                { continue; }
-                var identifiers = other.DescendantTrivia().Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
-                    .SelectMany(static trivia => SyntaxFactory.ParseTokens(trivia.ToString()))
-                    .Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
-                    .Select(static token => token.ValueText).ToImmutableHashSet(StringComparer.Ordinal);
-                if (identifiers.Contains(companion.Name) && identifiers.Overlaps(names))
-                { return; }
-            }
-        }
+        if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword) &&
+            await CompanionScaffolding.HasInactiveCompanionAsync(model.Compilation, companion.Name, names, context.CancellationToken).ConfigureAwait(false))
+        { return; }
         var companionModel = await document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
         var annotationsEnabled = (companionModel!.GetNullableContext(declaration.CloseBraceToken.SpanStart) & NullableContext.AnnotationsEnabled) != 0;
         if (!await CompanionScaffolding.HasNullableContextAsync(target, context.Document.Project, annotationsEnabled, context.CancellationToken).ConfigureAwait(false))

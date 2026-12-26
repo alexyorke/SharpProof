@@ -575,7 +575,10 @@ internal static class HttpEntryCatalog
                             var writes = branch.Condition.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>()
                                 .Where(write => write.IsKind(SyntaxKind.SimpleAssignmentExpression) &&
                                     SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(write.Left, cancellationToken).Symbol, symbol)).ToArray();
-                            if (writes.Length != 1 || !flow.AlwaysAssigned.Contains(symbol, SymbolEqualityComparer.Default))
+                            if (writes.Length != 1 || !flow.AlwaysAssigned.Contains(symbol, SymbolEqualityComparer.Default) ||
+                                branch.Condition.DescendantNodes().OfType<ArgumentSyntax>().Any(argument =>
+                                    argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword &&
+                                    SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol, symbol)))
                             {
                                 uncertain = true;
                                 return null;
@@ -671,7 +674,8 @@ internal static class HttpEntryCatalog
     {
         foreach (var attribute in symbol.GetAttributes())
         {
-            if (attribute.AttributeClass?.Name == attributeName &&
+            if (attribute.AttributeClass is { } type && type.Name == attributeName &&
+                NamespaceNames.Of(type.ContainingNamespace) is "Microsoft.AspNetCore.Mvc" or "System.Web.Http" &&
                 attribute.ConstructorArguments.Length > 0 &&
                 attribute.ConstructorArguments[0] is { Kind: TypedConstantKind.Primitive, Value: string template })
             {

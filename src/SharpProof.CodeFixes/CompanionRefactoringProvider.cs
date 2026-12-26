@@ -21,6 +21,7 @@ public sealed class CompanionRefactoringProvider : CodeRefactoringProvider
         if (model?.GetDeclaredSymbol(declaration, context.CancellationToken) is not INamedTypeSymbol target ||
             !CompanionScaffolding.IsSupported(target) ||
             target.ContainingNamespace.GetTypeMembers(target.Name + "Contracts").Length != 0 ||
+            await CompanionScaffolding.HasInactiveCompanionAsync(model.Compilation, target.Name + "Contracts", null, context.CancellationToken).ConfigureAwait(false) ||
             !CompanionScaffolding.FindCompanions(target, model.Compilation, context.CancellationToken).IsEmpty ||
             model.Compilation.GetTypeByMetadataName("SharpProof.Attributes.ContractForAttribute")?.ContainingAssembly.Name != "SharpProof.Attributes")
         {

@@ -264,6 +264,7 @@ internal static class NUnitExporter
             new XElement("ItemGroup", [
                 new XElement("ProjectReference", new XAttribute("Include", ToolProcess.EscapeMsBuildPath(projectReference)),
                     new XAttribute("Aliases", ConsumerAlias),
+                    new XAttribute("ExcludeAssets", "compile"),
                     new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))),
                 Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), .. FrameworkPackages(framework)])));
         var parent = Path.GetDirectoryName(outputDirectory)!;
