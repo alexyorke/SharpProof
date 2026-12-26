@@ -31,6 +31,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
 
     [TestCase("++v", "v++")]
     [TestCase("unchecked(v <<= 1)", "checked(v <<= 1)", "byte")]
+    [TestCase("unchecked(v >>>= 1)", "checked(v >>>= 1)", "sbyte")]
     [TestCase("(v += 1)", "(v -= 1)")]
     public async Task LambdaMutationOperatorsAreDistinct(string inherited, string local, string type = "int")
     {
@@ -45,6 +46,24 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             }
             public class Derived : Target {
                 public override void Read({{type}}[] xs) { Contract.Requires(System.Array.TrueForAll(xs, v => {{local}} > 0)); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
+    }
+
+    [Test]
+    public async Task CovariantReturnsCanChangeComparisonSemantics()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual object Name() => "";
+                public virtual void Read() { Contract.Requires(Name() != Name()); }
+            }
+            public class Derived : Target {
+                public override string Name() => new string('a', 1);
+                public override void Read() { Contract.Requires(Name() != Name()); }
             }
             """, "contracts", ["SP0024"]);
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);

@@ -115,6 +115,30 @@ public sealed class VerifyCommandTests
     }
 
     [Test]
+    public async Task LocalVerificationOverrideCannotReportSuccess()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-overridden-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            await File.WriteAllTextAsync(project, """
+                <Project TreatAsLocalProperty="SharpProofVerify">
+                  <PropertyGroup><SharpProofVerify>false</SharpProofVerify></PropertyGroup>
+                  <ItemGroup><PackageReference Include="SharpProof" /></ItemGroup>
+                </Project>
+                """, ct);
+            var result = await VerifyCommand.RunAsync(project, null, null, null, null, false, null,
+                (command, directory, timeout, token, args) => args[0] == "build"
+                    ? Task.FromResult((0, "Build succeeded."))
+                    : ToolProcess.RunAsync(command, directory, timeout, token, args), ct);
+            Assert.That(result.ExitCode, Is.EqualTo(1), result.Message);
+            Assert.That(result.Message, Does.Contain("SharpProofVerify"));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
     public async Task DisabledProfileCannotReportVerificationSuccess()
     {
         var ct = TestContext.CurrentContext.CancellationToken;

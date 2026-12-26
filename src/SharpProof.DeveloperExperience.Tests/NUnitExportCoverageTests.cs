@@ -21,6 +21,21 @@ public sealed class NUnitExportCoverageTests
     private const string DefaultSource = "using SharpProof.Attributes; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > value); return value; } }";
 
     [Test]
+    public async Task ReplayAvoidsDependencyRestoreIdentities()
+    {
+        using var fixture = new ExportFixture();
+        var project = XDocument.Load(fixture.ProjectPath);
+        var assets = Path.Combine(fixture.Root, "project.assets.json");
+        await File.WriteAllTextAsync(assets, """{"libraries":{"SharpProof.Regression/1.0.0":{"type":"project"}}}""",
+            TestContext.CurrentContext.CancellationToken);
+        project.Descendants("PropertyGroup").Single().Add(new XElement("ProjectAssetsFile", assets));
+        project.Save(fixture.ProjectPath);
+        await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
+        var replay = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
+        Assert.That(replay.Descendants("PackageId").Single().Value, Is.Not.EqualTo("SharpProof.Regression").IgnoreCase);
+    }
+
+    [Test]
     public async Task ReplayAvoidsExplicitRestoreIdentity()
     {
         using var fixture = new ExportFixture();

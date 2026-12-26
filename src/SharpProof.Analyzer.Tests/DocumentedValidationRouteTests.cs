@@ -13,6 +13,37 @@ public sealed class DocumentedValidationRouteTests
     private const string OpenApiRule = "SP0062";
 
     [Test]
+    public async Task RouteGroupCanBeAssignedAfterDeclaration()
+    {
+        const string registration = "object g; g = app.MapGroup(\"api\"); g.MapGet(\"/items/{id}\", Handlers.Act);";
+        await AssertSilent(registration, "get", "/items/{id}");
+        await AssertRoute(registration, "get", "/api/items/{id}", "GET /api/items/{id}");
+    }
+
+    [Test]
+    public async Task QueryObjectUsesItsExplicitPrefix()
+    {
+        const string source = ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { public string Name { get; set; } = ""; }
+            }
+            public sealed class Filter { public int Limit { get; set; } }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromQuery(Name = "opts")] Filter filter) => filter.Limit;
+            }
+            """;
+        const string api = """
+            {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[
+                {"name":"opts.Limit","in":"query","schema":{"type":"integer","minimum":1}}
+            ]}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", api));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [Test]
     public async Task GroupAssignmentInTheOppositeBranchCannotReachARegistration()
     {
         const string registration = "var g = app.MapGroup(\"old\"); if (Environment.TickCount < 0) g = app.MapGroup(\"new\"); else g.MapGet(\"/items/{id}\", Handlers.Act);";

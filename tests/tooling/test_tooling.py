@@ -988,6 +988,7 @@ class ToolingTests(unittest.TestCase):
         module = self.repo / "eng/scripts/SharpProof.ContainerExecution.psm1"
         module.write_text(module.read_text().replace("'/unused'", "(Join-Path $PSScriptRoot 'dotnet.ps1')"))
         self.write("src/Subject.Tests/Subject.Tests.csproj", "<Project />")
+        self.write("src/Integration/Integration.csproj", "<Project />")
         self.write("src/Integration.Tests/Integration.Tests.csproj", """
             <Project><ItemGroup><ProjectReference Include="../Subject/Subject.csproj" /></ItemGroup></Project>
         """)

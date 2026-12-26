@@ -239,6 +239,42 @@ public sealed class CompanionScaffoldingTests
     }
 
     [Test]
+    public async Task ConditionalAliasCannotBecomeAnUnconditionalSignature()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, """
+            #if !RELEASE
+            using Output = DebugType;
+            #else
+            using Output = System.Int32;
+            #endif
+            public interface Api { Output Read(); }
+            #if !RELEASE
+            public class DebugType {}
+            #endif
+            """);
+        Assert.That(await CompilerErrorsAsync(document), Is.Empty);
+        Assert.That(await RefactoringsAsync(document), Is.Empty);
+    }
+
+    [Test]
+    public async Task RepairDoesNotDuplicateAnInactiveMember()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "public interface Api { int Read(); }", """
+            [SharpProof.Attributes.ContractFor(typeof(Api))]
+            public static class ApiContracts {
+            #if RELEASE
+                public static int Read(Api a) => 1;
+            #endif
+            }
+            """);
+        var diagnostic = (await CompanionDiagnosticsAsync(document)).Single(item =>
+            (item ?? throw new ArgumentNullException(nameof(item))).Id == "SPCF0004");
+        Assert.That(await MissingMemberFixesAsync(document, diagnostic), Is.Empty);
+    }
+
+    [Test]
     public async Task ClosedConditionalBeforeTheTargetDoesNotPreventScaffolding()
     {
         using var workspace = new AdhocWorkspace();

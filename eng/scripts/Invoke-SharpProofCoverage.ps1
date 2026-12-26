@@ -89,12 +89,8 @@ function Get-ChangedSourceLine {
     foreach ($line in Invoke-ChangedGit diff --unified=0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ $base -- 'src/*.cs') {
         if ($line.StartsWith('+++ ', [StringComparison]::Ordinal)) {
             $file = if ($line.StartsWith('+++ b/', [StringComparison]::Ordinal)) { $line.Substring(6).TrimEnd("`t") } else { $null }
-            if ($file -match '^src/(([^/]+)\.(Tests|UnitTests|IntegrationTests|PerformanceTests))/') {
-                # Suites without a corresponding production project (for
-                # example DeveloperExperience.Tests) have no name-based owner.
-                if (-not (Test-Path -LiteralPath (Join-Path $repositoryRoot "src/$($Matches[2])/$($Matches[2]).csproj"))) {
-                    [void]$crossSuites.Add("src/$($Matches[1])/$($Matches[1]).csproj")
-                }
+            if ($file -match '^src/([^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests))/') {
+                [void]$crossSuites.Add("src/$($Matches[1])/$($Matches[1]).csproj")
                 $file = $null
             }
         }
@@ -121,7 +117,10 @@ if ($Part -eq 'Changed') {
                     if (Test-Path -LiteralPath (Join-Path $repositoryRoot $candidate) -PathType Leaf) { $candidate }
                 }
             })
+        # A regression can exercise another project's code, including
+        # projects without a same-named suite. Keep all normal targets.
         foreach ($suite in ($crossSuites | Sort-Object)) {
+            if ($changedTargets -contains $suite) { continue }
             $path = Join-Path $repositoryRoot $suite
             if (-not (Test-Path -LiteralPath $path)) { continue }
             $projectXml = [xml](Get-Content -LiteralPath $path -Raw)
