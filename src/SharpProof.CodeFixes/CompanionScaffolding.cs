@@ -123,44 +123,71 @@ internal static class CompanionScaffolding
             { return false; }
             // The scaffold is unconditional. Keep it out of configurations
             // where the target or a method signature might be absent.
-            var root = await reference.SyntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
             var declaration = await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false);
-            var signatureEnd = declaration switch
-            {
-                TypeDeclarationSyntax type => type.OpenBraceToken.SpanStart,
-                MethodDeclarationSyntax method => method.Body?.SpanStart ?? method.ExpressionBody?.SpanStart ?? reference.Span.End,
-                _ => reference.Span.End
-            };
-            var depth = 0;
-            var conditionalStart = 0;
-            foreach (var directive in root.DescendantTrivia().TakeWhile(trivia => trivia.SpanStart < signatureEnd))
-            {
-                if (directive.SpanStart >= reference.Span.Start &&
-                    directive.Kind() is SyntaxKind.IfDirectiveTrivia or SyntaxKind.ElseDirectiveTrivia or
-                        SyntaxKind.ElifDirectiveTrivia or SyntaxKind.EndIfDirectiveTrivia)
-                { return false; }
-                if (directive.IsKind(SyntaxKind.IfDirectiveTrivia))
-                {
-                    if (depth++ == 0)
-                    { conditionalStart = directive.SpanStart; }
-                }
-                else if (directive.IsKind(SyntaxKind.EndIfDirectiveTrivia))
-                {
-                    // A conditional import can change the meaning of an
-                    // otherwise unconditional signature. Scaffolds spell the
-                    // bound types and do not copy the source file's imports.
-                    if (--depth == 0 && root.DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
-                        .OfType<UsingDirectiveSyntax>().Any(import => import.SpanStart > conditionalStart && import.SpanStart < directive.SpanStart))
-                    { return false; }
-                }
-            }
-            if (depth != 0)
-            { return false; }
             var model = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+            if (model != null && HasConditionalSignature(declaration, model, cancellationToken))
+            { return false; }
             if (model == null || ((model.GetNullableContext(reference.Span.Start) & NullableContext.AnnotationsEnabled) != 0) != annotationsEnabled)
             { return false; }
         }
         return true;
+    }
+
+    internal static bool HasConditionalSignature(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken)
+    {
+        global::SharpProof.Internal.CodeFixInputValidation.Require(declaration, nameof(declaration));
+        global::SharpProof.Internal.CodeFixInputValidation.Require(model, nameof(model));
+        var signatureEnd = declaration switch
+        {
+            TypeDeclarationSyntax type => type.OpenBraceToken.SpanStart,
+            MethodDeclarationSyntax method => method.Body?.SpanStart ?? method.ExpressionBody?.SpanStart ?? declaration.Span.End,
+            _ => declaration.Span.End
+        };
+        if (IsConditional(declaration.SyntaxTree.GetRoot(cancellationToken), declaration.SpanStart, signatureEnd))
+        { return true; }
+        // Global aliases may be declared in another source file and select
+        // a different type in a different build configuration.
+        foreach (var name in declaration.DescendantNodes(node => node.SpanStart < signatureEnd)
+            .OfType<IdentifierNameSyntax>().TakeWhile(node => node.SpanStart < signatureEnd))
+        {
+            if (model.GetAliasInfo(name, cancellationToken) is not { } alias)
+            { continue; }
+            foreach (var import in alias.DeclaringSyntaxReferences)
+            {
+                if (IsConditional(import.SyntaxTree.GetRoot(cancellationToken), import.Span.Start, import.Span.End))
+                { return true; }
+            }
+        }
+        return false;
+    }
+
+    private static bool IsConditional(SyntaxNode root, int start, int signatureEnd)
+    {
+        global::SharpProof.Internal.CodeFixInputValidation.Require(root, nameof(root));
+        var depth = 0;
+        var conditionalStart = 0;
+        foreach (var directive in root.DescendantTrivia().TakeWhile(trivia => trivia.SpanStart < signatureEnd))
+        {
+            if (directive.SpanStart >= start &&
+                directive.Kind() is SyntaxKind.IfDirectiveTrivia or SyntaxKind.ElseDirectiveTrivia or
+                    SyntaxKind.ElifDirectiveTrivia or SyntaxKind.EndIfDirectiveTrivia)
+            { return true; }
+            if (directive.IsKind(SyntaxKind.IfDirectiveTrivia))
+            {
+                if (depth++ == 0)
+                { conditionalStart = directive.SpanStart; }
+            }
+            else if (directive.IsKind(SyntaxKind.EndIfDirectiveTrivia))
+            {
+                // A conditional import can change the meaning of an
+                // otherwise unconditional signature. Scaffolds spell the
+                // bound types and do not copy the source file's imports.
+                if (--depth == 0 && root.DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                    .OfType<UsingDirectiveSyntax>().Any(import => import.SpanStart > conditionalStart && import.SpanStart < directive.SpanStart))
+                { return true; }
+            }
+        }
+        return depth != 0;
     }
 
     internal static INamedTypeSymbol? ContractTarget(INamedTypeSymbol companion, Compilation compilation)

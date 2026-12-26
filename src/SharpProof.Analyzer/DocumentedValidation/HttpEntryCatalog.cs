@@ -25,7 +25,7 @@ internal static class HttpEntryCatalog
     private const int MaximumRouteGroupDepth = 16;
 
     private static readonly Regex RouteParameter = new(
-        @"\{\*{0,2}([^{}:?=*]+)[^{}]*\}",
+        @"\{\*{0,2}([^{}:?=*]+)(?:[:?=](?:[^{}]|\{\{|\}\})*)?\}",
         RegexOptions.CultureInvariant);
 
     internal static ImmutableDictionary<IMethodSymbol, ImmutableArray<HttpEntryRoute>> Collect(
@@ -566,6 +566,23 @@ internal static class HttpEntryCatalog
                     foreach (var statement in scope.DescendantNodes(node => node.Span.Contains(name.Span) ||
                         node is GlobalStatementSyntax).OfType<StatementSyntax>())
                     {
+                        // The condition executes before either branch. A write on
+                        // just one side of && or || cannot establish the prefix.
+                        if (statement is IfStatementSyntax branch && branch.Span.Contains(name.Span) &&
+                            branch.Condition.Span.End <= name.SpanStart && model.AnalyzeDataFlow(branch.Condition) is { } flow &&
+                            flow.WrittenInside.Contains(symbol, SymbolEqualityComparer.Default))
+                        {
+                            var writes = branch.Condition.DescendantNodesAndSelf().OfType<AssignmentExpressionSyntax>()
+                                .Where(write => write.IsKind(SyntaxKind.SimpleAssignmentExpression) &&
+                                    SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(write.Left, cancellationToken).Symbol, symbol)).ToArray();
+                            if (writes.Length != 1 || !flow.AlwaysAssigned.Contains(symbol, SymbolEqualityComparer.Default))
+                            {
+                                uncertain = true;
+                                return null;
+                            }
+                            value = writes[0].Right;
+                            continue;
+                        }
                         if (statement.Parent is not (BlockSyntax or GlobalStatementSyntax or SwitchSectionSyntax) ||
                             statement.SpanStart <= local.SpanStart || statement.Span.End > name.SpanStart ||
                             !statement.DescendantNodes().Any(static node => node is AssignmentExpressionSyntax or RefExpressionSyntax or
@@ -752,10 +769,9 @@ internal static class HttpEntryCatalog
         var attributes = symbol is IPropertySymbol property ? PropertyAnnotations(property) : symbol.GetAttributes();
         var prefix = string.Empty;
         string? inherited = null;
-        if (parent != null && IsMvcQueryParameter(parent))
+        if (parent?.GetAttributes().FirstOrDefault(IsMvcQueryBinding) is { } query)
         {
             inherited = "query";
-            var query = parent.GetAttributes().First(static attribute => attribute.AttributeClass?.Name == "FromQueryAttribute");
             if (NamedString(query, "Name") is { Length: > 0 } modelName)
             { prefix = modelName + "."; }
         }
@@ -780,8 +796,13 @@ internal static class HttpEntryCatalog
 
     private static bool IsMvcQueryParameter(IParameterSymbol parameter)
     {
-        return parameter.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "FromQueryAttribute" } binding &&
-            NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc");
+        return parameter.GetAttributes().Any(IsMvcQueryBinding);
+    }
+
+    private static bool IsMvcQueryBinding(AttributeData attribute)
+    {
+        return attribute.AttributeClass is { Name: "FromQueryAttribute" } binding &&
+            NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc";
     }
 
     // A minimal API body excludes route, query, header, form and service parameters.

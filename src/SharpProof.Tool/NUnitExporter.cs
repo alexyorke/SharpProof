@@ -259,6 +259,7 @@ internal static class NUnitExporter
                 new XElement("PackageId", replayAssembly),
                 new XElement("LangVersion", LanguageVersionFacts.ToDisplayString(hostLanguage)),
                 new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"),
+                new XElement("DisableTransitiveProjectReferences", "true"),
                 new XElement("ManagePackageVersionsCentrally", "false")),
             new XElement("ItemGroup", [
                 new XElement("ProjectReference", new XAttribute("Include", ToolProcess.EscapeMsBuildPath(projectReference)),

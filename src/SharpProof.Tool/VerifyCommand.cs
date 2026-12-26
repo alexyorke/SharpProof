@@ -88,7 +88,7 @@ internal static class VerifyCommand
             // Evaluate imports and conditions under the same properties as the build.
             // A comment or an unrelated item named SharpProof does not activate verification.
             var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference,PackageVersion",
-                "-getProperty:TargetFrameworks,SharpProofProfile,SharpProofVerify,_SharpProofToolsDirectory,ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled" };
+                "-getProperty:TargetFrameworks,SharpProofProfile,SharpProofVerify,_SharpProofToolsDirectory,ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled,DesignTimeBuild,Language" };
             query.AddRange(arguments.Where(static argument => argument.StartsWith("-p:", StringComparison.Ordinal)));
             if (!string.IsNullOrWhiteSpace(configuration))
             {
@@ -137,10 +137,12 @@ internal static class VerifyCommand
                     {
                         return (1, "SharpProofProfile is off. Enable a verification profile before running verify.");
                     }
-                    if (properties.ValueKind == JsonValueKind.Object && properties.TryGetProperty("SharpProofVerify", out var verify) &&
-                        !string.Equals(verify.GetString(), "true", StringComparison.OrdinalIgnoreCase))
+                    if (properties.ValueKind == JsonValueKind.Object &&
+                        (properties.TryGetProperty("SharpProofVerify", out var verify) && !string.Equals(verify.GetString(), "true", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(Metadata(properties, "DesignTimeBuild"), "true", StringComparison.OrdinalIgnoreCase) ||
+                         Metadata(properties, "Language") is { Length: > 0 } language && !string.Equals(language, "C#", StringComparison.OrdinalIgnoreCase)))
                     {
-                        return (1, "This project overrides SharpProofVerify. Enable verification before running verify.");
+                        return (1, "Project settings prevent SharpProofVerify from running. Enable verification for a regular C# build before running verify.");
                     }
                     if (noRestore && (properties.ValueKind != JsonValueKind.Object ||
                         !properties.TryGetProperty("_SharpProofToolsDirectory", out var tools) || string.IsNullOrWhiteSpace(tools.GetString())))
@@ -167,7 +169,7 @@ internal static class VerifyCommand
                             foreach (var item in root.GetProperty("Items").GetProperty("PackageVersion").EnumerateArray())
                             {
                                 if (string.Equals(item.GetProperty("Identity").GetString(), "SharpProof", StringComparison.OrdinalIgnoreCase))
-                                { pinned = item.GetProperty("Version").GetString(); }
+                                { pinned = Metadata(item, "Version"); }
                             }
                             if (pinned != null && !string.IsNullOrWhiteSpace(packageVersion) &&
                                 !string.Equals(packageVersion.Trim(), pinned, StringComparison.OrdinalIgnoreCase))
@@ -252,11 +254,24 @@ internal static class VerifyCommand
         }
     }
 
+    private static string? Metadata(JsonElement item, string name)
+    {
+        global::SharpProof.Internal.InputValidation.Require(item, nameof(item));
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        // MSBuild metadata names are case-insensitive. Its JSON preserves the project's spelling.
+        foreach (var property in item.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            { return property.Value.GetString(); }
+        }
+        return null;
+    }
+
     private static bool IncludesBuildAssets(JsonElement item)
     {
         global::SharpProof.Internal.InputValidation.Require(item, nameof(item));
-        return (!item.TryGetProperty("IncludeAssets", out var include) || HasBuild(include.GetString())) &&
-            (!item.TryGetProperty("ExcludeAssets", out var exclude) || !HasBuild(exclude.GetString()));
+        return (Metadata(item, "IncludeAssets") is not { } include || HasBuild(include)) &&
+            !HasBuild(Metadata(item, "ExcludeAssets"));
 
         static bool HasBuild(string? assets)
         {

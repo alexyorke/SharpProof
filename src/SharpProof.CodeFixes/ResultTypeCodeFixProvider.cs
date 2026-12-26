@@ -101,7 +101,9 @@ public sealed class ResultTypeCodeFixProvider : CodeFixProvider
             var argumentType = name.TypeArgumentList.Arguments[0];
             // Directives inside a compound type can pair with trivia outside it.
             // Exterior trivia alone cannot safely preserve that conditional text.
-            if (argumentType.ContainsDirectives)
+            if (argumentType.ContainsDirectives ||
+                invocation.FirstAncestorOrSelf<MethodDeclarationSyntax>() is { } method &&
+                CompanionScaffolding.HasConditionalSignature(method, model, context.CancellationToken))
             { continue; }
             var replacement = SyntaxGenerator.GetGenerator(context.Document).TypeExpression(callable.ReturnType)
                 .WithTriviaFrom(argumentType)

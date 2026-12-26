@@ -15,6 +15,8 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task GroupAssignmentInAnIfConditionPrecedesItsBranches()
     {
+        await AssertSilent("var g = app.MapGroup(\"old\"); if (app == null || (g = app.MapGroup(\"new\")) != null) g.MapGet(\"/items/{id}\", Handlers.Act);",
+            "get", "/old/items/{id}");
         const string registration = "var g = app.MapGroup(\"old\"); if ((g = app.MapGroup(\"new\")) != null) g.MapGet(\"/items/{id}\", Handlers.Act);";
         await AssertSilent(registration, "get", "/old/items/{id}");
         await AssertRoute(registration, "get", "/new/items/{id}", "GET /new/items/{id}");

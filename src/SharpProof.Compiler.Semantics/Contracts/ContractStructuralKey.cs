@@ -65,7 +65,7 @@ internal static class ContractStructuralKey
     private static void AppendMember(StringBuilder builder, ISymbol member, INamedTypeSymbol? containingType, bool dispatch = false)
     {
         var bound = member;
-        if (dispatch)
+        if (dispatch || member.IsOverride && member.IsSealed)
         {
             // An override and its base declaration use the same dispatch slot.
             // Keep the type arguments of the call, including constructed methods.
@@ -236,7 +236,9 @@ internal static class ContractStructuralKey
                 var overflowChecked = conversion.IsChecked || (!conversion.IsImplicit &&
                     conversion.Operand.Type is { } source && conversion.Type is { } target &&
                     conversion.SemanticModel?.Compilation is CSharpCompilation compilation &&
-                    compilation.ClassifyConversion(NumericType(source, compilation), NumericType(target, compilation)) is { IsNumeric: true, IsExplicit: true } &&
+                    NumericType(target, compilation) is { SpecialType: not (SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal) } destination &&
+                    NumericType(source, compilation) is { SpecialType: not SpecialType.System_Decimal } operand &&
+                    compilation.ClassifyConversion(operand, destination) is { IsNumeric: true, IsExplicit: true } &&
                     CSharpOperationSemantics.CheckedContext(conversion, compilation.Options.CheckOverflow) == true);
                 builder.Append(overflowChecked ? " checked" : string.Empty);
                 break;
