@@ -1013,6 +1013,10 @@ class ToolingTests(unittest.TestCase):
         result = check()
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("Every measured changed line was run.", result.stdout)
+        cross_test.write_text("class Cross {}")
+        self.git("mv", "src/Integration.Tests/Cross.cs", "src/Integration.Tests/Renamed.cs")
+        result = check()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def changed_fixture(self):
         self.powershell_fixture()

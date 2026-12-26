@@ -14,6 +14,34 @@ namespace SharpProof.CodeFixes.Test;
 public sealed class ResultTypeCodeFixTests
 {
     [Test]
+    public async Task SharedBodyMustNotCaptureAConditionalLocalReturnType()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "true").WithText(SourceText.From("""
+            using SharpProof.Attributes;
+            #if !RELEASE
+            public class DebugResult {}
+            #endif
+            public class C {
+                public static object Run() {
+            #if !RELEASE
+                    DebugResult Local()
+            #else
+                    object Local()
+            #endif
+                    {
+                        Contract.Ensures(Contract.Result<object>() != null);
+                        return null;
+                    }
+                    return Local();
+                }
+            }
+            """));
+        var diagnostic = (await AnalyzeAsync(document)).Single(item => item.Id == "SP0024");
+        Assert.That(await GetFixesAsync(document, diagnostic), Is.Empty);
+    }
+
+    [Test]
     public async Task SharedBodyMustNotCaptureAConditionalReturnType()
     {
         using var workspace = new AdhocWorkspace();

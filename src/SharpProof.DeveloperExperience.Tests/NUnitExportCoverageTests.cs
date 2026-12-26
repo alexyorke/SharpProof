@@ -20,8 +20,9 @@ public sealed class NUnitExportCoverageTests
 {
     private const string DefaultSource = "using SharpProof.Attributes; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > value); return value; } }";
 
-    [Test]
-    public async Task TransitiveProjectCannotShadowTestFrameworkTypes()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TransitiveDependencyCannotShadowTestFrameworkTypes(bool package)
     {
         using var fixture = new ExportFixture();
         var token = TestContext.CurrentContext.CancellationToken;
@@ -32,13 +33,22 @@ public sealed class NUnitExportCoverageTests
             <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>
             """, token);
         await File.WriteAllTextAsync(Path.Combine(dependency, "Assert.cs"), "namespace NUnit.Framework { public class Assert {} }", token);
+        var reference = new XElement("ProjectReference", new XAttribute("Include", project));
+        if (package)
+        {
+            const string id = "SharpProof.Tests.ReplayFixture.TransitiveAssert";
+            var pack = await ToolProcess.RunAsync("dotnet", dependency, token, "pack", project, "-p:PackageId=" + id,
+                "-p:PackageVersion=1.0.0", "-o", dependency);
+            Assert.That(pack.ExitCode, Is.Zero, pack.Output);
+            reference = new XElement("PackageReference", new XAttribute("Include", id), new XAttribute("Version", "1.0.0"));
+        }
         new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
             new XElement("PropertyGroup", new XElement("TargetFramework", "net8.0"), new XElement("AssemblyName", "ExportFixture")),
-            new XElement("ItemGroup", new XElement("ProjectReference", new XAttribute("Include", project)),
+            new XElement("ItemGroup", reference,
                 new XElement("Reference", new XAttribute("Include", "SharpProof.Attributes"),
                     new XElement("HintPath", typeof(Contract).Assembly.Location))))).Save(fixture.ProjectPath);
         var result = await ToolProcess.RunAsync("dotnet", fixture.Root, token, "build",
-            Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), "--nologo");
+            Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), "--nologo", "-p:RestoreAdditionalProjectSources=" + dependency);
         Assert.That(result.ExitCode, Is.Zero, result.Output);
     }
 

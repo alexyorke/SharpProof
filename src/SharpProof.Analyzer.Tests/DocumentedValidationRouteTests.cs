@@ -13,6 +13,18 @@ public sealed class DocumentedValidationRouteTests
     private const string OpenApiRule = "SP0062";
 
     [Test]
+    public async Task GroupAssignmentInAnIfConditionWithOutArgumentIsAmbiguous()
+    {
+        const string registration = """
+            bool TryGet(out object group) { group = app.MapGroup("actual"); return true; }
+            object g;
+            if (TryGet(out g) || (g = app.MapGroup("fallback")) != null)
+                g.MapGet("/items/{id}", Handlers.Act);
+            """;
+        await AssertSilent(registration, "get", "/fallback/items/{id}");
+    }
+
+    [Test]
     public async Task GroupAssignmentInAnIfConditionPrecedesItsBranches()
     {
         await AssertSilent("var g = app.MapGroup(\"old\"); if (app == null || (g = app.MapGroup(\"new\")) != null) g.MapGet(\"/items/{id}\", Handlers.Act);",
@@ -34,11 +46,15 @@ public sealed class DocumentedValidationRouteTests
     public async Task QueryObjectUsesItsExplicitPrefix()
     {
         const string source = ControllerStubs + """
-            namespace Other { public sealed class FromQueryAttribute : System.Attribute { } }
+            namespace Other {
+                public sealed class FromQueryAttribute : System.Attribute { }
+                public sealed class RouteAttribute : System.Attribute { public RouteAttribute(string route) {} }
+            }
             namespace Microsoft.AspNetCore.Mvc {
                 public sealed class FromQueryAttribute : System.Attribute { public string Name { get; set; } = ""; }
             }
             public sealed class Filter { public int Limit { get; set; } }
+            [Other.Route("wrong")]
             public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
                 [Microsoft.AspNetCore.Mvc.HttpGet("items")]
                 public int Get([Other.FromQuery, Microsoft.AspNetCore.Mvc.FromQuery(Name = "opts")] Filter filter) => filter.Limit;

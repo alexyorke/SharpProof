@@ -53,6 +53,24 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     }
 
     [Test]
+    public async Task SealedEventReferenceIsNotAProperty()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
+            using SharpProof.Attributes;
+            public abstract class Target {
+                public abstract event System.Action Changed;
+                public virtual void Read() {}
+            }
+            public class Derived : Target {
+                public sealed override event System.Action Changed;
+                public override void Read() { Contract.Requires(Changed != null); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
+    }
+
+    [Test]
     public async Task SealedOverridesHaveNoFurtherDispatch()
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(

@@ -239,6 +239,37 @@ public sealed class CompanionScaffoldingTests
     }
 
     [Test]
+    public async Task ConditionalGlobalImportCannotBeCopiedFromAnotherFile()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "public interface Api { Output Read(); }");
+        document = document.Project.AddDocument("Imports.cs", SourceText.From("""
+            #if !RELEASE
+            global using Dev;
+            namespace Dev { public class Output {} }
+            #else
+            global using Prod;
+            namespace Prod { public class Output {} }
+            #endif
+            """)).Project.GetDocument(document.Id)!;
+        Assert.That(await CompilerErrorsAsync(document), Is.Empty);
+        Assert.That(await RefactoringsAsync(document), Is.Empty);
+    }
+
+    [Test]
+    public async Task InactiveCompanionCannotBeDuplicated()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "public interface Api { int Read(); }");
+        document = document.Project.AddDocument("Other.cs", SourceText.From("""
+            #if RELEASE
+            public static class ApiContracts {}
+            #endif
+            """)).Project.GetDocument(document.Id)!;
+        Assert.That(await RefactoringsAsync(document), Is.Empty);
+    }
+
+    [Test]
     public async Task ConditionalGlobalAliasCannotBeCopiedFromAnotherFile()
     {
         using var workspace = new AdhocWorkspace();
