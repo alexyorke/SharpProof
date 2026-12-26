@@ -27,6 +27,8 @@ internal static class HttpEntryCatalog
     private static readonly Regex RouteParameter = new(
         @"\{\*{0,2}([^{}:?=*]+)(?:[:?=](?:[^{}]|\{\{|\}\})*)?\}",
         RegexOptions.CultureInvariant);
+    private static readonly Regex MvcToken = new(
+        @"\[\[|\]\]|\[(controller|action)\]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     internal static ImmutableDictionary<IMethodSymbol, ImmutableArray<HttpEntryRoute>> Collect(
         Compilation compilation,
@@ -641,12 +643,13 @@ internal static class HttpEntryCatalog
         var type = method.ContainingType!;
 
         // ASP.NET Web API 2 names the class template RoutePrefix; ASP.NET Core uses Route.
-        var controllerRoute = AttributeTemplate(type, "RouteAttribute") ??
-            AttributeTemplate(type, "RoutePrefixAttribute") ??
-            string.Empty;
+        var prefixes = AttributeTemplates(type, "RouteAttribute").Concat(AttributeTemplates(type, "RoutePrefixAttribute"))
+            .DefaultIfEmpty(string.Empty).ToArray();
         var controllerName = type.Name.EndsWith("Controller", StringComparison.Ordinal)
             ? type.Name.Substring(0, type.Name.Length - "Controller".Length)
             : type.Name;
+        var actionName = AttributeTemplates(method, "ActionNameAttribute").FirstOrDefault() ??
+            (method.Name.EndsWith("Async", StringComparison.Ordinal) ? method.Name.Substring(0, method.Name.Length - 5) : method.Name);
         var routes = ImmutableArray.CreateBuilder<HttpEntryRoute>();
         foreach (var attribute in method.GetAttributes())
         {
@@ -660,25 +663,30 @@ internal static class HttpEntryCatalog
                 ? text
                 : string.Empty;
 
-            // A verb attribute without its own template takes the action's Route template.
-            if (template.Length == 0)
+            // A verb without its own template applies to every action route.
+            var templates = template.Length == 0
+                ? AttributeTemplates(method, "RouteAttribute").DefaultIfEmpty(string.Empty)
+                : new[] { template };
+            foreach (var action in templates)
             {
-                template = AttributeTemplate(method, "RouteAttribute") ?? string.Empty;
-            }
-            var combined = template.StartsWith("/", StringComparison.Ordinal) || template.StartsWith("~/", StringComparison.Ordinal)
-                ? template.TrimStart('~')
-                : string.Join("/", new[]
+                var absolute = action.StartsWith("/", StringComparison.Ordinal) || action.StartsWith("~/", StringComparison.Ordinal);
+                foreach (var prefix in prefixes)
                 {
-                    controllerRoute.Trim('/'),
-                    template.Trim('/')
-                }.Where(static part => part.Length > 0));
-            routes.Add(new HttpEntryRoute(verb, NormalizeRoute(combined.Replace("[controller]", controllerName))));
+                    var combined = absolute ? action.TrimStart('~') : JoinRoute(prefix, action);
+                    var expanded = MvcToken.Replace(combined, match => match.Value.Length == 2
+                        ? match.Value.Substring(0, 1)
+                        : match.Groups[1].Value.Equals("controller", StringComparison.OrdinalIgnoreCase) ? controllerName : actionName);
+                    routes.Add(new HttpEntryRoute(verb, NormalizeRoute(expanded)));
+                    if (absolute)
+                    { break; }
+                }
+            }
         }
 
-        return routes.ToImmutable();
+        return routes.Distinct().ToImmutableArray();
     }
 
-    private static string? AttributeTemplate(ISymbol symbol, string attributeName)
+    private static IEnumerable<string> AttributeTemplates(ISymbol symbol, string attributeName)
     {
         foreach (var attribute in symbol.GetAttributes())
         {
@@ -687,11 +695,9 @@ internal static class HttpEntryCatalog
                 attribute.ConstructorArguments.Length > 0 &&
                 attribute.ConstructorArguments[0] is { Kind: TypedConstantKind.Primitive, Value: string template })
             {
-                return template;
+                yield return template;
             }
         }
-
-        return null;
     }
 
     // ASP.NET Core MVC and ASP.NET Web API 2 declare the same verb and route attributes

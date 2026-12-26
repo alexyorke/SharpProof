@@ -331,7 +331,7 @@ public sealed class DocumentedValidationRuntimeTests
                 DocumentedValidationSidecar.Interval("id", "Must be between 1 and 3.", 1, 3, "Must be between 1 and 3"));
             AnalyzerTestHost.AssertIds(diagnostics, OpenApiRule, expected);
             if (constraint == "\"const\":5")
-            { Assert.That(diagnostics[0].GetMessage(), Does.Not.Contain("no bound")); }
+            { Assert.That(diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture), Does.Not.Contain("no bound")); }
         }
     }
 

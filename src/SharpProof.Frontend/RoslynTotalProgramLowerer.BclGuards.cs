@@ -123,6 +123,12 @@ internal sealed partial class RoslynTotalProgramLowerer
                 block = EmitBclGuardThrow(invocation, values,
                     factory.Binary(IrBinaryOperator.Equal, factory.Length(values[0]), factory.Integer(0)),
                     core.GetTypeByMetadataName("System.ArgumentException")!, block);
+                if (invocation.Arguments.First(static arg => arg.Parameter?.Ordinal == 0).Value.ConstantValue is { HasValue: true, Value: string literal })
+                {
+                    block = EmitBclGuardThrow(invocation, values, factory.Boolean(string.IsNullOrWhiteSpace(literal)),
+                        core.GetTypeByMetadataName("System.ArgumentException")!, block);
+                    break;
+                }
                 var allWhiteSpace = _context.Temporary(factory.BooleanType);
                 _builder.Havoc(block, _context.Site(invocation), IrHavocKind.Variables, IrHavocOrigin.Approximation, allWhiteSpace);
                 block = EmitBclGuardThrow(invocation, values,
