@@ -239,6 +239,39 @@ public sealed class CompanionScaffoldingTests
     }
 
     [Test]
+    public async Task ConditionalGlobalAliasCannotBeCopiedFromAnotherFile()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "public interface Api { Output Read(); }");
+        document = document.Project.AddDocument("Aliases.cs", SourceText.From("""
+            #if !RELEASE
+            global using Output = DebugType;
+            public class DebugType {}
+            #else
+            global using Output = System.Int32;
+            #endif
+            """)).Project.GetDocument(document.Id)!;
+        Assert.That(await CompilerErrorsAsync(document), Is.Empty);
+        Assert.That(await RefactoringsAsync(document), Is.Empty);
+    }
+
+    [Test]
+    public async Task RepairDoesNotDuplicateAnInactivePartialMember()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "public interface Api { int Read(); }",
+            "[SharpProof.Attributes.ContractFor(typeof(Api))] public static partial class ApiContracts {}");
+        document = document.Project.AddDocument("Other.cs", SourceText.From("""
+            #if RELEASE
+            public static partial class ApiContracts { public static int Read(Api a) => 1; }
+            #endif
+            """)).Project.GetDocument(document.Id)!;
+        var diagnostic = (await CompanionDiagnosticsAsync(document)).Single(item =>
+            (item ?? throw new ArgumentNullException(nameof(item))).Id == "SPCF0004");
+        Assert.That(await MissingMemberFixesAsync(document, diagnostic), Is.Empty);
+    }
+
+    [Test]
     public async Task ConditionalAliasCannotBecomeAnUnconditionalSignature()
     {
         using var workspace = new AdhocWorkspace();

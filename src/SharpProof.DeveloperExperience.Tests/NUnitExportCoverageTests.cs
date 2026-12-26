@@ -21,6 +21,28 @@ public sealed class NUnitExportCoverageTests
     private const string DefaultSource = "using SharpProof.Attributes; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > value); return value; } }";
 
     [Test]
+    public async Task TransitiveProjectCannotShadowTestFrameworkTypes()
+    {
+        using var fixture = new ExportFixture();
+        var token = TestContext.CurrentContext.CancellationToken;
+        await fixture.ExportAsync(token);
+        var dependency = Directory.CreateDirectory(Path.Combine(fixture.Root, "Dependency")).FullName;
+        var project = Path.Combine(dependency, "Dep.csproj");
+        await File.WriteAllTextAsync(project, """
+            <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>
+            """, token);
+        await File.WriteAllTextAsync(Path.Combine(dependency, "Assert.cs"), "namespace NUnit.Framework { public class Assert {} }", token);
+        new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+            new XElement("PropertyGroup", new XElement("TargetFramework", "net8.0"), new XElement("AssemblyName", "ExportFixture")),
+            new XElement("ItemGroup", new XElement("ProjectReference", new XAttribute("Include", project)),
+                new XElement("Reference", new XAttribute("Include", "SharpProof.Attributes"),
+                    new XElement("HintPath", typeof(Contract).Assembly.Location))))).Save(fixture.ProjectPath);
+        var result = await ToolProcess.RunAsync("dotnet", fixture.Root, token, "build",
+            Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), "--nologo");
+        Assert.That(result.ExitCode, Is.Zero, result.Output);
+    }
+
+    [Test]
     public async Task ReplayAvoidsDependencyRestoreIdentities()
     {
         using var fixture = new ExportFixture();

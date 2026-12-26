@@ -10,6 +10,7 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("(int?)x", "int", 0)]
     [TestCase("(long?)x", "int", 0)]
     [TestCase("(char?)x", "ushort", 0)]
+    [TestCase("(float?)x", "double", 0)]
     [TestCase("(E)x", "object", 0)]
     public async Task ConversionPreservesTheOverflowContext(string cast, string type, int expected)
     {
@@ -49,6 +50,24 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             }
             """, "contracts", ["SP0024"]);
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
+    }
+
+    [Test]
+    public async Task SealedOverridesHaveNoFurtherDispatch()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
+            using SharpProof.Attributes;
+            public class Initial { public virtual bool Ok => false; }
+            public class Target : Initial {
+                public sealed override bool Ok => true;
+                public virtual void Read() { Contract.Requires(Ok); }
+            }
+            public class Derived : Target {
+                public override void Read() { Contract.Requires(base.Ok); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 0);
     }
 
     [Test]

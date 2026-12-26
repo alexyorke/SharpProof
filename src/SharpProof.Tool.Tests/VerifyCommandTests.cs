@@ -67,11 +67,12 @@ public sealed class VerifyCommandTests
         finally { root.Delete(recursive: true); }
     }
 
-    [TestCase("build")]
-    [TestCase("All")]
-    public async Task ExcludedVerifierAssetsCannotReportSuccess(string excluded)
+    [TestCase("build", "excludeassets")]
+    [TestCase("All", "ExcludeAssets")]
+    public async Task ExcludedVerifierAssetsCannotReportSuccess(string excluded, string metadata)
     {
         ArgumentNullException.ThrowIfNull(excluded);
+        ArgumentNullException.ThrowIfNull(metadata);
         var ct = TestContext.CurrentContext.CancellationToken;
         var root = Directory.CreateTempSubdirectory("sharpproof-excluded-");
         try
@@ -79,7 +80,7 @@ public sealed class VerifyCommandTests
             var project = Path.Combine(root.FullName, "App.csproj");
             await File.WriteAllTextAsync(project, $"""
                 <Project>
-                  <ItemGroup><PackageReference Include="SharpProof.Verifier" ExcludeAssets="{excluded}" /></ItemGroup>
+                  <ItemGroup><PackageReference Include="SharpProof.Verifier" {metadata}="{excluded}" /></ItemGroup>
                 </Project>
                 """, ct);
             var result = await VerifyCommand.RunAsync(project, null, null, null, null, false, null,
@@ -114,17 +115,19 @@ public sealed class VerifyCommandTests
         finally { root.Delete(recursive: true); }
     }
 
-    [Test]
-    public async Task LocalVerificationOverrideCannotReportSuccess()
+    [TestCase("<SharpProofVerify>false</SharpProofVerify>")]
+    [TestCase("<DesignTimeBuild>true</DesignTimeBuild>")]
+    public async Task LocalVerificationOverrideCannotReportSuccess(string setting)
     {
+        ArgumentNullException.ThrowIfNull(setting);
         var ct = TestContext.CurrentContext.CancellationToken;
         var root = Directory.CreateTempSubdirectory("sharpproof-overridden-");
         try
         {
             var project = Path.Combine(root.FullName, "App.csproj");
-            await File.WriteAllTextAsync(project, """
+            await File.WriteAllTextAsync(project, $"""
                 <Project TreatAsLocalProperty="SharpProofVerify">
-                  <PropertyGroup><SharpProofVerify>false</SharpProofVerify></PropertyGroup>
+                  <PropertyGroup>{setting}</PropertyGroup>
                   <ItemGroup><PackageReference Include="SharpProof" /></ItemGroup>
                 </Project>
                 """, ct);
@@ -312,7 +315,7 @@ public sealed class VerifyCommandTests
                 await File.WriteAllTextAsync(Path.Combine(root.FullName, "Directory.Packages.props"),
                     "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>" +
                     (pinned ? "<PropertyGroup><CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled></PropertyGroup>" +
-                        "<ItemGroup><PackageVersion Include=\"SharpProof\" Version=\"1.2.3\" /></ItemGroup>" : "") + "</Project>", ct);
+                        "<ItemGroup><PackageVersion Include=\"SharpProof\" version=\"1.2.3\" /></ItemGroup>" : "") + "</Project>", ct);
             }
             var project = Path.Combine(root.FullName, "App.csproj");
             await File.WriteAllTextAsync(project, """

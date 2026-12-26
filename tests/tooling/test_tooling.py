@@ -1072,6 +1072,16 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
+    def test_preflight_includes_edited_consumer_when_subject_has_no_matching_suite(self):
+        self.preflight_fixture()
+        self.write("src/SharpProof.CompilerCollector/Collector.cs", "class Collector {}")
+        self.write("src/SharpProof.Worker.Tests/Worker.cs", "class Regression {}")
+        self.write("src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj", """
+            <Project><ItemGroup><ProjectReference Include="../SharpProof.CompilerCollector/SharpProof.CompilerCollector.csproj" /></ItemGroup></Project>
+        """)
+        self.git("add", ".")
+        self.assertIn("coverage-changed", [gate["id"] for gate in self.preflight_plan()["gates"]])
+
     def test_preflight_plan_selects_impacted_gates_by_change_area(self):
         self.preflight_fixture()
 
