@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net11.0": {
+      "WmiLight": {
+        "type": "Direct",
+        "requested": "[7.4.0, )",
+        "resolved": "7.4.0",
+        "contentHash": "Rl1/lQpvWTi5ov0xkaEY6A0DKNFjHfGgy4FepY9S2Dn23Ka8eTExREzhOwUB5BtnHM2SqDIDGfUO7lzDXIKl8g=="
+      },
+      "LTRData.DiscUtils.Core": {
+        "type": "Transitive",
+        "resolved": "1.0.91",
+        "contentHash": "CLIlc+K9kP7BJjLIrdd29tWBh53uIqKsHjT/7Oigep1HcoODeJBTti7Cdes+QmIGPHcGCkWnqNeWMkHeGz7OSw==",
+        "dependencies": {
+          "LTRData.DiscUtils.Streams": "1.0.91"
+        }
+      },
+      "LTRData.DiscUtils.Iso9660": {
+        "type": "Transitive",
+        "resolved": "1.0.91",
+        "contentHash": "9YaXeB8J+A/xrYrib76c/Lxs1NBM6rlzQ3KAnipYRszC3mLZXH0COJQ/AhZu8sNyQy2s31XZaaRRZc8ifAPHHw==",
+        "dependencies": {
+          "LTRData.DiscUtils.Core": "1.0.91"
+        }
+      },
+      "LTRData.DiscUtils.OpticalDisk": {
+        "type": "Transitive",
+        "resolved": "1.0.91",
+        "contentHash": "I0yMO3hPJ/n95KTiJ2PtaSguhMRSeCaA0yRV7WL3zpoplkCLKsthMafMEFHrBv9ao4QZ1Mev9lHO8V6aEy7RVQ==",
+        "dependencies": {
+          "LTRData.DiscUtils.Core": "1.0.91",
+          "LTRData.DiscUtils.Iso9660": "1.0.91",
+          "LTRData.DiscUtils.Udf": "1.0.91"
+        }
+      },
+      "LTRData.DiscUtils.Streams": {
+        "type": "Transitive",
+        "resolved": "1.0.91",
+        "contentHash": "bjT45BWrzr9pYEjH9yp9N1PcjdYmY9QggVsjyviXXKCN9fcBxHqnAd+3AoEEUsbR8ZL8Gwa/HAPd05pwLEBN3Q==",
+        "dependencies": {
+          "LTRData.Extensions": "1.0.24"
+        }
+      },
+      "LTRData.DiscUtils.Udf": {
+        "type": "Transitive",
+        "resolved": "1.0.91",
+        "contentHash": "cg3RNTgRsUXgFU3ypSQh3/zJNQCF4tq7AWbpwi4ZApVwSAXIe9h6xhvsRKnFbWIEUIeJKPkDaWpLO3xBxLnMLA==",
+        "dependencies": {
+          "LTRData.DiscUtils.Core": "1.0.91",
+          "LTRData.DiscUtils.Iso9660": "1.0.91"
+        }
+      },
+      "LTRData.Extensions": {
+        "type": "Transitive",
+        "resolved": "1.0.24",
+        "contentHash": "Tmkv948Mxrw7NO4gxNKvB9VDUMzcH1pv4TC07BWSFEsYTpc7H01bIstpclnDXQoKahrgGqrxo8VqE6BmK/9fug=="
+      },
+      "Microsoft.AspNet.WebApi.Client": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "zXeWP03dTo67AoDHUzR+/urck0KFssdCKOC+dq7Nv1V2YbFh/nIg09L0/3wSvyRONEdwxGB/ssEGmPNIIhAcAw==",
+        "dependencies": {
+          "Newtonsoft.Json": "13.0.1",
+          "Newtonsoft.Json.Bson": "1.0.2"
+        }
+      },
+      "Newtonsoft.Json": {
+        "type": "Transitive",
+        "resolved": "13.0.1",
+        "contentHash": "ppPFpBcvxdsfUonNcvITKqLl3bqxWbDCZIzDWHzjpdAHRFfZe0Dw9HmA0+za13IdyrgJwpkDTDA9fHaxOrt20A=="
+      },
+      "Newtonsoft.Json.Bson": {
+        "type": "Transitive",
+        "resolved": "1.0.2",
+        "contentHash": "QYFyxhaABwmq3p/21VrZNYvCg3DaEoN/wUuw5nmfAf0X3HLjgupwhkEWdgfb9nvGAUIv3osmZoD3kKl4jxEmYQ==",
+        "dependencies": {
+          "Newtonsoft.Json": "12.0.1"
+        }
+      },
+      "System.IO.Hashing": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "U+Bv2qCYt6eONi+arSP0QIp4uTO6os6uceBsqiAwruZ+Wo2HrRhO/0tj38M9URJtS+4DhAtT3ka2TGNFYsnhyQ=="
+      },
+      "irdlibraryclient": {
+        "type": "Project",
+        "dependencies": {
+          "LTRData.DiscUtils.OpticalDisk": "[1.0.91, )",
+          "Microsoft.AspNet.WebApi.Client": "[6.0.0, )",
+          "System.IO.Hashing": "[11.0.0, )"
+        }
+      }
+    }
+  }
+}
