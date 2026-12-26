@@ -156,6 +156,29 @@ public sealed class SupportedCanonicalCacheWorkflowControls
         await CheckRuntimeAndProofAsync(source, false);
     }
 
+    [TestCase("static object Local() => System.Collections.Generic.Comparer<T>.Default; return Local();", "int", "long", false)]
+    [TestCase("T[] local = System.Array.Empty<T>(); return local;", "A", "A", true)]
+    [TestCase("T[] local = []; return local;", "A", "A", true)]
+    public async Task GenericHelpersKeepLocalCacheIdentities(string body, string first, string second, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        var source = $$"""
+            #undef SHARPPROOF_CONTRACTS
+            using SharpProof.Attributes;
+            public sealed class A { }
+            public static class Subject {
+                static object Get<T>() { {{body}} }
+                public static bool Target() {
+                    Contract.Ensures(Contract.Result<bool>());
+                    return object.ReferenceEquals(Get<{{first}}>(), Get<{{second}}>());
+                }
+            }
+            """;
+        await CheckRuntimeAndProofAsync(source, expected);
+    }
+
     [Test]
     public async Task GenericOwnerAlsoSpecializesTheSingletonType()
     {

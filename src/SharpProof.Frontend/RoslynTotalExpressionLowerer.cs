@@ -643,7 +643,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             {
                 var actual = _context.RuntimeType(opaqueProperty.Type!);
                 var type = _context.Type(actual);
-                var primitive = _context.KnownScalarType(comparerElement);
+                var primitive = _context.RuntimeType(comparerElement);
                 var name = IrOpaqueCallSite.DefaultComparerValuePrefix +
                     (CSharpOperationSemantics.IsComparisonIntegerType(primitive) ? primitive!.SpecialType.ToString() : "symbolic");
                 var member = _factory.GetOrCreateMember(CompilerIdentityBridge.InternType(_factory, actual), type, name, type, true, []);
@@ -1699,7 +1699,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var resultType = method.ReturnsVoid ? _factory.BooleanType : _context.Type(method.ReturnType);
         // Framework-only primitive Default getters can supply an observed replay
         // value. Their symbolic exception, allocation and heap effects stay opaque.
-        var primitive = _context.KnownScalarType(CSharpOperationSemantics.DefaultComparerElement(operation));
+        var primitive = CSharpOperationSemantics.DefaultComparerElement(operation) is { } element ? _context.RuntimeType(element) : null;
         if (CSharpOperationSemantics.IsComparisonIntegerType(primitive))
         { site = _factory.CreateOperation(IrOpaqueCallSite.DefaultComparerReplay(primitive!.SpecialType.ToString()), _factory.GetOperationInfo(site).SourceSpan); }
         var member = OpaqueCallMember(method, values, resultType, out var display);
