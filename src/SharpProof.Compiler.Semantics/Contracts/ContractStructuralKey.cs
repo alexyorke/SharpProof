@@ -15,7 +15,8 @@ internal static class ContractStructuralKey
     {
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
         var builder = new StringBuilder();
-        Append(builder, operation, instanceCompanion, containingType);
+        Dictionary<ISymbol, int>? patternLocals = null;
+        Append(builder, operation, instanceCompanion, containingType, ref patternLocals);
         return builder.ToString();
     }
 
@@ -79,7 +80,8 @@ internal static class ContractStructuralKey
         }
     }
 
-    private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType)
+    private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType,
+        ref Dictionary<ISymbol, int>? patternLocals)
     {
         builder = ArgumentNullGuard.NotNull(builder, nameof(builder));
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
@@ -96,6 +98,21 @@ internal static class ContractStructuralKey
                 return;
             }
             offset = 1;
+        }
+        // A pattern can rename its bindings, or swap their names without
+        // changing the later expression's spelling. Identify each binding by
+        // its position in the normalized tree, including unbound siblings.
+        var declaredLocal = operation switch
+        {
+            IDeclarationPatternOperation declaration => declaration.DeclaredSymbol,
+            IRecursivePatternOperation recursivePattern => recursivePattern.DeclaredSymbol,
+            IListPatternOperation listPattern => listPattern.DeclaredSymbol,
+            _ => null
+        };
+        if (declaredLocal != null)
+        {
+            patternLocals ??= new(SymbolEqualityComparer.Default);
+            patternLocals[declaredLocal] = builder.Length;
         }
         builder.Append('(').Append(operation.Kind);
         switch (operation)
@@ -115,7 +132,10 @@ internal static class ContractStructuralKey
                 }
                 break;
             case ILocalReferenceOperation local:
-                builder.Append(" l:").Append(local.Local.Name);
+                if (patternLocals != null && patternLocals.TryGetValue(local.Local, out var position))
+                { builder.Append(" pattern#").Append(position); }
+                else
+                { builder.Append(" l:").Append(local.Local.Name); }
                 break;
             case IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } }:
                 // Roslyn converts the null to the input type, which differs
@@ -163,8 +183,10 @@ internal static class ContractStructuralKey
                 builder.Append(" to ").Append(argument.Parameter?.Ordinal);
                 break;
             case IConversionOperation conversion:
-                builder.Append(' ').Append(conversion.Type?.GetDocumentationCommentId())
-                    .Append(conversion.IsChecked ? " checked" : string.Empty);
+                builder.Append(conversion.IsTryCast ? " as " : " ");
+                if (conversion.Type != null)
+                { AppendType(builder, conversion.Type, containingType); }
+                builder.Append(conversion.IsChecked ? " checked" : string.Empty);
                 break;
         }
         if (operation.ConstantValue is { HasValue: true } constant)
@@ -174,7 +196,7 @@ internal static class ContractStructuralKey
         }
         foreach (var child in operation.ChildOperations)
         {
-            Append(builder, child, instanceCompanion, containingType);
+            Append(builder, child, instanceCompanion, containingType, ref patternLocals);
         }
         builder.Append(')');
     }

@@ -139,6 +139,13 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("value == typeof(string)", "value == typeof(int)", 1)]
     [TestCase("value == typeof(T)", "value == typeof(U)", 0)]
     [TestCase("value == typeof(T)", "value == typeof(string)", 1)]
+    [TestCase("(value as string) == null", "(string)value == null", 1)]
+    [TestCase("(value as string) == null", "(value as string) == null", 0)]
+    [TestCase("(value as System.Collections.Generic.List<T>) == null", "(value as System.Collections.Generic.List<U>) == null", 0)]
+    [TestCase("(value as System.Collections.Generic.List<T>) == null", "(value as System.Collections.Generic.List<string>) == null", 1)]
+    [TestCase("value is string { } a && a == null", "value is string { } b && b == null", 0)]
+    [TestCase("value is int[] a && a is [..] b && b == null", "value is int[] x && x is [..] y && y == null", 0)]
+    [TestCase("((System.Func<bool>)(() => { int n = 0; return n > 0; }))()", "((System.Func<bool>)(() => { int n = 0; return n > 0; }))()", 0)]
     public async Task OverrideTypeOperandsUseGenericParameterPositions(string inherited, string local, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(inherited);
@@ -151,6 +158,27 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             }
             public class Derived : Target {
                 public override void Read<U>(object value) { Contract.Requires({{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
+    [TestCase("value is (var b, var a) && a > b", 1)]
+    [TestCase("value is (var left, var right) && left > right", 0)]
+    [TestCase("value is ({ }, { } a) && a > 0", 1, "value is ({ } a, { }) && a > 0")]
+    [TestCase("value is ({ } b, { }) && b > 0", 0, "value is ({ } a, { }) && a > 0")]
+    public async Task PositionalPatternUsesTheBoundLocal(string local, int expected, string inherited = "value is (var a, var b) && a > b")
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual void Read((int, int) value) { Contract.Requires({{inherited}}); }
+            }
+            public class Derived : Target {
+                public override void Read((int, int) value) { Contract.Requires({{local}}); }
             }
             """, "contracts", ["SP0024"]);
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
