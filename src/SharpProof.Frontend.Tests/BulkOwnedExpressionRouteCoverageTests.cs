@@ -13,9 +13,9 @@ public sealed class BulkOwnedExpressionRouteCoverageTests
     [Test]
     public void RealOpaqueArgumentBoxingRetainsUnsupportedStructUnboxingChild()
     {
-        using var subject = TypedProgramSubject.Create("object Target(object value) => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue((System.DateTime)value);");
+        using var subject = TypedProgramSubject.Create("object Target(object value) => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(new System.DateTime(((long[][])value)[0][0]));");
         var input = new DateTime(2020, 1, 2);
-        Assert.That(subject.Invoke([input]), Is.EqualTo(input));
+        Assert.That(subject.Invoke([new[] { new[] { input.Ticks } }]), Is.EqualTo(input));
         Assert.That(subject.Invoke(["word"]), Is.InstanceOf<InvalidCastException>());
         var tree = subject.Compilation.SyntaxTrees.Single();
         var syntax = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().Single();

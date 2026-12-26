@@ -377,6 +377,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (CSharpOperationSemantics.IsOpaqueStructCreation(typedCreation) || CSharpOperationSemantics.IsUnmodeledStructConstruction(typedCreation)) &&
             CSharpOperationSemantics.IsTargetTypedCreation(typedConversion))
         { return LowerBodyValue(typedCreation, block, depth + 1); }
+        if (depth < 256 && operation is IObjectCreationOperation builderHandler &&
+            LowerStringBuilderHandlerCreation(builderHandler, block, depth) is { } createdHandler)
+        { return createdHandler; }
         if (depth < 256 && operation is IObjectCreationOperation opaqueCreation &&
             !CSharpOperationSemantics.IsCoreExceptionCreation(opaqueCreation) &&
             OpaqueConstruction(opaqueCreation, block, depth) is { } opaquelyConstructed)
@@ -512,6 +515,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return LowerOpaqueBoxing(operation, opaqueBoxing, block, depth); }
         if (depth < 256 && operation is IConversionOperation spanned && StringSpanArgument(spanned, block, depth) is { } span)
         { return span; }
+        if (depth < 256 && operation is IConversionOperation arraySpanned && ArrayOrSpanConversion(arraySpanned, block, depth) is { } arraySpan)
+        { return arraySpan; }
+        if (depth < 256 && operation is IConversionOperation opaqueUnboxed && OpaqueUnboxing(opaqueUnboxed, block, depth) is { } unboxedStruct)
+        { return unboxedStruct; }
         if (depth < 256 && operation is IConversionOperation generic && TypeParameterConversion(generic, block, depth) is { } genericValue)
         { return genericValue; }
         // `typeof(X)` loads the runtime's Type object for X. It has no effect,
@@ -560,6 +567,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IAwaitOperation awaitOperation &&
             LowerAwait(awaitOperation, block, depth) is { } awaitedValue)
         { return awaitedValue; }
+        if (depth < 256 && operation is IInvocationOperation builderInterpolation &&
+            LowerStringBuilderInterpolation(builderInterpolation, block, depth) is { } appended)
+        { return appended; }
         if (depth < 256 && operation is IInvocationOperation invocation &&
             SourceCall?.Invoke(invocation, block, depth) is { } called)
         { return called; }
@@ -677,6 +687,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && SpanElement(operation, block, depth) is { } spanElement)
         { return spanElement; }
+        if (depth < 256 && operation is IArrayElementReferenceOperation arrayIndex &&
+            ArrayIndexRead(arrayIndex, block, depth) is { } arrayIndexed)
+        { return arrayIndexed; }
         if (depth < 256 && operation is IArrayElementReferenceOperation element && CSharpOperationSemantics.IsModeledElementAccess(element) &&
             (ApproximateElementReads || element.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } single ||
                 !CSharpOperationSemantics.IsScalar(single.ElementType)))
@@ -798,6 +811,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return LastStringIndex(stringLast, block, depth); }
         if (depth < 256 && operation is IImplicitIndexerReferenceOperation slice && StringSlice(slice, block, depth) is { } sliced)
         { return sliced; }
+        if (depth < 256 && operation is IImplicitIndexerReferenceOperation implicitIndexer &&
+            ImplicitIndexerRead(implicitIndexer, block, depth) is { } indexed)
+        { return indexed; }
         // The conversion can run arbitrary code. Only handle a direct
         // conversion to a class with no lifted or extra conversion steps.
         if (depth < 256 && AllowOpaqueCalls && SourceOperator != null && operation is IConversionOperation
