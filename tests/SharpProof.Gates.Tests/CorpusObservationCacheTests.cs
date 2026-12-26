@@ -24,9 +24,9 @@ public sealed class CorpusObservationCacheTests
             release.Wait(token);
             return Task.FromResult(expected);
         }, token), token);
+        var timeout = TimeSpan.FromSeconds(5);
         try
         {
-            var timeout = TimeSpan.FromSeconds(5);
             Assert.That(await Task.WhenAny(entered.Task, first).WaitAsync(timeout, token), Is.SameAs(entered.Task));
             var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var second = Task.Run(() =>
@@ -38,13 +38,13 @@ public sealed class CorpusObservationCacheTests
             }, token);
             await waiting.Task.WaitAsync(timeout, token);
             await waiter.CancelAsync();
-            await Assert.ThatAsync(() => second.WaitAsync(TimeSpan.FromSeconds(5), token),
+            await Assert.ThatAsync(() => second.WaitAsync(timeout, token),
                 Throws.InstanceOf<OperationCanceledException>());
         }
         finally
         {
             release.Set();
-            await first;
+            await first.WaitAsync(timeout, token);
         }
     }
 
