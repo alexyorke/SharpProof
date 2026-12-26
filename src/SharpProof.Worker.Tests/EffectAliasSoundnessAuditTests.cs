@@ -145,6 +145,48 @@ internal sealed class EffectAliasSoundnessAuditTests
         Assert.That(claim.EffectWitness?.Effects ?? WorkerEffectSet.None, Is.EqualTo(violation));
     }
 
+    [TestCase("this", true)]
+    [TestCase("other", false)]
+    public async Task NonNullAsCastPreservesWriteOwnership(string input, bool writesReceiver)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var source = "using SharpProof.Attributes; public sealed class C { public int Stored; " +
+            "static void Set(C target) { target.Stored = 1; } " +
+            "[EffectContract(SharpProofEffect.WritesArgumentState)] public int Target([NonNull] C other) " +
+            "{ object o = " + input + "; var self = o as C; if (self != null) Set(self); return 0; } }";
+        using var image = new MemoryStream();
+        Assert.That(TestCompilation.Create("CastOwner", source).Emit(image).Success, Is.True);
+        image.Position = 0;
+        var runtime = new AssemblyLoadContext("cast-owner", isCollectible: true);
+        try
+        {
+            var type = runtime.LoadFromStream(image).GetType("C")!;
+            var receiver = Activator.CreateInstance(type)!;
+            var other = Activator.CreateInstance(type)!;
+            type.GetMethod("Target")!.Invoke(receiver, [other]);
+            Assert.That(type.GetField("Stored")!.GetValue(receiver), Is.EqualTo(writesReceiver ? 1 : 0));
+            Assert.That(type.GetField("Stored")!.GetValue(other), Is.EqualTo(writesReceiver ? 0 : 1));
+        }
+        finally { runtime.Unload(); }
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var claim = (await NativeEffectClaims.VerifyAsync(preparations.Single(item => item.EffectClaims.Length != 0),
+            CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        // Replay cannot certify an "as" test on an input without a concrete
+        // runtime type tag. Such a model must never justify a proof.
+        if (!writesReceiver)
+        { Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString()); }
+        else if (claim.Outcome == WorkerClaimOutcome.Refuted)
+        { Assert.That(claim.EffectWitness!.Effects, Is.EqualTo(WorkerEffectSet.WritesReceiverState)); }
+        else
+        {
+            Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+            Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
+        }
+    }
+
     [Test]
     public async Task WideningTheReceiverPreservesTheWriteOwner()
     {

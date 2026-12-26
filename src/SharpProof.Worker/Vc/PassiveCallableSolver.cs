@@ -4,7 +4,8 @@ internal sealed record PassiveCallableCheckResult(ProofOutcome? Outcome, WorkerC
     ImmutableDictionary<IrVarId, IrValue> EntryModel, ImmutableArray<string> Core,
     ImmutableArray<OperationId> BodyAssumptions, bool QueryCompleted = false, IrExceptionInfo? ExceptionWitness = null,
     OperationId? AllocationWitness = null, bool HasFeasibleEntryWitness = false, OperationId? WriteWitness = null,
-    OperationId? LockWitness = null, OperationId? CallPreconditionWitness = null, bool ReceiverWriteWitness = false, bool UnrepresentedIdentity = false)
+    OperationId? LockWitness = null, OperationId? CallPreconditionWitness = null, bool ReceiverWriteWitness = false,
+    bool UnrepresentedIdentity = false, IrWriteRegion? WriteWitnessRegion = null)
 {
     public ImmutableDictionary<IrVarId, IrValue> EntryModel { get; init; } = EntryModel ?? throw new System.ArgumentNullException(nameof(EntryModel));
     public ImmutableArray<string> Core { get; init; } = Core.IsDefault ? throw new System.ArgumentException("Array must be initialized.", nameof(Core)) : Core;
@@ -135,40 +136,44 @@ internal sealed class PassiveCallableSolver : IDisposable
         }
         OperationId? write = null;
         var receiverWriteWitness = false;
+        IrWriteRegion? writeRegion = null;
         OperationId? synchronization = null;
         // A single source write can reach different owners. Follow only the
         // assignments executed on this witness, including inlined parameters.
-        var receiverAliases = ImmutableHashSet.CreateBuilder<IrVarId>();
-        if (_plan.Candidate.HasReceiver)
+        var inputAliases = ImmutableDictionary.CreateBuilder<IrVarId, bool>();
+        foreach (var parameter in _plan.Candidate.Parameters)
         {
-            var receiver = _plan.Candidate.Parameters[^1];
-            receiverAliases.Add(receiver.Entry);
-            receiverAliases.Add(receiver.Current);
+            var isReceiver = _plan.Candidate.HasReceiver && parameter.Entry == _plan.Candidate.Parameters[^1].Entry;
+            inputAliases[parameter.Entry] = isReceiver;
+            inputAliases[parameter.Current] = isReceiver;
         }
-        bool FromReceiver(IrTerm? owner)
+        bool? FromReceiver(IrTerm? owner)
         {
-            while (owner is IrCastTerm cast)
-            { owner = cast.Operand; }
-            return owner is IrVariableTerm variable && receiverAliases.Contains(variable.Variable);
+            return owner != null && PassiveCallableVcBuilder.WriteOwner(owner) is IrVariableTerm variable &&
+                inputAliases.TryGetValue(variable.Variable, out var receiver)
+                ? receiver : null;
         }
         _plan.ReplayEffects(witness.EntryModel, cancellationToken,
             assignmentObserver: (assignment, _, _) =>
             {
                 ArgumentNullException.ThrowIfNull(assignment);
-                if (FromReceiver(assignment.Value))
-                { receiverAliases.Add(assignment.Target); }
+                if (FromReceiver(assignment.Value) is { } receiver)
+                { inputAliases[assignment.Target] = receiver; }
                 else
-                { receiverAliases.Remove(assignment.Target); }
+                { inputAliases.Remove(assignment.Target); }
             },
             writePrefixObserver: (instruction, approximation) =>
             {
                 System.ArgumentNullException.ThrowIfNull(instruction);
-                var receiver = instruction.Field != null && FromReceiver(instruction.Target);
+                var receiver = instruction.Field == null ? null : FromReceiver(instruction.Target);
+                var region = receiver == false && instruction.Region == IrWriteRegion.Field
+                    ? IrWriteRegion.Parameter : instruction.Region;
                 if (!approximation && write == null && IrWriteSites.IsObservable(_plan.Factory, instruction) &&
-                    writeViolates(instruction.Region, receiver))
+                    writeViolates(region, receiver == true))
                 {
                     write = instruction.Operation;
-                    receiverWriteWitness = receiver;
+                    writeRegion = region;
+                    receiverWriteWitness = receiver == true;
                 }
             },
             lockPrefixObserver: locksViolate ? (instruction, approximation) =>
@@ -180,7 +185,7 @@ internal sealed class PassiveCallableSolver : IDisposable
         : null);
         cancellationToken.ThrowIfCancellationRequested();
         return synchronization != null ? witness with { LockWitness = synchronization }
-            : write != null ? witness with { WriteWitness = write, ReceiverWriteWitness = receiverWriteWitness }
+            : write != null ? witness with { WriteWitness = write, ReceiverWriteWitness = receiverWriteWitness, WriteWitnessRegion = writeRegion }
             : new(null, WorkerClaimReason.CounterexampleNotReplayable, ImmutableDictionary<IrVarId, IrValue>.Empty, [], [], QueryCompleted: true);
     }
 

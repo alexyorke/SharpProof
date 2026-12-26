@@ -2354,7 +2354,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             var stored = ApplyRule(operation, CSharpOperationSemantics.FieldWrite(_factory, next.Value, receiver), next.Continuation);
             var region = field.IsStatic ? IrWriteRegion.Static :
-                _context.IsInputOwner(instance) ? IrWriteRegion.Parameter : IrWriteRegion.Field;
+                instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
             Store(stored.Continuation, ReceiverWriteSite(operation, instance), region, field,
                 receiver ?? (captured ? null : ImplicitReceiver(instance)), next.Value);
             next = operation is IIncrementOrDecrementOperation { IsPostfix: true }
@@ -2392,7 +2392,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var result = ApplyRule(assignment,
             CSharpOperationSemantics.FieldWrite(_factory, right.Value, receiver), right.Continuation);
         var region = field.IsStatic ? IrWriteRegion.Static :
-            _context.IsInputOwner(instance) ? IrWriteRegion.Parameter : IrWriteRegion.Field;
+            instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
         Store(result.Continuation, ReceiverWriteSite(assignment, instance), region, field,
             receiver ?? (captured ? null : ImplicitReceiver(instance)), right.Value);
         return result;

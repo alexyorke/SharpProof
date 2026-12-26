@@ -141,7 +141,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // ref or out parameter of a frame that models it as a variable is
         // such a variable too: a store through the capture is the store to the
         // parameter, which the final pass reports as a write the caller sees.
-        Dictionary<CaptureId, (ISymbol? Symbol, bool Conflict, bool Input)>? storageCaptures = null;
+        Dictionary<CaptureId, (ISymbol? Symbol, bool Conflict)>? storageCaptures = null;
         foreach (var block in graph.Blocks)
         {
             foreach (var operation in block.Operations)
@@ -158,19 +158,17 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _ => null
                 };
                 storageCaptures ??= [];
-                var input = symbol is IParameterSymbol ||
-                    capture.Value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
                 if (!storageCaptures.TryGetValue(capture.Id, out var existing))
                 {
-                    storageCaptures[capture.Id] = (symbol, symbol == null, input);
+                    storageCaptures[capture.Id] = (symbol, symbol == null);
                 }
                 else
                 {
                     // A value from one arm alone cannot identify a merged
                     // capture as the receiver or as one of its fields.
                     (_mergedCaptures ??= []).Add(capture.Id);
-                    var conflict = existing.Conflict || symbol == null || !SymbolEqualityComparer.Default.Equals(existing.Symbol, symbol);
-                    storageCaptures[capture.Id] = (conflict ? null : symbol, conflict, input && existing.Input);
+                    if (!existing.Conflict && (symbol == null || !SymbolEqualityComparer.Default.Equals(existing.Symbol, symbol)))
+                    { storageCaptures[capture.Id] = (null, true); }
                 }
             }
         }
@@ -180,8 +178,6 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             {
                 if (!captureEntry.Value.Conflict && captureEntry.Value.Symbol is { } symbol)
                 { _context.RecordStorageCapture(captureEntry.Key, symbol); }
-                if (captureEntry.Value.Input && _mergedCaptures?.Contains(captureEntry.Key) == true)
-                { _context.RecordInputOwnerCapture(captureEntry.Key); }
             }
         }
         if (graph.Blocks.Length > MaximumRegionSteps || _context.Parameters.Length > MaximumRegionSteps / 2)

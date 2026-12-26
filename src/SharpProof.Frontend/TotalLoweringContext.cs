@@ -694,17 +694,6 @@ internal sealed partial class TotalLoweringContext
         { (_concatenationOperands ??= [])[capture] = operands; }
     }
 
-    // A merged receiver selected from this and the parameters is still an
-    // input. The worker distinguishes those paths when it checks the write.
-    private HashSet<CaptureId>? _inputOwnerCaptures;
-    internal void RecordInputOwnerCapture(CaptureId capture /* SPINT001: all values valid - every capture token is a valid storage key */)
-    { (_inputOwnerCaptures ??= []).Add(capture); }
-    internal bool IsInputOwner(IOperation? owner)
-    {
-        return owner is IParameterReferenceOperation ||
-            owner is IFlowCaptureReferenceOperation reference && _inputOwnerCaptures?.Contains(reference.Id) == true;
-    }
-
     // Roslyn captures `this` to keep evaluation order around a branching
     // right-hand side; such a capture stands for the never-null receiver.
     private HashSet<CaptureId>? _thisCaptures;
