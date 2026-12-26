@@ -67,6 +67,31 @@ public sealed class PropertyPatternTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [Test]
+    public async Task SwitchCanReuseAFieldAcrossAMutatingGetter()
+    {
+        const string member = """
+            public sealed class Tick { public int Count; public int Seen { get { Count++; return Count; } } }
+            public static int M() {
+                Contract.Ensures(Contract.Result<int>() == 2);
+                var w = new Tick { Count = 1 };
+                return w switch { { Count: 1, Seen: 0 } => 0, { Count: 1 } => 1, _ => 2 };
+            }
+            """;
+        using var image = new MemoryStream();
+        Assert.That(TestCompilation.Create("SwitchReuse", "#undef SHARPPROOF_CONTRACTS\n" + Types +
+            "public sealed class C { " + member + " }").Emit(image).Success, Is.True);
+        image.Position = 0;
+        var context = new System.Runtime.Loader.AssemblyLoadContext("SwitchReuse", isCollectible: true);
+        try
+        {
+            Assert.That(context.LoadFromStream(image).GetType("C")!.GetMethod("M")!.Invoke(null, null), Is.EqualTo(1));
+        }
+        finally { context.Unload(); }
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     // A framework getter has no model, so the body is not lowered and its claim is neither proven nor refuted.
     [TestCase("public static int M(System.Exception e) { Contract.Ensures(Contract.Result<int>() == 0 || Contract.Result<int>() == 1); return e is System.ArgumentException { ParamName: \"a\" } ? 1 : 0; }")]
     [TestCase("public static int M(System.Exception e) { Contract.Ensures(Contract.Result<int>() == 1); return e is System.ArgumentException { ParamName: \"a\" } ? 1 : 0; }")]

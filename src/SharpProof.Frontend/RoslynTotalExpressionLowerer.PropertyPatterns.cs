@@ -54,24 +54,32 @@ internal sealed partial class RoslynTotalExpressionLowerer
         };
         if (arms == null)
         { return false; }
-        var guarded = false;
+        var canMutate = recursive.PropertySubpatterns.Any(static part =>
+            part.Member is IPropertyReferenceOperation property && !CSharpOperationSemantics.IsLength(property));
+        var model = _context.Compilation is { } compilation
+            ? CompilationModelProvider.GetSemanticModel(compilation, pattern.Syntax.SyntaxTree) : pattern.SemanticModel;
         var reads = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (arm, guard) in arms)
         {
             Spend?.Invoke();
-            guarded |= guard != null;
+            canMutate |= guard != null;
             if (arm.Span.Contains(pattern.Syntax.Span))
             { continue; }
             foreach (var subpattern in arm.DescendantNodes().OfType<SubpatternSyntax>())
             {
                 Spend?.Invoke();
                 if (subpattern.ExpressionColon is { } colon)
-                { reads.Add(colon.Expression.GetFirstToken().ValueText); }
+                {
+                    reads.Add(colon.Expression.GetFirstToken().ValueText);
+                    // A getter in an intervening arm can change a field
+                    // whose earlier value is still in the decision DAG.
+                    canMutate = canMutate || model?.GetSymbolInfo(colon.Expression).Symbol is not IFieldSymbol;
+                }
             }
         }
         return recursive.PropertySubpatterns.Any(part => part.Member is IMemberReferenceOperation member &&
             reads.Contains(member.Member.Name) &&
-            (member is IPropertyReferenceOperation property ? !CSharpOperationSemantics.IsLength(property) : guarded));
+            (member is IPropertyReferenceOperation property ? !CSharpOperationSemantics.IsLength(property) : canMutate));
     }
 
     private TotalBodyValue? PropertyPattern(IOperation operation, IIsPatternOperation pattern, IOperation input, IrBlockId block, int depth)
