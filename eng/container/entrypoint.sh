@@ -142,8 +142,9 @@ if [[ "${source_has_git}" = "true" ]]; then
   if [[ -n "${source_origin}" ]]; then
     git -C "${task_root}" remote set-url origin "${source_origin}"
   fi
-  git -C "${task_root}" checkout --quiet --detach \
-    "$(git -C "${repo_root}" rev-parse HEAD)"
+  # Compare edits against the same tree even if the host commits during checkout.
+  source_commit="$(git -C "${repo_root}" rev-parse HEAD)"
+  git -C "${task_root}" checkout --quiet --detach "${source_commit}"
   # Docker Desktop bind mounts do not preserve meaningful Git executable
   # bits. Ignore their synthetic working-tree modes in the disposable clone;
   # real mode changes committed between Git trees remain part of comparisons.
@@ -159,9 +160,9 @@ if [[ "${source_has_git}" = "true" ]]; then
   # find the edits to copy. An edit that keeps both is missed. The checks for
   # certifying commands above still compare contents.
   source_diff=(git -C "${repo_root}" -c core.checkStat=minimal -c core.trustctime=false diff)
-  if ! "${source_diff[@]}" --quiet --ignore-submodules=all HEAD --; then
+  if ! "${source_diff[@]}" --quiet --ignore-submodules=all "${source_commit}" --; then
     "${source_diff[@]}" \
-      --binary --full-index --no-ext-diff --ignore-submodules=all HEAD -- . |
+      --binary --full-index --no-ext-diff --ignore-submodules=all "${source_commit}" -- . |
       git -C "${task_root}" apply \
         --binary --whitespace=nowarn -
   fi

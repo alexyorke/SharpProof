@@ -212,6 +212,33 @@ class ToolingTests(unittest.TestCase):
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
+    def test_task_snapshot_uses_the_checked_out_revision(self):
+        self.write(".gitignore", "artifacts/\n")
+        self.write("source.txt", "old\n")
+        self.initialize_git()
+        self.write("source.txt", "tested\n")
+        self.env.update(SHARPPROOF_REPO_ROOT=str(self.repo), MOCK_REAL_GIT=GIT)
+        # Advance the source branch between checking out the task and copying edits.
+        self.command("git", r'''
+            import os, subprocess, sys
+            real = os.environ["MOCK_REAL_GIT"]
+            args = sys.argv[1:]
+            if "checkout" in args and "--detach" in args:
+                subprocess.run([real, *args], check=True)
+                subprocess.run([real, "-C", os.environ["SHARPPROOF_REPO_ROOT"],
+                                "commit", "-qam", "publish fixture"], check=True)
+            else:
+                os.execv(real, [real, *args])
+        ''')
+        self.command("pwsh", r'''
+            from pathlib import Path
+            Path("artifacts/result.txt").write_text(Path("source.txt").read_text())
+        ''')
+        result = subprocess.run(["bash", str(REPOSITORY / "eng/container/entrypoint.sh"), "build"],
+                                cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual("tested\n", (self.repo / "artifacts/result.txt").read_text())
+
     def test_image_override_reaches_build_lint_and_scan(self):
         self.initialize_git()
         self.env["SHARPPROOF_TOOLING_IMAGE"] = "example.invalid/custom:tested"
