@@ -80,6 +80,14 @@ internal static class ContractStructuralKey
         }
     }
 
+    private static ITypeSymbol NumericType(ITypeSymbol type)
+    {
+        type = ArgumentNullGuard.NotNull(type, nameof(type));
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+        { type = nullable.TypeArguments[0]; }
+        return (type as INamedTypeSymbol)?.EnumUnderlyingType ?? type;
+    }
+
     private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType,
         ref Dictionary<ISymbol, int>? patternLocals)
     {
@@ -166,6 +174,12 @@ internal static class ContractStructuralKey
             case IBinaryPatternOperation pattern:
                 builder.Append(' ').Append(pattern.OperatorKind);
                 break;
+            case IIncrementOrDecrementOperation increment:
+                builder.Append(increment.IsPostfix ? " postfix" : " prefix").Append(increment.IsChecked ? " checked" : string.Empty);
+                break;
+            case ICompoundAssignmentOperation assignment:
+                builder.Append(' ').Append(assignment.OperatorKind).Append(assignment.IsChecked ? " checked" : string.Empty);
+                break;
             case IBinaryOperation binary:
                 builder.Append(' ').Append(binary.OperatorKind).Append(binary.IsChecked ? " checked" : string.Empty);
                 break;
@@ -198,13 +212,16 @@ internal static class ContractStructuralKey
                 { AppendType(builder, conversion.Type, containingType); }
                 // Roslyn omits IsChecked on enum and lifted numeric casts.
                 var overflowChecked = conversion.IsChecked || (!conversion.IsImplicit &&
-                    (conversion.Conversion.IsNullable || CSharpOperationSemantics.IsEnum(conversion.Type) ||
-                     CSharpOperationSemantics.IsEnum(conversion.Operand.Type)) &&
-                    CSharpOperationSemantics.CheckedContext(conversion, conversion.SemanticModel?.Compilation.Options.CheckOverflow) == true);
+                    conversion.Operand.Type is { } source && conversion.Type is { } target &&
+                    conversion.SemanticModel?.Compilation is CSharpCompilation compilation &&
+                    compilation.ClassifyConversion(NumericType(source), NumericType(target)) is { IsNumeric: true, IsExplicit: true } &&
+                    CSharpOperationSemantics.CheckedContext(conversion, compilation.Options.CheckOverflow) == true);
                 builder.Append(overflowChecked ? " checked" : string.Empty);
                 break;
         }
-        if (operation.ConstantValue is { HasValue: true } constant)
+        // A concrete default may be constant even when the corresponding
+        // generic default was not. Its substituted type already fixes the value.
+        if (operation is not IDefaultValueOperation && operation.ConstantValue is { HasValue: true } constant)
         {
             builder.Append(" =").Append(operation.Type?.SpecialType).Append(':')
                 .Append(Convert.ToString(constant.Value, System.Globalization.CultureInfo.InvariantCulture));
