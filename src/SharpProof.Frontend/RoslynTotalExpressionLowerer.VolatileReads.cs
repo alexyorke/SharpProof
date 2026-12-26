@@ -16,11 +16,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var owner = field.ContainingType;
         if (!AllowOpaqueCalls || !IsValueUse(read) || !CSharpOperationSemantics.HasIndependentFieldStorage(field) ||
             !CSharpOperationSemantics.IsValueDomain(field.Type) ||
-            (field.IsStatic
-                ? owner.StaticConstructors.Length != 0 && (ShadowCallSkeleton ||
-                    TypeInitializationFree?.Invoke(owner) != true && !IsInitializedOwnType(owner))
-                : !owner.IsReferenceType))
+            !field.IsStatic && !owner.IsReferenceType)
         { return null; }
+        if (field.IsStatic && owner.StaticConstructors.Length != 0 &&
+            (ShadowCallSkeleton || TypeInitializationFree?.Invoke(owner) != true && !IsInitializedOwnType(owner)))
+        {
+            if (ShadowCallSkeleton || UnknownStaticInitializer?.Invoke(owner) is not { } initializer)
+            { return null; }
+            block = EmitOpaqueCall(read, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation;
+        }
         if (!field.IsStatic && !IsImplicitThis(read.Instance))
         {
             var receiver = LowerBodyValue(read.Instance!, block, depth + 1);

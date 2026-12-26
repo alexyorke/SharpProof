@@ -731,18 +731,30 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 : Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind);
         }
         if (depth < 256 && _context.CapturedField(operation) is { } capturedRead)
-        { return FieldRead(operation, capturedRead.Field, capturedRead.Instance, block, depth, captured: true); }
+        {
+            var owner = capturedRead.Field.ContainingType;
+            if (!capturedRead.Field.IsStatic || ShadowCallSkeleton ||
+                CSharpOperationSemantics.IsSupportedFieldRead(capturedRead.Field) ||
+                TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner))
+            { return FieldRead(operation, capturedRead.Field, capturedRead.Instance, block, depth, captured: true); }
+            if (UnknownStaticInitializer?.Invoke(owner) is { } initializer)
+            {
+                var initialized = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All);
+                return FieldRead(operation, capturedRead.Field, capturedRead.Instance, initialized.Continuation, depth, captured: true);
+            }
+        }
         // The read `a.P ??= b` makes of its target, after the receiver was evaluated where the target was captured.
         if (depth < 256 && _context.CapturedProperty(operation) is { } capturedPropertyRead)
         { return LowerBodyValue(capturedPropertyRead, block, depth + 1); }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } capturedStore &&
             _context.CapturedField(capturedStore.Target) is { } capturedTarget &&
             (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(capturedTarget.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
-                IsInitializedStaticWrite(capturedTarget.Field, simpleAssignment: true)))
+                IsInitializedStaticWrite(capturedTarget.Field, simpleAssignment: true) ||
+                MayWriteUnknownInitializedStatic(capturedTarget.Field, simpleAssignment: true)))
         { return FieldWrite(capturedStore, capturedTarget, block, depth, captured: true); }
         if (depth < 256 && operation is IIncrementOrDecrementOperation incrementedField &&
             (incrementedField.Target as IFieldReferenceOperation ?? _context.CapturedField(incrementedField.Target)) is { } incrementTarget &&
-            IsMutableField(incrementTarget))
+            IsMutableField(incrementTarget, allowUnknownInitializer: true))
         { return FieldMutation(operation, incrementTarget, block, depth, captured: incrementedField.Target is not IFieldReferenceOperation); }
         // A nonvirtual auto-property's setter only stores its backing field.
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } propertyStore &&
@@ -761,7 +773,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return FieldMutation(operation, compoundedProperty, compoundedBacking, compoundedProperty.Instance, block, depth); }
         if (depth < 256 && operation is ICompoundAssignmentOperation compoundedField &&
             (compoundedField.Target as IFieldReferenceOperation ?? _context.CapturedField(compoundedField.Target)) is { } compoundTarget &&
-            IsMutableField(compoundTarget))
+            IsMutableField(compoundTarget, allowUnknownInitializer: true))
         { return FieldMutation(operation, compoundTarget, block, depth, captured: compoundedField.Target is not IFieldReferenceOperation); }
         if (depth < 256 && operation is IIncrementOrDecrementOperation or ICompoundAssignmentOperation &&
             PropertyMutation(operation, block, depth) is { } mutatedProperty)
@@ -916,6 +928,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             case ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation field } assignment
                 when CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
                     IsInitializedStaticWrite(field.Field, simpleAssignment: true) ||
+                    MayWriteUnknownInitializedStatic(field.Field, simpleAssignment: true) ||
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(field.Field), field.Instance, _context.Target,
                         _context.Target.ContainingAssembly):
                 return FieldWrite(assignment, field, block, depth);
@@ -2418,17 +2431,18 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // local reads the field (faulting on a null receiver), computes from that
     // approximated value, and writes it back. One on a static reads an
     // unknown value and writes static state.
-    private bool IsMutableField(IFieldReferenceOperation field)
-    { return IsMutableField(field.Field, field.Instance); }
+    private bool IsMutableField(IFieldReferenceOperation field, bool allowUnknownInitializer = false)
+    { return IsMutableField(field.Field, field.Instance, allowUnknownInitializer); }
 
-    private bool IsMutableField(IFieldSymbol field, IOperation? instance)
+    private bool IsMutableField(IFieldSymbol field, IOperation? instance, bool allowUnknownInitializer = false)
     {
         field = BoundField(field);
         if (field.IsStatic)
         {
             return instance == null && (CSharpOperationSemantics.IsSupportedFieldRead(field) &&
                     CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly) ||
-                CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(field) && IsInitializedStaticWrite(field));
+                CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(field) &&
+                    (IsInitializedStaticWrite(field) || allowUnknownInitializer && MayWriteUnknownInitializedStatic(field)));
         }
         return CSharpOperationSemantics.IsSupportedFieldRead(field) &&
             CSharpOperationSemantics.IsSupportedFieldWrite(field, _context.Target.ContainingAssembly) &&
@@ -2454,6 +2468,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (TypeInitializationFree?.Invoke(field.ContainingType) == true || IsInitializedOwnType(field.ContainingType));
     }
 
+    // A store into a mutable static of another type with an explicit static
+    // constructor (no beforefieldinit), which runs at the store site.
+    private bool MayWriteUnknownInitializedStatic(IFieldSymbol field, bool simpleAssignment = false)
+    {
+        field = BoundField(field);
+        return !ShadowCallSkeleton && field.IsStatic && UnknownStaticInitializer != null &&
+            field.ContainingType.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared) &&
+            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment);
+    }
+
     private TotalBodyValue FieldMutation(IOperation operation, IFieldReferenceOperation field, IrBlockId block, int depth,
         bool captured = false)
     { RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); return FieldMutation(operation, field, field.Field, field.Instance, block, depth, captured); }
@@ -2463,6 +2487,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         IrBlockId block, int depth, bool captured = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (field.IsStatic && !ShadowCallSkeleton && !CSharpOperationSemantics.IsSupportedFieldRead(field) &&
+            TypeInitializationFree?.Invoke(field.ContainingType) != true && !IsInitializedOwnType(field.ContainingType))
+        {
+            if (UnknownStaticInitializer?.Invoke(field.ContainingType) is not { } initializer)
+            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
+            block = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation;
+        }
         var old = FieldRead(access, field, instance, block, depth, captured, out var receiver);
         if (!old.Classification.IsExact)
         { return Approximate(operation, old.Continuation, old.Classification.Abstention); }
@@ -2526,12 +2557,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             block = lowered.Continuation;
         }
         // C# captures the receiver before evaluating the RHS, but faults on a
-        // null receiver only after the RHS has finished evaluating.
+        // null receiver only after the RHS has finished evaluating. For a
+        // static field of another type with an explicit static constructor,
+        // C# evaluates the RHS first and runs the constructor before storing.
         var right = LowerBodyValue(assignment.Value, block, depth + 1);
         if (!right.Classification.IsExact)
         { return right; }
+        var storeBlock = right.Continuation;
+        if (field.IsStatic && !ShadowCallSkeleton && !IsInitializedOwnType(field.ContainingType) &&
+            !CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field), _context.Target.ContainingAssembly, simpleAssignment: true) &&
+            !IsInitializedStaticWrite(field, simpleAssignment: true))
+        {
+            if (UnknownStaticInitializer?.Invoke(field.ContainingType) is not { } initializer)
+            { return Approximate(assignment, storeBlock, FrontendAbstention.UnsupportedOperationKind); }
+            storeBlock = EmitOpaqueCall(assignment, initializer, [], storeBlock, null, IrOpaqueCallEffects.All).Continuation;
+        }
         var result = ApplyRule(assignment,
-            CSharpOperationSemantics.FieldWrite(_factory, right.Value, receiver), right.Continuation);
+            CSharpOperationSemantics.FieldWrite(_factory, right.Value, receiver), storeBlock);
         var region = field.IsStatic ? IrWriteRegion.Static :
             instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
         Store(result.Continuation, ReceiverWriteSite(assignment, instance), region, field,

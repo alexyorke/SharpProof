@@ -1,0 +1,132 @@
+using NUnit.Framework;
+using SharpProof.Worker.Protocol;
+
+namespace SharpProof.Worker.Test;
+
+// End-to-end soundness tests in SharpProofWorker for:
+// - beforefieldinit instance methods (independent postconditions prove; opaque
+//   calls never falsely prove purity/no-throw/zero-alloc/heap preservation;
+//   static-touching instance methods stay refused).
+// - explicit static constructor calls (awaited, ref/out, constructors, static
+//   writes, mutations, volatile reads, static events) — independent
+//   postconditions prove, while effect claims and heap preservation stay conservative.
+// - newly admitted initializers (Task.CompletedTask, Task.Delay(0), SseLine,
+//   PdfName, BigInteger shift, Math.ScaleB, RuntimeHelpers.IsReferenceOrContainsReferences).
+[TestFixture]
+public sealed class StaticStateAndTypeInitializerSoundnessTests
+{
+    private const string SharedTypes = """
+        using System.Threading.Tasks;
+        using SharpProof.Attributes;
+
+        public sealed class Box { public int Value; public static Box? Shared; }
+
+        public class BeforeInit
+        {
+            private static readonly int s_token = Touch();
+            private static int Touch() { if (Box.Shared != null) { Box.Shared.Value++; } return 1; }
+            private readonly int _x;
+            public BeforeInit(int x) { _x = x; }
+            public int PureAdd(int y) => unchecked(_x + y);
+            public int OpaqueBody() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+            public int ReadsStatic() => s_token;
+        }
+
+        public readonly struct BeforeStruct
+        {
+            private static readonly int s_token = Touch();
+            private static int Touch() { if (Box.Shared != null) { Box.Shared.Value++; } return 1; }
+            public readonly int X;
+            public BeforeStruct(int x) { X = x; }
+            public int Double() => unchecked(X + X);
+            public int ReadsStatic() => s_token;
+        }
+
+        public class ExplicitInit
+        {
+            static ExplicitInit() { if (Box.Shared != null) { Box.Shared.Value++; } }
+            public static int Counter;
+            public static volatile int Flag;
+            public static event System.Action? OnTick;
+            public static int Bump(ref int x) { x += 1; return x; }
+            public static async Task RunAsync() { await Task.Yield(); }
+            public static async Task<int> GetAsync() { await Task.Yield(); return 42; }
+            public ExplicitInit() { }
+            public ExplicitInit(int x) { Counter = x; }
+        }
+
+        public static class NewStructuralAdmitted
+        {
+            public static readonly Task Done = Task.CompletedTask;
+            public static readonly Task DelayedZero = Task.Delay(0);
+            public static readonly bool SameType = typeof(int) == typeof(int);
+            public static readonly bool IsRef = System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<string>();
+            public static int Identity(int x) => x;
+        }
+
+        public static class NewClosedAdmitted
+        {
+            public static readonly System.Numerics.BigInteger Unit = System.Numerics.BigInteger.One << 1074;
+            public static readonly double MinMag = System.Math.ScaleB(1d, -200);
+            public static int Identity(int x) => x;
+        }
+        """;
+
+    [TestCase("public static int M(BeforeInit c, int y) { Contract.Requires(c != null); Contract.Ensures(Contract.Result<int>() == 1); _ = c.PureAdd(y); return 1; }")]
+    [TestCase("public static int M(BeforeInit c) { Contract.Requires(c != null); Contract.Ensures(Contract.Result<int>() == 1); _ = c.OpaqueBody(); return 1; }")]
+    [TestCase("public static int M(BeforeStruct s) { Contract.Ensures(Contract.Result<int>() == 1); _ = s.Double(); return 1; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); ExplicitInit.Bump(ref x); return 1; }")]
+    [TestCase("public static async Task<int> M() { int x = 1; await ExplicitInit.RunAsync(); return Positive(x); }")]
+    [TestCase("public static async Task<int> M() { int x = 1; _ = await ExplicitInit.GetAsync(); return Positive(x); }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); _ = new ExplicitInit(); return 1; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == 1); _ = new ExplicitInit(x); return 1; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); _ = ExplicitInit.Flag; return 1; }")]
+    [TestCase("public static int M(System.Action h) { Contract.Ensures(Contract.Result<int>() == 1); ExplicitInit.OnTick += h; return 1; }")]
+    [TestCase("[EnforcePure] public static int M(int x) => NewStructuralAdmitted.Identity(x);")]
+    [TestCase("[EnforcePure] public static int M(int x) => NewClosedAdmitted.Identity(x);")]
+    public async Task SoundLoweringProvesIndependentClaims(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await VerifyAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // No false proofs: effect claims and heap-preservation claims stay
+    // conservative across opaque/explicit-cctor calls, and beforefieldinit
+    // static-touching instance methods stay refused.
+    [TestCase("public static int M(BeforeInit c) { Contract.Requires(c != null); Contract.Ensures(Contract.Result<int>() == 1); _ = c.ReadsStatic(); return 1; }")]
+    [TestCase("public static int M(BeforeStruct s) { Contract.Ensures(Contract.Result<int>() == 1); _ = s.ReadsStatic(); return 1; }")]
+    [TestCase("[EnforcePure] public static int M(BeforeInit c) => c == null ? 0 : c.OpaqueBody();")]
+    [TestCase("[DoesNotThrow] public static int M(BeforeInit c) => c == null ? 0 : c.OpaqueBody();")]
+    [TestCase("[ZeroAllocations] public static int M(BeforeInit c) => c == null ? 0 : c.OpaqueBody();")]
+    [TestCase("public static int M(Box b, int x) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; ExplicitInit.Bump(ref x); return b.Value == before ? 1 : 0; }")]
+    [TestCase("public static async Task<int> M(Box b) { if (b == null || b.Value < 1) { return 0; } await ExplicitInit.RunAsync(); return Positive(b.Value); }")]
+    [TestCase("public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; _ = new ExplicitInit(); return b.Value == before ? 1 : 0; }")]
+    [TestCase("public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; _ = ExplicitInit.Flag; return b.Value == before ? 1 : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M() => ExplicitInit.Flag;")]
+    [TestCase("[EnforcePure] public static int M() => ExplicitInit.Flag;")]
+    [TestCase("[ZeroAllocations] public static int M() => ExplicitInit.Flag;")]
+    [TestCase("[DoesNotThrow] public static void M(System.Action h) { ExplicitInit.OnTick += h; }")]
+    [TestCase("[EnforcePure] public static void M(System.Action h) { ExplicitInit.OnTick += h; }")]
+    [TestCase("[ZeroAllocations] public static int M(int x) => NewStructuralAdmitted.Identity(x);")]
+    [TestCase("[ZeroAllocations] public static int M(int x) => NewClosedAdmitted.Identity(x);")]
+    public async Task UnsoundClaimsAreNeverProven(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var result = await VerifyAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> VerifyAsync(string member)
+    {
+        using var project = new ShadowTestProject(SharedTypes +
+            "\npublic static class Subject { public static int Positive(int x) { Contract.Requires(x > 0); return x; } " + member + " }\n");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        var claim = response.Manifest.Claims.Single(static claim =>
+            claim.CallableId.Contains("Subject.M", StringComparison.Ordinal) &&
+            claim.Kind is WorkerClaimKind.Postcondition or WorkerClaimKind.Effect or WorkerClaimKind.CallPrecondition);
+        return response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+    }
+}

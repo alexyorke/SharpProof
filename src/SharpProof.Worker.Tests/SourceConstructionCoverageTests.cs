@@ -73,6 +73,12 @@ public sealed class SourceConstructionCoverageTests
             static Loud() { System.Console.WriteLine(); }
             public Loud(int v) { }
         }
+        public class FieldsOnlyLoud
+        {
+            public static int Token = Init();
+            private static int Init() { System.Console.WriteLine(); return 1; }
+            public FieldsOnlyLoud(int v) { }
+        }
         """;
 
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var b = new Box<int>(x); return x + 1; }")]
@@ -83,6 +89,7 @@ public sealed class SourceConstructionCoverageTests
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var m = new Mark(x); var p = new PlainInStruct(in m); return x + 1; }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var n = new Notifier(x); return x + 1; }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var m = new Mark(x); var e = new Event(m); return x + 1; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var l = new Loud(x); return x + 1; }")]
     public async Task ConstructionRunsAsAnUnknownCall(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -103,7 +110,10 @@ public sealed class SourceConstructionCoverageTests
     [TestCase("[EnforcePure] public static object M(int x) { return new FloatInitializerDeclared(x); }")]
     [TestCase("[ZeroAllocations] public static object M(int x) { return new Primary(x); }")]
     [TestCase("[ZeroAllocations] public static object M(int x) { return new FloatInitializerImplicit(); }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var l = new Loud(x); return x + 1; }")]
+    [TestCase("[EnforcePure] public static object M(int x) { return new Loud(x); }")]
+    [TestCase("[DoesNotThrow] public static object M(int x) { return new Loud(x); }")]
+    [TestCase("[ZeroAllocations] public static object M(int x) { return new Loud(x); }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var l = new FieldsOnlyLoud(x); return x + 1; }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var d = new DerivedFloatOverPrecondition(); return x + 1; }")]
     public async Task TheConstructionStaysConservative(string member)
     {

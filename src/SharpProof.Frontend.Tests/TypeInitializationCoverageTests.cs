@@ -137,6 +137,7 @@ internal sealed class TypeInitializationCoverageTests
         yield return new TestCaseData("base-argument-effect", "class Two { public Two(int a, int b) { } } class Uses : Two { public Uses() : base(Statics.Prop, 1) { } } static readonly Uses R = new Uses();", InitializationEffect.Effectful).SetName("base-argument-effect");
         yield return new TestCaseData("too-many-fields", "class Big { " + string.Concat(Enumerable.Range(0, 4200).Select(static index => $"public int F{index};")) + " } static readonly Big R = new Big();", InitializationEffect.FreshValues).SetName("too-many-fields");
         yield return new TestCaseData("too-many-value-fields", "class Big { " + string.Concat(Enumerable.Range(0, 4200).Select(static index => $"public int F{index};")) + " } static readonly System.Type R = typeof(Big);", InitializationEffect.Effectful).SetName("too-many-value-fields");
-        yield return new TestCaseData("mismatched-chain", "static readonly Mismatched R = new Mismatched();", InitializationEffect.Effectful).SetName("mismatched-chain");
+        yield return new TestCaseData("mismatched-chain", "static readonly Mismatched R = new Mismatched();", InitializationEffect.FreshValues).SetName("mismatched-chain");
+        yield return new TestCaseData("mismatched-chain-effectful", "class MismatchedEffect : Base { public MismatchedEffect() : this(Statics.Prop) { } public MismatchedEffect(int v) : base(v) { } } static readonly MismatchedEffect R = new MismatchedEffect();", InitializationEffect.Effectful).SetName("mismatched-chain-effectful");
     }
 }

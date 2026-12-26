@@ -14,9 +14,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var @event = read.Event;
         var owner = @event.ContainingType;
-        if (!AllowOpaqueCalls || !IsValueUse(read) ||
-            (@event.IsStatic ? !MayUseStaticEvent(owner) : owner.TypeKind != TypeKind.Class))
+        if (!AllowOpaqueCalls || !IsValueUse(read) || !@event.IsStatic && owner.TypeKind != TypeKind.Class)
         { return null; }
+        if (@event.IsStatic && !MayUseStaticEvent(owner))
+        {
+            if (ShadowCallSkeleton || UnknownStaticInitializer?.Invoke(owner) is not { } initializer)
+            { return null; }
+            block = EmitOpaqueCall(read, initializer, [], block, null, IrOpaqueCallEffects.All).Continuation;
+        }
         IrTerm? receiver = null;
         if (read.Instance != null && !IsImplicitThis(read.Instance))
         {
@@ -46,7 +51,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var accessor = (assignment.Adds ? @event.AddMethod : @event.RemoveMethod)!;
         var compilerAccessor = !@event.DeclaringSyntaxReferences.IsEmpty && accessor.IsImplicitlyDeclared &&
             RoslynVersionCompatibility.PartialImplementationPart(@event) == null;
-        if (@event.IsStatic && !@event.DeclaringSyntaxReferences.IsEmpty && !MayUseStaticEvent(@event.ContainingType))
+        if (@event.IsStatic && !@event.DeclaringSyntaxReferences.IsEmpty && !MayUseStaticEvent(@event.ContainingType) &&
+            (ShadowCallSkeleton || UnknownStaticInitializer?.Invoke(@event.ContainingType) == null))
         { return null; }
         return OpaqueCall(assignment, accessor, reference.Instance, [], block, depth, assignment.HandlerValue,
             compilerAccessor: compilerAccessor);

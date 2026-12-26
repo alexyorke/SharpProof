@@ -725,8 +725,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     {
         caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        var opaqueAsync = contractOnly && unexpanded && (detached || awaited) && method.IsAsync &&
-            (CanBindOpaqueAsync(method) || !awaited && method.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(method));
+        var opaqueAsync = contractOnly && (unexpanded || unknownInitializer) && (detached || awaited) && method.IsAsync &&
+            (CanBindOpaqueAsync(method) || !awaited && method.MethodKind == MethodKind.LocalFunction && IsAdmittedLocalAsync(method) ||
+                unknownInitializer && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition));
         // An async callee runs as its body only when its call is awaited
         // (RoslynTotalProgramLowerer.Async.cs); a contract alone describes no task.
         var asynchronous = (awaited || detached) && method.IsAsync && !contractOnly && TotalLoweringContext.IsAdmittedAsync(method.OriginalDefinition);
@@ -819,7 +820,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (method.MethodKind == MethodKind.Constructor
                 ? instance != null || !CSharpOperationSemantics.IsDirectObjectConstructor(method, constructorInitializers, cancellationToken) &&
                     !(contractOnly && (method.ContainingType.TypeKind == TypeKind.Class ||
-                        CSharpOperationSemantics.IsUnmodeledSourceStruct(method.ContainingType)))
+                        CSharpOperationSemantics.IsUnmodeledSourceStruct(method.ContainingType) ||
+                        unknownInitializer && method.ContainingType.TypeKind == TypeKind.Struct))
                 : method.MethodKind == MethodKind.LocalFunction ? instance != null : method.IsStatic != (instance == null)) ||
             instance != null && !extension && (instance.Type?.IsReferenceType != true || !method.ContainingType.IsReferenceType) &&
                 !(SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType) &&
@@ -1043,10 +1045,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         // of that initializer.
         var coversInitializer = unexpanded && CSharpOperationSemantics.IsComputingFieldGetter(method);
         var beforeFieldInitInstance = mayInitialize && !unknownInitializer && !coversInitializer &&
-            !method.IsStatic && method.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
-            (method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet ||
-                !contractOnly && caller.UncheckedTypeInitialization &&
-                    SymbolEqualityComparer.Default.Equals(caller.Target.ContainingType, method.ContainingType)) &&
+            !method.IsStatic && !extension &&
+            method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
+            method.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
             (!contractOnly || unexpanded && HasNoBeforeFieldInitStaticAccess(method, declaration));
         if (unknownInitializer ? !mayInitialize : mayInitialize && !coversInitializer && !beforeFieldInitInstance)
         { return false; }
@@ -1246,9 +1247,9 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             HasNoTypeInitialization(method.ContainingType);
     }
 
-    // Whether an instance accessor on a beforefieldinit type executes without
+    // Whether an instance member on a beforefieldinit type executes without
     // reaching any static field or unverified source type initializer.
-    private bool HasNoBeforeFieldInitStaticAccess(IMethodSymbol method, SyntaxNode declaration, int depth = 0)
+    internal bool HasNoBeforeFieldInitStaticAccess(IMethodSymbol method, SyntaxNode declaration, int depth = 0)
     {
         var definition = method.OriginalDefinition;
         if (_beforeFieldInitStaticFree.TryGetValue(definition, out var cached))
@@ -1264,13 +1265,13 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         {
             if (syntax is AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or ParameterSyntax)
             { return true; }
-            var operation = CompilationModelProvider.GetSemanticModel(_compilation, syntax.SyntaxTree)
-                .GetOperation(syntax, cancellationToken);
+            var model = CompilationModelProvider.GetSemanticModel(_compilation, syntax.SyntaxTree);
+            var operation = model.GetOperation(syntax, cancellationToken);
             if (operation == null)
             { return false; }
             foreach (var node in operation.DescendantsAndSelf())
             {
-                if (!Spend() || !IsSafeOperation(node))
+                if (!Spend() || !IsSafeOperation(node, model))
                 { return false; }
             }
             return true;
@@ -1284,14 +1285,25 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
         bool IsSafeInstanceMethod(IMethodSymbol target)
         {
+            target = target.PartialImplementationPart ?? target;
             return IsSafeSourceType(target.ContainingType) ||
+                !target.IsExtern &&
                 target.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
                 target.DeclaringSyntaxReferences.Length == 1 &&
                 _compilation.ContainsSyntaxTree(target.DeclaringSyntaxReferences[0].SyntaxTree) &&
                 HasNoBeforeFieldInitStaticAccess(target, target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken), depth + 1);
         }
 
-        bool IsSafeOperation(IOperation node)
+        bool IsSafeHelperMethod(IMethodSymbol target)
+        {
+            return target.IsStatic
+                ? IsSafeSourceType(target.ContainingType)
+                : target.IsVirtual || target.IsOverride || target.IsAbstract ||
+                    target.ContainingType.TypeKind == TypeKind.Interface ||
+                    IsSafeInstanceMethod(target);
+        }
+
+        bool IsSafeOperation(IOperation node, SemanticModel model)
         {
             var initializedType = node switch
             {
@@ -1304,6 +1316,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 IBinaryOperation { OperatorMethod: { } op } => op.ContainingType,
                 IUnaryOperation { OperatorMethod: { } op } => op.ContainingType,
                 IConversionOperation { OperatorMethod: { } op } => op.ContainingType,
+                ICompoundAssignmentOperation { OperatorMethod: { } op } => op.ContainingType,
+                IIncrementOrDecrementOperation { OperatorMethod: { } op } => op.ContainingType,
                 _ => null
             };
             if (initializedType != null)
@@ -1311,26 +1325,101 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             return node switch
             {
                 IPropertyReferenceOperation { Property: { IsStatic: false } property } propRef =>
-                    property.IsVirtual || property.IsOverride || property.IsAbstract ||
-                    property.ContainingType.TypeKind == TypeKind.Interface ||
+                    !CSharpOperationSemantics.IsBaseAccess(propRef.Instance) &&
+                        (property.IsVirtual || property.IsOverride || property.IsAbstract ||
+                            property.ContainingType.TypeKind == TypeKind.Interface) ||
                     IsSafeInstanceProperty(propRef, property),
                 IInvocationOperation { TargetMethod: { IsStatic: false } target } invocation =>
                     invocation.IsVirtual || target.ContainingType.TypeKind == TypeKind.Interface ||
                     IsSafeInstanceMethod(target),
+                IMethodReferenceOperation { Method: { IsStatic: false } target } =>
+                    IsSafeHelperMethod(target),
+                IEventReferenceOperation { Event: { IsStatic: false } evt } =>
+                    evt.IsVirtual || evt.IsOverride || evt.IsAbstract ||
+                    evt.ContainingType.TypeKind == TypeKind.Interface ||
+                    IsSafeSourceType(evt.ContainingType) ||
+                    evt.AddMethod is { IsImplicitlyDeclared: true } && evt.RemoveMethod is { IsImplicitlyDeclared: true } &&
+                        RoslynVersionCompatibility.PartialImplementationPart(evt) == null ||
+                    (evt.AddMethod is not { } add || IsSafeInstanceMethod(add)) &&
+                        (evt.RemoveMethod is not { } remove || IsSafeInstanceMethod(remove)),
+                IForEachLoopOperation forEach => IsSafeForEach(forEach, model),
+                IAwaitOperation awaitOp => IsSafeAwait(awaitOp, model),
+                IUsingOperation usingOp => IsSafeUsing(usingOp.Resources),
+                IUsingDeclarationOperation usingDecl => IsSafeUsing(usingDecl.DeclarationGroup),
+                IRecursivePatternOperation { DeconstructSymbol: IMethodSymbol deconstruct } => IsSafeHelperMethod(deconstruct),
+                IDeconstructionAssignmentOperation deconstruction =>
+                    deconstruction.Value.Type is INamedTypeSymbol { IsTupleType: true },
+                IImplicitIndexerReferenceOperation implicitIndexer =>
+                    IsSafeMember(implicitIndexer.LengthSymbol) && IsSafeMember(implicitIndexer.IndexerSymbol),
                 IAnonymousFunctionOperation or ILocalFunctionOperation or ICollectionExpressionOperation or
+                    ITypeParameterObjectCreationOperation or ITranslatedQueryOperation or
                     IDynamicInvocationOperation or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation or
                     IDynamicObjectCreationOperation => false,
                 _ => true
             };
         }
 
+        bool IsSafeMember(ISymbol? symbol)
+        {
+            return symbol is IMethodSymbol target ? IsSafeHelperMethod(target)
+                : symbol is not IPropertySymbol property ||
+                    (property.GetMethod is not { } getter || IsSafeHelperMethod(getter)) &&
+                    (property.SetMethod is not { } setter || IsSafeHelperMethod(setter));
+        }
+
+        bool IsSafeForEach(IForEachLoopOperation forEach, SemanticModel model)
+        {
+            return forEach.Syntax is CommonForEachStatementSyntax syntax &&
+                model.GetForEachStatementInfo(syntax) is var info &&
+                (info.GetEnumeratorMethod is not { } getEnumerator || IsSafeHelperMethod(getEnumerator)) &&
+                (info.MoveNextMethod is not { } moveNext || IsSafeHelperMethod(moveNext)) &&
+                (info.CurrentProperty?.GetMethod is not { } current || IsSafeHelperMethod(current)) &&
+                (info.DisposeMethod is not { } dispose || IsSafeHelperMethod(dispose)) &&
+                (info.ElementConversion.MethodSymbol is not { } conversion || IsSafeSourceType(conversion.ContainingType));
+        }
+
+        bool IsSafeAwait(IAwaitOperation awaitOp, SemanticModel model)
+        {
+            return awaitOp.Syntax is AwaitExpressionSyntax syntax &&
+                model.GetAwaitExpressionInfo(syntax) is var info &&
+                (info.GetAwaiterMethod is not { } getAwaiter || IsSafeHelperMethod(getAwaiter)) &&
+                (info.IsCompletedProperty?.GetMethod is not { } isCompleted || IsSafeHelperMethod(isCompleted)) &&
+                (info.GetResultMethod is not { } getResult || IsSafeHelperMethod(getResult));
+        }
+
+        bool IsSafeUsing(IOperation resource)
+        {
+            if (resource is IVariableDeclarationGroupOperation group)
+            {
+                foreach (var declaration in group.Declarations)
+                {
+                    foreach (var declarator in declaration.Declarators)
+                    {
+                        if (!IsSafeUsingType(declarator.Symbol.Type))
+                        { return false; }
+                    }
+                }
+                return true;
+            }
+            return IsSafeUsingType(resource.Type);
+        }
+
+        bool IsSafeUsingType(ITypeSymbol? resourceType)
+        {
+            return resourceType is not INamedTypeSymbol { TypeKind: TypeKind.Struct } structType ||
+                IsSafeSourceType(structType);
+        }
+
         bool IsSafeInstanceProperty(IPropertyReferenceOperation propRef, IPropertySymbol property)
         {
-            var isSimpleWrite = propRef.Parent is ISimpleAssignmentOperation assignment && assignment.Target == propRef;
-            var isCompound = propRef.Parent is ICompoundAssignmentOperation compound && compound.Target == propRef ||
-                propRef.Parent is IIncrementOrDecrementOperation step && step.Target == propRef;
+            var isSimpleWrite = propRef.Parent is ISimpleAssignmentOperation assignment && assignment.Target == propRef &&
+                !property.ReturnsByRef && !property.ReturnsByRefReadonly && property.SetMethod != null;
+            var isReadModifyWrite = propRef.Parent is ICompoundAssignmentOperation compound && compound.Target == propRef ||
+                propRef.Parent is IIncrementOrDecrementOperation step && step.Target == propRef ||
+                propRef.Parent is ICoalesceAssignmentOperation coalesce && coalesce.Target == propRef ||
+                propRef.Parent is ITupleOperation or IDeconstructionAssignmentOperation;
             return (isSimpleWrite || property.GetMethod is not { } getter || IsSafeInstanceMethod(getter)) &&
-                (!(isSimpleWrite || isCompound) || property.SetMethod is not { } setter || IsSafeInstanceMethod(setter));
+                (!(isSimpleWrite || isReadModifyWrite) || property.SetMethod is not { } setter || IsSafeInstanceMethod(setter));
         }
     }
 
