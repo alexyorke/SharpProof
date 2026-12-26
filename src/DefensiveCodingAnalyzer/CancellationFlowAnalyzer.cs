@@ -151,9 +151,9 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         }
 
         AnalyzeCallable(context.SemanticModel, context.Compilation, context.ReportDiagnostic,
-            context.CancellationToken, symbols, symbol, method.Modifiers,
+            symbols, symbol, method.Modifiers,
             (SyntaxNode?)method.Body ?? method.ExpressionBody!, method.Identifier.GetLocation(),
-            method, isLocalFunction: false);
+            method, isLocalFunction: false, isAnonymous: false, context.CancellationToken);
     }
 
     private static void AnalyzeLocalFunction(SyntaxNodeAnalysisContext context, WellKnownTypes symbols)
@@ -167,9 +167,9 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         }
 
         AnalyzeCallable(context.SemanticModel, context.Compilation, context.ReportDiagnostic,
-            context.CancellationToken, symbols, symbol, local.Modifiers,
+            symbols, symbol, local.Modifiers,
             (SyntaxNode?)local.Body ?? local.ExpressionBody!, local.Identifier.GetLocation(),
-            local, isLocalFunction: true);
+            local, isLocalFunction: true, isAnonymous: false, context.CancellationToken);
     }
 
     private static void AnalyzeAnonymousFunction(OperationAnalysisContext context, WellKnownTypes symbols)
@@ -181,15 +181,15 @@ public sealed class CancellationFlowAnalyzer : DiagnosticAnalyzer
         }
 
         AnalyzeCallable(operation.SemanticModel!, context.Compilation, context.ReportDiagnostic,
-            context.CancellationToken, symbols, operation.Symbol, default, syntax.Body,
-            syntax.GetLocation(), syntax, isLocalFunction: false, isAnonymous: true);
+            symbols, operation.Symbol, default, syntax.Body,
+            syntax.GetLocation(), syntax, isLocalFunction: false, isAnonymous: true, context.CancellationToken);
     }
 
     private static void AnalyzeCallable(SemanticModel semanticModel, Compilation compilation,
-        Action<Diagnostic> reportDiagnostic, CancellationToken cancellationToken,
+        Action<Diagnostic> reportDiagnostic,
         WellKnownTypes symbols, IMethodSymbol symbol,
         SyntaxTokenList modifiers, SyntaxNode body, Location identifierLocation,
-        SyntaxNode declaration, bool isLocalFunction, bool isAnonymous = false)
+        SyntaxNode declaration, bool isLocalFunction, bool isAnonymous, CancellationToken cancellationToken)
     {
         var tokenType = symbols.CancellationToken;
         if (tokenType == null || !IsAsyncApi(symbol, modifiers, symbols, isAnonymous))
