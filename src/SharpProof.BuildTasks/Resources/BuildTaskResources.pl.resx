@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>Dane wejściowe programu uruchamiającego SharpProof są nieprawidłowe: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>Weryfikator SharpProof nie zakończył działania po przerwaniu; proces został porzucony.</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>Weryfikator SharpProof pozostawił proces potomny blokujący jego wyjście; wyjście zostało odrzucone.</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>Nie można było opublikować wyniku procesu roboczego SharpProof.</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>Nie udało się uruchomić weryfikatora SharpProof: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>Ścieżki wyjściowe SharpProof muszą być różne.</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>Ścieżki wyjściowe SharpProof nie mogą pokrywać się ze ścieżkami wejściowymi.</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>Ścieżki wyjściowe, wejściowe, pamięci podręcznej i procesu roboczego SharpProof muszą być różne.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>Ścieżki publikacji SharpProof nie mogą pokrywać się z plikami wyjściowymi kompilatora.</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>Przechwytywanie kompilatora SharpProof nie może pokrywać się ze ścieżkami publikacji ani wywołania.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>Ścieżki publikacji i przechwytywania SharpProof nie mogą pokrywać się z danymi wejściowymi kompilatora.</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>Wartość nonce przechwytywania kompilatora SharpProof musi być nowym identyfikatorem GUID.</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>Weryfikacja SharpProof nie opublikowała prawidłowego bieżącego wyniku: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>Eksport kontraktów SharpProof '{0}' przekracza limit rozmiaru i nie został oznaczony.</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>Eksport kontraktów SharpProof '{0}' ma nieznany schemat i nie został oznaczony.</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>Adapter zadań SharpProof net472 nie mógł odnaleźć katalogu swojego pakietu.</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>Adapter zadań SharpProof net472 nie znalazł pliku SharpProof.Worker.dll obok tools/net472.</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>SharpProof nie mógł uruchomić narzędzia dotnet ani dołączonego samodzielnego procesu roboczego dla zadania '{0}'. Zainstaluj środowisko uruchomieniowe .NET 6/8/9/10 lub ustaw SHARPPROOF_BUNDLED_WORKER_PATH.</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>Zadanie pozaprocesowe SharpProof '{0}' nie powiodło się (kod zakończenia {1}). {2} {3}</value>
+  </data>
+</root>

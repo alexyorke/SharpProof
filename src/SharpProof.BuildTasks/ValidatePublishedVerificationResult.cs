@@ -37,7 +37,7 @@ public sealed class ValidatePublishedVerificationResult : Microsoft.Build.Utilit
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or
             ArgumentException or InvalidOperationException or JsonException)
         {
-            Log.LogError("SharpProof verification did not publish a valid current result: {0}", exception.Message);
+            Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.Validate_InvalidResult)), exception.Message);
         }
         return !Log.HasLoggedErrors;
     }

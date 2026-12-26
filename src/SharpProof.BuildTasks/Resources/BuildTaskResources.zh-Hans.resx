@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>SharpProof 启动器输入无效: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>SharpProof 验证器在终止后未退出；已放弃该进程。</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>SharpProof 验证器遗留了占用其输出的子进程；输出已被丢弃。</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>无法发布 SharpProof 工作进程结果。</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>SharpProof 验证器启动失败: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>SharpProof 输出路径必须各不相同。</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>SharpProof 输出路径不得与输入路径重叠。</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>SharpProof 的输出、输入、缓存和工作进程路径必须各不相同。</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>SharpProof 发布路径不得与编译器拥有的输出重叠。</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>SharpProof 编译器捕获路径不得与发布路径或调用路径重叠。</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>SharpProof 发布路径和捕获路径不得与编译器输入重叠。</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>SharpProof 编译器捕获随机数必须是一个新的 GUID。</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>SharpProof 验证未发布有效的当前结果: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>SharpProof 协定导出“{0}”超出大小限制，未进行标记。</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>SharpProof 协定导出“{0}”具有未知架构，未进行标记。</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>SharpProof net472 任务垫片无法找到其包目录。</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>SharpProof net472 任务垫片未能在 tools/net472 旁找到 SharpProof.Worker.dll。</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>SharpProof 无法启动 dotnet 或内置的零依赖工作进程以运行任务“{0}”。请安装 .NET 6/8/9/10 运行时或设置 SHARPPROOF_BUNDLED_WORKER_PATH。</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>SharpProof 进程外任务“{0}”失败（退出代码 {1}）。{2} {3}</value>
+  </data>
+</root>

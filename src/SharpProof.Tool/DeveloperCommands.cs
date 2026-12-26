@@ -27,7 +27,7 @@ internal static class DeveloperCommands
             cancellationToken.ThrowIfCancellationRequested();
             if (args.Length == 0 || args is ["--help"] or ["-h"])
             {
-                await output.WriteLineAsync(("SharpProof developer tools\n  init --project <csproj> [--verification portable|native|container] [--apply] [--consumer-image <digest-pinned-image>]\n  doctor [--project <csproj> [--verification portable|container]]\n  verify --project <csproj> [--configuration Debug|Release] [--framework <tfm>] [--verify-policy <policy>] [--assumption-policy <policy>] [--no-restore] [--version <version>]\n  collect --output <manifest.json> --assembly-name <name> --source <file.cs>... [--reference <ref.dll>...] [--define <SYM>...] [@args.rsp]\n  explain --result <json> [--claim <id>]\n  compare --baseline <json> --current <json> [--fail-on-regression]\n  export-test --project <csproj> --result <json> --claim <id> --output <new-directory> [--workspace <root>]\n  conformance --document <openapi.json> --base-url <local-url> [--header \"Name: value\"]... [--timeout <seconds>] [--allow-writes] [--allow-remote] [--output <report.json>]\nNamed commands accept --format text|json|markdown (default text). Init previews setup unless --apply is present. Evidence paths: --request <json> --compiler-manifest <json>; comparison also accepts --baseline-request and --baseline-compiler-manifest. Exit codes: 0 success, 1 setup/regression failure, 2 invalid arguments/evidence.").AsMemory(), cancellationToken).ConfigureAwait(false);
+                await output.WriteLineAsync(ToolResources.GetString(nameof(ToolResources.Help_DeveloperCommands)).AsMemory(), cancellationToken).ConfigureAwait(false);
                 return 0;
             }
 
@@ -60,18 +60,18 @@ internal static class DeveloperCommands
                     }).ToArray();
                     exitCode = 0;
                     presentation = CommandPresentation.CreateMessage("init", exitCode, rendered.ToString(),
-                        "Project setup plan; no restore, build, proof, or consumer execution.", generatedFiles: generated);
+                        ToolResources.GetString(nameof(ToolResources.Scope_Init)), generatedFiles: generated);
                     break;
                 case "doctor" when !options.Has("project"):
                     options.Allow("format");
                     var sdk = (await discoverSdk(cancellationToken).ConfigureAwait(false)).Trim();
                     await rendered.WriteLineAsync(FormattableString.Invariant(
                         $"SDK={sdk}; runtime={Environment.Version}; RID={RuntimeInformation.RuntimeIdentifier}; OS={RuntimeInformation.OSArchitecture}; process={RuntimeInformation.ProcessArchitecture}.").AsMemory(), cancellationToken).ConfigureAwait(false);
-                    await rendered.WriteLineAsync("SDK discovery only; no project evaluation, restore, build, or solver execution.".AsMemory(), cancellationToken).ConfigureAwait(false);
-                    await rendered.WriteLineAsync("Build your consumer with SharpProof, or pass --project, to check its actual configuration and native solver.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                    await rendered.WriteLineAsync(ToolResources.GetString(nameof(ToolResources.Scope_DoctorDiscovery)).AsMemory(), cancellationToken).ConfigureAwait(false);
+                    await rendered.WriteLineAsync(ToolResources.GetString(nameof(ToolResources.Message_DoctorNextSteps)).AsMemory(), cancellationToken).ConfigureAwait(false);
                     exitCode = 0;
                     presentation = CommandPresentation.CreateMessage("doctor", exitCode, rendered.ToString(),
-                        "SDK discovery only; no project evaluation, restore, build, or solver execution.");
+                        ToolResources.GetString(nameof(ToolResources.Scope_DoctorDiscovery)));
                     break;
                 case "doctor":
                     options.Allow("project", "verification", "format");
@@ -112,16 +112,16 @@ internal static class DeveloperCommands
                     if (string.IsNullOrWhiteSpace(baseline.Artifact.Compilation.AssemblyIdentity) || string.IsNullOrWhiteSpace(baseline.Artifact.Compilation.TargetFramework) ||
                         baseline.Artifact.Compilation.AssemblyIdentity != current.Artifact.Compilation.AssemblyIdentity || baseline.Artifact.Compilation.TargetFramework != current.Artifact.Compilation.TargetFramework)
                     {
-                        throw new InvalidDataException("Compare evidence for the same assembly identity and target framework.");
+                        throw new InvalidDataException(ToolResources.GetString(nameof(ToolResources.Error_CompareIdentityMismatch)));
                     }
                     if (baseline.Artifact.SpecificationPackCatalogSha256 != current.Artifact.SpecificationPackCatalogSha256 ||
                         !baseline.Artifact.SpecificationPackIds.Order(StringComparer.Ordinal).SequenceEqual(current.Artifact.SpecificationPackIds.Order(StringComparer.Ordinal)))
                     {
-                        throw new InvalidDataException("Compare evidence using the same specification-pack selection and catalog.");
+                        throw new InvalidDataException(ToolResources.GetString(nameof(ToolResources.Error_CompareSpecPackMismatch)));
                     }
                     if (baseline.Request.VerifyPolicy != current.Request.VerifyPolicy || baseline.Request.AssumptionPolicy != current.Request.AssumptionPolicy)
                     {
-                        throw new InvalidDataException("Compare evidence using the same verification and assumption policies.");
+                        throw new InvalidDataException(ToolResources.GetString(nameof(ToolResources.Error_ComparePolicyMismatch)));
                     }
 
                     var notes = new List<string>();
@@ -131,11 +131,11 @@ internal static class DeveloperCommands
                         baselineBudgets.MethodWallTimeMilliseconds != currentBudgets.MethodWallTimeMilliseconds || baselineBudgets.ProjectWallTimeMilliseconds != currentBudgets.ProjectWallTimeMilliseconds ||
                         baselineBudgets.MaxParallelism != currentBudgets.MaxParallelism || baselineBudgets.MaximumExpressionDepth != currentBudgets.MaximumExpressionDepth)
                     {
-                        notes.Add("NOTE Verification budgets differ; outcome changes may reflect different resource limits.");
+                        notes.Add(ToolResources.GetString(nameof(ToolResources.Note_CompareBudgetsDiffer)));
                     }
                     if (baseline.Response.Summary.Versions != current.Response.Summary.Versions)
                     {
-                        notes.Add("NOTE Worker or API-spec versions differ; outcome changes may reflect changes in verification semantics.");
+                        notes.Add(ToolResources.GetString(nameof(ToolResources.Note_CompareVersionsDiffer)));
                     }
 
                     var changes = VerificationComparison.Compare(baseline.Response, current.Response);
@@ -147,7 +147,10 @@ internal static class DeveloperCommands
                     {
                         await rendered.WriteLineAsync(($"{(change.IsRegression ? "REGRESSION" : "CHANGE")} {change.Kind}: {change.Identity}").AsMemory(), cancellationToken).ConfigureAwait(false);
                     }
-                    await rendered.WriteLineAsync(($"{changes.Count} changes; {changes.Count(static change => { global::SharpProof.Internal.InputValidation.Require(change, nameof(change)); return change.IsRegression; })} regressions. Existing verifier policy still applies.").AsMemory(), cancellationToken).ConfigureAwait(false);
+                    await rendered.WriteLineAsync(ToolResources.Format(
+                        nameof(ToolResources.Summary_CompareResult),
+                        changes.Count,
+                        changes.Count(static change => { global::SharpProof.Internal.InputValidation.Require(change, nameof(change)); return change.IsRegression; })).AsMemory(), cancellationToken).ConfigureAwait(false);
                     exitCode = options.Has("fail-on-regression") && changes.Any(static change =>
                     {
                         global::SharpProof.Internal.InputValidation.Require(change, nameof(change));
@@ -166,7 +169,7 @@ internal static class DeveloperCommands
                     var workspacePath = options.Get("workspace");
                     await NUnitExporter.ExportAsync(projectPath, exported, claimId, outputPath, workspacePath, testFramework, cancellationToken).ConfigureAwait(false);
                     var frameworkLabel = NUnitExporter.FormatFrameworkLabel(testFramework);
-                    await rendered.WriteLineAsync((frameworkLabel + " regression project exported. Consumer code was not executed. Run dotnet test in the canonical container.").AsMemory(), cancellationToken).ConfigureAwait(false);
+                    await rendered.WriteLineAsync(ToolResources.Format(nameof(ToolResources.Summary_ExportProject), frameworkLabel).AsMemory(), cancellationToken).ConfigureAwait(false);
                     var exportedFiles = new List<CommandGeneratedFile>
                     {
                         new(Path.GetFullPath(Path.Combine(outputPath, "Regression.cs"))),
@@ -176,10 +179,10 @@ internal static class DeveloperCommands
                     { exportedFiles.Add(new(Path.GetFullPath(Path.Combine(outputPath, "README.md")))); }
                     exitCode = 0;
                     presentation = CommandPresentation.CreateMessage("export-test", exitCode, rendered.ToString(),
-                        "Generated from validated stored evidence; consumer code was not executed.", generatedFiles: exportedFiles);
+                        ToolResources.GetString(nameof(ToolResources.Scope_ExportTest)), generatedFiles: exportedFiles);
                     break;
                 default:
-                    throw new ArgumentException("Unknown command. Run sharpproof --help.");
+                    throw new ArgumentException(ToolResources.GetString(nameof(ToolResources.Error_UnknownCommand)));
             }
             cancellationToken.ThrowIfCancellationRequested();
             await CommandPresentationFormatter.WriteAsync(output, presentation, format, cancellationToken).ConfigureAwait(false);
@@ -198,7 +201,7 @@ internal static class DeveloperCommands
         ArgumentNullException.ThrowIfNull(response);
         if (claimId != null && methodFilter != null)
         {
-            throw new ArgumentException("Specify either --claim or --method, not both.");
+            throw new ArgumentException(ToolResources.GetString(nameof(ToolResources.Error_ClaimOrMethodExclusive)));
         }
         if (claimId != null)
         {
@@ -206,7 +209,7 @@ internal static class DeveloperCommands
         }
         if (string.IsNullOrWhiteSpace(methodFilter))
         {
-            throw new ArgumentException("Required option --claim (or --method).");
+            throw new ArgumentException(ToolResources.GetString(nameof(ToolResources.Error_ClaimOrMethodRequired)));
         }
         var claims = response.Manifest.Claims.ToDictionary(static claim =>
         {
@@ -222,8 +225,8 @@ internal static class DeveloperCommands
         return matches.Length switch
         {
             1 => matches[0],
-            0 => throw new ArgumentException("No refuted claim matched --method '" + methodFilter + "'."),
-            _ => throw new ArgumentException("Multiple refuted claims matched --method '" + methodFilter + "'; specify --claim: " + string.Join(", ", matches))
+            0 => throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_NoRefutedClaimMatchedMethod), methodFilter)),
+            _ => throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_MultipleRefutedClaimsMatchedMethod), methodFilter, string.Join(", ", matches)))
         };
     }
 
@@ -251,8 +254,8 @@ internal static class DeveloperCommands
         return candidates.Count switch
         {
             1 => candidates[0],
-            0 => throw new ArgumentException("Required option --result (no result.json was found under artifacts/sharpproof or obj/*/SharpProof)."),
-            _ => throw new ArgumentException("Multiple result.json files were found; specify one with --result: " + string.Join(", ", candidates.Order(StringComparer.Ordinal)))
+            0 => throw new ArgumentException(ToolResources.GetString(nameof(ToolResources.Error_RequiredResultNotFound))),
+            _ => throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_MultipleResultsFound), string.Join(", ", candidates.Order(StringComparer.Ordinal))))
         };
     }
 }
@@ -273,7 +276,7 @@ internal sealed class CommandOptions
             {
                 if (raw.Length == 2)
                 {
-                    throw new ArgumentException("Expected a named --option.");
+                    throw new ArgumentException(ToolResources.GetString(nameof(ToolResources.Error_ExpectedNamedOption)));
                 }
                 var equals = raw.IndexOf('=', 2);
                 if (equals > 0)
@@ -292,7 +295,7 @@ internal sealed class CommandOptions
             }
             else
             {
-                throw new ArgumentException("Expected a named --option.");
+                throw new ArgumentException(ToolResources.GetString(nameof(ToolResources.Error_ExpectedNamedOption)));
             }
 
             var value = "true";
@@ -301,14 +304,14 @@ internal sealed class CommandOptions
             {
                 if (inlineValue != null)
                 {
-                    throw new ArgumentException("Switch option --" + key + " does not take a value.");
+                    throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_SwitchOptionTakesNoValue), key));
                 }
             }
             else if (inlineValue != null)
             {
                 if (inlineValue.Length == 0)
                 {
-                    throw new ArgumentException("Missing value for --" + key);
+                    throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_MissingOptionValue), key));
                 }
                 value = inlineValue;
             }
@@ -316,7 +319,7 @@ internal sealed class CommandOptions
             {
                 if (++index == args.Length || args[index].StartsWith("--", StringComparison.Ordinal))
                 {
-                    throw new ArgumentException("Missing value for --" + key);
+                    throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_MissingOptionValue), key));
                 }
 
                 value = args[index];
@@ -324,7 +327,7 @@ internal sealed class CommandOptions
 
             if (!options._values.TryAdd(key, value))
             {
-                throw new ArgumentException("Duplicate option --" + key);
+                throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_DuplicateOption), key));
             }
         }
 
@@ -357,8 +360,8 @@ internal sealed class CommandOptions
         if (unknown != null)
         {
             var suggestion = FindClosestOption(unknown, keys);
-            var suffix = suggestion != null ? " Did you mean --" + suggestion + "?" : string.Empty;
-            throw new ArgumentException("Unknown option --" + unknown + suffix);
+            var suffix = suggestion != null ? ToolResources.Format(nameof(ToolResources.Error_DidYouMeanOption), suggestion) : string.Empty;
+            throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_UnknownOption), unknown, suffix));
         }
     }
 
@@ -413,6 +416,6 @@ internal sealed class CommandOptions
 
     internal string Required(string key)
     {
-        return Get(key) is { } value && !string.IsNullOrWhiteSpace(value) ? value : throw new ArgumentException("Required option --" + key);
+        return Get(key) is { } value && !string.IsNullOrWhiteSpace(value) ? value : throw new ArgumentException(ToolResources.Format(nameof(ToolResources.Error_RequiredOption), key));
     }
 }

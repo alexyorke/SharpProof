@@ -43,10 +43,13 @@ public sealed class CompanionRefactoringProvider : CodeRefactoringProvider
         if (await CodeFixCompilationValidation.HasNewErrorsAsync(context.Document.Project, generatedDocument.Project,
                 context.CancellationToken).ConfigureAwait(false))
         { return; }
-        context.RegisterRefactoring(CodeAction.Create("Generate SharpProof contract companion", async cancellationToken =>
-        {
-            var document = await Formatter.FormatAsync(generatedDocument, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return document.Project.Solution;
-        }, nameof(CompanionRefactoringProvider)));
+        context.RegisterRefactoring(CodeAction.Create(
+            CodeFixResources.GetString(nameof(CodeFixResources.GenerateCompanion_Title)),
+            async cancellationToken =>
+            {
+                var document = await Formatter.FormatAsync(generatedDocument, cancellationToken: cancellationToken).ConfigureAwait(false);
+                return document.Project.Solution;
+            },
+            nameof(CompanionRefactoringProvider)));
     }
 }

@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <IsRoslynAnalyzer>true</IsRoslynAnalyzer>
+    <NeutralLanguage>en</NeutralLanguage>
     <DefineConstants>$(DefineConstants);SHARPPROOF_EDITOR_INPUTS;SHARPPROOF_EDITOR_SUGGESTIONS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>

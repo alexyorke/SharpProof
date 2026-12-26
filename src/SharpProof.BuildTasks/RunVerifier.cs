@@ -99,7 +99,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             catch (ArgumentException exception)
             {
                 ExitCode = InvalidInputExitCode;
-                Log.LogMessage(MessageImportance.High, "SharpProof launcher input is invalid: {0}: {1}",
+                Log.LogMessage(MessageImportance.High, BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_InvalidInput)),
                     exception.GetType().Name, exception.Message);
                 return true;
             }
@@ -137,14 +137,14 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             {
                 Log.LogMessage(
                     MessageImportance.High,
-                    "SharpProof verifier did not exit after termination; the process was abandoned.");
+                    BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_ProcessAbandoned)));
             }
             if (!System.Threading.Tasks.Task.WaitAll(
                     [standardOutput, standardError], OutputDrainMilliseconds))
             {
                 Log.LogMessage(
                     MessageImportance.High,
-                    "SharpProof verifier left a descendant holding its output; output was discarded.");
+                    BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_OutputDiscarded)));
                 readers.Cancel();
                 _ = System.Threading.Tasks.Task.WaitAll([standardOutput, standardError], OutputDrainMilliseconds);
             }
@@ -180,7 +180,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
                 {
                     ExitCode = PublicationFailureExitCode;
-                    Log.LogMessage(MessageImportance.High, "SharpProof worker result could not be published.");
+                    Log.LogMessage(MessageImportance.High, BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_PublicationFailed)));
                 }
             }
         }
@@ -200,7 +200,7 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
             ExitCode = -1;
             Log.LogMessage(
                 MessageImportance.High,
-                "SharpProof verifier launch failed: {0}: {1}",
+                BuildTaskResources.GetString(nameof(BuildTaskResources.RunVerifier_LaunchFailed)),
                 exception.GetType().Name,
                 exception.Message);
         }

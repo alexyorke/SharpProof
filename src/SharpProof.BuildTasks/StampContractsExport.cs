@@ -48,7 +48,7 @@ public sealed class StampContractsExport : CancelableBuildTask
             var info = new FileInfo(unstamped);
             if (info.Length is <= 0 or > MaximumBytes)
             {
-                Log.LogWarning("SharpProof contract export '{0}' exceeds its size limit and was not stamped.", unstamped);
+                Log.LogWarning(BuildTaskResources.GetString(nameof(BuildTaskResources.Stamp_SizeLimitExceeded)), unstamped);
                 return true;
             }
             var export = File.ReadAllBytes(unstamped);
@@ -58,7 +58,7 @@ public sealed class StampContractsExport : CancelableBuildTask
                     !document.RootElement.TryGetProperty("schema", out var schema) || schema.GetString() != ExportSchema ||
                     !document.RootElement.TryGetProperty("version", out var version) || version.GetInt32() != Version)
                 {
-                    Log.LogWarning("SharpProof contract export '{0}' has an unknown schema and was not stamped.", unstamped);
+                    Log.LogWarning(BuildTaskResources.GetString(nameof(BuildTaskResources.Stamp_UnknownSchema)), unstamped);
                     return true;
                 }
             }

@@ -8,6 +8,7 @@
     <ProjectReference Include="../SharpProof.CodeFixes/SharpProof.CodeFixes.csproj" />
     <ProjectReference Include="../SharpProof.Analyzer/SharpProof.Analyzer.csproj" />
     <ProjectReference Include="../SharpProof.Attributes/SharpProof.Attributes.csproj" />
+    <Compile Include="../../eng/testing/LocalizationAssertions.cs" Link="LocalizationAssertions.cs" />
     <Compile Include="../../eng/testing/TestMetadataReferences.cs" Link="TestMetadataReferences.cs" />
   </ItemGroup>
 </Project>
