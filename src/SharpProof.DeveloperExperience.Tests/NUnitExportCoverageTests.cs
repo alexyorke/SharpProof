@@ -60,6 +60,19 @@ public sealed class NUnitExportCoverageTests
     }
 
     [Test]
+    public async Task ReplayHostWithInheritedGlobalUsingsHasAModernLanguage()
+    {
+        using var fixture = new ExportFixture();
+        fixture.Snapshot = fixture.Snapshot with { SyntaxTrees = [fixture.Snapshot.SyntaxTrees[0] with { LanguageVersion = "CSharp7_3" }] };
+        await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
+        var project = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
+        var generatedLanguage = project.Descendants("LangVersion").Single().Value;
+        Assert.That(LanguageVersionFacts.TryParse(generatedLanguage, out var version), Is.True);
+        Assert.That(version, Is.GreaterThanOrEqualTo(LanguageVersion.CSharp10));
+        Assert.That(project.Descendants("ProjectReference").Single().Attribute("AdditionalProperties")!.Value, Does.Contain("LangVersion=7.3"));
+    }
+
+    [Test]
     public async Task ReplayProjectSupportsGeneratedLocalsForOlderConsumers()
     {
         using var fixture = new ExportFixture(targetFramework: "net48");

@@ -99,6 +99,47 @@ public sealed class VerifyCommandTests
     }
 
     [Test]
+    public async Task InjectionDoesNotDuplicateAReferencedProjectsPackage()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-graph-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            var dependency = Path.Combine(root.FullName, "Lib.csproj");
+            const string props = "<PropertyGroup><TargetFrameworks>net8.0;net10.0</TargetFrameworks></PropertyGroup>";
+            await File.WriteAllTextAsync(project, "<Project Sdk=\"Microsoft.NET.Sdk\">" + props + """
+                <ItemGroup>
+                  <PackageReference Include="SharpProof" Version="1.0.0" Condition="'$(TargetFramework)' == 'net8.0'" />
+                  <ProjectReference Include="Lib.csproj" />
+                </ItemGroup></Project>
+                """, ct);
+            await File.WriteAllTextAsync(dependency, "<Project Sdk=\"Microsoft.NET.Sdk\">" + props + """
+                <ItemGroup><PackageReference Include="SharpProof" Version="1.0.0" /></ItemGroup></Project>
+                """, ct);
+            var result = await VerifyCommand.RunAsync(project, null, "net10.0", null, null, false, "1.2.3",
+                async (command, directory, timeout, token, args) =>
+                {
+                    if (args[0] == "msbuild")
+                    { return await ToolProcess.RunAsync(command, directory, timeout, token, args); }
+                    var injection = args.Single(static arg => arg.StartsWith("-p:CustomBeforeMicrosoftCommonProps=", StringComparison.Ordinal));
+                    foreach (var path in new[] { project, dependency })
+                    {
+                        var query = await ToolProcess.RunAsync(command, directory, timeout, token,
+                            "msbuild", path, "-nologo", "-p:TargetFramework=net10.0", injection, "-getItem:PackageReference");
+                        Assert.That(query.ExitCode, Is.Zero, query.Output);
+                        using var json = System.Text.Json.JsonDocument.Parse(query.Output);
+                        var items = json.RootElement.GetProperty("Items").GetProperty("PackageReference").EnumerateArray();
+                        Assert.That(items.Count(static item => item.GetProperty("Identity").GetString() == "SharpProof"), Is.EqualTo(1), path);
+                    }
+                    return (0, "Build succeeded.");
+                }, ct);
+            Assert.That(result.ExitCode, Is.Zero, result.Message);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
     public async Task EvaluationErrorsStopBeforeBuilding()
     {
         var ct = TestContext.CurrentContext.CancellationToken;

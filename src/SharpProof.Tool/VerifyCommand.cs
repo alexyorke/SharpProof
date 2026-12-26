@@ -160,7 +160,11 @@ internal static class VerifyCommand
                     reference.SetAttributeValue("Condition", string.Join(" Or ", missing.Select(static target =>
                         "'$(TargetFramework)' == '" + target + "'")));
                 }
-                var propsContent = new XElement("Project", new XElement("ItemGroup", reference)).ToString();
+                // The global import also runs in project references. Only the
+                // selected project was evaluated for a missing package.
+                var projectCondition = "'$(MSBuildProjectFullPath)' == '" + ToolProcess.EscapeMsBuildPath(fullProjectPath) + "'";
+                var propsContent = new XElement("Project", new XElement("ItemGroup",
+                    new XAttribute("Condition", projectCondition), reference)).ToString();
                 await File.WriteAllTextAsync(injectProps, propsContent, cancellationToken).ConfigureAwait(false);
                 arguments.Add("-p:CustomBeforeMicrosoftCommonProps=" + injectProps);
             }

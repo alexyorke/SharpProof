@@ -219,17 +219,17 @@ internal static class NUnitExporter
         var checkedKeyword = snapshot.Options.CheckOverflow ? "checked" : "unchecked";
         var source = RenderRegressionSource(claimId, variables, call, checkedKeyword, assertion, framework);
         var testFramework = ResolveTestHostTargetFramework(snapshot.TargetFramework);
-        // The generated test uses implicitly typed locals. Keep the original
-        // language on the consumer and allow at least C# 3 in the test host.
+        // The SDK can generate global usings from inherited build settings.
+        // Keep the recorded language on the project reference itself.
         var language = Enum.Parse<LanguageVersion>(snapshot.SyntaxTrees[0].LanguageVersion);
-        var hostLanguage = language is LanguageVersion.CSharp1 or LanguageVersion.CSharp2 ? LanguageVersion.CSharp3 : language;
+        var hostLanguage = language < LanguageVersion.CSharp10 ? LanguageVersion.CSharp10 : language;
         var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
             new XElement("PropertyGroup", new XElement("TargetFramework", testFramework),
                 new XElement("LangVersion", LanguageVersionFacts.ToDisplayString(hostLanguage)),
                 new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"),
                 new XElement("ManagePackageVersionsCentrally", "false")),
             new XElement("ItemGroup", [
-                new XElement("ProjectReference", new XAttribute("Include", EscapeMsBuildPath(projectReference)),
+                new XElement("ProjectReference", new XAttribute("Include", ToolProcess.EscapeMsBuildPath(projectReference)),
                     new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))),
                 Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), .. FrameworkPackages(framework)])));
         var parent = Path.GetDirectoryName(outputDirectory)!;
@@ -317,7 +317,7 @@ internal static class NUnitExporter
         };
         // Escape list separators so the symbols reach one MSBuild global property.
         var symbols = string.Join(";", first.PreprocessorSymbols);
-        var constants = symbols.Length == 0 ? string.Empty : EscapeMsBuildPath(symbols);
+        var constants = symbols.Length == 0 ? string.Empty : ToolProcess.EscapeMsBuildPath(symbols);
         return "SharpProofProfile=advisory;SharpProofVerify=false;" +
             "DefineConstants=" + constants + ";LangVersion=" + LanguageVersionFacts.ToDisplayString(language) +
             ";CheckForOverflowUnderflow=" + (snapshot.Options.CheckOverflow ? "true" : "false") +
@@ -333,25 +333,6 @@ internal static class NUnitExporter
         var relative = Path.GetRelativePath(directory, projectPath);
 
         return relative.Replace(Path.DirectorySeparatorChar, '/');
-    }
-
-    private static string EscapeMsBuildPath(string path)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(path);
-        var escaped = new StringBuilder(path.Length);
-        foreach (var character in path)
-        {
-            if (character is '%' or '$' or '@' or '\'' or '(' or ')' or ';' or '?' or '*')
-            {
-                escaped.Append('%').Append(((int)character).ToString("X2", CultureInfo.InvariantCulture));
-            }
-            else
-            {
-                escaped.Append(character);
-            }
-        }
-
-        return escaped.ToString();
     }
 
     private static string ValidateWorkspace(string workspaceDirectory, string projectPath, string outputDirectory, CancellationToken cancellationToken)
