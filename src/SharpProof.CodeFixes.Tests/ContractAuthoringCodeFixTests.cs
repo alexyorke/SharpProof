@@ -172,7 +172,7 @@ public sealed class ContractAuthoringCodeFixTests
             using SharpProof.Attributes;
             public static class Sample
             {
-                public static int Already(string text, int x)
+                public static int Already(string text, int x, double amount, float ratio, decimal cost)
                 {
                     Contract.Requires(x >= 0);
                     ArgumentOutOfRangeException.ThrowIfNegative(x);
@@ -182,6 +182,9 @@ public sealed class ContractAuthoringCodeFixTests
                     if (local < 0) throw new InvalidOperationException();
                     if (x < 0) return 0;
                     ArgumentNullException.ThrowIfNull(paramName: text, argument: local);
+                    ArgumentOutOfRangeException.ThrowIfNegative(amount);
+                    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ratio);
+                    ArgumentOutOfRangeException.ThrowIfNegative(cost);
                     return x;
                 }
             }
@@ -212,8 +215,8 @@ public sealed class ContractAuthoringCodeFixTests
         await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, typeDecl.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
         Assert.That(actions, Is.Empty);
 
-        // Non-guard, non-parameter ThrowIfNull, unsupported ThrowIfNullOrEmpty, local-reading if-throw, non-throw if -> all declined
-        for (var i = 2; i <= 7; i++)
+        // Unsupported guards include numeric sign tests that distinguish negative zero or NaN.
+        for (var i = 2; i < method.Body.Statements.Count - 1; i++)
         {
             await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, method.Body.Statements[i].Span, actions.Add, TestContext.CurrentContext.CancellationToken));
             Assert.That(actions, Is.Empty);

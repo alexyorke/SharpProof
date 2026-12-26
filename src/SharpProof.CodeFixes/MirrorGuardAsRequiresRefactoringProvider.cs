@@ -86,9 +86,11 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
                         parameter.Type.SpecialType == SpecialType.System_String ? cleanArg :
                             SyntaxFactory.CastExpression(SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword)), cleanArg),
                         SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)),
-                ("ArgumentOutOfRangeException", "ThrowIfNegative") =>
+                // Generic math uses IsNegative, which can distinguish signed
+                // zero and NaN. Only mirror known integral comparisons.
+                ("ArgumentOutOfRangeException", "ThrowIfNegative") when IsIntegral(parameter.Type) =>
                     SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanOrEqualExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
-                ("ArgumentOutOfRangeException", "ThrowIfNegativeOrZero") =>
+                ("ArgumentOutOfRangeException", "ThrowIfNegativeOrZero") when IsIntegral(parameter.Type) =>
                     SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
                 _ => null
             };
@@ -112,6 +114,13 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
     {
         return statement is ThrowStatementSyntax ||
             (statement is BlockSyntax block && block.Statements.Count == 1 && block.Statements[0] is ThrowStatementSyntax);
+    }
+
+    private static bool IsIntegral(ITypeSymbol type)
+    {
+        return type.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or
+            SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or
+            SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
     }
 
     private static ExpressionSyntax NegateCondition(ExpressionSyntax condition, SemanticModel model, CancellationToken cancellationToken)
