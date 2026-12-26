@@ -4489,13 +4489,14 @@ internal sealed partial class WorkerTests
         var request = project.CreateRequest(cacheEnabled: false);
         var requestPath = Path.Combine(project.DirectoryPath, "request.json");
         var resultPath = Path.Combine(project.DirectoryPath, "result.json");
-        File.WriteAllText(requestPath, WorkerProtocolJson.SerializeRequest(request));
+        var token = TestContext.CurrentContext.CancellationToken;
+        await File.WriteAllTextAsync(requestPath, WorkerProtocolJson.SerializeRequest(request), token);
         var exit = await Launcher.Program.RunMain(
             ["verify", "--request", requestPath, "--result", resultPath, "--compiler-manifest", request.CompilerManifest.Path,
                 "--verify-policy", "advisory", "--assumption-policy", "allow"],
             static (_, _) => Task.FromResult(new WorkerVerifyResponse()), validatePreflight: null,
             cancellationToken: TestContext.CurrentContext.CancellationToken);
-        var response = WorkerProtocolJson.DeserializeResponse(File.ReadAllText(resultPath))!;
+        var response = WorkerProtocolJson.DeserializeResponse(await File.ReadAllTextAsync(resultPath, token))!;
         using (Assert.EnterMultipleScope())
         {
             Assert.That(exit, Is.EqualTo(3));
