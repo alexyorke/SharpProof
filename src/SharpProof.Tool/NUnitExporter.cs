@@ -219,7 +219,19 @@ internal static class NUnitExporter
         var checkedKeyword = snapshot.Options.CheckOverflow ? "checked" : "unchecked";
         var source = RenderRegressionSource(claimId, variables, call, checkedKeyword, assertion, framework);
         var testFramework = ResolveTestHostTargetFramework(snapshot.TargetFramework);
-        var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"), new XElement("PropertyGroup", new XElement("TargetFramework", testFramework), new XElement("LangVersion", LanguageVersionFacts.ToDisplayString(Enum.Parse<LanguageVersion>(snapshot.SyntaxTrees[0].LanguageVersion))), new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"), new XElement("ManagePackageVersionsCentrally", "false")), new XElement("ItemGroup", [new XElement("ProjectReference", new XAttribute("Include", EscapeMsBuildPath(projectReference)), new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))), Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), .. FrameworkPackages(framework)])));
+        // The generated test uses implicitly typed locals. Keep the original
+        // language on the consumer and allow at least C# 3 in the test host.
+        var language = Enum.Parse<LanguageVersion>(snapshot.SyntaxTrees[0].LanguageVersion);
+        var hostLanguage = language is LanguageVersion.CSharp1 or LanguageVersion.CSharp2 ? LanguageVersion.CSharp3 : language;
+        var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+            new XElement("PropertyGroup", new XElement("TargetFramework", testFramework),
+                new XElement("LangVersion", LanguageVersionFacts.ToDisplayString(hostLanguage)),
+                new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"),
+                new XElement("ManagePackageVersionsCentrally", "false")),
+            new XElement("ItemGroup", [
+                new XElement("ProjectReference", new XAttribute("Include", EscapeMsBuildPath(projectReference)),
+                    new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))),
+                Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), .. FrameworkPackages(framework)])));
         var parent = Path.GetDirectoryName(outputDirectory)!;
         if (!Directory.Exists(parent))
         {
