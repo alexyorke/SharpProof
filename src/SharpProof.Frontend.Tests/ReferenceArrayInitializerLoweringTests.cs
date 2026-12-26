@@ -108,15 +108,24 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(subject.LowerSourceCalls(arrayModels: false).IsExact, Is.False);
     }
 
-    // The initializers of a class the body constructs are that class's code: an array in one keeps its refusal, and the body's own array after the construction is lowered again.
+    // The initializers of a class the body constructs are that class's code: an array in one is not expanded (it stays
+    // refused without opaque calls and runs as an unknown call with them), and the body's own array after the construction
+    // is lowered again.
     [Test]
     public void AnArrayInAConstructedClassInitializerKeepsItsRefusal()
     {
         const string construct = "int Target(int x) { var h = new Holder(); return x; }";
         using var refused = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly string[] _a = { string.Empty, \"x\" }; }");
-        Assert.That(LowerAsVerified(refused).IsExact, Is.False);
+        Assert.That(refused.LowerSourceCalls(arrayModels: false).IsExact, Is.False);
+        var opaque = LowerAsVerified(refused);
+        Assert.That(opaque.IsExact, Is.True, opaque.Classification.Abstention.ToString());
+        Assert.That(opaque.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>()
+            .Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(0));
+        Assert.That(opaque.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Has.Exactly(2).Items);
         using var scalar = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly int _a = 1; }");
-        Assert.That(LowerAsVerified(scalar).IsExact, Is.True);
+        var expanded = LowerAsVerified(scalar);
+        Assert.That(expanded.IsExact, Is.True);
+        Assert.That(expanded.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
         using var after = TypedProgramSubject.Create("int Target(int x) { var h = new Holder(); var a = new object[] { x }; return a.Length; }",
             "public sealed class Holder { private readonly int _a = 1; }");
         var lowering = LowerAsVerified(after);

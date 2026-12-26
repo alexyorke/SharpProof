@@ -53,11 +53,13 @@ internal static class TotalBodyLowering
             ApiSpecs = new ApiSpecResolver(ApiSpecTable.Default).Resolve(compilation);
             Contracts = new ExternalEffectResolver(compilation, ApiSpecs);
             InvocationEmission = new InvocationEmissionPolicy(compilation);
+            Selections = ContractSelectionInventory.ForCompilation(compilation);
         }
 
         internal ResolvedApiSpecTable ApiSpecs { get; }
         internal ExternalEffectResolver Contracts { get; }
         internal InvocationEmissionPolicy InvocationEmission { get; }
+        internal ContractSelectionInventory Selections { get; }
 
         internal static LoweringServices Create(CSharpCompilation compilation)
         {
@@ -98,11 +100,16 @@ internal static class TotalBodyLowering
             { return false; }
             // A class's primary constructor, or a compiler-implemented property
             // accessor, has no body, so no Requires, and runs only as an
-            // unknown call here. One with attributes, which may be closed
-            // contracts, is not called.
+            // unknown call here. One with contract attributes is not called.
             if (frame.Target is { MethodKind: MethodKind.Constructor, DeclaringSyntaxReferences.Length: 1 } &&
-                frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is TypeDeclarationSyntax { ParameterList: not null } ||
-                frame.Target is { MethodKind: MethodKind.PropertyGet or MethodKind.PropertySet, DeclaringSyntaxReferences.Length: 1 } &&
+                frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is TypeDeclarationSyntax { ParameterList: not null })
+            {
+                if (services.Selections.Select(frame.Target) != ContractSelectionFeatures.None)
+                { return false; }
+                frame.SourceCallPreconditions = [];
+                return true;
+            }
+            if (frame.Target is { MethodKind: MethodKind.PropertyGet or MethodKind.PropertySet, DeclaringSyntaxReferences.Length: 1 } &&
                 frame.Target.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or ParameterSyntax)
             {
                 if (!frame.Target.GetAttributes().IsEmpty || frame.Target.Parameters.Any(static parameter => !parameter.GetAttributes().IsEmpty) ||
