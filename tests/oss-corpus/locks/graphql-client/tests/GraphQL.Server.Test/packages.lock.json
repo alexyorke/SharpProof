@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "GraphQL.MicrosoftDI": {
+        "type": "Direct",
+        "requested": "[7.8.0, )",
+        "resolved": "7.8.0",
+        "contentHash": "BbQ8fdHQvVs5elYrCHXK93mL7DBjMvlqT9NTqpOGKfmlFdPvjd8t6B1Jg45MgS8eYH8oRDdC42Ot3HNLjioC9w==",
+        "dependencies": {
+          "GraphQL": "[7.8.0, 8.0.0)",
+          "Microsoft.Extensions.Options": "2.0.0"
+        }
+      },
+      "GraphQL.Server.Transports.AspNetCore": {
+        "type": "Direct",
+        "requested": "[7.7.1, )",
+        "resolved": "7.7.1",
+        "contentHash": "XRQ60kcRy3jgx6AiLqp1LWoClBUTUfGk2joovphGoYYKebr70W/zf/nQwACS9jJLXtXLQrWRyshzbe3SSoRobw==",
+        "dependencies": {
+          "GraphQL.MicrosoftDI": "[7.6.0, 8.0.0)",
+          "GraphQL.SystemTextJson": "[7.6.0, 8.0.0)"
+        }
+      },
+      "GraphQL.Server.Ui.GraphiQL": {
+        "type": "Direct",
+        "requested": "[7.7.1, )",
+        "resolved": "7.7.1",
+        "contentHash": "kIKNg8CJKK/NUJPOrzMELPhq6uVALKFM/c5qQJzZG/CTDGMzAeHmGBmtAHXMJCOvKUYA2zMfN3RuYMMqETRdew=="
+      },
+      "GraphQL": {
+        "type": "Transitive",
+        "resolved": "7.8.0",
+        "contentHash": "pFWHJIst6lL7xHdr9yczZXE1slR4MZqpAgWOD2/9H54Rmrqztmo04YIyBUZAYxDT/omZaX3+4lkIZABKT/W/Zw==",
+        "dependencies": {
+          "GraphQL-Parser": "8.4.2",
+          "GraphQL.Analyzers": "7.8.0"
+        }
+      },
+      "GraphQL-Parser": {
+        "type": "Transitive",
+        "resolved": "8.4.2",
+        "contentHash": "lztBQaZaq2g98w2XVSv3Y635AEwk/m6gwlvgmLxfIGxngpklaPSXWEIgCXcCv803qAXvUUTbvaVXuteyQdyVjw=="
+      },
+      "GraphQL.Analyzers": {
+        "type": "Transitive",
+        "resolved": "7.8.0",
+        "contentHash": "3Se7Tdz2VPukkmXXFIhx/Aaxh1V5qbFbemchYatKDxNoGMLiKrsEAmRsojoPI8Butz69ZRFYN9lwake2PndyqQ=="
+      },
+      "GraphQL.SystemTextJson": {
+        "type": "Transitive",
+        "resolved": "7.6.0",
+        "contentHash": "lVErBl/5kpPBk9k3T6aebPHUDF+hMB9TmjYz8LtwXb2L/titTW8V9t/OlLTWAhTv08t9kLiVNQnbKptFLMF3Ug==",
+        "dependencies": {
+          "GraphQL": "[7.6.0, 8.0.0)"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection.Abstractions": {
+        "type": "Transitive",
+        "resolved": "2.0.0",
+        "contentHash": "eUdJ0Q/GfVyUJc0Jal5L1QZLceL78pvEM9wEKcHeI24KorqMDoVX+gWsMGLulQMfOwsUaPtkpQM2pFERTzSfSg=="
+      },
+      "Microsoft.Extensions.Options": {
+        "type": "Transitive",
+        "resolved": "2.0.0",
+        "contentHash": "sAKBgjl2gWsECBLLR9K54T7/uZaP2n9GhMYHay/oOLfvpvX0+iNAlQ2NJgVE352C9Fs5CDV3VbNTK8T2aNKQFA==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "2.0.0",
+          "Microsoft.Extensions.Primitives": "2.0.0"
+        }
+      },
+      "Microsoft.Extensions.Primitives": {
+        "type": "Transitive",
+        "resolved": "2.0.0",
+        "contentHash": "ukg53qNlqTrK38WA30b5qhw0GD7y3jdI9PHHASjdKyTcBHTevFM2o23tyk3pWCgAV27Bbkm+CPQ2zUe1ZOuYSA==",
+        "dependencies": {
+          "System.Runtime.CompilerServices.Unsafe": "4.4.0"
+        }
+      },
+      "System.Runtime.CompilerServices.Unsafe": {
+        "type": "Transitive",
+        "resolved": "4.4.0",
+        "contentHash": "9dLLuBxr5GNmOfl2jSMcsHuteEg32BEfUotmmUkmZjpR3RpVHE8YQwt0ow3p6prwA1ME8WqDVZqrr8z6H8G+Kw=="
+      }
+    }
+  }
+}

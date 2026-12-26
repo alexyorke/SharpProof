@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "NUglify": {
+        "type": "Transitive",
+        "resolved": "1.21.15",
+        "contentHash": "Vxwg0EjbM/gmILPtzfmzlf0MDu9a17OQb8b57oTgoHoRsZNHWIFQFa00Izcvuam3Hbw2eH272TfczDRHSXgSlA=="
+      },
+      "LigerShark.WebOptimizer.Core": {
+        "type": "Project",
+        "dependencies": {
+          "NUglify": "[1.21.15, )"
+        }
+      },
+      "weboptimizer.core.sample2.lib": {
+        "type": "Project"
+      }
+    }
+  }
+}
