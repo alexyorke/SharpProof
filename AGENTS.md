@@ -14,3 +14,4 @@
 - Shared test helper sources live in `eng/testing/`; each test project links the helpers it uses with an explicit `<Compile Include="../../eng/testing/X.cs" Link="X.cs" />`.
 - Keep dependency versions in `eng/Versions.props` and compiler output under `artifacts/bin` and `artifacts/obj`.
 - Run `docker compose run --rm tooling layout` after structural changes. Finite task build outputs stay private to the container; evidence and packages are exported on completion.
+- Invoke host CLI tools (`gh`, `git`, `docker`, `pwsh`) as plain, direct single commands with literal arguments rather than chained commands, shell loops, variable expansions, or command substitutions, so prefix-matching approval rules match reliably.
