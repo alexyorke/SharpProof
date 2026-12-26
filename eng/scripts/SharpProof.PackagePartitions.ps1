@@ -1,8 +1,8 @@
 Set-StrictMode -Version Latest
 
 function Get-SharpProofPackageCaseSeconds {
-    # package-test-seconds.json lists the methods whose cases take ten seconds
-    # or more each on a CI runner; any other case weighs one second.
+    # Include short cases whose fixture runs many consumer builds serially.
+    # The verifier defaults alone took 36 to 61 seconds per CI partition.
     param([Collections.IDictionary]$Seconds, [string]$Method)
     if ($Seconds.Contains($Method)) { return [long]$Seconds[$Method] }
     return 1L

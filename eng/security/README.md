@@ -60,8 +60,10 @@ Tooling cache tags select candidates only. Before pulling/executing one, `ci.sh`
 requires GitHub provenance from the canonical `ci.yml` workflow on `refs/heads/master`
 and a hosted runner. It uses the verified OCI digest for the pull. GitHub CLI 2.102+
 is required for correct identity matching; missing/old CLI, missing attestations,
-or verification failures cause a source build. The master image job builds fresh
-and attests its published digest before dependent CI jobs use it.
+or verification failures cause a source build. The master image job builds and
+attests a fresh image in parallel with the tests. Lanes can reuse a previously
+attested digest for the same inputs. Publication and attestation must both
+succeed for the master run to pass.
 
 ## Toolchain servicing
 

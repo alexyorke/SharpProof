@@ -5,6 +5,7 @@
 #   ./ci.sh                 build the image, run every lane in order, merge coverage
 #   ./ci.sh build projects  run the named lanes
 #   ./ci.sh image           build the tooling image (or pull it; see pull_or_build_image)
+#   ./ci.sh image-pull      try only the verified cache, before restoring build inputs
 #   ./ci.sh coverage        merge artifacts/coverage/**/lines.tsv into summary.md
 #   ./ci.sh nightly oss-census fuzz-0  scheduled lanes (nightly.yml); release-packages (release.yml)
 #   ./ci.sh oss-audit       audit every extracted corpus repository (oss-audit.yml, after its extractions)
@@ -141,35 +142,37 @@ build_image() {
   if [[ -n "$container" ]]; then docker rm "$container" > /dev/null; fi
 }
 
-# With SHARPPROOF_IMAGE_REGISTRY set (CI sets ghcr.io/<owner>/sharpproof-tooling),
-# reuse the image published for this exact eng/container tree, or build it.
-# The tree hash selects a cache candidate; provenance authorizes its use.
-# SHARPPROOF_IMAGE_PUSH=1 always builds, publishes and reports its digest for attestation.
+# The tree hash selects a cache candidate. Provenance authorizes its use.
+tooling_tag() {
+  git ls-files --stage eng/container | sha256sum | cut -c1-64
+}
+
+pull_image() {
+  local registry="${SHARPPROOF_IMAGE_REGISTRY:-}" remote digest version
+  [[ -n "$registry" ]] || return 1
+  remote="$registry:$(tooling_tag)" || return 1
+  digest="$(docker buildx imagetools inspect "$remote" --format '{{.Manifest.Digest}}' 2> /dev/null || true)"
+  version="$(gh --version 2> /dev/null | head -1 | awk '{print $3}' || true)"
+  # CLI 2.102 fixes workflow-prefix and case-insensitive source-ref matching.
+  [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
+    [[ "$(printf '%s\n' 2.102.0 "$version" | sort -V | head -1)" == 2.102.0 ]] &&
+    gh attestation verify "oci://$registry@$digest" --repo alexyorke/SharpProof \
+      --signer-workflow alexyorke/SharpProof/.github/workflows/ci.yml \
+      --source-ref refs/heads/master --deny-self-hosted-runners &&
+    docker pull --quiet --platform linux/amd64 "$registry@$digest" &&
+    docker tag "$registry@$digest" "$image"
+}
+
+# SHARPPROOF_IMAGE_PUSH=1 always builds a fresh image for attestation.
 pull_or_build_image() {
-  local registry="${SHARPPROOF_IMAGE_REGISTRY:-}"
-  if [[ -z "$registry" ]]; then
-    build_image
-    return
-  fi
-  local remote digest version
-  remote="$registry:$(git ls-files --stage eng/container | sha256sum | cut -c1-64)"
-  if [[ "${SHARPPROOF_IMAGE_PUSH:-}" != 1 ]]; then
-    digest="$(docker buildx imagetools inspect "$remote" --format '{{.Manifest.Digest}}' 2> /dev/null || true)"
-    version="$(gh --version 2> /dev/null | head -1 | awk '{print $3}' || true)"
-    # CLI 2.102 fixes workflow-prefix and case-insensitive source-ref matching.
-    if [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
-      [[ "$(printf '%s\n' 2.102.0 "$version" | sort -V | head -1)" == 2.102.0 ]] &&
-      gh attestation verify "oci://$registry@$digest" --repo alexyorke/SharpProof \
-        --signer-workflow alexyorke/SharpProof/.github/workflows/ci.yml \
-        --source-ref refs/heads/master --deny-self-hosted-runners &&
-      docker pull --quiet --platform linux/amd64 "$registry@$digest"; then
-      docker tag "$registry@$digest" "$image"
-      return
-    fi
-    echo "::notice::No verified tooling cache available; building pinned sources."
+  local registry="${SHARPPROOF_IMAGE_REGISTRY:-}" remote digest
+  if [[ -n "$registry" && "${SHARPPROOF_IMAGE_PUSH:-}" != 1 ]]; then
+    if pull_image; then return; fi
+    echo "::notice::No verified tooling cache available. Building pinned sources."
   fi
   build_image
-  if [[ "${SHARPPROOF_IMAGE_PUSH:-}" == 1 ]]; then
+  if [[ -n "$registry" && "${SHARPPROOF_IMAGE_PUSH:-}" == 1 ]]; then
+    remote="$registry:$(tooling_tag)"
     docker tag "$image" "$remote"
     docker push --quiet "$remote"
     digest="$(docker buildx imagetools inspect "$remote" --format '{{.Manifest.Digest}}')"
@@ -409,13 +412,14 @@ run_lane() {
     release-packages) release_packages ;;
     consumer-image) consumer_image ;;
     image) pull_or_build_image ;;
+    image-pull) pull_image ;;
     image-key) image_key ;;
     musl-image-key) musl_image_key ;;
     freebsd-image-key) freebsd_image_key ;;
     # The floor applies to the merged total only; a single shard never sees it.
     coverage) pwsh -NoLogo -NoProfile -File eng/scripts/Invoke-SharpProofCoverage.ps1 -Part Merge -MinimumLinePercent 100 ;;
     *)
-      echo "Unknown lane '$1'. Lanes: ${lanes[*]} coverage nightly oss-census oss-audit fuzz-<n> release-packages consumer-image image image-key" >&2
+      echo "Unknown lane '$1'. Lanes: ${lanes[*]} coverage nightly oss-census oss-audit fuzz-<n> release-packages consumer-image image image-pull image-key" >&2
       return 2
       ;;
   esac
