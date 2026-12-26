@@ -104,7 +104,7 @@ internal sealed class IrProgramBuilder(IrFactory factory)
     public IrWriteInstruction Write(IrBlockId block, OperationId operation, IrWriteRegion region)
     { RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); RepositoryParameterGuard.ThrowIfInvalid(operation.IsDefault, nameof(operation)); return Append(block, new IrWriteInstruction(NextInstructionId(), operation, region)); }
 
-    // An element write into the named array, with no modeled value.
+    // An element or field write with a known owner but no modeled value.
     public IrWriteInstruction Write(IrBlockId block, OperationId operation, IrWriteRegion region, IrTerm sequence)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
@@ -484,7 +484,13 @@ internal sealed class IrProgramBuilder(IrFactory factory)
         }
         else if (write is { Target: { } named, Index: null, Value: null, Length: null })
         {
-            if (write.Region != IrWriteRegion.Element || _factory.GetTypeInfo(ValidateTerm(named, "target")).Kind != IrTypeKind.Sequence)
+            var kind = _factory.GetTypeInfo(ValidateTerm(named, "target")).Kind;
+            if (write.Region == IrWriteRegion.Field)
+            {
+                if (kind != IrTypeKind.Reference)
+                { throw InvalidArgument("A named field write requires an object.", "target"); }
+            }
+            else if (write.Region != IrWriteRegion.Element || kind != IrTypeKind.Sequence)
             { throw InvalidArgument("A named element write requires an array.", "target"); }
         }
         else if (write.Target is { } stored)

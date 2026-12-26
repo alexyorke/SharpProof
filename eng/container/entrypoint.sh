@@ -137,7 +137,7 @@ assert_clean_exact_commit_source() {
   # that part. Working-tree edits inside a submodule are therefore not checked by this guard.
   if ! git -C "${repo_root}" diff --quiet --ignore-submodules=dirty -- ||
     ! git -C "${repo_root}" diff --cached --quiet \
-      --ignore-submodules=dirty HEAD --; then
+      --ignore-submodules=dirty "${source_commit}" --; then
     echo "SharpProof ${command_name} requires clean exact-commit source; tracked index or working-tree changes were found." >&2
     exit 2
   fi
@@ -163,6 +163,10 @@ if requires_git_source "${command_name}" &&
   exit 2
 fi
 
+if [[ "${source_has_git}" = "true" ]]; then
+  # Pin the tree once for the cleanliness check, checkout and edit comparison.
+  source_commit="$(git -C "${repo_root}" rev-parse HEAD)"
+fi
 if requires_clean_exact_commit_source "${command_name}"; then
   assert_clean_exact_commit_source
 fi
@@ -176,8 +180,7 @@ if [[ "${source_has_git}" = "true" ]]; then
   if [[ -n "${source_origin}" ]]; then
     git -C "${task_root}" remote set-url origin "${source_origin}"
   fi
-  git -C "${task_root}" checkout --quiet --detach \
-    "$(git -C "${repo_root}" rev-parse HEAD)"
+  git -C "${task_root}" checkout --quiet --detach "${source_commit}"
   # Docker Desktop bind mounts do not preserve meaningful Git executable
   # bits. Ignore their synthetic working-tree modes in the disposable clone;
   # real mode changes committed between Git trees remain part of comparisons.
@@ -193,13 +196,19 @@ if [[ "${source_has_git}" = "true" ]]; then
   # find the edits to copy. An edit that keeps both is missed. The checks for
   # certifying commands above still compare contents.
   source_diff=(git -C "${repo_root}" -c core.checkStat=minimal -c core.trustctime=false diff)
-  if ! "${source_diff[@]}" --quiet --ignore-submodules=all HEAD --; then
+  # Certifying tasks must keep the checked-out tree even if new edits or a
+  # commit appear on the host after the clean-source check.
+  if ! requires_clean_exact_commit_source "${command_name}" &&
+    ! "${source_diff[@]}" --quiet --ignore-submodules=all "${source_commit}" --; then
     "${source_diff[@]}" \
-      --binary --full-index --no-ext-diff --ignore-submodules=all HEAD -- . |
+      --binary --full-index --no-ext-diff --ignore-submodules=all "${source_commit}" -- . |
       git -C "${task_root}" apply \
         --binary --whitespace=nowarn -
   fi
   while IFS= read -r -d '' untracked_path; do
+    if requires_clean_exact_commit_source "${command_name}" && [[ "${untracked_path}" != nupkgs/* ]]; then
+      continue
+    fi
     mkdir -p -- "${task_root}/$(dirname -- "${untracked_path}")"
     cp -a -- \
       "${repo_root}/${untracked_path}" \

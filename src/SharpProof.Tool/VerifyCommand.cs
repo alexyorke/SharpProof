@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Reflection;
+using System.Text.Json;
+using System.Xml.Linq;
 
 namespace SharpProof.Tool;
 
@@ -50,10 +52,6 @@ internal static class VerifyCommand
         }
 
         var projectDirectory = Path.GetDirectoryName(fullProjectPath)!;
-        var projectText = await File.ReadAllTextAsync(fullProjectPath, cancellationToken).ConfigureAwait(false);
-        var alreadyReferenced = projectText.Contains("Include=\"SharpProof\"", StringComparison.OrdinalIgnoreCase) ||
-            projectText.Contains("Include=\"SharpProof.Verifier\"", StringComparison.OrdinalIgnoreCase);
-
         string? temporaryDirectory = null;
         try
         {
@@ -86,14 +84,91 @@ internal static class VerifyCommand
             {
                 arguments.Add("--no-restore");
             }
+
+            // Evaluate imports and conditions under the same properties as the build.
+            // A comment or an unrelated item named SharpProof does not activate verification.
+            var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference", "-getProperty:TargetFrameworks" };
+            query.AddRange(arguments.Where(static argument => argument.StartsWith("-p:", StringComparison.Ordinal)));
+            if (!string.IsNullOrWhiteSpace(configuration))
+            {
+                query.Add("-p:Configuration=" + configuration.Trim());
+            }
+            var targets = new Queue<string>();
+            targets.Enqueue(framework?.Trim() ?? string.Empty);
+            var missing = new List<string>();
+            var multiTarget = false;
+            try
+            {
+                while (targets.TryDequeue(out var target))
+                {
+                    var evaluation = await runProcess("dotnet", projectDirectory, TimeSpan.FromMinutes(1), cancellationToken,
+                        target.Length == 0 ? [.. query] : [.. query, "-p:TargetFramework=" + target]).ConfigureAwait(false);
+                    if (evaluation.ExitCode != 0)
+                    {
+                        return (1, "Unable to evaluate package references. " + evaluation.Output);
+                    }
+                    using var document = JsonDocument.Parse(evaluation.Output);
+                    var root = document.RootElement;
+                    // TargetFramework is blank in an outer build. Its references
+                    // are not necessarily the references of any of its inner builds.
+                    if (root.TryGetProperty("Properties", out var properties) &&
+                        properties.GetProperty("TargetFrameworks").GetString() is { Length: > 0 } frameworks)
+                    {
+                        // Restore can visit all frameworks even for a selected build.
+                        // Scope an injected reference to the selected inner build.
+                        multiTarget = true;
+                        if (target.Length == 0)
+                        {
+                            foreach (var inner in frameworks.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                targets.Enqueue(inner);
+                            }
+                            if (targets.Count > 0)
+                            {
+                                continue;
+                            }
+                        }
+                    }
+                    if (!root.GetProperty("Items").GetProperty("PackageReference").EnumerateArray().Any(static item =>
+                    {
+                        global::SharpProof.Internal.InputValidation.Require(item, nameof(item));
+                        var id = item.GetProperty("Identity").GetString();
+                        return string.Equals(id, "SharpProof", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(id, "SharpProof.Verifier", StringComparison.OrdinalIgnoreCase);
+                    }))
+                    {
+                        missing.Add(target);
+                    }
+                }
+            }
+            catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException)
+            {
+                return (1, "Unable to read evaluated package references. " + error.Message);
+            }
+
+            var alreadyReferenced = missing.Count == 0;
             if (!alreadyReferenced)
             {
                 var version = ResolvePackageVersion(packageVersion);
                 temporaryDirectory = Path.Combine(Path.GetTempPath(), "sharpproof-verify-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
                 Directory.CreateDirectory(temporaryDirectory);
                 var injectProps = Path.Combine(temporaryDirectory, "SharpProof.ZeroInvasion.props");
-                var propsContent = string.Create(CultureInfo.InvariantCulture,
-                    $"<Project>\n  <ItemGroup>\n    <PackageReference Include=\"SharpProof\" Version=\"{version}\" PrivateAssets=\"all\" />\n  </ItemGroup>\n</Project>\n");
+                var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"),
+                    new XAttribute("Version", version), new XAttribute("PrivateAssets", "all"));
+                if (multiTarget || !string.IsNullOrWhiteSpace(framework))
+                {
+                    // TargetFrameworks may be declared only in the outer build.
+                    // In a single-target restore this early import can also run
+                    // before the project has assigned TargetFramework.
+                    var condition = string.Join(" Or ", missing.Select(static target =>
+                        "'$(TargetFramework)' == '" + target + "'"));
+                    reference.SetAttributeValue("Condition", multiTarget ? condition : "'$(TargetFramework)' == '' Or " + condition);
+                }
+                // The global import also runs in project references. Only the
+                // selected project was evaluated for a missing package.
+                var projectCondition = "'$(MSBuildProjectFullPath)' == '" + ToolProcess.EscapeMsBuildPath(fullProjectPath) + "'";
+                var propsContent = new XElement("Project", new XElement("ItemGroup",
+                    new XAttribute("Condition", projectCondition), reference)).ToString();
                 await File.WriteAllTextAsync(injectProps, propsContent, cancellationToken).ConfigureAwait(false);
                 arguments.Add("-p:CustomBeforeMicrosoftCommonProps=" + injectProps);
             }

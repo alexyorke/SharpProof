@@ -39,11 +39,13 @@ internal enum DeclarationLocation
     RequestBodyElement
 }
 
-// Which declarations a handler's members are compared with: its parameters and its request
-// body, or the elements of a request body that is an array.
+// FastEndpoints binds parameters and body properties on the same request object.
+// For other handlers the two namespaces are separate.
 internal enum DeclarationScope
 {
     Members,
+    Parameters,
+    Body,
     Elements
 }
 
@@ -85,10 +87,14 @@ internal sealed class OpenApiDocument
         verb = RepositoryParameterGuard.NotNull(verb, nameof(verb));
         route = RepositoryParameterGuard.NotNull(route, nameof(route));
         name = RepositoryParameterGuard.NotNull(name, nameof(name));
-        return scope == DeclarationScope.Elements
-            ? SchemasIn(verb, route, name, DeclarationLocation.RequestBodyElement)
-            : SchemasIn(verb, route, name, DeclarationLocation.Parameter)
-                .AddRange(SchemasIn(verb, route, name, DeclarationLocation.RequestBody));
+        return scope switch
+        {
+            DeclarationScope.Elements => SchemasIn(verb, route, name, DeclarationLocation.RequestBodyElement),
+            DeclarationScope.Parameters => SchemasIn(verb, route, name, DeclarationLocation.Parameter),
+            DeclarationScope.Body => SchemasIn(verb, route, name, DeclarationLocation.RequestBody),
+            _ => SchemasIn(verb, route, name, DeclarationLocation.Parameter)
+                .AddRange(SchemasIn(verb, route, name, DeclarationLocation.RequestBody))
+        };
     }
 
     internal ImmutableArray<NamedSchema> ParameterSchemas(string verb, string route, string name)
@@ -455,7 +461,12 @@ internal static class OpenApiDocumentReader
             return false;
         }
 
-        bound = integer + adjustment;
+        // In 3.1 both constraints apply when an inclusive bound is also present.
+        var candidate = integer + adjustment;
+        if (bound == null || (adjustment > 0 ? candidate > bound : candidate < bound))
+        {
+            bound = candidate;
+        }
         return true;
     }
 

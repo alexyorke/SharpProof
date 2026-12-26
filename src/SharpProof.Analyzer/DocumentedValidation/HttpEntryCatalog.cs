@@ -168,7 +168,7 @@ internal static class HttpEntryCatalog
             return false;
         }
 
-        return IsControllerClass(handler.ContainingType)
+        return IsControllerAction(handler)
             ? HasApiControllerAttribute(handler.ContainingType)
             : ValidationRegistered(compilation);
     }
@@ -183,34 +183,99 @@ internal static class HttpEntryCatalog
         return !rules.Present && DataAnnotationsSupportEnabled(compilation);
     }
 
-    // A controller derives from an ASP.NET Core or Web API 2 controller base.
-    private static bool IsControllerClass(INamedTypeSymbol type)
+    // ControllerRoutes also recognizes MVC actions on controllers without
+    // a framework base class. Use the same verb attributes for binding.
+    private static bool IsControllerAction(IMethodSymbol handler, bool coreOnly = false)
     {
-        for (var current = type; current is not null; current = current.BaseType)
+        for (var current = handler.ContainingType; current is not null; current = current.BaseType)
         {
-            if (IsControllerNamespace(NamespaceNames.Of(current.ContainingNamespace)))
+            var name = NamespaceNames.Of(current.ContainingNamespace);
+            if (coreOnly ? name.StartsWith("Microsoft.AspNetCore.Mvc", StringComparison.Ordinal) : IsControllerNamespace(name))
             {
                 return true;
             }
         }
 
-        return false;
+        return handler.GetAttributes().Any(static attribute => attribute.AttributeClass is { } type &&
+            ControllerVerb(type) != null && NamespaceNames.Of(type.ContainingNamespace) == "Microsoft.AspNetCore.Mvc");
     }
 
-    // [ApiController] applies to its class and to the classes that derive from it.
+    // Web API 2 binds complex objects from the body. ASP.NET Core MVC only
+    // infers a body on an API controller without property binding metadata.
+    internal static DeclarationScope ObjectParameterScope(IMethodSymbol handler, IParameterSymbol parameter)
+    {
+        handler = RepositoryParameterGuard.NotNull(handler, nameof(handler));
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        if (parameter.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "FromUriAttribute" } binding &&
+            NamespaceNames.Of(binding.ContainingNamespace) == "System.Web.Http"))
+        { return DeclarationScope.Parameters; }
+        if (!IsControllerAction(handler, coreOnly: true) ||
+            parameter.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "FromBodyAttribute"))
+        { return DeclarationScope.Body; }
+        if (!HasApiControllerAttribute(handler.ContainingType) || IsMvcQueryParameter(parameter))
+        { return DeclarationScope.Parameters; }
+        if (RequestProperties(parameter.Type).Any(static property =>
+            PropertyAnnotations(property).Any(static attr => attr.AttributeClass is { } binding &&
+                binding.Name is "FromQueryAttribute" or "FromRouteAttribute" or "FromHeaderAttribute" or "FromFormAttribute" &&
+                NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc")))
+        { return DeclarationScope.Parameters; }
+        return DeclarationScope.Body;
+    }
+
+    // A derived public property can override or hide a member of the
+    // same name. Only the visible property participates in model binding.
+    internal static ImmutableArray<IPropertySymbol> RequestProperties(ITypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        var properties = ImmutableArray.CreateBuilder<IPropertySymbol>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (!member.IsStatic && !member.IsIndexer && member.DeclaredAccessibility == Accessibility.Public &&
+                    names.Add(member.Name))
+                { properties.Add(member); }
+            }
+        }
+        return properties.ToImmutable();
+    }
+
+    // The binding and validation attributes we recognize are inherited, single-use annotations. An override
+    // replaces an annotation of the same type and inherits the others.
+    internal static ImmutableArray<AttributeData> PropertyAnnotations(IPropertySymbol property)
+    {
+        property = RepositoryParameterGuard.NotNull(property, nameof(property));
+        if (property.OverriddenProperty == null)
+        { return property.GetAttributes(); }
+        var annotations = ImmutableArray.CreateBuilder<AttributeData>();
+        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        for (var current = property; current != null; current = current.OverriddenProperty)
+        {
+            foreach (var attribute in current.GetAttributes())
+            {
+                if (attribute.AttributeClass is { } type && seen.Add(type))
+                { annotations.Add(attribute); }
+            }
+        }
+        return annotations.ToImmutable();
+    }
     private static bool HasApiControllerAttribute(INamedTypeSymbol type)
     {
+        static bool IsApiController(AttributeData attribute)
+        {
+            return attribute.AttributeClass is { Name: "ApiControllerAttribute" } attributeClass &&
+                NamespaceNames.Of(attributeClass.ContainingNamespace) == "Microsoft.AspNetCore.Mvc";
+        }
         for (var current = type; current is not null; current = current.BaseType)
         {
-            if (current.GetAttributes().Any(static attribute =>
-                    attribute.AttributeClass is { Name: "ApiControllerAttribute" } attributeClass &&
-                    NamespaceNames.Of(attributeClass.ContainingNamespace) == "Microsoft.AspNetCore.Mvc"))
+            if (current.GetAttributes().Any(IsApiController))
             {
                 return true;
             }
         }
 
-        return false;
+        return type.ContainingAssembly.GetAttributes().Any(IsApiController);
     }
 
     // Per compilation, whether the framework switches a handler's validation depends on are set. They
@@ -235,8 +300,8 @@ internal static class HttpEntryCatalog
     {
         foreach (var tree in compilation.SyntaxTrees)
         {
-            var calls = tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
-                .Where(static name => name.Identifier.ValueText == "AddValidation")
+            var calls = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(static call => InvokedName(call) == "AddValidation")
                 .ToImmutableArray();
             if (calls.IsEmpty || !AnalyzedTrees.TryGetSemanticModel(compilation, tree, out var model) || model is null)
             {
@@ -245,8 +310,8 @@ internal static class HttpEntryCatalog
 
             foreach (var call in calls)
             {
-                if (model.GetSymbolInfo(call).Symbol is IMethodSymbol method &&
-                    NamespaceNames.Of(method.ContainingNamespace).StartsWith("Microsoft.", StringComparison.Ordinal))
+                if (model.GetOperation(call) is IInvocationOperation { TargetMethod: { IsExtensionMethod: true } method } &&
+                    NamespaceNames.Of(method.ContainingNamespace) == "Microsoft.Extensions.DependencyInjection")
                 {
                     return true;
                 }
@@ -366,13 +431,30 @@ internal static class HttpEntryCatalog
             return null;
         }
 
-        var receiver = invocation.Expression is MemberAccessExpressionSyntax member ? member.Expression : null;
+        var receiver = RouteReceiver(invocation, operation);
         if (RoutePrefix(model, receiver, depth: 0, cancellationToken) is not { } prefix)
         {
             return null;
         }
 
         return (handler, new HttpEntryRoute(verb, NormalizeRoute(JoinRoute(prefix, pattern))));
+    }
+
+    private static ExpressionSyntax? RouteReceiver(InvocationExpressionSyntax invocation, IInvocationOperation operation)
+    {
+        if (operation.TargetMethod.IsExtensionMethod &&
+            operation.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 0)
+                is { IsImplicit: false, Syntax: ArgumentSyntax builder })
+        {
+            return builder.Expression;
+        }
+
+        return invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax member => member.Expression,
+            MemberBindingExpressionSyntax => invocation.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>()?.Expression,
+            _ => null
+        };
     }
 
     // The method a handler argument names. A method group converted to System.Delegate,
@@ -415,19 +497,19 @@ internal static class HttpEntryCatalog
         {
             case null:
                 return string.Empty;
-            case InvocationExpressionSyntax call when call.Expression is MemberAccessExpressionSyntax access:
-                var parent = RoutePrefix(model, access.Expression, depth + 1, cancellationToken);
+            case InvocationExpressionSyntax call when model.GetOperation(call, cancellationToken) is IInvocationOperation operation &&
+                RouteReceiver(call, operation) is { } builder:
+                var parent = RoutePrefix(model, builder, depth + 1, cancellationToken);
                 if (parent is null)
                 {
                     return null;
                 }
 
-                if (model.GetSymbolInfo(call, cancellationToken).Symbol is IMethodSymbol { Name: "MapGroup" } group &&
+                if (operation.TargetMethod is { Name: "MapGroup" } group &&
                     NamespaceNames.Of(group.ContainingNamespace).StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal))
                 {
-                    var arguments = call.ArgumentList.Arguments;
-                    return arguments.Count > 0 &&
-                        model.GetConstantValue(arguments[0].Expression, cancellationToken).Value is string pattern
+                    return AnalyzerSyntaxHelpers.FirstTwoArguments(operation).First?.Value.ConstantValue
+                            is { HasValue: true, Value: string pattern }
                             ? JoinRoute(parent, pattern)
                             : null;
                 }
@@ -636,9 +718,19 @@ internal static class HttpEntryCatalog
             .FirstOrDefault(static text => text is not null);
     }
 
-    // A parameter a handler binds from the request body: a class that is not a framework type, or a
-    // collection of such classes, and is not bound from a route, query, header, form, or service.
+    private static bool IsMvcQueryParameter(IParameterSymbol parameter)
+    {
+        return parameter.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "FromQueryAttribute" } binding &&
+            NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc");
+    }
+
+    // A minimal API body excludes route, query, header, form and service parameters.
     internal static bool IsBodyParameter(IParameterSymbol parameter)
+    {
+        return IsObjectParameter(RepositoryParameterGuard.NotNull(parameter, nameof(parameter)), null);
+    }
+
+    internal static bool IsObjectParameter(IParameterSymbol parameter, IMethodSymbol? handler)
     {
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
         var element = BodyElementType(parameter.Type) ?? parameter.Type;
@@ -649,6 +741,8 @@ internal static class HttpEntryCatalog
             return false;
         }
 
+        if (handler != null && IsMvcQueryParameter(parameter) && IsControllerAction(handler, coreOnly: true))
+        { return true; }
         return !parameter.GetAttributes().Any(static attribute =>
             attribute.AttributeClass?.Name is "FromServicesAttribute" or "FromKeyedServicesAttribute" or "FromRouteAttribute" or
                 "FromQueryAttribute" or "FromHeaderAttribute" or "FromFormAttribute" or "AsParametersAttribute");
@@ -829,7 +923,8 @@ internal static class HttpEntryCatalog
             }
             else if (method.Name == "Version" && invocation.ArgumentList.Arguments.Count > 0)
             {
-                if (model.GetConstantValue(invocation.ArgumentList.Arguments[0].Expression, cancellationToken).Value is not int number)
+                if (model.GetOperation(invocation, cancellationToken) is not IInvocationOperation call ||
+                    AnalyzerSyntaxHelpers.FirstTwoArguments(call).First?.Value.ConstantValue is not { HasValue: true, Value: int number })
                 {
                     return null;
                 }

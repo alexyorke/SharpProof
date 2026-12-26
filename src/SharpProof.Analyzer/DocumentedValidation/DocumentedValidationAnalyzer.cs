@@ -164,7 +164,7 @@ internal static class DocumentedValidationAnalyzer
 
         var rules = FluentValidationRules.ForRequest(compilation, request.Type);
         var annotated = HttpEntryCatalog.DataAnnotationsEnforcedByFastEndpoints(compilation, rules);
-        CompareObjectProperties(compilation, handler, request, routes, openApi, annotated, rules, report, cancellationToken);
+        CompareObjectProperties(compilation, handler, request, routes, openApi, annotated, rules, DeclarationScope.Members, report, cancellationToken);
     }
 
     // The properties of an object a handler binds from the request, such as an endpoint's
@@ -179,6 +179,7 @@ internal static class DocumentedValidationAnalyzer
         OpenApiDocument openApi,
         bool annotated,
         FluentRules rules,
+        DeclarationScope memberScope,
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
@@ -186,14 +187,19 @@ internal static class DocumentedValidationAnalyzer
         // the request body's elements. Runtime checks are read only on the bound object's own
         // properties, so an element's evidence is its DataAnnotations.
         var element = HttpEntryCatalog.BodyElementType(bound.Type);
-        var scope = element is null ? DeclarationScope.Members : DeclarationScope.Elements;
+        // Query collection elements have indexed parameter names and do
+        // not share the schema of a separate JSON body collection.
+        if (element != null && memberScope == DeclarationScope.Parameters)
+        { return; }
+        var scope = element is null ? memberScope : DeclarationScope.Elements;
         var guards = RuntimeGuardReader.Read(compilation, handler, cancellationToken, bound);
-        foreach (var property in RequestProperties(element ?? bound.Type))
+        foreach (var property in HttpEntryCatalog.RequestProperties(element ?? bound.Type))
         {
             var runtime = guards.TryGetValue(property, out var guard) ? guard : DeclaredValidation.None;
             var evidence = runtime
-                .And(annotated ? HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: true) : DeclaredValidation.None)
+                .And(annotated ? HttpEntryCatalog.DataAnnotationValidation(HttpEntryCatalog.PropertyAnnotations(property), includeRequired: true) : DeclaredValidation.None)
                 .And(rules.ForProperty(property.Name));
+            var location = FirstLocation(property.Locations);
             CompareOpenApi(
                 property.Name,
                 property.Type,
@@ -202,27 +208,9 @@ internal static class DocumentedValidationAnalyzer
                 evidence,
                 openApi,
                 scope,
-                FirstLocation(property.Locations),
+                location.SourceTree is { } tree && compilation.ContainsSyntaxTree(tree) ? location : FirstLocation(bound.Locations),
                 report);
         }
-    }
-
-    // The public instance properties a request type declares, its base types included.
-    private static ImmutableArray<IPropertySymbol> RequestProperties(ITypeSymbol type)
-    {
-        var properties = ImmutableArray.CreateBuilder<IPropertySymbol>();
-        for (var current = type as INamedTypeSymbol; current is not null; current = current.BaseType)
-        {
-            foreach (var member in current.GetMembers().OfType<IPropertySymbol>())
-            {
-                if (!member.IsStatic && !member.IsIndexer && member.DeclaredAccessibility == Accessibility.Public)
-                {
-                    properties.Add(member);
-                }
-            }
-        }
-
-        return properties.ToImmutable();
     }
 
     private static bool IsCancellationToken(ITypeSymbol type)
@@ -252,7 +240,7 @@ internal static class DocumentedValidationAnalyzer
         {
             if (HttpEntryCatalog.IsBodyParameter(parameter))
             {
-                CompareObjectProperties(compilation, handler, parameter, routes, openApi, annotated, FluentRules.None, report, cancellationToken);
+                CompareObjectProperties(compilation, handler, parameter, routes, openApi, annotated, FluentRules.None, DeclarationScope.Body, report, cancellationToken);
             }
 
             if (parameter.RefKind != RefKind.None)
@@ -271,7 +259,7 @@ internal static class DocumentedValidationAnalyzer
                 ImmutableArray<DocumentedClaim>.Empty,
                 evidence,
                 openApi,
-                DeclarationScope.Members,
+                DeclarationScope.Parameters,
                 FirstLocation(parameter.Locations),
                 report);
         }
@@ -428,10 +416,11 @@ internal static class DocumentedValidationAnalyzer
                 ReportUndocumented(parameter, parameterClaims, bounds, location, report);
                 if (openApi is not null)
                 {
-                    CompareOpenApi(parameter.Name, parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Members, location, report);
-                    if (HttpEntryCatalog.IsBodyParameter(parameter))
+                    CompareOpenApi(parameter.Name, parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Parameters, location, report);
+                    if (HttpEntryCatalog.IsObjectParameter(parameter, method))
                     {
-                        CompareObjectProperties(compilation, method, parameter, routes, openApi, annotated, FluentRules.None, report, cancellationToken);
+                        CompareObjectProperties(compilation, method, parameter, routes, openApi, annotated, FluentRules.None,
+                            HttpEntryCatalog.ObjectParameterScope(method, parameter), report, cancellationToken);
                     }
                 }
             }
@@ -480,7 +469,7 @@ internal static class DocumentedValidationAnalyzer
         Action<Diagnostic> report,
         CancellationToken cancellationToken)
     {
-        var range = HttpEntryCatalog.DataAnnotationValidation(property.GetAttributes(), includeRequired: false);
+        var range = HttpEntryCatalog.DataAnnotationValidation(HttpEntryCatalog.PropertyAnnotations(property), includeRequired: false);
         if (range.Unknown || !IntegralDomain.TryGet(property.Type, out var minimum, out var maximum))
         {
             return;

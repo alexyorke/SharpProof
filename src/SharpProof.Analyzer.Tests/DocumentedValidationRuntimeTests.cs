@@ -439,16 +439,19 @@ public sealed class DocumentedValidationRuntimeTests
             "Parameter 'quality' is documented as 'from 0-100', but its declarations and runtime guards admit 0 through 90");
     }
 
-    [Test]
-    public async Task PropertyDocumentedBoundsAreComparedWithItsRangeAttribute()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task PropertyDocumentedBoundsAreComparedWithItsRangeAttribute(bool inherited)
     {
-        var diagnostics = await Analyze(AspNetStubs + """
+        const string range = "[System.ComponentModel.DataAnnotations.Range(10, 500)]";
+        var diagnostics = await Analyze(AspNetStubs + $$"""
 
-            public sealed class Request {
+            public class Base<T> { {{(inherited ? range : "")}} public virtual T Limit { get; set; } }
+            public sealed class Request : Base<int> {
                 /// <summary>Items per page.</summary>
                 /// <remarks>Minimum 10, maximum 1000.</remarks>
-                [System.ComponentModel.DataAnnotations.Range(10, 500)]
-                public int Limit { get; set; }
+                {{(inherited ? "" : range)}}
+                public override int Limit { get; set; }
             }
             """, [MismatchRule],
             DocumentedValidationSidecar.Interval("Limit", "Items per page. Minimum 10, maximum 1000.", 10, 1000, "Minimum 10, maximum 1000"));

@@ -114,6 +114,8 @@ internal sealed class IrTypedIntegerTests
         yield return [16, true, (object)short.MinValue, 32768UL];
         yield return [16, false, (object)ushort.MaxValue, 65535UL];
         yield return [32, true, (object)int.MinValue, 2147483648UL];
+        yield return [32, true, (object)System.DayOfWeek.Friday, 5UL];
+        yield return [32, true, (object)(System.DayOfWeek)(-1), 4294967295UL];
         yield return [32, false, (object)uint.MaxValue, 4294967295UL];
         yield return [64, true, (object)long.MinValue, 9223372036854775808UL];
         yield return [64, false, (object)ulong.MaxValue, ulong.MaxValue];

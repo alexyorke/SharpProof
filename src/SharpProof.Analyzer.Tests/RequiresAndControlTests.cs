@@ -241,6 +241,15 @@ public sealed class RequiresAndControlTests
             }
             """, "effects", ["SP0024"], false, "SP0024", 4),
         DiagnosticCase(
+            "VoidMethodCannotPromiseANonNullResult",
+            """
+            using SharpProof.Attributes;
+            public static class Fixture {
+                [return: NonNull] public static void Read() { }
+                [return: NonNull] public static string ReadText() => "ok";
+            }
+            """, "contracts", ["SP0024"], false, "SP0024", 1),
+        DiagnosticCase(
             "UnsupportedCallableReportsEveryMalformedClosedContract",
             """
             using System.Threading.Tasks;

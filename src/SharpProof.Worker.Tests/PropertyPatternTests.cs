@@ -17,6 +17,7 @@ public sealed class PropertyPatternTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = new Node { Count = 3 }; return n is { Count: 3 } ? 1 : 0; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Node n = new Node { Count = 3 }; return n is { Count: 4 } ? 1 : 0; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = new Node { Count = 3, Name = \"a\" }; return n is { Count: > 1, Name: \"a\" } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var n = new Node { Next = new Node { Count = 3, Name = \"a\" } }; return n is { Next.Count: 3, Next.Name: \"a\" } ? 1 : 0; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Node n = new Node { Count = 3, Name = \"a\" }; return n is { Count: > 1, Name: \"b\" } ? 1 : 0; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Node n = new Node { Count = 3 }; return n is not { Count: 4 } ? 1 : 0; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Node n = null; return n is { Count: 0 } ? 1 : 0; }")]
@@ -28,6 +29,10 @@ public sealed class PropertyPatternTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var w = new Watched { Sink = new Log(), Count = 1 }; Watched none = null; var hit = none is { Seen: 1 }; return w.Sink.Reads; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); object o = new Leaf { Extra = 2 }; return o is Leaf { Extra: 2 } ? 1 : 0; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); object o = new Node(); return o is Leaf { Extra: 0 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w is { Seen: 0 } || w is { Seen: 1 }; return w.Sink.Reads; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var a = new int[1]; return a switch { { Length: 0 } => 0, { Length: 1 } => 1, _ => 2 }; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w switch { { Seen: 1 } => 1, _ => 2 }; return w.Sink.Reads; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w switch { { Seen: 0 } => 0, { Count: 1 } => 1, _ => 2 }; return w.Sink.Reads; }")]
     public async Task AnAllocatedObjectDecidesTheClaim(string member)
     {
         var result = await ResultAsync(member);
@@ -53,8 +58,67 @@ public sealed class PropertyPatternTests
     }
 
     [TestCase("public static int M(Node n) { Contract.Ensures(Contract.Result<int>() == 1); return n is { Count: 3 } ? 1 : 0; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w switch { { Seen: 0 } => 0, { Seen: 1 } => 1, _ => 2 }; return w.Sink.Reads; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w switch { ({ Seen: 0 }) => 0, ({ Seen: 1 }) => 1, _ => 2 }; return w.Sink.Reads; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var n = new Node { Count = 1 }; return n switch { { Count: 1 } when (n.Count = 2) == 0 => 0, { Count: 1 } => 1, _ => 2 }; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 1 }; switch (w) { case { Seen: 0 }: break; case { Seen: 1 }: break; } return w.Sink.Reads; }")]
+    [TestCase("public sealed class Box { public Watched W; } public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 1 }; var box = new Box { W = w }; var hit = box switch { { W: { Seen: 0 } } => 0, { W: { Seen: 1 } } => 1, _ => 2 }; return w.Sink.Reads; }")]
     public async Task ANeededAnswerForAParameterIsNotProven(string member)
     {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("b is { Child.Count: 1, Child.Name: \"x\" }")]
+    [TestCase("wrap switch { { W.Child.Count: 0 } => 0, { W.Child.Count: 1 } => 1, _ => 2 }")]
+    public async Task ExtendedPatternsReuseAGetter(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var member = $$"""
+            public sealed class Wrap { public Box W; }
+            public sealed class Box {
+                public Log Sink;
+                public Node N;
+                public Node Child { get { Sink.Reads++; return N; } }
+            }
+            public static int M() {
+                Contract.Ensures(Contract.Result<int>() == 2);
+                var b = new Box { Sink = new Log(), N = new Node { Count = 1, Name = "x" } };
+                var wrap = new Wrap { W = b };
+                var hit = {{expression}};
+                return b.Sink.Reads;
+            }
+            """;
+        await CheckSingleReadAsync(member);
+    }
+
+    [Test]
+    public async Task SwitchCanReuseAFieldAcrossAMutatingGetter()
+    {
+        const string member = """
+            public sealed class Tick { public int Count; public int Seen { get { Count++; return Count; } } }
+            public static int M() {
+                Contract.Ensures(Contract.Result<int>() == 2);
+                var w = new Tick { Count = 1 };
+                return w switch { { Count: 1, Seen: 0 } => 0, { Count: 1 } => 1, _ => 2 };
+            }
+            """;
+        await CheckSingleReadAsync(member);
+    }
+
+    private static async Task CheckSingleReadAsync(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var image = new MemoryStream();
+        Assert.That(TestCompilation.Create("SwitchReuse", "#undef SHARPPROOF_CONTRACTS\n" + Types +
+            "public sealed class C { " + member + " }").Emit(image).Success, Is.True);
+        image.Position = 0;
+        var context = new System.Runtime.Loader.AssemblyLoadContext("SwitchReuse", isCollectible: true);
+        try
+        {
+            Assert.That(context.LoadFromStream(image).GetType("C")!.GetMethod("M")!.Invoke(null, null), Is.EqualTo(1));
+        }
+        finally { context.Unload(); }
         var result = await ResultAsync(member);
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }

@@ -145,6 +145,43 @@ internal sealed class TypeInitializerEffectTests
         Assert.That(purity.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
     }
 
+    [Test]
+    public async Task TupleInitializerCanCallASourceConstructor()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Audit { public static int Writes; }
+            namespace System {
+                public struct ValueTuple<T, U> {
+                    public T Item1;
+                    public U Item2;
+                    public ValueTuple(T a, U b) { Item1 = a; Item2 = b; Audit.Writes++; }
+                }
+            }
+            public static class C {
+                static readonly (int, string) Pair = (1, "a");
+                static C() { }
+                [EnforcePure] public static int Target(int x) => x;
+            }
+            """;
+        using var image = new MemoryStream();
+        Assert.That(TestCompilation.Create("TupleInitializer", source).Emit(image).Success, Is.True);
+        image.Position = 0;
+        var runtime = new System.Runtime.Loader.AssemblyLoadContext("tuple-initializer", isCollectible: true);
+        try
+        {
+            var assembly = runtime.LoadFromStream(image);
+            var target = assembly.GetType("C")!.GetMethod("Target")!.CreateDelegate<Func<int, int>>();
+            Assert.That(target(1), Is.EqualTo(1));
+            Assert.That(assembly.GetType("Audit")!.GetField("Writes")!.GetValue(null), Is.EqualTo(1));
+        }
+        finally { runtime.Unload(); }
+        var purity = await NativeEffectSiteVerifier.VerifyPurityAsync(Prepare(source), new WorkerBudgets(),
+            TestContext.CurrentContext.CancellationToken);
+        Assert.That(purity.Outcome, Is.Null);
+        Assert.That(purity.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     // A body that writes state is still refuted; the initializer admission
     // only removes the entry gap.
     [TestCase("")]
