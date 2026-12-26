@@ -20,7 +20,6 @@ $toolingImage = if (-not [string]::IsNullOrWhiteSpace($env:SHARPPROOF_TOOLING_IM
 else {
     "${project}-tooling:local"
 }
-$lintImage = "${project}-lint:local"
 
 $script:CleanCacheSpec = $null
 $script:CiParityEnabled = $false
@@ -66,15 +65,7 @@ function Enable-CleanCache {
 }
 
 function Get-ToolingTreeTag {
-    $lsOutput = (& git -C $repositoryRoot ls-files --stage eng/container | Out-String).Replace("`r`n", "`n")
-    $bytes = [Text.Encoding]::UTF8.GetBytes($lsOutput)
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try {
-        return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant()
-    }
-    finally {
-        $sha.Dispose()
-    }
+    return Get-SharpProofToolingTreeTag -RepositoryRoot $repositoryRoot
 }
 
 function Get-HostWorktreeStateDirectory([string]$RootPath) {
@@ -475,49 +466,720 @@ function Invoke-BuildToolingImage {
     }
 }
 
-function Invoke-BuildLintImage {
+function Invoke-Lint {
+    $extraEnv = @('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_SHA')
+    if (-not [string]::IsNullOrWhiteSpace($env:SHARPPROOF_REQUIRE_FRESH_IMAGE)) {
+        $extraEnv += 'SHARPPROOF_REQUIRE_FRESH_IMAGE'
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) {
+        $extraEnv += 'GITHUB_TOKEN'
+    }
+    Invoke-ComposeRun -Service 'tooling' -ServiceArguments @('lint') -ExtraEnvironment $extraEnv
+}
+
+function Invoke-ScanImage {
+    Invoke-Tooling @('scan-image')
+}
+
+function Invoke-CoverageMerge {
+    Invoke-Tooling @('coverage-merge', '-MinimumLinePercent', '100')
+}
+
+function ConvertTo-ProcessArgumentString([string[]]$Arguments) {
+    $quoted = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($arg in $Arguments) {
+        if ([string]::IsNullOrEmpty($arg)) {
+            $quoted.Add('""')
+        }
+        elseif ($arg -match '[\s"]') {
+            $quoted.Add('"' + $arg.Replace('"', '\"') + '"')
+        }
+        else {
+            $quoted.Add($arg)
+        }
+    }
+    return ($quoted.ToArray() -join ' ')
+}
+
+function Get-CurrentPowerShellExecutable {
+    try {
+        $mainModule = [Diagnostics.Process]::GetCurrentProcess().MainModule
+        if ($null -ne $mainModule -and -not [string]::IsNullOrWhiteSpace($mainModule.FileName)) {
+            return $mainModule.FileName
+        }
+    }
+    catch {
+        $null = $_
+    }
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        return 'pwsh'
+    }
+    return 'powershell.exe'
+}
+
+function Invoke-CoverageShard([string[]]$ShardArguments) {
+    $previousMem = [Environment]::GetEnvironmentVariable('SHARPPROOF_CONTAINER_MEMORY_LIMIT', [EnvironmentVariableTarget]::Process)
+    $previousTmpfs = [Environment]::GetEnvironmentVariable('SHARPPROOF_TMPFS_SIZE', [EnvironmentVariableTarget]::Process)
+    try {
+        if ([string]::IsNullOrWhiteSpace($previousMem)) {
+            [Environment]::SetEnvironmentVariable('SHARPPROOF_CONTAINER_MEMORY_LIMIT', '12g', [EnvironmentVariableTarget]::Process)
+        }
+        if ([string]::IsNullOrWhiteSpace($previousTmpfs)) {
+            [Environment]::SetEnvironmentVariable('SHARPPROOF_TMPFS_SIZE', '4g', [EnvironmentVariableTarget]::Process)
+        }
+        Invoke-Tooling (@('coverage') + $ShardArguments)
+    }
+    finally {
+        [Environment]::SetEnvironmentVariable('SHARPPROOF_CONTAINER_MEMORY_LIMIT', $previousMem, [EnvironmentVariableTarget]::Process)
+        [Environment]::SetEnvironmentVariable('SHARPPROOF_TMPFS_SIZE', $previousTmpfs, [EnvironmentVariableTarget]::Process)
+    }
+}
+
+function Invoke-ProjectCoverageLane {
+    $reports = @(
+        'artifacts/api-coverage/catalog-test-evidence.json',
+        'artifacts/api-coverage/catalog-test-evidence.md',
+        'artifacts/api-coverage/intrinsic-test-evidence.json',
+        'artifacts/api-coverage/intrinsic-test-evidence.md'
+    )
+    foreach ($rel in $reports) {
+        $full = Join-Path $repositoryRoot $rel
+        if (Test-Path -LiteralPath $full) {
+            Remove-Item -LiteralPath $full -Force
+        }
+    }
+    Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'Projects')
+    if ($script:LastCommandExitCode -ne 0) { return }
+    foreach ($rel in $reports) {
+        $full = Join-Path $repositoryRoot $rel
+        if (-not (Test-Path -LiteralPath $full -PathType Leaf) -or (Get-Item -LiteralPath $full).Length -eq 0) {
+            [Console]::Error.WriteLine("Missing or empty API evidence: $rel")
+            $script:LastCommandExitCode = 1
+            return
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
+        foreach ($rel in @('artifacts/api-coverage/catalog-test-evidence.md', 'artifacts/api-coverage/intrinsic-test-evidence.md')) {
+            Get-Content -LiteralPath (Join-Path $repositoryRoot $rel) -Raw | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+        }
+    }
+    $script:LastCommandExitCode = 0
+}
+
+function Invoke-HostBashScript([string]$RelativeScript, [string[]]$ScriptArguments = @()) {
+    $bash = Find-HostBash
+    Push-Location $repositoryRoot
     $previousErrorAction = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        $lintCache = [string]$env:SHARPPROOF_LINT_CACHE
-        $lintContext = @()
-        if (-not [string]::IsNullOrWhiteSpace($lintCache)) {
-            $payloadTar = Join-Path $lintCache 'payload/lint-payload.tar'
-            if (-not (Test-Path -LiteralPath $payloadTar -PathType Leaf)) {
-                if (Test-Path -LiteralPath $lintCache) {
-                    Remove-Item -LiteralPath $lintCache -Recurse -Force
-                }
-                [IO.Directory]::CreateDirectory($lintCache) | Out-Null
-                $cacheHost = ConvertTo-SharpProofDockerHostPath -Path $lintCache
-                & docker buildx build --platform linux/amd64 --file (Join-Path $repositoryRoot 'eng/lint/Dockerfile') --target lint-payload `
-                    --output "type=local,dest=$cacheHost" --build-context "canonical_tooling=docker-image://$toolingImage" `
-                    --progress plain $repositoryRoot
-                if ($LASTEXITCODE -ne 0) {
-                    $script:LastCommandExitCode = $LASTEXITCODE
-                    return
-                }
-            }
-            $cacheHost = ConvertTo-SharpProofDockerHostPath -Path $lintCache
-            $lintContext = @('--build-context', "lint-payload=$cacheHost")
-        }
-        $buildArgs = @('buildx', 'build', '--platform', 'linux/amd64', '--file', (Join-Path $repositoryRoot 'eng/lint/Dockerfile'),
-            '--target', 'lint', '--load', '--tag', $lintImage, '--build-context', "canonical_tooling=docker-image://$toolingImage") + $lintContext + @('--progress', 'plain', $repositoryRoot)
-        & docker @buildArgs
+        & $bash $RelativeScript @ScriptArguments
         $script:LastCommandExitCode = $LASTEXITCODE
     }
     finally {
         $ErrorActionPreference = $previousErrorAction
+        Pop-Location
     }
 }
 
-function Invoke-Lint {
-    Invoke-BuildLintImage
-    if ($script:LastCommandExitCode -ne 0) { return }
-    $extraEnv = @()
-    if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) {
-        $extraEnv += 'GITHUB_TOKEN'
+function Invoke-RepositoryLane {
+    $psExe = Get-CurrentPowerShellExecutable
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $psExe
+    $startInfo.WorkingDirectory = $repositoryRoot
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.CreateNoWindow = $true
+    $scanScriptArgs = @('-NoLogo', '-NoProfile', '-File', $PSCommandPath)
+    if ($script:CiParityEnabled) { $scanScriptArgs += '--ci-parity' }
+    if ($null -ne $script:CleanCacheSpec) { $scanScriptArgs += '--clean-cache' }
+    $scanScriptArgs += 'scan-image'
+    $startInfo.Arguments = ConvertTo-ProcessArgumentString -Arguments $scanScriptArgs
+
+    $scanProcess = [Diagnostics.Process]::Start($startInfo)
+    $scanOutTask = $scanProcess.StandardOutput.ReadToEndAsync()
+    $scanErrTask = $scanProcess.StandardError.ReadToEndAsync()
+
+    $failedChecks = New-Object 'System.Collections.Generic.List[string]'
+    try {
+        Write-Host '::group::lint'
+        Invoke-Lint
+        Write-Host '::endgroup::'
+        if ($script:LastCommandExitCode -ne 0) { $failedChecks.Add('lint') }
+
+        Write-Host '::group::gates_corpus_a'
+        Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusA')
+        Write-Host '::endgroup::'
+        if ($script:LastCommandExitCode -ne 0) { $failedChecks.Add('gates_corpus_a') }
+
+        $scanProcess.WaitForExit()
+        $scanStdout = $scanOutTask.GetAwaiter().GetResult()
+        $scanStderr = $scanErrTask.GetAwaiter().GetResult()
+        Write-Host '::group::scan_image'
+        if (-not [string]::IsNullOrEmpty($scanStdout)) { Write-Host $scanStdout.TrimEnd() }
+        if (-not [string]::IsNullOrEmpty($scanStderr)) { [Console]::Error.WriteLine($scanStderr.TrimEnd()) }
+        Write-Host '::endgroup::'
+        if ($scanProcess.ExitCode -ne 0) {
+            $failedChecks.Add('scan_image')
+        }
     }
-    Invoke-ComposeRun -Service 'lint' -ComposeOverrides @('eng/ci/compose.prebuilt-lint.yaml') -ExtraEnvironment $extraEnv
+    finally {
+        if (-not $scanProcess.HasExited) {
+            try { $scanProcess.Kill() } catch { $null = $_ }
+        }
+        $scanProcess.Dispose()
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_STEP_SUMMARY)) {
+        $lintSummary = Join-Path $repositoryRoot 'artifacts/lint/summary.md'
+        if (Test-Path -LiteralPath $lintSummary -PathType Leaf) {
+            Get-Content -LiteralPath $lintSummary -Raw | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+        }
+    }
+
+    if ($failedChecks.Count -gt 0) {
+        [Console]::Error.WriteLine("Failed: $($failedChecks -join ' ')")
+        $script:LastCommandExitCode = 1
+        return
+    }
+    $script:LastCommandExitCode = 0
+}
+
+function Invoke-CiLane([string]$Lane) {
+    switch -Regex ($Lane) {
+        '^build$' {
+            $failed = New-Object 'System.Collections.Generic.List[string]'
+            Write-Host '::group::security_isolated'
+            Invoke-Tooling @('security', '-Configuration', 'Release', '-IncludeIsolatedCoverage')
+            Write-Host '::endgroup::'
+            if ($script:LastCommandExitCode -ne 0) { $failed.Add('security_isolated') }
+
+            Write-Host '::group::format_check'
+            Invoke-Tooling @('format-check')
+            Write-Host '::endgroup::'
+            if ($script:LastCommandExitCode -ne 0) { $failed.Add('format_check') }
+
+            if ($failed.Count -gt 0) {
+                [Console]::Error.WriteLine("Failed: $($failed -join ' ')")
+                $script:LastCommandExitCode = 1
+            }
+            else {
+                $script:LastCommandExitCode = 0
+            }
+        }
+        '^worker-a4$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'WorkerA4') }
+        '^worker-b$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'WorkerB') }
+        '^projects$' { Invoke-ProjectCoverageLane }
+        '^gates-corpus-b$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusB') }
+        '^gates-shards$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesShards') }
+        '^package-([0-3])$' {
+            Invoke-CoverageShard @('-CoveragePart', 'Package', '-PackagePartitionCount', '4', '-PackagePartition', $Matches[1])
+        }
+        '^self-apply$' {
+            $failed = New-Object 'System.Collections.Generic.List[string]'
+            Write-Host '::group::self_apply_check'
+            Invoke-Tooling @('self-apply', '-Configuration', 'Release')
+            Write-Host '::endgroup::'
+            if ($script:LastCommandExitCode -ne 0) { $failed.Add('self_apply_check') }
+
+            Write-Host '::group::docs'
+            Invoke-Tooling @('docs')
+            Write-Host '::endgroup::'
+            if ($script:LastCommandExitCode -ne 0) { $failed.Add('docs') }
+
+            Write-Host '::group::layout'
+            Invoke-Tooling @('layout')
+            Write-Host '::endgroup::'
+            if ($script:LastCommandExitCode -ne 0) { $failed.Add('layout') }
+
+            Write-Host '::group::tooling_regressions'
+            Invoke-HostBashScript -RelativeScript 'tests/tooling/run.sh' -ScriptArguments @('-v')
+            Write-Host '::endgroup::'
+            if ($script:LastCommandExitCode -ne 0) { $failed.Add('tooling_regressions') }
+
+            Write-Host '::group::consumer_baseline'
+            Invoke-HostBashScript -RelativeScript 'eng/scripts/Test-SharpProofConsumerBaseline.sh'
+            Write-Host '::endgroup::'
+            if ($script:LastCommandExitCode -ne 0) { $failed.Add('consumer_baseline') }
+
+            if ($failed.Count -gt 0) {
+                [Console]::Error.WriteLine("Failed: $($failed -join ' ')")
+                $script:LastCommandExitCode = 1
+            }
+            else {
+                $script:LastCommandExitCode = 0
+            }
+        }
+        '^repository$' { Invoke-RepositoryLane }
+        '^(coverage|coverage-merge)$' { Invoke-CoverageMerge }
+        '^scan-image$' { Invoke-ScanImage }
+        default {
+            throw "Unknown CI lane '$Lane'. Supported: $((Get-SharpProofCiLanes) -join ' ') coverage"
+        }
+    }
+}
+
+function Invoke-HostCiWithMergeMaster {
+    param(
+        [string]$BaseRef,
+        [bool]$NoFetch,
+        [int]$ParallelLanes,
+        [bool]$FailFast,
+        [bool]$SkipImageBuild,
+        [AllowEmptyCollection()][string[]]$RequestedLanes
+    )
+
+    $dirtyLines = @(& git -C $repositoryRoot status --porcelain --untracked-files=normal)
+    if ($LASTEXITCODE -ne 0) { throw 'Could not inspect Git working tree status.' }
+    if ($dirtyLines.Count -gt 0) {
+        [Console]::Error.WriteLine('-MergeMaster requires a clean working tree (commit or stash changes first). Dirty paths:')
+        foreach ($line in $dirtyLines) {
+            [Console]::Error.WriteLine($line)
+        }
+        $script:LastCommandExitCode = 2
+        return
+    }
+
+    if (-not $NoFetch -and $BaseRef -ceq 'origin/master') {
+        $previousPrompt = [Environment]::GetEnvironmentVariable('GIT_TERMINAL_PROMPT', [EnvironmentVariableTarget]::Process)
+        [Environment]::SetEnvironmentVariable('GIT_TERMINAL_PROMPT', '0', [EnvironmentVariableTarget]::Process)
+        $previousErrorAction = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & git -C $repositoryRoot fetch --quiet --no-tags origin master 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                [Console]::Error.WriteLine('WARNING: Could not fetch origin/master; using local ref if available.')
+            }
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorAction
+            [Environment]::SetEnvironmentVariable('GIT_TERMINAL_PROMPT', $previousPrompt, [EnvironmentVariableTarget]::Process)
+        }
+    }
+
+    $headSha = (& git -C $repositoryRoot rev-parse --verify 'HEAD^{commit}' 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($headSha)) { throw 'Could not resolve HEAD commit.' }
+    $baseSha = (& git -C $repositoryRoot rev-parse --verify "${BaseRef}^{commit}" 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($baseSha)) {
+        [Console]::Error.WriteLine("Could not resolve base ref '$BaseRef' for -MergeMaster.")
+        $script:LastCommandExitCode = 2
+        return
+    }
+
+    $mergeParent = Join-Path ([IO.Path]::GetTempPath()) ('sharpproof-ci-merge-' + [Guid]::NewGuid().ToString('N').Substring(0, 12))
+    [IO.Directory]::CreateDirectory($mergeParent) | Out-Null
+    $mergeWorktree = Join-Path $mergeParent 'repo'
+    $previousErrorAction = $ErrorActionPreference
+    try {
+        & git -C $repositoryRoot worktree add --detach --quiet $mergeWorktree $baseSha
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create temporary detached merge worktree.' }
+
+        $ErrorActionPreference = 'Continue'
+        $mergeMsg = "Synthetic local CI merge of $($headSha.Substring(0, 12)) into $BaseRef ($($baseSha.Substring(0, 12)))"
+        & git -C $mergeWorktree -c 'user.name=SharpProof Local CI' -c 'user.email=local-ci@sharpproof.invalid' `
+            -c 'commit.gpgsign=false' merge --no-ff --no-edit -m $mergeMsg $headSha 2>&1 | Out-Null
+        $mergeExit = $LASTEXITCODE
+        $ErrorActionPreference = $previousErrorAction
+        if ($mergeExit -ne 0) {
+            $conflicts = @(& git -C $mergeWorktree diff --name-only --diff-filter=U)
+            [Console]::Error.WriteLine("Merge conflict combining HEAD ($($headSha.Substring(0, 12))) into $BaseRef ($($baseSha.Substring(0, 12))):")
+            foreach ($conflict in $conflicts) {
+                if (-not [string]::IsNullOrWhiteSpace($conflict)) {
+                    [Console]::Error.WriteLine("  $conflict")
+                }
+            }
+            $ErrorActionPreference = 'Continue'
+            & git -C $mergeWorktree merge --abort 2>$null | Out-Null
+            $ErrorActionPreference = $previousErrorAction
+            $script:LastCommandExitCode = 1
+            return
+        }
+
+        Write-Host "Created synthetic merge worktree: HEAD ($($headSha.Substring(0, 12))) + $BaseRef ($($baseSha.Substring(0, 12)))"
+        $psExe = Get-CurrentPowerShellExecutable
+        $mergedInvoker = Join-Path $mergeWorktree 'eng/scripts/Invoke-SharpProof.ps1'
+        $childArgs = New-Object 'System.Collections.Generic.List[string]'
+        $childArgs.Add('-NoLogo')
+        $childArgs.Add('-NoProfile')
+        $childArgs.Add('-File')
+        $childArgs.Add($mergedInvoker)
+        $childArgs.Add('ci')
+        $childArgs.Add('-ParallelLanes')
+        $childArgs.Add([string]$ParallelLanes)
+        if ($FailFast) { $childArgs.Add('-FailFast') }
+        if ($SkipImageBuild) { $childArgs.Add('-SkipImageBuild') }
+        foreach ($lane in $RequestedLanes) { $childArgs.Add($lane) }
+
+        $previousLabel = [Environment]::GetEnvironmentVariable('SHARPPROOF_CI_SOURCE_LABEL', [EnvironmentVariableTarget]::Process)
+        [Environment]::SetEnvironmentVariable(
+            'SHARPPROOF_CI_SOURCE_LABEL',
+            "synthetic merge $($headSha.Substring(0, 12)) + $BaseRef ($($baseSha.Substring(0, 12)))",
+            [EnvironmentVariableTarget]::Process)
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $psExe @($childArgs.ToArray())
+            $script:LastCommandExitCode = $LASTEXITCODE
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorAction
+            [Environment]::SetEnvironmentVariable('SHARPPROOF_CI_SOURCE_LABEL', $previousLabel, [EnvironmentVariableTarget]::Process)
+        }
+
+        foreach ($relCopy in @(
+                'artifacts/ci-run/timings.md',
+                'artifacts/coverage/summary.md',
+                'artifacts/coverage/uncovered-lines.txt',
+                'artifacts/lint/summary.md',
+                'artifacts/toolchain-vulnerabilities.json')) {
+            $srcPath = Join-Path $mergeWorktree $relCopy
+            if (Test-Path -LiteralPath $srcPath -PathType Leaf) {
+                $dstPath = Join-Path $repositoryRoot $relCopy
+                [IO.Directory]::CreateDirectory((Split-Path -Parent $dstPath)) | Out-Null
+                Copy-Item -LiteralPath $srcPath -Destination $dstPath -Force
+            }
+        }
+    }
+    finally {
+        $ErrorActionPreference = 'Continue'
+        try {
+            if (Test-Path -LiteralPath $mergeWorktree) {
+                & git -C $repositoryRoot worktree remove --force $mergeWorktree 2>$null | Out-Null
+            }
+            if (Test-Path -LiteralPath $mergeParent) {
+                Remove-Item -LiteralPath $mergeParent -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            & git -C $repositoryRoot worktree prune 2>$null | Out-Null
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorAction
+        }
+    }
+}
+
+function Invoke-HostCi([string[]]$RemainingArgs) {
+    $parallelLanes = Get-SharpProofDefaultCiParallelLanes
+    $mergeMaster = $false
+    $baseRef = 'origin/master'
+    $noFetch = $false
+    $failFast = $false
+    $skipImageBuild = $false
+    $singleLaneWorker = $false
+    $requested = New-Object 'System.Collections.Generic.List[string]'
+
+    for ($i = 0; $i -lt $RemainingArgs.Count; $i++) {
+        $token = $RemainingArgs[$i]
+        switch ($token) {
+            '--list' {
+                Write-Output (ConvertTo-Json -InputObject @(Get-SharpProofCiLanes) -Compress)
+                $script:LastCommandExitCode = 0
+                return
+            }
+            '-List' {
+                Write-Output (ConvertTo-Json -InputObject @(Get-SharpProofCiLanes) -Compress)
+                $script:LastCommandExitCode = 0
+                return
+            }
+            '--jobs' {
+                if ($i + 1 -ge $RemainingArgs.Count) { throw '--jobs requires an integer from 1 to 12.' }
+                $i++
+                $parsed = 0
+                if (-not [int]::TryParse($RemainingArgs[$i], [ref]$parsed) -or $parsed -lt 1 -or $parsed -gt 12) {
+                    throw '--jobs must be an integer from 1 to 12.'
+                }
+                $parallelLanes = $parsed
+            }
+            '-j' {
+                if ($i + 1 -ge $RemainingArgs.Count) { throw '-j requires an integer from 1 to 12.' }
+                $i++
+                $parsed = 0
+                if (-not [int]::TryParse($RemainingArgs[$i], [ref]$parsed) -or $parsed -lt 1 -or $parsed -gt 12) {
+                    throw '-j must be an integer from 1 to 12.'
+                }
+                $parallelLanes = $parsed
+            }
+            '-ParallelLanes' {
+                if ($i + 1 -ge $RemainingArgs.Count) { throw '-ParallelLanes requires an integer from 1 to 12.' }
+                $i++
+                $parsed = 0
+                if (-not [int]::TryParse($RemainingArgs[$i], [ref]$parsed) -or $parsed -lt 1 -or $parsed -gt 12) {
+                    throw '-ParallelLanes must be an integer from 1 to 12.'
+                }
+                $parallelLanes = $parsed
+            }
+            '--merge-master' { $mergeMaster = $true }
+            '-MergeMaster' { $mergeMaster = $true }
+            '--base' {
+                if ($i + 1 -ge $RemainingArgs.Count) { throw '--base requires a Git ref.' }
+                $i++
+                $baseRef = $RemainingArgs[$i]
+            }
+            '-BaseRef' {
+                if ($i + 1 -ge $RemainingArgs.Count) { throw '-BaseRef requires a Git ref.' }
+                $i++
+                $baseRef = $RemainingArgs[$i]
+            }
+            '--no-fetch' { $noFetch = $true }
+            '-NoFetch' { $noFetch = $true }
+            '--fail-fast' { $failFast = $true }
+            '-FailFast' { $failFast = $true }
+            '--skip-image-build' { $skipImageBuild = $true }
+            '-SkipImageBuild' { $skipImageBuild = $true }
+            '-SingleLaneWorker' { $singleLaneWorker = $true }
+            default {
+                if ($token.StartsWith('-')) {
+                    throw "Unknown ci option '$token'. Supported: -ParallelLanes <1..12> --jobs <1..12> -MergeMaster --merge-master -BaseRef <ref> --base <ref> -NoFetch --no-fetch -FailFast --fail-fast -SkipImageBuild --skip-image-build --list"
+                }
+                $requested.Add($token)
+            }
+        }
+    }
+
+    $allLanes = @(Get-SharpProofCiLanes)
+    $validLanes = @($allLanes) + @('coverage', 'coverage-merge', 'scan-image')
+    foreach ($laneName in $requested) {
+        if ($laneName -notin $validLanes) {
+            throw "Unknown CI lane '$laneName'. Supported: $($allLanes -join ' ') coverage"
+        }
+    }
+
+    if ($singleLaneWorker) {
+        if ($requested.Count -ne 1) { throw '-SingleLaneWorker requires exactly one lane.' }
+        $workerLane = $requested[0]
+        Enable-CiParity
+        Enable-CleanCache
+        try {
+            Invoke-CiLane -Lane $workerLane
+        }
+        finally {
+            if ($workerLane -ceq 'self-apply') {
+                $previousErrorAction = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'
+                try {
+                    & docker image rm -f "${project}-tooling-tests:local" "${project}-consumer-baseline-tests:local" 2>$null | Out-Null
+                }
+                finally {
+                    $ErrorActionPreference = $previousErrorAction
+                }
+            }
+        }
+        return
+    }
+
+    if ($mergeMaster) {
+        Invoke-HostCiWithMergeMaster `
+            -BaseRef $baseRef `
+            -NoFetch $noFetch `
+            -ParallelLanes $parallelLanes `
+            -FailFast $failFast `
+            -SkipImageBuild $skipImageBuild `
+            -RequestedLanes $requested.ToArray()
+        return
+    }
+
+    Enable-CiParity
+
+    if (-not $skipImageBuild) {
+        if (-not (Test-HostImageFreshness)) {
+            $registry = [string]$env:SHARPPROOF_IMAGE_REGISTRY
+            $pulled = $false
+            if (-not [string]::IsNullOrWhiteSpace($registry) -and $env:SHARPPROOF_IMAGE_PUSH -ne '1') {
+                $pulled = Invoke-VerifiedImagePull -Registry $registry -Tag (Get-ToolingTreeTag) -Destination $toolingImage
+            }
+            if (-not $pulled) {
+                Invoke-BuildToolingImage
+                if ($script:LastCommandExitCode -ne 0) { return }
+            }
+        }
+    }
+    Set-ScopedEnv -Name 'SHARPPROOF_TOOLING_IMAGE' -Value $toolingImage
+
+    $runAll = ($requested.Count -eq 0)
+    [string[]]$targetLanes = if ($runAll) { @($allLanes) } else { @($requested.ToArray()) }
+    $effectiveJobs = [Math]::Min($parallelLanes, $targetLanes.Count)
+    $runId = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds().ToString() + '-' + $PID.ToString()
+    $treeTag = Get-ToolingTreeTag
+    $shortHead = (& git -C $repositoryRoot rev-parse --short=12 HEAD 2>$null | Out-String).Trim()
+    if ([string]::IsNullOrWhiteSpace($shortHead)) { $shortHead = 'unknown' }
+    $sourceLabel = if (-not [string]::IsNullOrWhiteSpace($env:SHARPPROOF_CI_SOURCE_LABEL)) {
+        $env:SHARPPROOF_CI_SOURCE_LABEL
+    }
+    else {
+        "workspace HEAD ($shortHead)"
+    }
+
+    Write-Host "SharpProof local CI ($($targetLanes.Count) lane(s), parallelism: $effectiveJobs, parity: 4 vCPU / 12g RAM / 4g tmpfs / clean volumes)"
+    Write-Host "  Image:  $toolingImage (tree: $($treeTag.Substring(0, [Math]::Min(12, $treeTag.Length))))"
+    Write-Host "  Source: $sourceLabel"
+
+    $ciRunDir = Join-Path $repositoryRoot 'artifacts/ci-run'
+    [IO.Directory]::CreateDirectory($ciRunDir) | Out-Null
+    if ($runAll) {
+        $coverageDir = Join-Path $repositoryRoot 'artifacts/coverage'
+        if (Test-Path -LiteralPath $coverageDir) {
+            Remove-Item -LiteralPath $coverageDir -Recurse -Force
+        }
+    }
+
+    $originUtc = [DateTime]::UtcNow
+    $records = New-Object 'System.Collections.Generic.List[object]'
+    $failedLanes = New-Object 'System.Collections.Generic.List[string]'
+    $failedLogs = New-Object 'System.Collections.Generic.List[string]'
+    $psExe = Get-CurrentPowerShellExecutable
+
+    function Start-LaneWorkerProcess([string]$LaneName, [bool]$CaptureOutput) {
+        $laneProject = Get-SharpProofLaneComposeProjectName -BaseProjectName $project -RunId $runId -Lane $LaneName
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $psExe
+        $startInfo.WorkingDirectory = $repositoryRoot
+        $startInfo.UseShellExecute = $false
+        $startInfo.RedirectStandardOutput = $CaptureOutput
+        $startInfo.RedirectStandardError = $CaptureOutput
+        $startInfo.CreateNoWindow = $CaptureOutput
+        $startInfo.EnvironmentVariables['COMPOSE_PROJECT_NAME'] = $laneProject
+        $startInfo.EnvironmentVariables['SHARPPROOF_TOOLING_IMAGE'] = $toolingImage
+        $startInfo.Arguments = ConvertTo-ProcessArgumentString -Arguments @(
+            '-NoLogo', '-NoProfile', '-File', $PSCommandPath, 'ci', '-SingleLaneWorker', $LaneName)
+        $proc = [Diagnostics.Process]::Start($startInfo)
+        return [pscustomobject]@{
+            Lane       = $LaneName
+            Process    = $proc
+            StartUtc   = [DateTime]::UtcNow
+            LogPath    = Join-Path $ciRunDir "$LaneName.log"
+            StdoutTask = if ($CaptureOutput) { $proc.StandardOutput.ReadToEndAsync() } else { $null }
+            StderrTask = if ($CaptureOutput) { $proc.StandardError.ReadToEndAsync() } else { $null }
+        }
+    }
+
+    if ($targetLanes.Count -eq 1) {
+        $singleLane = $targetLanes[0]
+        $startUtc = [DateTime]::UtcNow
+        $startRel = [int][Math]::Round(($startUtc - $originUtc).TotalSeconds)
+        Write-Host ('[{0,4}s] START  {1,-16} (1/1)' -f $startRel, $singleLane)
+        $worker = Start-LaneWorkerProcess -LaneName $singleLane -CaptureOutput $false
+        try {
+            $worker.Process.WaitForExit()
+            $exitCode = $worker.Process.ExitCode
+        }
+        finally {
+            if (-not $worker.Process.HasExited) {
+                try { $worker.Process.Kill() } catch { $null = $_ }
+            }
+            $worker.Process.Dispose()
+        }
+        $finishUtc = [DateTime]::UtcNow
+        $resultText = if ($exitCode -eq 0) { 'PASS' } else { 'FAIL' }
+        if ($exitCode -ne 0) { $failedLanes.Add($singleLane) }
+        Write-Host ('[{0,4}s] {1,-6} {2,-16} ({3}s)' -f [int][Math]::Round(($finishUtc - $originUtc).TotalSeconds), $resultText, $singleLane, [int][Math]::Round(($finishUtc - $startUtc).TotalSeconds))
+        $records.Add([pscustomobject]@{ Lane = $singleLane; Result = $resultText; StartUtc = $startUtc; FinishUtc = $finishUtc })
+    }
+    else {
+        $active = New-Object 'System.Collections.Generic.List[object]'
+        $nextIndex = 0
+        $startedCount = 0
+        $stopLaunching = $false
+        try {
+            while ($nextIndex -lt $targetLanes.Count -or $active.Count -gt 0) {
+                while (-not $stopLaunching -and $nextIndex -lt $targetLanes.Count -and $active.Count -lt $effectiveJobs) {
+                    $laneName = $targetLanes[$nextIndex]
+                    $nextIndex++
+                    $startedCount++
+                    $entry = Start-LaneWorkerProcess -LaneName $laneName -CaptureOutput $true
+                    $active.Add($entry)
+                    $relSec = [int][Math]::Round(($entry.StartUtc - $originUtc).TotalSeconds)
+                    Write-Host ('[{0,4}s] START  {1,-16} ({2}/{3} active: {4}/{5})' -f $relSec, $laneName, $startedCount, $targetLanes.Count, $active.Count, $effectiveJobs)
+                }
+
+                $reaped = $false
+                for ($k = $active.Count - 1; $k -ge 0; $k--) {
+                    $entry = $active[$k]
+                    if ($entry.Process.HasExited) {
+                        $finishUtc = [DateTime]::UtcNow
+                        $exitCode = $entry.Process.ExitCode
+                        $stdoutText = $entry.StdoutTask.GetAwaiter().GetResult()
+                        $stderrText = $entry.StderrTask.GetAwaiter().GetResult()
+                        [IO.File]::WriteAllText($entry.LogPath, $stdoutText + $stderrText, (New-Object System.Text.UTF8Encoding($false)))
+                        $entry.Process.Dispose()
+                        $active.RemoveAt($k)
+
+                        $relFinish = [int][Math]::Round(($finishUtc - $originUtc).TotalSeconds)
+                        $durSec = [int][Math]::Round(($finishUtc - $entry.StartUtc).TotalSeconds)
+                        if ($exitCode -eq 0) {
+                            $resultText = 'PASS'
+                            Write-Host ('[{0,4}s] PASS   {1,-16} ({2}s)' -f $relFinish, $entry.Lane, $durSec)
+                        }
+                        else {
+                            $resultText = 'FAIL'
+                            $failedLanes.Add($entry.Lane)
+                            $failedLogs.Add($entry.LogPath)
+                            Write-Host ('[{0,4}s] FAIL   {1,-16} ({2}s) -> artifacts/ci-run/{1}.log' -f $relFinish, $entry.Lane, $durSec)
+                            if ($failFast) { $stopLaunching = $true }
+                        }
+                        $records.Add([pscustomobject]@{ Lane = $entry.Lane; Result = $resultText; StartUtc = $entry.StartUtc; FinishUtc = $finishUtc })
+                        $reaped = $true
+                    }
+                }
+                if (-not $reaped -and $active.Count -gt 0) {
+                    Start-Sleep -Milliseconds 200
+                }
+            }
+        }
+        finally {
+            foreach ($entry in $active) {
+                if (-not $entry.Process.HasExited) {
+                    try { $entry.Process.Kill() } catch { $null = $_ }
+                }
+                $entry.Process.Dispose()
+            }
+        }
+    }
+
+    if ($runAll) {
+        if ($failedLanes.Count -eq 0) {
+            $covStart = [DateTime]::UtcNow
+            Write-Host ('[{0,4}s] START  {1,-16} (merge 100% floor)' -f [int][Math]::Round(($covStart - $originUtc).TotalSeconds), 'coverage')
+            $covWorker = Start-LaneWorkerProcess -LaneName 'coverage' -CaptureOutput $false
+            try {
+                $covWorker.Process.WaitForExit()
+                $covExit = $covWorker.Process.ExitCode
+            }
+            finally {
+                if (-not $covWorker.Process.HasExited) {
+                    try { $covWorker.Process.Kill() } catch { $null = $_ }
+                }
+                $covWorker.Process.Dispose()
+            }
+            $covFinish = [DateTime]::UtcNow
+            $covResult = if ($covExit -eq 0) { 'PASS' } else { 'FAIL' }
+            if ($covExit -ne 0) { $failedLanes.Add('coverage') }
+            Write-Host ('[{0,4}s] {1,-6} {2,-16} ({3}s)' -f [int][Math]::Round(($covFinish - $originUtc).TotalSeconds), $covResult, 'coverage', [int][Math]::Round(($covFinish - $covStart).TotalSeconds))
+            $records.Add([pscustomobject]@{ Lane = 'coverage'; Result = $covResult; StartUtc = $covStart; FinishUtc = $covFinish })
+        }
+        else {
+            [Console]::Error.WriteLine("Skipping coverage merge because lane(s) failed: $($failedLanes -join ' ')")
+        }
+    }
+
+    $timingsMd = Format-SharpProofLocalCiTimings -Records @($records.ToArray()) -OriginUtc $originUtc
+    $timingsPath = Join-Path $ciRunDir 'timings.md'
+    [IO.File]::WriteAllText($timingsPath, $timingsMd, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host $timingsMd.TrimEnd()
+
+    if ($failedLanes.Count -gt 0) {
+        [Console]::Error.WriteLine("Local CI failed lanes: $($failedLanes -join ' ')")
+        foreach ($logFile in $failedLogs) {
+            if (Test-Path -LiteralPath $logFile -PathType Leaf) {
+                [Console]::Error.WriteLine("--- tail of $logFile ---")
+                foreach ($tailLine in @(Get-Content -LiteralPath $logFile -Tail 40)) {
+                    [Console]::Error.WriteLine($tailLine)
+                }
+            }
+        }
+        $script:LastCommandExitCode = 1
+        return
+    }
+    $wallSec = [int][Math]::Round(([DateTime]::UtcNow - $originUtc).TotalSeconds)
+    Write-Host "Local CI passed ($($records.Count) step(s), wall: ${wallSec}s)."
+    $script:LastCommandExitCode = 0
 }
 
 function Test-HostImageFreshness {
@@ -671,18 +1333,7 @@ function Invoke-PreflightGate([string]$GateId, [string]$ResolvedBase) {
             Invoke-Tooling @('samples', '-Configuration', 'Release')
         }
         default {
-            $bash = Find-HostBash
-            Push-Location $repositoryRoot
-            $previousErrorAction = $ErrorActionPreference
-            $ErrorActionPreference = 'Continue'
-            try {
-                & $bash './ci.sh' $GateId
-                $script:LastCommandExitCode = $LASTEXITCODE
-            }
-            finally {
-                $ErrorActionPreference = $previousErrorAction
-                Pop-Location
-            }
+            Invoke-CiLane -Lane $GateId
         }
     }
 }
@@ -902,7 +1553,7 @@ try {
     }
 
     if ($script:StopPersistent) {
-        $servicesToStop = if ($script:ExplicitMode -in @('hybrid', 'loop')) {
+        [string[]]$servicesToStop = if ($script:ExplicitMode -in @('hybrid', 'loop')) {
             @($script:ExplicitMode)
         }
         elseif ($env:SHARPPROOF_DEV_MODE -in @('hybrid', 'loop')) {
@@ -923,9 +1574,30 @@ try {
     }
     else {
         switch ($command) {
+            '--list' {
+                Write-Output (ConvertTo-Json -InputObject @(Get-SharpProofCiLanes) -Compress)
+                $script:LastCommandExitCode = 0
+            }
+            '-List' {
+                Write-Output (ConvertTo-Json -InputObject @(Get-SharpProofCiLanes) -Compress)
+                $script:LastCommandExitCode = 0
+            }
+            'ci' { Invoke-HostCi -RemainingArgs $rest }
             'preflight' { Invoke-HostPreflight -RemainingArgs $rest }
             'doctor' { Invoke-HostDoctor -RemainingArgs $rest }
             'lint' { Invoke-Lint }
+            'scan-image' { Invoke-ScanImage }
+            'coverage-merge' {
+                if ($rest.Count -eq 0) { Invoke-CoverageMerge }
+                else { Invoke-Tooling (@('coverage-merge') + $rest) }
+            }
+            'coverage' {
+                if ($rest.Count -eq 0) { Invoke-CoverageMerge }
+                else { Invoke-Tooling (@('coverage') + $rest) }
+            }
+            { $_ -in @('worker-a4', 'worker-b', 'projects', 'gates-corpus-b', 'gates-shards', 'package-0', 'package-1', 'package-2', 'package-3', 'repository') } {
+                Invoke-CiLane -Lane $command
+            }
             'image' {
                 $registry = [string]$env:SHARPPROOF_IMAGE_REGISTRY
                 $pulled = $false
@@ -943,9 +1615,6 @@ try {
                 }
                 $pulled = Invoke-VerifiedImagePull -Registry $registry -Tag (Get-ToolingTreeTag) -Destination $toolingImage
                 $script:LastCommandExitCode = if ($pulled) { 0 } else { 1 }
-            }
-            'lint-image' {
-                Invoke-BuildLintImage
             }
             'tooling' {
                 if ($rest.Count -eq 0) { throw 'tooling requires a subcommand.' }

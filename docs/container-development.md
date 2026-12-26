@@ -28,7 +28,7 @@ pwsh -File eng/scripts/Invoke-SharpProof.ps1 pack -Configuration Release
 pwsh -File eng/scripts/Invoke-SharpProof.ps1 doctor -Target src/samples/Preconditions/Preconditions.csproj -Format Json
 ```
 
-The wrapper derives `COMPOSE_PROJECT_NAME` identically to `ci.sh`, validates Git paths, supplies read-only worktree metadata mounts, supports `--ci-parity` and `--clean-cache`, and runs `preflight` and `doctor`. Doctor verifies that the running container image's toolchain catalog, fingerprint manifest (`/opt/sharpproof/tooling-fingerprint.json`), and native Z3 payload match the checked-out `eng/container/` files, and evaluates trusted consumer project configuration and existing restore assets without restoring or building. Ordinary clone commands above remain valid.
+The wrapper derives `COMPOSE_PROJECT_NAME` identically to `ci.sh`, validates Git paths, supplies read-only worktree metadata mounts, supports `--ci-parity` and `--clean-cache`, and runs `ci`, `preflight`, and `doctor`. Doctor verifies that the running container image's toolchain catalog, fingerprint manifest (`/opt/sharpproof/tooling-fingerprint.json`, covering `eng/container/` and `eng/lint/package*.json`), and native Z3 payload match the checked-out pins, and evaluates trusted consumer project configuration and existing restore assets without restoring or building. Ordinary clone commands above remain valid.
 
 ## Persistent development
 
@@ -155,7 +155,8 @@ Concurrent worker throughput (`N=4` isolated workers, shared NuGet volume with `
 | --- | --- |
 | `docs` | Check local Markdown links and anchors, and that the audit status page matches its inputs |
 | `layout` | Check the source inventory, pinned `eng/common` files, project references and output paths |
-| `lint` | Repository quality checks; run it through the `lint` service or the host wrapper; see [quality gates](../eng/lint/README.md) |
+| `lint` | Repository quality checks inside the unified canonical tooling image; see [quality gates](../eng/lint/README.md) |
+| `scan-image` | Scan the assembled canonical tooling image root filesystem in place with pinned `syft`, `grype`, and `.grype.yaml` |
 | `doctor` | Inspect a consumer project's configuration and restore assets without restoring or building |
 | `restore` | Locked restore of `-Target` |
 | `format-check` | Check C# formatting, PowerShell parsing/lint/format, ShellCheck and shfmt for all tracked scripts, never write source changes |
@@ -180,6 +181,7 @@ Concurrent worker throughput (`N=4` isolated workers, shared NuGet volume with `
 | `oss-audit` | Classify what lowers exactly in the extracted [corpus repositories](../tests/oss-corpus/README.md); `-OssSource` selects some |
 | `effect-oracles` | The five native effect oracles over the selected open-source methods, then over every method of each pinned source |
 | `coverage` | Release Cobertura line coverage of the C# sources with a merged summary |
+| `coverage-merge` | Merge `artifacts/coverage/**/lines.tsv` inside the canonical container and enforce `-MinimumLinePercent` (default 100) |
 | `coverage-changed` | Pre-push check that selected tests run the changed `src/` lines |
 | `dependency-audit` | Locked restore and dependency vulnerability audit |
 | `security` | Dependency audit and full Release build with banned-API enforcement |
@@ -219,7 +221,7 @@ docker compose run --rm tooling samples -Configuration Release -PackageSource nu
 docker compose run --rm tooling coverage -Configuration Release
 ```
 
-Coverage builds Release, collects Cobertura line coverage of the C# sources from the semantic and package tests, and writes a merged per-project summary to `artifacts/coverage/summary.md`. This command only reports; the 100% floor on the merged total is enforced by `./ci.sh coverage`. See [development workflows](development-workflows.md#coverage).
+Coverage builds Release, collects Cobertura line coverage of the C# sources from the semantic and package tests, and writes a merged per-project summary to `artifacts/coverage/summary.md`. This command only reports; the 100% floor on the merged total is enforced inside the canonical container by `./ci.sh coverage` and `.\ci.ps1 coverage` (`tooling coverage-merge -MinimumLinePercent 100`). See [development workflows](development-workflows.md#coverage).
 
 ## Long-running fuzz campaign
 

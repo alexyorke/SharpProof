@@ -185,6 +185,7 @@ $driftMessage = "Upstream ref '$UpstreamRef' is not available locally."
 $sensitivePatterns = @(
     '^tests/SharpProof\.Gates/Corpus/',
     '^eng/container/(toolchain\.json|Dockerfile)$',
+    '^eng/lint/package(-lock)?\.json$',
     '^(eng/Versions\.props|Directory\.Packages\.props|global\.json)$',
     '^eng/acceptance/(contract|perf-baseline)\.json$',
     '^eng/lint/(api-baseline\.txt|audit-exceptions\.json)$',
@@ -234,7 +235,9 @@ if ($upstreamAvailable) {
                     $_ -in @('global.json', 'NuGet.config', 'SharpProof.slnx', 'ci.sh', 'ci.ps1', 'compose.yaml')
                 }).Count -gt 0
             $upstreamMovedToolchain = @($sensitiveDriftFiles | Where-Object {
-                    $_ -match '^eng/container/(toolchain\.json|Dockerfile)$' -or $_ -eq 'global.json'
+                    $_ -match '^eng/container/(toolchain\.json|Dockerfile)$' -or
+                    $_ -match '^eng/lint/package(-lock)?\.json$' -or
+                    $_ -eq 'global.json'
                 }).Count -gt 0
 
             if ($overlappingFiles.Count -gt 0) {

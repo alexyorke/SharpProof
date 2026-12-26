@@ -1,0 +1,131 @@
+[CmdletBinding()]
+param(
+    [string]$ConfigPath = '.grype.yaml',
+    [string]$OutputPath = 'artifacts/toolchain-vulnerabilities.json'
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+Import-Module (Join-Path $PSScriptRoot 'SharpProof.ContainerExecution.psm1') -Force
+. (Join-Path $PSScriptRoot 'Resolve-SharpProofContainedPath.ps1')
+Assert-SharpProofContainer 'Image vulnerability scanning requires the canonical Linux amd64 tooling container.'
+
+$resolvedConfig = Resolve-SharpProofContainedPath -Root $repositoryRoot -Path $ConfigPath -ParameterName 'ConfigPath'
+if (-not (Test-Path -LiteralPath $resolvedConfig -PathType Leaf)) {
+    throw "Grype configuration file was not found: $resolvedConfig"
+}
+$resolvedOutput = Resolve-SharpProofContainedPath -Root $repositoryRoot -Path $OutputPath -ParameterName 'OutputPath'
+$outputDirectory = Split-Path -Parent $resolvedOutput
+if (-not [string]::IsNullOrWhiteSpace($outputDirectory)) {
+    [void][IO.Directory]::CreateDirectory($outputDirectory)
+}
+
+$syftCommand = Get-Command syft -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($null -eq $syftCommand) {
+    throw 'syft is not installed in the canonical tooling image.'
+}
+$grypeCommand = Get-Command grype -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($null -eq $grypeCommand) {
+    throw 'grype is not installed in the canonical tooling image.'
+}
+
+$scanTempRoot = Join-Path ([IO.Path]::GetTempPath()) ('sharpproof-image-scan-' + [Guid]::NewGuid().ToString('N'))
+$syftCacheRoot = Join-Path $scanTempRoot 'syft-cache'
+$dbCacheRoot = Join-Path $scanTempRoot 'grype-db'
+$sbomPath = Join-Path $scanTempRoot 'rootfs.syft.json'
+[void][IO.Directory]::CreateDirectory($syftCacheRoot)
+[void][IO.Directory]::CreateDirectory($dbCacheRoot)
+
+$previousEnv = @{
+    SYFT_CHECK_FOR_APP_UPDATE              = $env:SYFT_CHECK_FOR_APP_UPDATE
+    SYFT_CACHE_DIR                         = $env:SYFT_CACHE_DIR
+    SYFT_GOLANG_CAPTURE_SYMBOLS            = $env:SYFT_GOLANG_CAPTURE_SYMBOLS
+    SYFT_DOTNET_EXCLUDE_PROJECT_REFERENCES = $env:SYFT_DOTNET_EXCLUDE_PROJECT_REFERENCES
+    GRYPE_DB_CACHE_DIR                     = $env:GRYPE_DB_CACHE_DIR
+    GRYPE_CHECK_FOR_APP_UPDATE             = $env:GRYPE_CHECK_FOR_APP_UPDATE
+}
+
+try {
+    $env:SYFT_CHECK_FOR_APP_UPDATE = 'false'
+    $env:SYFT_CACHE_DIR = $syftCacheRoot
+    $env:SYFT_GOLANG_CAPTURE_SYMBOLS = 'extended-stdlib'
+    $env:SYFT_DOTNET_EXCLUDE_PROJECT_REFERENCES = 'false'
+    $env:GRYPE_DB_CACHE_DIR = $dbCacheRoot
+    $env:GRYPE_CHECK_FOR_APP_UPDATE = 'false'
+
+    # Catalog the assembled container rootfs with Syft's full `image` cataloger
+    # preset (matching `docker:<image>` / `oci-archive:` coverage across dpkg,
+    # .NET, npm, Go, Rust, and ELF binaries) without mounting the Docker socket
+    # or pulling a second container image. Exclude runtime virtual filesystems,
+    # host bind mounts, task scratch under /tmp, and per-run user caches.
+    $syftArguments = @(
+        'scan', 'dir:/',
+        '--override-default-catalogers', 'image',
+        '--exclude', './proc/**',
+        '--exclude', './sys/**',
+        '--exclude', './dev/**',
+        '--exclude', './run/**',
+        '--exclude', './tmp/**',
+        '--exclude', './workspace/**',
+        '--exclude', './home/sharpproof/**',
+        '--exclude', './git-common/**',
+        '--exclude', './mnt/**',
+        '--exclude', './media/**',
+        '--exclude', './lost+found/**',
+        '--output', "syft-json=$sbomPath"
+    )
+    & $syftCommand.Source @syftArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Syft rootfs SBOM generation failed with exit code $LASTEXITCODE."
+    }
+    if (-not (Test-Path -LiteralPath $sbomPath -PathType Leaf) -or (Get-Item -LiteralPath $sbomPath).Length -eq 0) {
+        throw "Syft did not write a rootfs SBOM to $sbomPath."
+    }
+    $sbom = Get-Content -LiteralPath $sbomPath -Raw | ConvertFrom-Json
+    $sbomDistro = if ($null -ne $sbom -and $null -ne $sbom.PSObject.Properties['distro']) { $sbom.distro } else { $null }
+    $sbomDistroId = if ($null -ne $sbomDistro -and $null -ne $sbomDistro.PSObject.Properties['id']) { [string]$sbomDistro.id } else { '' }
+    if ([string]::IsNullOrWhiteSpace($sbomDistroId)) {
+        throw 'Syft rootfs SBOM is missing container OS distro detection; refusing an incomplete scan.'
+    }
+    if ($null -eq $sbom.PSObject.Properties['artifacts'] -or @($sbom.artifacts).Count -eq 0) {
+        throw 'Syft rootfs SBOM contains zero artifacts; refusing an incomplete scan.'
+    }
+
+    $grypeArguments = @(
+        "sbom:$sbomPath",
+        '--config', $resolvedConfig,
+        '--only-fixed',
+        '--fail-on', 'high',
+        '--output', 'table',
+        '--output', "json=$resolvedOutput"
+    )
+    & $grypeCommand.Source @grypeArguments
+    $scanExitCode = $LASTEXITCODE
+
+    if (-not (Test-Path -LiteralPath $resolvedOutput -PathType Leaf) -or (Get-Item -LiteralPath $resolvedOutput).Length -eq 0) {
+        throw "Grype did not write a vulnerability report to $resolvedOutput."
+    }
+    $report = Get-Content -LiteralPath $resolvedOutput -Raw | ConvertFrom-Json
+    $reportDistro = if ($null -ne $report -and $null -ne $report.PSObject.Properties['distro']) { $report.distro } else { $null }
+    $reportDistroName = if ($null -ne $reportDistro -and $null -ne $reportDistro.PSObject.Properties['name']) { [string]$reportDistro.name } else { '' }
+    if ([string]::IsNullOrWhiteSpace($reportDistroName)) {
+        throw 'Grype report is missing container OS distro detection; refusing an incomplete scan.'
+    }
+    if ($null -eq $report.PSObject.Properties['matches']) {
+        throw 'Grype report is missing the matches array.'
+    }
+
+    if ($scanExitCode -ne 0) {
+        throw "Toolchain image vulnerability scan failed with exit code $scanExitCode."
+    }
+}
+finally {
+    foreach ($entry in $previousEnv.GetEnumerator()) {
+        [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value)
+    }
+    if (Test-Path -LiteralPath $scanTempRoot) {
+        Remove-Item -LiteralPath $scanTempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}

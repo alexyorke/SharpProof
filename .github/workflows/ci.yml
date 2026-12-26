@@ -93,19 +93,6 @@ jobs:
         with:
           # One weekly lane proves the Windows Z3 payload still builds from source.
           from-source: ${{ github.event_name == 'schedule' && matrix.lane == 'build' }}
-      - name: Key the lint tools cache
-        id: lint-key
-        if: matrix.lane == 'repository' && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
-        run: |
-          echo "key=$(./ci.sh lint-image-key)" >> "$GITHUB_OUTPUT"
-          echo "path=${RUNNER_TEMP}/sharpproof-lint-tools" >> "$GITHUB_OUTPUT"
-      - name: Restore the lint tools cache
-        id: lint-cache
-        if: matrix.lane == 'repository' && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.lint-key.outputs.path }}
-          key: ${{ steps.lint-key.outputs.key }}
       # Reuse verified Brotli-11 Z3 payloads across package and self-apply lanes;
       # Compress-SharpProofNativePayloads.ps1 still checks source and decompressed
       # SHA-256 on every file. Scheduled and tagged runs always compress fresh.
@@ -124,17 +111,7 @@ jobs:
         env:
           LANE: ${{ matrix.lane }}
           GITHUB_TOKEN: ${{ github.token }}
-          SHARPPROOF_LINT_CACHE: ${{ steps.lint-key.outputs.path }}
         run: ./ci.sh "$LANE"
-      # Keep the lint tools payload internal to GitHub Actions cache rather than
-      # publishing a downloadable container image to GHCR.
-      - name: Save the lint tools cache
-        if: matrix.lane == 'repository' && steps.lane.outcome == 'success' && steps.lint-cache.outputs.cache-hit != 'true' && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
-        continue-on-error: true
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.lint-key.outputs.path }}
-          key: ${{ steps.lint-key.outputs.key }}
       - name: Save the native Z3 Brotli cache
         if: (startsWith(matrix.lane, 'package-') || matrix.lane == 'self-apply') && steps.lane.outcome == 'success' && steps.native-br-cache.outputs.cache-hit != 'true' && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
         continue-on-error: true
@@ -173,12 +150,14 @@ jobs:
     permissions:
       contents: read
       actions: read
+      packages: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-tooling
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: coverage-lines-*

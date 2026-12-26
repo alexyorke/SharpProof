@@ -137,14 +137,26 @@ if (Test-Path -LiteralPath $ImageFingerprintPath -PathType Leaf) {
     foreach ($property in $fingerprint.files.PSObject.Properties) {
         $fileName = [string]$property.Name
         $imageHash = [string]$property.Value
-        $workspacePath = Join-Path $workspaceContainerDir $fileName
+        $isLintInput = $fileName.StartsWith('lint/', [StringComparison]::Ordinal)
+        $workspacePath = if ($isLintInput) {
+            Join-Path (Join-Path $resolvedRoot 'eng') $fileName
+        }
+        else {
+            Join-Path $workspaceContainerDir $fileName
+        }
+        $displayName = if ($isLintInput) {
+            "eng/$fileName"
+        }
+        else {
+            "eng/container/$fileName"
+        }
         if (-not (Test-Path -LiteralPath $workspacePath -PathType Leaf)) {
-            $driftedFiles.Add("$fileName (missing in workspace)")
+            $driftedFiles.Add("$displayName (missing in workspace)")
             continue
         }
         $workspaceHash = Get-NormalizedFileSha256 -Path $workspacePath
         if ($workspaceHash -cne $imageHash) {
-            $driftedFiles.Add("eng/container/$fileName")
+            $driftedFiles.Add($displayName)
         }
     }
     if ($driftedFiles.Count -gt 0) {

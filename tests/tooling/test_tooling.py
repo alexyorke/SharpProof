@@ -138,7 +138,7 @@ class ToolingTests(unittest.TestCase):
         self.write("tests/tooling/run.sh", 'docker mocked-tooling-regressions "$@"\n')
         self.write("eng/scripts/Test-SharpProofConsumerBaseline.sh", 'docker mocked-consumer-baseline "$@"\n')
         self.command("docker", r'''
-            import json, os, pathlib, sys, time
+            import fcntl, json, os, pathlib, sys, time
             args = sys.argv[1:]
             mounts = [args[i + 1] for i, value in enumerate(args) if value == "--volume"]
             pointers = {}
@@ -148,17 +148,22 @@ class ToolingTests(unittest.TestCase):
                     pointers[path] = pathlib.Path(path).read_text()
             env_keys = (
                 "COMPOSE_PROJECT_NAME",
+                "SHARPPROOF_TOOLING_IMAGE",
                 "SHARPPROOF_CONTAINER_CPU_LIMIT",
                 "SHARPPROOF_CONTAINER_MEMORY_LIMIT",
                 "SHARPPROOF_TMPFS_SIZE",
                 "GITHUB_ACTIONS",
+                "SHARPPROOF_CONCURRENCY_LEASE",
                 "SHARPPROOF_CI_PACKAGE_VERSION",
                 "SHARPPROOF_CLEAN_NUGET_VOLUME",
                 "SHARPPROOF_CLEAN_DOTNET_VOLUME",
             )
             env_snapshot = {k: os.environ.get(k) for k in env_keys if k in os.environ}
             with open(os.environ["MOCK_DOCKER_LOG"], "a") as log:
+                fcntl.flock(log.fileno(), fcntl.LOCK_EX)
                 log.write(json.dumps({"args": args, "pointers": pointers, "env": env_snapshot}) + "\n")
+                log.flush()
+                fcntl.flock(log.fileno(), fcntl.LOCK_UN)
             if args[:2] == ["image", "inspect"]:
                 if "--format" in args:
                     fmt = args[args.index("--format") + 1]
@@ -174,8 +179,13 @@ class ToolingTests(unittest.TestCase):
                 print("sha256:" + "a" * 64)
             if args[0] == "pull":
                 sys.exit(int(os.environ.get("MOCK_PULL_STATUS", "0")))
+            fail_token = os.environ.get("MOCK_FAIL_ARG", "")
+            if fail_token and fail_token in args:
+                print(f"mocked failure on {fail_token}", file=sys.stderr)
+                sys.exit(1)
             if "-TaskGroup" in args and args[args.index("-TaskGroup") + 1] == "Projects":
-                reports = pathlib.Path("artifacts/api-coverage")
+                base_dir = pathlib.Path(args[args.index("--project-directory") + 1]) if "--project-directory" in args else pathlib.Path.cwd()
+                reports = base_dir / "artifacts/api-coverage"
                 reports.mkdir(parents=True, exist_ok=True)
                 for kind in ("catalog", "intrinsic"):
                     for extension in ("json", "md"):
@@ -289,10 +299,20 @@ class ToolingTests(unittest.TestCase):
         self.env["SHARPPROOF_TOOLING_IMAGE"] = "example.invalid/custom:tested"
         result = self.ci("image", "repository", "self-apply")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        calls = [call["args"] for call in self.calls()]
+        records = self.calls()
+        calls = [call["args"] for call in records]
         self.assertTrue(any("--tag" in a and a[a.index("--tag") + 1] == self.env["SHARPPROOF_TOOLING_IMAGE"] for a in calls))
-        self.assertTrue(any("canonical_tooling=docker-image://example.invalid/custom:tested" in a for a in calls))
-        self.assertTrue(any("docker:example.invalid/custom:tested" in a for a in calls))
+        # Lint and image scan run directly inside the single unified tooling container with zero Docker socket mount.
+        self.assertFalse(any("anchore/grype" in token for a in calls for token in a))
+        self.assertFalse(any("/var/run/docker.sock" in token for a in calls for token in a))
+        self.assertFalse(any("eng/lint/Dockerfile" in token for a in calls for token in a))
+        tooling_cmds = [a[a.index("tooling") + 1:] for a in calls if a[:1] == ["compose"] and "tooling" in a]
+        self.assertIn(["lint"], tooling_cmds)
+        self.assertIn(["scan-image"], tooling_cmds)
+        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusA"], tooling_cmds)
+        for record in records:
+            if record["args"][:1] == ["compose"]:
+                self.assertEqual("example.invalid/custom:tested", record["env"]["SHARPPROOF_TOOLING_IMAGE"])
         self.assertIn(["mocked-tooling-regressions", "-v"], calls)
         self.assertIn(["mocked-consumer-baseline"], calls)
 
@@ -372,36 +392,30 @@ class ToolingTests(unittest.TestCase):
         result = self.ci("projects", env=dict(self.env, MOCK_PROJECTS_STATUS="1"))
         self.assertNotEqual(0, result.returncode)
 
-    def test_lint_image_cache_key_and_payload_context(self):
+    def test_tooling_tag_tracks_lint_package_lockfile_and_retires_lint_image(self):
         self.copy("eng/container/Dockerfile")
-        self.copy("eng/lint/Dockerfile")
+        self.write("eng/lint/package.json", '{"name":"lint","version":"1.0.0"}\n')
+        self.write("eng/lint/package-lock.json", '{"lockfileVersion":3}\n')
         self.initialize_git()
-        key = self.ci("lint-image-key")
-        self.assertEqual(0, key.returncode, key.stdout + key.stderr)
-        self.assertRegex(key.stdout.strip(), r"^sharpproof-lint-tools-[0-9a-f]{64}$")
 
-        # Cache miss exports lint-payload to SHARPPROOF_LINT_CACHE and then builds lint from it.
-        cache_dir = self.root / "lint-cache"
-        miss = self.ci("lint-image", env=dict(self.env, SHARPPROOF_LINT_CACHE=str(cache_dir)))
-        self.assertEqual(0, miss.returncode, miss.stdout + miss.stderr)
-        calls = [call["args"] for call in self.calls()]
-        self.assertEqual(2, len(calls))
-        self.assertIn("lint-payload", calls[0])
-        self.assertIn(f"type=local,dest={cache_dir}", calls[0])
-        self.assertIn("lint", calls[1])
-        self.assertIn(f"lint-payload={cache_dir}", calls[1])
+        # Separate lint-image commands are retired now that lint tools live in the unified image.
+        for retired in ("lint-image", "lint-image-key"):
+            res = self.ci(retired)
+            self.assertNotEqual(0, res.returncode)
 
-        # Populated cache skips the lint-payload export and builds lint directly from the cached context.
-        self.log.unlink()
-        payload = cache_dir / "payload/lint-payload.tar"
-        payload.parent.mkdir(parents=True, exist_ok=True)
-        payload.write_bytes(b"mock-tar")
-        hit = self.ci("lint-image", env=dict(self.env, SHARPPROOF_LINT_CACHE=str(cache_dir)))
-        self.assertEqual(0, hit.returncode, hit.stdout + hit.stderr)
-        calls = [call["args"] for call in self.calls()]
-        self.assertEqual(1, len(calls))
-        self.assertIn("lint", calls[0])
-        self.assertIn(f"lint-payload={cache_dir}", calls[0])
+        def build_label():
+            self.log.unlink(missing_ok=True)
+            res = self.ci("image")
+            self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+            args = self.calls()[0]["args"]
+            return args[args.index("--label") + 1]
+
+        before = build_label()
+        self.assertRegex(before, r"^io\.sharpproof\.tooling\.tree=[0-9a-f]{64}$")
+        self.write("eng/lint/package-lock.json", '{"lockfileVersion":3,"updated":true}\n')
+        self.git("add", "eng/lint/package-lock.json")
+        after = build_label()
+        self.assertNotEqual(before, after, "Updating eng/lint/package-lock.json must change io.sharpproof.tooling.tree.")
 
     def test_linked_worktree_mounts_metadata_for_all_compose_lanes(self):
         self.initialize_git()
@@ -409,21 +423,19 @@ class ToolingTests(unittest.TestCase):
         linked = self.root / "linked"
         self.git("worktree", "add", "--detach", str(linked), "HEAD")
         self.repo = linked
-        result = self.ci("build", "repository", "self-apply", "worker-b", "projects", "fuzz-0")
+        result = self.ci("build", "repository", "self-apply", "worker-b", "projects", "fuzz-0", "coverage")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         calls = [call for call in self.calls() if call["args"][:1] == ["compose"] and "run" in call["args"]]
-        # The lint run reuses the lint image built from the pulled tooling image.
-        lint_runs = [call["args"] for call in calls if call["args"][-1] == "lint"]
-        self.assertTrue(lint_runs)
-        for args in lint_runs:
-            self.assertEqual(["compose", "-f", "compose.yaml", "-f", "eng/ci/compose.prebuilt-lint.yaml", "run"], args[:6])
-        commands = [call["args"][call["args"].index("tooling") + 1:]
-                    if "tooling" in call["args"] else [call["args"][-1]] for call in calls]
-        self.assertEqual({"security", "format-check", "lint", "docs", "layout", "test", "coverage", "self-apply"},
+        # All checks including lint, scan-image, and coverage-merge run in the unified tooling service.
+        self.assertFalse(any("eng/ci/compose.prebuilt-lint.yaml" in call["args"] for call in calls))
+        commands = [call["args"][call["args"].index("tooling") + 1:] for call in calls]
+        self.assertEqual({"security", "format-check", "lint", "scan-image", "docs", "layout", "test", "coverage", "coverage-merge", "self-apply"},
                          {command[0] for command in commands})
         self.assertIn(["security", "-Configuration", "Release", "-IncludeIsolatedCoverage"], commands)
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "Projects"], commands)
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "WorkerB"], commands)
+        self.assertIn(["coverage-merge", "-MinimumLinePercent", "100"], commands)
+        self.assertIn(["scan-image"], commands)
         self.assertEqual(["TestCategory=LongFuzz"],
                          [command[command.index("-TestFilter") + 1] for command in commands if "-TestFilter" in command])
         for call in calls:
@@ -944,6 +956,23 @@ class ToolingTests(unittest.TestCase):
     def test_coverage_lane_enforces_the_floor_on_the_merged_total(self):
         self.copy("eng/scripts/Invoke-SharpProofCoverage.ps1")
         self.copy("eng/scripts/Resolve-SharpProofContainedPath.ps1")
+        self.copy("ci.ps1")
+        self.copy("eng/scripts/Invoke-SharpProof.ps1")
+        self.copy("eng/scripts/SharpProof.HostParity.ps1")
+        self.initialize_git()
+
+        # Both ./ci.sh coverage and .\ci.ps1 coverage dispatch inside the canonical tooling container.
+        bash_res = self.ci("coverage")
+        self.assertEqual(0, bash_res.returncode, bash_res.stdout + bash_res.stderr)
+        bash_cmds = [c["args"][c["args"].index("tooling") + 1:] for c in self.calls() if "tooling" in c["args"]]
+        self.assertIn(["coverage-merge", "-MinimumLinePercent", "100"], bash_cmds)
+
+        self.log.unlink()
+        ps_res = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "ci.ps1"), "coverage"],
+                                env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, ps_res.returncode, ps_res.stdout + ps_res.stderr)
+        ps_cmds = [c["args"][c["args"].index("tooling") + 1:] for c in self.calls() if "tooling" in c["args"]]
+        self.assertIn(["coverage-merge", "-MinimumLinePercent", "100"], ps_cmds)
 
         def shard(name, first, last):
             self.write(f"artifacts/coverage/{name}/lines.tsv", "".join(
@@ -952,12 +981,12 @@ class ToolingTests(unittest.TestCase):
         # Each shard covers about half of the lines; only their union is judged.
         shard("a", 1, 100)
         shard("b", 101, 200)
-        result = self.ci("coverage")
+        result = self.pwsh("Invoke-SharpProofCoverage.ps1", "-Part", "Merge", "-MinimumLinePercent", "100")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("| **Total** | 200 | 200 | 100.00 |", result.stdout)
         # One uncovered line fails the floor, and the run names it.
         shard("b", 101, 199)
-        result = self.ci("coverage")
+        result = self.pwsh("Invoke-SharpProofCoverage.ps1", "-Part", "Merge", "-MinimumLinePercent", "100")
         self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("Line coverage 99.50% (199 of 200 lines) is below the 100% floor.", result.stdout + result.stderr)
         self.assertIn("1  src/Subject/Subject.cs", result.stdout)
@@ -1224,19 +1253,31 @@ class ToolingTests(unittest.TestCase):
         }
         lf_dir = self.root / "container-lf"
         crlf_dir = self.root / "container-crlf"
+        lint_lf_dir = self.root / "lint-lf"
+        lint_crlf_dir = self.root / "lint-crlf"
+        lint_files = {
+            "package.json": '{"name":"sharpproof-repository-lint","version":"1.0.0"}\n',
+            "package-lock.json": '{"name":"sharpproof-repository-lint","lockfileVersion":3}\n',
+        }
         for name, text in container_files.items():
             (lf_dir / name).parent.mkdir(parents=True, exist_ok=True)
             (lf_dir / name).write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
             (crlf_dir / name).parent.mkdir(parents=True, exist_ok=True)
             (crlf_dir / name).write_bytes(text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
             self.write("eng/container/" + name, text)
+        for name, text in lint_files.items():
+            (lint_lf_dir / name).parent.mkdir(parents=True, exist_ok=True)
+            (lint_lf_dir / name).write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
+            (lint_crlf_dir / name).parent.mkdir(parents=True, exist_ok=True)
+            (lint_crlf_dir / name).write_bytes(text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+            self.write("eng/lint/" + name, text)
 
         fp_lf = self.root / "fp-lf.json"
         fp_crlf = self.root / "fp-crlf.json"
-        for src, out in ((lf_dir, fp_lf), (crlf_dir, fp_crlf)):
+        for src, lint_src, out in ((lf_dir, lint_lf_dir, fp_lf), (crlf_dir, lint_crlf_dir, fp_crlf)):
             res = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File",
                                   str(self.repo / "eng/container/New-ToolingFingerprint.ps1"),
-                                  "-SourceRoot", str(src), "-OutputPath", str(out)],
+                                  "-SourceRoot", str(src), "-LintRoot", str(lint_src), "-OutputPath", str(out)],
                                  env=self.env, capture_output=True, text=True, timeout=30)
             self.assertEqual(0, res.returncode, res.stdout + res.stderr)
         self.assertEqual(json.loads(fp_lf.read_text())["fingerprintSha256"],
@@ -1280,6 +1321,13 @@ class ToolingTests(unittest.TestCase):
         checks = run_freshness(fp_path=self.root / "missing-fp.json")
         self.assertEqual("warning", checks["tooling-fingerprint"]["status"])
 
+        # Drifted eng/lint/package-lock.json -> error naming eng/lint/package-lock.json.
+        self.write("eng/lint/package-lock.json", '{"name":"sharpproof-repository-lint","lockfileVersion":3,"bumped":true}\n')
+        checks = run_freshness()
+        self.assertEqual("error", checks["tooling-fingerprint"]["status"])
+        self.assertIn("eng/lint/package-lock.json", checks["tooling-fingerprint"]["message"])
+        self.write("eng/lint/package-lock.json", lint_files["package-lock.json"])
+
         # Drifted Dockerfile -> error naming Dockerfile and remediation.
         self.write("eng/container/Dockerfile", "FROM scratch\nRUN echo changed\n")
         checks = run_freshness()
@@ -1299,7 +1347,6 @@ class ToolingTests(unittest.TestCase):
     def test_ci_parity_and_clean_cache_flags_and_preflight_execution(self):
         self.preflight_fixture()
         self.copy("eng/ci/compose.clean-cache.yaml")
-        self.copy("eng/ci/compose.prebuilt-lint.yaml")
 
         # --ci-parity applies exact CI limits and default CI package version.
         res = self.ci("--ci-parity", "build")
@@ -1364,11 +1411,11 @@ class ToolingTests(unittest.TestCase):
 
     def test_powershell_parity_wrapper_handles_worktrees_ci_parity_clean_cache_and_doctor(self):
         self.preflight_fixture()
+        self.write(".gitignore", "artifacts/\n")
         self.copy("ci.ps1")
         self.copy("eng/scripts/Invoke-SharpProof.ps1")
         self.copy("eng/scripts/SharpProof.HostParity.ps1")
         self.copy("eng/ci/compose.clean-cache.yaml")
-        self.copy("eng/ci/compose.prebuilt-lint.yaml")
         self.git("add", ".")
         self.git("commit", "-qm", "add ps wrapper")
         self.git("update-ref", "refs/remotes/origin/master", "HEAD")
@@ -1524,6 +1571,330 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual(0, doc_res.returncode, doc_res.stdout + doc_res.stderr)
         parsed_doc = json.loads(doc_res.stdout)
         self.assertEqual(1, parsed_doc["schemaVersion"])
+
+    def test_local_ci_parallel_mirror_bash_and_powershell(self):
+        self.preflight_fixture()
+        self.write(".gitignore", "artifacts/\n")
+        self.copy("ci.ps1")
+        self.copy("eng/scripts/Invoke-SharpProof.ps1")
+        self.copy("eng/scripts/SharpProof.HostParity.ps1")
+        self.copy("eng/ci/compose.clean-cache.yaml")
+        self.write("eng/lint/package.json", '{"name":"lint"}\n')
+        self.write("eng/lint/package-lock.json", '{"lockfileVersion":3}\n')
+        self.git("add", ".")
+        self.git("commit", "-qm", "local ci mirror fixture")
+        self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+
+        # Verify pure local-CI helpers in SharpProof.HostParity.ps1.
+        self.write("eng/scripts/check_ci_helpers.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.HostParity.ps1"
+            $origin = [DateTime]::SpecifyKind([DateTime]::Parse('2026-12-26T00:00:00'), [DateTimeKind]::Utc)
+            $records = @(
+                [pscustomobject]@{ Lane = 'build'; Result = 'PASS'; StartUtc = $origin; FinishUtc = $origin.AddSeconds(12) },
+                [pscustomobject]@{ Lane = 'repository'; Result = 'FAIL'; StartUtc = $origin.AddSeconds(3); FinishUtc = $origin.AddSeconds(25) }
+            )
+            [pscustomobject]@{
+                lanes = @(Get-SharpProofCiLanes)
+                jobs1 = Get-SharpProofDefaultCiParallelLanes -AvailableProcessors 2
+                jobs2 = Get-SharpProofDefaultCiParallelLanes -AvailableProcessors 8
+                jobs4 = Get-SharpProofDefaultCiParallelLanes -AvailableProcessors 28
+                proj  = Get-SharpProofLaneComposeProjectName -BaseProjectName 'Sp.Proj' -RunId '100-9' -Lane 'package-1'
+                md    = Format-SharpProofLocalCiTimings -Records $records -OriginUtc $origin
+            } | ConvertTo-Json -Depth 4 -Compress
+        ''')
+        helper_res = self.pwsh("check_ci_helpers.ps1")
+        self.assertEqual(0, helper_res.returncode, helper_res.stdout + helper_res.stderr)
+        hdata = json.loads(helper_res.stdout)
+        self.assertEqual(12, len(hdata["lanes"]))
+        self.assertEqual(1, hdata["jobs1"])
+        self.assertEqual(2, hdata["jobs2"])
+        self.assertEqual(4, hdata["jobs4"])
+        self.assertEqual("spproj-ci-100-9-package-1", hdata["proj"])
+        self.assertLess(hdata["md"].index("| repository | FAIL | 3 | 22 | 25 |"),
+                        hdata["md"].index("| build | PASS | 0 | 12 | 12 |"))
+
+        # 1. Full 12-lane parallel CI + coverage merge via ./ci.sh ci --jobs 3.
+        self.log.unlink(missing_ok=True)
+        res = self.ci("ci", "--jobs", "3")
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        self.assertIn("Local CI passed (13 step(s)", res.stdout)
+        self.assertTrue((self.repo / "artifacts/ci-run/timings.md").is_file())
+        records = self.calls()
+        compose_runs = [c for c in records if c["args"][:1] == ["compose"] and "run" in c["args"]]
+        lane_projects = {c["env"]["COMPOSE_PROJECT_NAME"] for c in compose_runs}
+        self.assertGreaterEqual(len(lane_projects), 13)
+        for c in compose_runs:
+            self.assertEqual("4", c["env"]["SHARPPROOF_CONTAINER_CPU_LIMIT"])
+            self.assertEqual("12g", c["env"]["SHARPPROOF_CONTAINER_MEMORY_LIMIT"])
+            self.assertEqual("4g", c["env"]["SHARPPROOF_TMPFS_SIZE"])
+            self.assertEqual("true", c["env"]["GITHUB_ACTIONS"])
+            self.assertEqual("0", c["env"]["SHARPPROOF_CONCURRENCY_LEASE"])
+            self.assertEqual("tooling-regression-tooling:local", c["env"]["SHARPPROOF_TOOLING_IMAGE"])
+            self.assertIn("eng/ci/compose.clean-cache.yaml", c["args"])
+        cmds = [c["args"][c["args"].index("tooling") + 1:] for c in compose_runs if "tooling" in c["args"]]
+        self.assertIn(["coverage-merge", "-MinimumLinePercent", "100"], cmds)
+        self.assertIn(["scan-image"], cmds)
+        self.assertIn(["lint"], cmds)
+        self.assertIn(["security", "-Configuration", "Release", "-IncludeIsolatedCoverage"], cmds)
+        # Throwaway volumes for every lane were cleaned up.
+        vol_removals = [c["args"] for c in records if c["args"][:3] == ["volume", "rm", "-f"]]
+        self.assertGreaterEqual(len(vol_removals), 13)
+
+        # 2. Full 12-lane parallel CI + coverage merge via .\ci.ps1 ci -ParallelLanes 3.
+        self.log.unlink()
+        ps_res = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "ci.ps1"),
+                                 "ci", "-ParallelLanes", "3"],
+                                env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, ps_res.returncode, ps_res.stdout + ps_res.stderr)
+        self.assertIn("Local CI passed (13 step(s)", ps_res.stdout)
+        ps_records = self.calls()
+        ps_compose = [c for c in ps_records if c["args"][:1] == ["compose"] and "run" in c["args"]]
+        self.assertGreaterEqual(len({c["env"]["COMPOSE_PROJECT_NAME"] for c in ps_compose}), 13)
+        for c in ps_compose:
+            self.assertEqual("4", c["env"]["SHARPPROOF_CONTAINER_CPU_LIMIT"])
+            self.assertEqual("12g", c["env"]["SHARPPROOF_CONTAINER_MEMORY_LIMIT"])
+            self.assertEqual("4g", c["env"]["SHARPPROOF_TMPFS_SIZE"])
+            self.assertEqual("true", c["env"]["GITHUB_ACTIONS"])
+            self.assertEqual("0", c["env"]["SHARPPROOF_CONCURRENCY_LEASE"])
+            self.assertEqual("tooling-regression-tooling:local", c["env"]["SHARPPROOF_TOOLING_IMAGE"])
+        ps_cmds = [c["args"][c["args"].index("tooling") + 1:] for c in ps_compose if "tooling" in c["args"]]
+        self.assertIn(["coverage-merge", "-MinimumLinePercent", "100"], ps_cmds)
+        self.assertIn(["scan-image"], ps_cmds)
+        self.assertIn(["lint"], ps_cmds)
+
+        # 3. Single-lane CI execution (including -SkipImageBuild under StrictMode) and non-colliding top-level shortcuts vs inner-loop dev build.
+        self.log.unlink()
+        single_ps = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "ci.ps1"),
+                                    "ci", "-SkipImageBuild", "build"],
+                                   env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, single_ps.returncode, single_ps.stdout + single_ps.stderr)
+        self.assertIn("1 lane(s)", single_ps.stdout)
+        self.assertIn("| build | PASS |", (self.repo / "artifacts/ci-run/timings.md").read_text(encoding="utf-8"))
+        single_cmds = [c["args"][c["args"].index("tooling") + 1:] for c in self.calls() if "tooling" in c["args"]]
+        self.assertIn(["security", "-Configuration", "Release", "-IncludeIsolatedCoverage"], single_cmds)
+        self.assertIn(["format-check"], single_cmds)
+
+        # Top-level .\ci.ps1 build stays on fast RAM loop dev mode (never hijacked by CI build lane).
+        self.log.unlink()
+        dev_env = dict(self.env)
+        for key in ("GITHUB_ACTIONS", "SHARPPROOF_DEV_MODE", "SHARPPROOF_DEV_STORAGE",
+                    "SHARPPROOF_SHARED_NUGET_CACHE", "SHARPPROOF_MSBUILD_MAX_CPU_COUNT"):
+            dev_env.pop(key, None)
+        dev_build = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "ci.ps1"),
+                                    "build", "-Target", "SharpProof.Frontend.Tests"],
+                                   env=dev_env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, dev_build.returncode, dev_build.stdout + dev_build.stderr)
+        dev_calls = [c["args"] for c in self.calls() if c["args"][:1] == ["compose"]]
+        self.assertTrue(any("exec" in a and "sharpproof-loop" in a for a in dev_calls), dev_calls)
+
+        # Top-level non-colliding lane shortcut .\ci.ps1 projects invokes Projects coverage shard.
+        self.log.unlink()
+        top_proj = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "ci.ps1"),
+                                   "projects"],
+                                  env=dev_env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, top_proj.returncode, top_proj.stdout + top_proj.stderr)
+        top_cmds = [c["args"][c["args"].index("tooling") + 1:] for c in self.calls() if "tooling" in c["args"]]
+        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "Projects"], top_cmds)
+
+        # 4. Failing lane aggregates failures and skips coverage merge.
+        self.log.unlink()
+        fail_res = self.ci("ci", "--jobs", "3", env=dict(self.env, MOCK_FAIL_ARG="WorkerB"))
+        self.assertNotEqual(0, fail_res.returncode)
+        self.assertIn("Local CI failed lanes: worker-b", fail_res.stderr)
+        self.assertIn("Skipping coverage merge", fail_res.stderr)
+        fail_cmds = [c["args"][c["args"].index("tooling") + 1:] for c in self.calls() if "tooling" in c["args"]]
+        self.assertNotIn(["coverage-merge", "-MinimumLinePercent", "100"], fail_cmds)
+
+    def test_local_ci_merge_master_clean_dirty_conflict_and_cleanup(self):
+        self.preflight_fixture()
+        self.write(".gitignore", "artifacts/\n")
+        self.copy("ci.ps1")
+        self.copy("eng/scripts/Invoke-SharpProof.ps1")
+        self.copy("eng/scripts/SharpProof.HostParity.ps1")
+        self.copy("eng/ci/compose.clean-cache.yaml")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base commit")
+        base_sha = self.git("rev-parse", "HEAD").stdout.strip()
+        self.git("update-ref", "refs/remotes/origin/master", base_sha)
+
+        # Advance origin/master on README.md while feature branch edits docs/guide.md (clean merge).
+        self.git("checkout", "-qb", "feat/merge-test")
+        self.write("docs/guide.md", "# Feature Guide\n")
+        self.git("add", "docs/guide.md")
+        self.git("commit", "-qm", "feature change")
+        feature_sha = self.git("rev-parse", "HEAD").stdout.strip()
+
+        self.git("checkout", "-q", "--detach", base_sha)
+        self.write("README.md", "# Master Updated\n")
+        self.git("add", "README.md")
+        self.git("commit", "-qm", "master change")
+        self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        self.git("checkout", "-q", "feat/merge-test")
+
+        # 1. Dirty working tree fails fast before touching Docker or worktrees.
+        self.write("docs/guide.md", "# Uncommitted edit\n")
+        self.log.unlink(missing_ok=True)
+        dirty_sh = self.ci("ci", "--merge-master", "--no-fetch", "build")
+        self.assertEqual(2, dirty_sh.returncode)
+        self.assertIn("clean working tree", dirty_sh.stderr)
+        self.assertFalse(self.log.exists())
+
+        dirty_ps = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "ci.ps1"),
+                                   "ci", "-MergeMaster", "-NoFetch", "build"],
+                                  env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(2, dirty_ps.returncode)
+        self.assertIn("clean working tree", dirty_ps.stderr)
+        self.assertFalse(self.log.exists())
+        self.git("checkout", "--", "docs/guide.md")
+
+        # 2. Clean synthetic merge succeeds via both ./ci.sh and .\ci.ps1 and cleans up temp worktree.
+        for label, cmd in (
+            ("bash", ["bash", str(self.repo / "ci.sh"), "ci", "--merge-master", "--no-fetch", "build"]),
+            ("pwsh", ["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "ci.ps1"),
+                      "ci", "-MergeMaster", "-NoFetch", "build"]),
+        ):
+            with self.subTest(shell=label):
+                self.log.unlink(missing_ok=True)
+                res = subprocess.run(cmd, env=self.env, capture_output=True, text=True, timeout=45)
+                self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+                self.assertIn("Created synthetic merge worktree", res.stdout)
+                self.assertEqual(feature_sha, self.git("rev-parse", "HEAD").stdout.strip())
+                self.assertEqual("feat/merge-test", self.git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip())
+                self.assertEqual("", self.git("status", "--porcelain").stdout.strip())
+                self.assertIn("| build | PASS |", (self.repo / "artifacts/ci-run/timings.md").read_text(encoding="utf-8"))
+                worktrees = [line for line in self.git("worktree", "list", "--porcelain").stdout.splitlines()
+                             if line.startswith("worktree ")]
+                self.assertEqual(1, len(worktrees), f"Temporary merge worktree leaked: {worktrees}")
+
+        # 3. Conflicting origin/master change fails fast with conflict file path and cleans up worktree.
+        self.git("checkout", "-q", "--detach", base_sha)
+        self.write("docs/guide.md", "# Conflicting Master Guide\n")
+        self.git("add", "docs/guide.md")
+        self.git("commit", "-qm", "conflicting master change")
+        self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        self.git("checkout", "-q", "feat/merge-test")
+
+        for label, cmd in (
+            ("bash", ["bash", str(self.repo / "ci.sh"), "ci", "--merge-master", "--no-fetch", "build"]),
+            ("pwsh", ["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "ci.ps1"),
+                      "ci", "-MergeMaster", "-NoFetch", "build"]),
+        ):
+            with self.subTest(conflict_shell=label):
+                res = subprocess.run(cmd, env=self.env, capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(0, res.returncode)
+                self.assertIn("Merge conflict", res.stderr)
+                self.assertIn("docs/guide.md", res.stderr)
+                worktrees = [line for line in self.git("worktree", "list", "--porcelain").stdout.splitlines()
+                             if line.startswith("worktree ")]
+                self.assertEqual(1, len(worktrees), f"Conflicting merge worktree leaked: {worktrees}")
+
+    def test_scan_image_script_validates_report_and_passes_exclusions(self):
+        self.powershell_fixture()
+        self.copy("eng/scripts/Invoke-SharpProofImageScan.ps1")
+        self.copy("eng/scripts/Resolve-SharpProofContainedPath.ps1")
+        self.write(".grype.yaml", "ignore: []\n")
+        syft_log = self.root / "syft-call.json"
+        grype_log = self.root / "grype-call.json"
+        self.env["MOCK_SYFT_LOG"] = str(syft_log)
+        self.env["MOCK_GRYPE_LOG"] = str(grype_log)
+        self.command("syft", r'''
+            import json, os, pathlib, sys
+            args = sys.argv[1:]
+            pathlib.Path(os.environ["MOCK_SYFT_LOG"]).write_text(json.dumps({
+                "args": args,
+                "cache_dir": os.environ.get("SYFT_CACHE_DIR", ""),
+                "update_check": os.environ.get("SYFT_CHECK_FOR_APP_UPDATE", ""),
+                "golang_symbols": os.environ.get("SYFT_GOLANG_CAPTURE_SYMBOLS", ""),
+            }))
+            out_arg = next(a for a in args if a.startswith("syft-json="))
+            out_path = pathlib.Path(out_arg.split("=", 1)[1])
+            if os.environ.get("MOCK_SYFT_EMPTY_ARTIFACTS") == "1":
+                payload = {"artifacts": [], "distro": {"id": "ubuntu", "versionID": "24.04"}}
+            else:
+                payload = {"artifacts": [{"name": "bash", "version": "5.2"}], "distro": {"id": "ubuntu", "versionID": "24.04"}}
+            out_path.write_text(json.dumps(payload), encoding="utf-8")
+            sys.exit(int(os.environ.get("MOCK_SYFT_EXIT", "0")))
+        ''')
+        self.command("grype", r'''
+            import json, os, pathlib, sys
+            args = sys.argv[1:]
+            pathlib.Path(os.environ["MOCK_GRYPE_LOG"]).write_text(json.dumps({
+                "args": args,
+                "db_cache": os.environ.get("GRYPE_DB_CACHE_DIR", ""),
+                "update_check": os.environ.get("GRYPE_CHECK_FOR_APP_UPDATE", ""),
+            }))
+            json_arg = next(a for a in args if a.startswith("json="))
+            out_path = pathlib.Path(json_arg.split("=", 1)[1])
+            if os.environ.get("MOCK_GRYPE_EMPTY_DISTRO") == "1":
+                payload = {"matches": [], "distro": {}}
+            else:
+                payload = {"matches": [], "distro": {"name": "ubuntu", "version": "24.04"}}
+            out_path.write_text(json.dumps(payload), encoding="utf-8")
+            sys.exit(int(os.environ.get("MOCK_GRYPE_EXIT", "0")))
+        ''')
+
+        res = self.pwsh("Invoke-SharpProofImageScan.ps1")
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        scall = json.loads(syft_log.read_text(encoding="utf-8"))
+        self.assertEqual(["scan", "dir:/"], scall["args"][:2])
+        self.assertIn("--override-default-catalogers", scall["args"])
+        self.assertIn("image", scall["args"])
+        self.assertIn("./workspace/**", scall["args"])
+        self.assertIn("./home/sharpproof/**", scall["args"])
+        self.assertIn("./tmp/**", scall["args"])
+        self.assertEqual("false", scall["update_check"])
+        self.assertEqual("extended-stdlib", scall["golang_symbols"])
+        self.assertTrue(scall["cache_dir"])
+        self.assertFalse(Path(scall["cache_dir"]).exists(), "temp syft cache dir must be cleaned up")
+
+        call = json.loads(grype_log.read_text(encoding="utf-8"))
+        self.assertTrue(call["args"][0].startswith("sbom:"), call["args"])
+        self.assertIn("--only-fixed", call["args"])
+        self.assertIn("--fail-on", call["args"])
+        self.assertIn("high", call["args"])
+        self.assertEqual("false", call["update_check"])
+        self.assertTrue(call["db_cache"])
+        self.assertFalse(Path(call["db_cache"]).exists(), "temp grype DB cache dir must be cleaned up")
+
+        # Empty SBOM artifacts fail closed.
+        empty_sbom = subprocess.run(
+            ["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "eng/scripts/Invoke-SharpProofImageScan.ps1")],
+            env=dict(self.env, MOCK_SYFT_EMPTY_ARTIFACTS="1"), capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(0, empty_sbom.returncode)
+        self.assertIn("zero artifacts", empty_sbom.stdout + empty_sbom.stderr)
+
+        # Missing distro metadata fails closed even if grype exited 0.
+        bad_distro = subprocess.run(
+            ["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "eng/scripts/Invoke-SharpProofImageScan.ps1")],
+            env=dict(self.env, MOCK_GRYPE_EMPTY_DISTRO="1"), capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(0, bad_distro.returncode)
+        self.assertIn("distro", bad_distro.stdout + bad_distro.stderr)
+
+        # Non-zero grype exit (fixable High/Critical CVE) fails the scan.
+        vuln = subprocess.run(
+            ["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "eng/scripts/Invoke-SharpProofImageScan.ps1")],
+            env=dict(self.env, MOCK_GRYPE_EXIT="1"), capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(0, vuln.returncode)
+
+    def test_coverage_merge_succeeds_in_fresh_pwsh_strict_mode(self):
+        self.powershell_fixture()
+        self.copy("eng/scripts/Invoke-SharpProofContainer.ps1")
+        self.copy("eng/scripts/Invoke-SharpProofCoverage.ps1")
+        self.copy("eng/scripts/Resolve-SharpProofContainedPath.ps1")
+        self.write("artifacts/coverage/shard-a/lines.tsv", "src/Demo/File.cs:10\t1\nsrc/Demo/File.cs:11\t0\n")
+        self.write("artifacts/coverage/shard-b/lines.tsv", "src/Demo/File.cs:11\t1\n")
+
+        res = self.pwsh("Invoke-SharpProofContainer.ps1", "-Command", "coverage-merge", "-MinimumLinePercent", "100")
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        summary = (self.repo / "artifacts/coverage/summary.md").read_text(encoding="utf-8")
+        self.assertIn("| **Total** | 2 | 2 | 100.00 |", summary)
+
+        # Uncovered line below floor fails closed.
+        self.write("artifacts/coverage/shard-b/lines.tsv", "src/Demo/File.cs:11\t0\n")
+        low = self.pwsh("Invoke-SharpProofContainer.ps1", "-Command", "coverage-merge", "-MinimumLinePercent", "100")
+        self.assertNotEqual(0, low.returncode)
+        self.assertIn("50.00", low.stdout + low.stderr)
 
 
 class ModuleVersionIdToolingTests(unittest.TestCase):

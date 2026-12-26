@@ -10,7 +10,7 @@ $selectedCategory = $Category
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Set-Location $repositoryRoot
 if (-not $IsLinux -or $env:SHARPPROOF_CONTAINER -cne '1') {
-    throw 'Lint requires the canonical Linux amd64 lint container.'
+    throw 'Lint requires the canonical Linux amd64 tooling container.'
 }
 $reportRoot = Join-Path $repositoryRoot 'artifacts/lint'
 [IO.Directory]::CreateDirectory($reportRoot) | Out-Null
@@ -74,19 +74,20 @@ try {
     Invoke-LintCheck 'ToolDependencies' {
         # Every advisory fails unless eng/lint/audit-exceptions.json lists it with a
         # reason and an expiry date. An expired or unused exception fails too.
-        $report = & node '/usr/local/lib/node_modules/npm/bin/npm-cli.js' 'audit' `
-            '--prefix' '/opt/sharpproof/lint' '--omit=dev' '--audit-level=low' '--json' `
-            '--cache' (Join-Path ([IO.Path]::GetTempPath()) 'sharpproof-npm-cache')
+        $report = & node 'eng/lint/audit.mjs' '/opt/sharpproof/lint/package-lock.json'
+        if ($LASTEXITCODE -ne 0) { throw "Lint dependency audit failed with exit code $LASTEXITCODE." }
         $audit = ($report -join "`n") | ConvertFrom-Json -AsHashtable
-        if ($null -eq $audit -or -not $audit.ContainsKey('vulnerabilities')) { throw 'npm audit produced no report.' }
+        if ($null -eq $audit -or -not $audit.ContainsKey('advisories') -or [int]$audit['packageCount'] -le 0) {
+            throw 'Lint dependency audit produced no report.'
+        }
         $found = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
-        foreach ($vulnerability in $audit['vulnerabilities'].Values) {
-            foreach ($via in $vulnerability['via']) {
-                if ($via -is [Collections.IDictionary]) {
-                    if ([string]$via['url'] -notmatch '/advisories/(GHSA-[a-z0-9-]+)$') { throw "Unrecognized advisory: $($via['url'])" }
-                    $found.Add("$($Matches[1])|$($via['name'])") | Out-Null
-                }
+        foreach ($entry in @($audit['advisories'])) {
+            $advisoryId = [string]$entry['advisory']
+            $packageName = [string]$entry['package']
+            if ($advisoryId -notmatch '^GHSA-[a-z0-9-]+$' -or [string]::IsNullOrWhiteSpace($packageName)) {
+                throw "Unrecognized advisory entry: $($entry | ConvertTo-Json -Compress)"
             }
+            $found.Add("$advisoryId|$packageName") | Out-Null
         }
         $today = [DateTime]::UtcNow.Date
         $accepted = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -98,6 +99,7 @@ try {
         }
         $unexpected = @($found | Where-Object { -not $accepted.Contains($_) })
         $unused = @($accepted | Where-Object { -not $found.Contains($_) })
+        Write-Output "Audited $($audit['packageCount']) pinned lint packages."
         foreach ($entry in $found) { Write-Output "Advisory: $entry$(if ($accepted.Contains($entry)) { ' (reviewed exception)' })" }
         if ($unexpected.Count -gt 0) { throw "Unreviewed tool dependency advisories: $($unexpected -join ', ')" }
         if ($unused.Count -gt 0) { throw "Audit exceptions no longer needed: $($unused -join ', ')" }

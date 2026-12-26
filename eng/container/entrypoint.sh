@@ -20,6 +20,12 @@ if [[ "$(id -u)" = "0" ]] && id sharpproof > /dev/null 2>&1; then
     [[ -n "${SHARPPROOF_HYBRID_ARTIFACTS_ROOT:-}" ]]; then
     install -d -o sharpproof -g sharpproof "${repo_root}/artifacts"
   fi
+  if [[ "${command_name}" = "coverage-merge" ]]; then
+    install -d -o sharpproof -g sharpproof "${repo_root}/artifacts/coverage"
+    rm -f -- "${repo_root}/artifacts/coverage/summary.md" "${repo_root}/artifacts/coverage/uncovered-lines.txt"
+  elif [[ "${command_name}" = "scan-image" ]]; then
+    rm -f -- "${repo_root}/artifacts/toolchain-vulnerabilities.json"
+  fi
   if [[ "${SHARPPROOF_LONGFUZZ_OUTPUT:-}" = /workspace/LongFuzzOutput ]]; then
     # CI supplies a fresh dedicated bind mount so progress is visible before
     # the private task workspace exports its other evidence.
@@ -62,18 +68,21 @@ warn_if_tooling_stale() {
   if [[ ! -f "${workspace_container}/toolchain.json" || ! -f /opt/sharpproof/toolchain.json ]]; then
     return 0
   fi
-  local drifted=() pair image_file workspace_file image_hash workspace_hash
+  local drifted=() pair image_file workspace_rel workspace_file image_hash workspace_hash
   for pair in \
-    "/opt/sharpproof/toolchain.json:toolchain.json" \
-    "/opt/sharpproof/Dockerfile:Dockerfile" \
-    "/usr/local/bin/sharpproof-container:entrypoint.sh"; do
+    "/opt/sharpproof/toolchain.json:eng/container/toolchain.json" \
+    "/opt/sharpproof/Dockerfile:eng/container/Dockerfile" \
+    "/usr/local/bin/sharpproof-container:eng/container/entrypoint.sh" \
+    "/opt/sharpproof/lint/package.json:eng/lint/package.json" \
+    "/opt/sharpproof/lint/package-lock.json:eng/lint/package-lock.json"; do
     image_file="${pair%%:*}"
-    workspace_file="${workspace_container}/${pair#*:}"
+    workspace_rel="${pair#*:}"
+    workspace_file="${repo_root}/${workspace_rel}"
     if [[ -f "${image_file}" && -f "${workspace_file}" ]]; then
       image_hash="$(tr -d '\r' < "${image_file}" | sha256sum | awk '{print $1}')"
       workspace_hash="$(tr -d '\r' < "${workspace_file}" | sha256sum | awk '{print $1}')"
       if [[ "${image_hash}" != "${workspace_hash}" ]]; then
-        drifted+=("eng/container/${pair#*:}")
+        drifted+=("${workspace_rel}")
       fi
     fi
   done
@@ -90,6 +99,14 @@ warn_if_tooling_stale
 
 if [[ "${command_name}" = "dev" ]]; then
   exec /bin/bash "$@"
+fi
+
+if [[ "${command_name}" = "scan-image" || "${command_name}" = "coverage-merge" ]]; then
+  # Inspect the running container rootfs or merge bind-mounted coverage shards
+  # directly in place without cloning the repository into /tmp.
+  cd "${repo_root}"
+  exec pwsh -NoLogo -NoProfile -File ./eng/scripts/Invoke-SharpProofContainer.ps1 \
+    -Command "${command_name}" "$@"
 fi
 
 case "${command_name}" in
@@ -275,5 +292,5 @@ set -e
 # tool restore output and temporary build roots stay in the disposable task.
 tar -C "${task_root}/artifacts" \
   --exclude='./bin' --exclude='./obj' --exclude='./toolset' --exclude='./tmp' \
-  -cf - . | tar -C "${repo_root}/artifacts" -xf -
+  -cf - . | tar -C "${repo_root}/artifacts" --no-overwrite-dir -xf -
 exit "${task_status}"
