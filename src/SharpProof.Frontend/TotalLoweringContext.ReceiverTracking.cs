@@ -9,6 +9,7 @@ internal sealed partial class TotalLoweringContext
     private Dictionary<ISymbol, IArrayTypeSymbol>? _arrayReceivers;
     private Dictionary<CaptureId, IArrayTypeSymbol>? _arrayCaptures;
     private Dictionary<ITypeSymbol, ITypeSymbol>? _receiverElements;
+    private Dictionary<ITypeParameterSymbol, ITypeSymbol>? _runtimeTypeArguments;
 
     private List<ISymbol>? _entryNullableDefaultComparerOrder;
     private List<ITypeSymbol>? _receiverElementOrder;
@@ -426,8 +427,27 @@ internal sealed partial class TotalLoweringContext
     }
 
     internal ITypeSymbol? SpecializeSourceType(ITypeSymbol? type)
+    { return SubstituteSourceType(type, runtimeIdentity: false); }
+
+    // A class argument can use the declaration's reference representation,
+    // but a generic singleton still belongs to its closed runtime type.
+    internal void BindRuntimeTypeArgument(ITypeParameterSymbol parameter, ITypeSymbol argument)
     {
-        if (type == null || _receiverElements == null || _receiverElements.Count == 0)
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        argument = RepositoryParameterGuard.NotNull(argument, nameof(argument));
+        (_runtimeTypeArguments ??= new(SymbolEqualityComparer.Default))[parameter] = argument;
+    }
+
+    internal ITypeSymbol RuntimeType(ITypeSymbol type)
+    {
+        type = RepositoryParameterGuard.NotNull(type, nameof(type));
+        return SubstituteSourceType(type, runtimeIdentity: true)!;
+    }
+
+    private ITypeSymbol? SubstituteSourceType(ITypeSymbol? type, bool runtimeIdentity)
+    {
+        if (type == null || ((_receiverElements == null || _receiverElements.Count == 0) &&
+            (!runtimeIdentity || _runtimeTypeArguments == null)))
         { return type; }
         var remaining = 4096;
         return Substitute(type, 0);
@@ -436,7 +456,13 @@ internal sealed partial class TotalLoweringContext
         {
             if (depth > 64 || --remaining < 0)
             { throw new FrontendLoweringRejectionException(FrontendAbstention.UnsupportedType); }
-            var direct = SpecializeReceiverElementCore(value)!;
+            // A representation such as Box<U> can still be open even though
+            // the callee knows the runtime argument for Box<T>. Rebuild
+            // compound types from their arguments before consulting that view.
+            var direct = runtimeIdentity && value is not ITypeParameterSymbol ? value :
+                runtimeIdentity && value is ITypeParameterSymbol parameter &&
+                    _runtimeTypeArguments != null && _runtimeTypeArguments.TryGetValue(parameter, out var actual)
+                ? actual : SpecializeReceiverElementCore(value)!;
             if (!SymbolEqualityComparer.Default.Equals(value, direct))
             { return Substitute(direct, depth + 1); }
             if (value is IArrayTypeSymbol array && Substitute(array.ElementType, depth + 1) is { } element &&
@@ -588,7 +614,9 @@ internal sealed partial class TotalLoweringContext
 
     internal void RefreshSourceBindingTypes()
     {
-        if (!HasCallerSpecialization && (_arrayReceivers == null || _arrayReceivers.Count == 0))
+        // A local function can inherit array element types without declaring
+        // any type parameters of its own.
+        if (!HasCallerSpecialization && _runtimeTypeArguments == null && (_arrayReceivers == null || _arrayReceivers.Count == 0))
         { return; }
         Parameters = [.. Parameters.Select(binding =>
         {

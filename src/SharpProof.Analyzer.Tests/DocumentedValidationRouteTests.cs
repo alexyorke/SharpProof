@@ -140,6 +140,50 @@ public sealed class DocumentedValidationRouteTests
     }
 
     [Test]
+    public async Task ConditionalAccessRetainsTheGroupPrefix()
+    {
+        await AssertRoute("object group = app.MapGroup(\"api\"); group?.MapGet(\"/items/{id}\", Handlers.Act);",
+            "get", "/api/items/{id}", "GET /api/items/{id}");
+    }
+
+    [Test]
+    public async Task StaticExtensionCallsBindTheBuilderAndPattern()
+    {
+        await AssertRoute("EndpointRouteBuilderExtensions.MapGet(app, \"/items/{id}\", Handlers.Act);",
+            "get", "/items/{id}", "GET /items/{id}");
+        await AssertRoute("EndpointRouteBuilderExtensions.MapGet(EndpointRouteBuilderExtensions.MapGroup(app, \"api\"), \"/items/{id}\", Handlers.Act);",
+            "get", "/api/items/{id}", "GET /api/items/{id}");
+    }
+
+    [Test]
+    public async Task AReferencedRequestPropertyIsReportedInTheEntryCompilation()
+    {
+        var dto = AnalyzerTestHost.CreateCompilation(
+            "public sealed class CreateItemRequest { public int Quantity { get; set; } }",
+            [], filePath: "Request.cs").WithAssemblyName("Models");
+        var compilation = AnalyzerTestHost.CreateCompilation(
+            Stubs + Program("app.MapPost(\"/items\", (CreateItemRequest request) => request);"),
+            [OpenApiRule], [dto.ToMetadataReference()]);
+        var options = ImmutableDictionary<string, string>.Empty
+            .Add("build_property.SharpProofProfile", "strict")
+            .Add("build_property.SharpProofFeatures", "contracts");
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options,
+            [DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100))]);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        Assert.That(diagnostics[0].Location.SourceTree, Is.SameAs(compilation.SyntaxTrees.Single()));
+    }
+
+    [Test]
+    public async Task AQueryParameterWithTheSameNameAsABodyPropertyUsesItsOwnSchema()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + DocumentedValidationSidecar.ValidationStubs + BodyTypes +
+                ValidatedProgram("app.MapPost(\"/items\", (int quantity, CreateItemRequest request) => request);"),
+            [OpenApiRule], "strict", DocumentedValidationSidecar.Named("openapi.json", BodyDocument(50)));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
     public async Task ALambdaHandlerWithoutAGuardIsCheckedAgainstOpenApi()
     {
         await AssertRoute("app.MapGet(\"/items/{id}\", (int id) => id);", "get", "/items/{id}", "GET /items/{id}");
@@ -305,6 +349,19 @@ public sealed class DocumentedValidationRouteTests
     }
 
     [Test]
+    public async Task AMethodGroupDoesNotRegisterValidation()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + DocumentedValidationSidecar.ValidationStubs + BodyTypes +
+                Program("""
+                    Func<object, object> unused = Microsoft.Extensions.DependencyInjection.ValidationServiceExtensions.AddValidation;
+                    app.MapPost("/items", (CreateItemRequest request) => request);
+                    """),
+            [OpenApiRule], "strict", DocumentedValidationSidecar.Named("openapi.json", BodyDocument(50)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [Test]
     public async Task AMinimalApiBodysAnnotationIsEvidenceOnceValidationIsRegistered()
     {
         var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
@@ -331,6 +388,177 @@ public sealed class DocumentedValidationRouteTests
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "OpenAPI declares 1 through 100 for 'id' of GET /items/{id}, but the HTTP entry admits 1 through 50");
+    }
+
+    [Test]
+    public async Task WebApiFromUriUsesTheQuerySchema()
+    {
+        var source = WebApiStubs + """
+            namespace System.Web.Http { public sealed class FromUriAttribute : System.Attribute { } }
+            public sealed class Filter { public int Limit { get; set; } }
+            public sealed class ItemsController : System.Web.Http.ApiController {
+                [System.Web.Http.HttpPut, System.Web.Http.Route("items")]
+                public int Put([System.Web.Http.FromUri] Filter filter) => filter.Limit;
+            }
+            """;
+        const string document = """
+            {"openapi":"3.1.0","paths":{"/items":{"put":{"parameters":[
+             {"name":"limit","in":"query","schema":{"type":"integer","minimum":1}}]}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", document));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [Test]
+    public async Task WebApiComplexParametersBindFromTheRequestBody()
+    {
+        var source = WebApiStubs + """
+            public sealed class Item { public int Quantity { get; set; } }
+            public sealed class ItemsController : System.Web.Http.ApiController {
+                [System.Web.Http.HttpPut, System.Web.Http.Route("items")]
+                public int Put(Item item) => item.Quantity;
+            }
+            """;
+        var document = BodyDocument(100).Replace("\"post\"", "\"put\"", StringComparison.Ordinal);
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", document));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [Test]
+    public async Task AssemblyApiControllerInfersRequestBody()
+    {
+        var source = "[assembly: Microsoft.AspNetCore.Mvc.ApiController]\n" +
+            ControllerStubs.Replace("AttributeTargets.Class)]", "AttributeTargets.Class | System.AttributeTargets.Assembly)]", StringComparison.Ordinal) + """
+            public sealed class Item { public int Quantity { get; set; } }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpPost("items")]
+                public int Post(Item item) => item.Quantity;
+            }
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [TestCase(false, "", true)]
+    [TestCase(true, "", true)]
+    [TestCase(false, "", false)]
+    [TestCase(true, "", false)]
+    [TestCase(false, "FromBody", true)]
+    [TestCase(true, "FromBody", true)]
+    [TestCase(true, "FromBody", false)]
+    [TestCase(false, "FromQuery", true)]
+    [TestCase(true, "FromQuery", false)]
+    public async Task ControllerQueryModelPropertiesUseParameterSchemas(bool api, string binding, bool derived)
+    {
+        System.ArgumentNullException.ThrowIfNull(binding);
+        var source = ControllerStubs + $$"""
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { }
+                public sealed class FromBodyAttribute : System.Attribute { }
+            }
+            public sealed class Filter {
+                {{(binding == "FromQuery" ? "" : "[Microsoft.AspNetCore.Mvc.FromQuery]")}} public int Limit { get; set; }
+            }
+            {{(api ? "[Microsoft.AspNetCore.Mvc.ApiController]" : "")}}
+            public sealed class ItemsController {{(derived ? ": Microsoft.AspNetCore.Mvc.ControllerBase" : "")}} {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items")]
+                public int Get({{(binding.Length > 0 ? "[Microsoft.AspNetCore.Mvc." + binding + "]" : "")}} Filter filter) => filter.Limit;
+            }
+            """;
+        const string document = """
+            {"openapi":"3.1.0","paths":{"/items":{"get":{"parameters":[
+             {"name":"limit","in":"query","schema":{"type":"integer","minimum":1}}]}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", document));
+        AnalyzerTestHost.AssertIds(diagnostics, binding == "FromBody" ? [] : [OpenApiRule]);
+    }
+
+    [TestCase("override", false, 50, 0)]
+    [TestCase("override", false, 100, 1)]
+    [TestCase("", true, 50, 0)]
+    [TestCase("", true, 100, 1)]
+    [TestCase("override", true, 50, 0)]
+    [TestCase("override", true, 100, 1)]
+    [TestCase("new", false, 50, 0)]
+    [TestCase("new", false, 100, 1)]
+    [TestCase("new", true, 50, 1)]
+    public async Task QueryPropertyValidationUsesTheVisibleMember(string modifier, bool rangeOnBase, int maximum, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(modifier);
+        const string range = "[System.ComponentModel.DataAnnotations.Range(1, 50)]";
+        var baseRange = rangeOnBase ? range : "";
+        var derived = modifier.Length == 0 ? "" : (rangeOnBase ? "" : range) + " public " + modifier + " int Limit { get; set; }";
+        var source = ControllerStubs + BodyTypes + $$"""
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { }
+            }
+            public class FilterBase<T> {
+                {{baseRange}} public virtual T Limit { get; set; }
+            }
+            public sealed class Filter : FilterBase<int> {
+                {{derived}}
+            }
+            [Microsoft.AspNetCore.Mvc.ApiController]
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromQuery] Filter filter) => filter.Limit;
+            }
+            """;
+        var document = """
+            {"openapi":"3.1.0","paths":{"/items":{"get":{"parameters":[
+             {"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":MAX}}]}}}}
+            """.Replace("MAX", maximum.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", document));
+        AnalyzerTestHost.AssertIds(diagnostics, OpenApiRule, expected);
+    }
+
+    [Test]
+    public async Task HiddenQueryMetadataDoesNotChangeTheInferredBody()
+    {
+        var source = ControllerStubs + BodyTypes + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { }
+            }
+            public class RequestBase {
+                [Microsoft.AspNetCore.Mvc.FromQuery] public int Quantity { get; set; }
+            }
+            public sealed class Request : RequestBase {
+                [System.ComponentModel.DataAnnotations.Range(1, 50)] public new int Quantity { get; set; }
+            }
+            [Microsoft.AspNetCore.Mvc.ApiController]
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpPost("items")]
+                public int Post(Request request) => request.Quantity;
+            }
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "1 through 50");
+    }
+
+    [Test]
+    public async Task QueryCollectionsDoNotUseTheBodyElementSchema()
+    {
+        var source = ControllerStubs + BodyTypes + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { }
+            }
+            public sealed class Filter { public int Quantity { get; set; } }
+            [Microsoft.AspNetCore.Mvc.ApiController]
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpPost("items")]
+                public int Post([Microsoft.AspNetCore.Mvc.FromQuery] Filter[] filters, CreateItemRequest[] items) => 0;
+            }
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", CollectionBodyDocument(50)));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
     [Test]

@@ -69,6 +69,14 @@ public sealed class DocumentedValidationReviewTests
     }
 
     [Test]
+    public async Task AMalformedBoundDoesNotTurnIntoAnOpenInterval()
+    {
+        var entry = Entry("accepted", "interval", 0, 90, "zero through ninety")
+            .Replace("\"upper\":90", "\"upper\":1.5", System.StringComparison.Ordinal);
+        AnalyzerTestHost.AssertIds(await AnalyzeWithFile(Source, entry), []);
+    }
+
+    [Test]
     public async Task ARejectedEntryIsIgnored()
     {
         var diagnostics = await AnalyzeWithFile(Source, Entry("rejected", "interval", 0, 100, "zero through one hundred"));

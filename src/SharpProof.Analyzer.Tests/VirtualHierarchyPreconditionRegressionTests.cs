@@ -5,6 +5,65 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class VirtualHierarchyPreconditionRegressionTests
 {
+    [TestCase("other", 0)]
+    [TestCase("x", 1)]
+    public async Task LambdaParametersAreDistinctFromCapturedMethodParameters(string right, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(right);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual void Read(int x, int[] xs) { Contract.Requires(System.Array.TrueForAll(xs, item => item > 0)); }
+            }
+            public class Derived : Target {
+                public override void Read(int x, int[] xs) { Contract.Requires(System.Array.TrueForAll(xs, other => {{right}} > 0)); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
+    [TestCase("Match.Is<T>(x)", "Match.Is<string>(x)", 0)]
+    [TestCase("Match.Is<T>(x)", "Match.Is<int>(x)", 1)]
+    [TestCase("Match.Is<object>(x)", "Match.Is<dynamic>(x)", 0)]
+    [TestCase("Match.Is<object[]>(x)", "Match.Is<dynamic[]>(x)", 0)]
+    [TestCase("Match.Is<(int a, int b)>(x)", "Match.Is<(int, int)>(x)", 0)]
+    [TestCase("Match.Test(new Check<T>(x))", "Match.Test(new Check<int>(x))", 1)]
+    [TestCase("Match.Test(new Check<T>(x))", "Match.Test(new Check<string>(x))", 0)]
+    [TestCase("Match<T>.Enabled", "Match<string>.Enabled", 0)]
+    [TestCase("Match<T>.Enabled", "Match<int>.Enabled", 1)]
+    [TestCase("Match<T>.Is(x)", "Match<string>.Is(x)", 0)]
+    [TestCase("Match<T>.Is(x)", "Match<int>.Is(x)", 1)]
+    [TestCase("Match.Less(x, y)", "Match.Less(a: x, b: y)", 0)]
+    [TestCase("Match.Less(x, y)", "Match.Less(b: x, a: y)", 1)]
+    public async Task OverridePreservesConstructedMembersAndArgumentTargets(string inherited, string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public interface ICheck { bool Valid { get; } }
+            public sealed class Check<V>(object value) : ICheck { public bool Valid => value is V; }
+            public static class Match {
+                public static bool Test(ICheck check) => check.Valid;
+                public static bool Is<V>(object value) => value is V;
+                public static bool Less(int a, int b) => a < b;
+            }
+            public static class Match<V> {
+                public static bool Enabled => typeof(V) == typeof(string);
+                public static bool Is(object value) => value is V;
+            }
+            public class Target<T> {
+                public virtual void Read(int x, int y) { Contract.Requires({{inherited}}); }
+            }
+            public class Derived : Target<string> {
+                public override void Read(int x, int y) { Contract.Requires({{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
     [TestCase("> 0", "< 0", 1)]
     [TestCase("(> 0 and < 10) or (> 5 and < 15)", "(> 0 and < 10) and (> 5 and < 15)", 1)]
     [TestCase("> 0 and < 10", "> 0 and < 10", 0)]
@@ -80,6 +139,13 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("value == typeof(string)", "value == typeof(int)", 1)]
     [TestCase("value == typeof(T)", "value == typeof(U)", 0)]
     [TestCase("value == typeof(T)", "value == typeof(string)", 1)]
+    [TestCase("(value as string) == null", "(string)value == null", 1)]
+    [TestCase("(value as string) == null", "(value as string) == null", 0)]
+    [TestCase("(value as System.Collections.Generic.List<T>) == null", "(value as System.Collections.Generic.List<U>) == null", 0)]
+    [TestCase("(value as System.Collections.Generic.List<T>) == null", "(value as System.Collections.Generic.List<string>) == null", 1)]
+    [TestCase("value is string { } a && a == null", "value is string { } b && b == null", 0)]
+    [TestCase("value is int[] a && a is [..] b && b == null", "value is int[] x && x is [..] y && y == null", 0)]
+    [TestCase("((System.Func<bool>)(() => { int n = 0; return n > 0; }))()", "((System.Func<bool>)(() => { int n = 0; return n > 0; }))()", 0)]
     public async Task OverrideTypeOperandsUseGenericParameterPositions(string inherited, string local, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(inherited);
@@ -92,6 +158,27 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
             }
             public class Derived : Target {
                 public override void Read<U>(object value) { Contract.Requires({{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
+    [TestCase("value is (var b, var a) && a > b", 1)]
+    [TestCase("value is (var left, var right) && left > right", 0)]
+    [TestCase("value is ({ }, { } a) && a > 0", 1, "value is ({ } a, { }) && a > 0")]
+    [TestCase("value is ({ } b, { }) && b > 0", 0, "value is ({ } a, { }) && a > 0")]
+    public async Task PositionalPatternUsesTheBoundLocal(string local, int expected, string inherited = "value is (var a, var b) && a > b")
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual void Read((int, int) value) { Contract.Requires({{inherited}}); }
+            }
+            public class Derived : Target {
+                public override void Read((int, int) value) { Contract.Requires({{local}}); }
             }
             """, "contracts", ["SP0024"]);
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);

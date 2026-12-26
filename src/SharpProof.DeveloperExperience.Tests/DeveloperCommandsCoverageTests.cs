@@ -321,11 +321,10 @@ internal sealed class DeveloperCommandsCoverageTests
             { Assert.That(run.Output, Does.Contain("## Generated files")); }
             var generated = await File.ReadAllTextAsync(Path.Combine(export.OutputPath, "Regression.cs"), TestContext.CurrentContext.CancellationToken);
             var project = XDocument.Load(Path.Combine(export.OutputPath, "SharpProof.Regression.csproj"));
-            Assert.That(generated, Does.Contain("global::@Api.@Run(_argument0)").And.Contain("_sharpProofResult")
+            Assert.That(generated, Does.Contain("SharpProofConsumer::@Api.@Run(_argument0)").And.Contain("_sharpProofResult")
                 .And.Contain("The original postcondition must hold.").And.Not.Contain("Contract.Result"));
             Assert.That(project.Descendants("ProjectReference").Single().Attribute("Include")!.Value, Is.EqualTo(Path.GetRelativePath(export.OutputPath, export.ProjectPath).Replace(Path.DirectorySeparatorChar, '/')));
-            var compilation = export.Compilation.AddReferences(MetadataReference.CreateFromFile(typeof(Assert).Assembly.Location))
-                .AddSyntaxTrees(CSharpSyntaxTree.ParseText(generated));
+            var compilation = NUnitExportCoverageTests.CompileReplay(export, CSharpSyntaxTree.ParseText(generated));
             Assert.That(compilation.GetDiagnostics().Where(static diagnostic =>
             {
                 ArgumentNullException.ThrowIfNull(diagnostic);

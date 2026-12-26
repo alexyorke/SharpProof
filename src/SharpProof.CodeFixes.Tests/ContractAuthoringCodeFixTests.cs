@@ -170,11 +170,34 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("x = 4;", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 0)]
     [TestCase("if (x < 0) return 0;", "if (x < 0) throw new ArgumentException();", 0)]
     [TestCase("", "if (x++ < 0) throw new ArgumentException();", 0)]
+    [TestCase("", "if (g) throw new ArgumentException();", 0)]
+    [TestCase("", "if (Reset(a)) throw new ArgumentException();", 0)]
+    [TestCase("", "if (g[0]) throw new ArgumentException();", 0)]
+    [TestCase("", "if (a[0] < 0) throw new ArgumentException();", 1)]
+    [TestCase("if (item is IDisposable) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("", "if (item is not IDisposable) throw new ArgumentException();", 0)]
+    [TestCase("", "if ((item as IDisposable) is null) throw new ArgumentException();", 0)]
+    [TestCase("", "if (item is string) throw new ArgumentException();", 1)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: Reset(a).ToString(), value: z);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: nameof(z), value: z);", 1)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: (x = 1).ToString(), value: x);", 0)]
     [TestCase("", "ArgumentNullException.ThrowIfNull(name);", 0)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(amount);", 0)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ratio);", 0)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(cost);", 0)]
+    [TestCase("", "#if !DEBUG\nif (x < 0) throw new ArgumentException();\n#endif", 0)]
+    [TestCase("#if !DEBUG\nif (x > 50) throw new ArgumentException();", "if (x < 0) throw new ArgumentException();\n#endif", 0)]
+    [TestCase("if (Reset(a)) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (g) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (g[^1]) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (\"prefix\" + (object)g is \"bad\") throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (((dynamic)g)[0] is true) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (a is null) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 1)]
+    [TestCase("if (a is (0, 0)) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if ((a[0] = 1) < 0) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("if (++a[0] < 0) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(x, Reset(a).ToString());", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(x);", "if (a[0] < 0) throw new ArgumentException();", 1)]
     [TestCase("if (x > 50) throw new ArgumentException();", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 1)]
     public async Task MirrorOnlyGuardsOnUnchangedEntryValues(string before, string guard, int expected)
     {
@@ -187,7 +210,17 @@ public sealed class ContractAuthoringCodeFixTests
                 public static class ArgumentNullException { public static void ThrowIfNull(string value) { } }
             }
             public static class Sample {
-                public static int Run(int x, string name, double amount, float ratio, decimal cost) {
+                private static bool Reset(int[] a) { a[0] = 0; return false; }
+                public static void Deconstruct(this int[] a, out int p, out int q) { a[0] = 0; p = q = 1; }
+                public sealed class Gate {
+                    public int[] A;
+                    public int Length => 1;
+                    public override string ToString() { A[0] = 0; return "ok"; }
+                    public bool this[int i] { get { A[0] = 0; return false; } }
+                    public static implicit operator bool(Gate g) { g.A[0] = 0; return false; }
+                    public static bool operator !(Gate g) => false;
+                }
+                public static int Run(int x, string name, double amount, float ratio, decimal cost, int[] a, Gate g, ref int z, object item) {
                     {{before}}
                     {{guard}}
                     return x;
@@ -203,6 +236,61 @@ public sealed class ContractAuthoringCodeFixTests
         await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
             new CodeRefactoringContext(document, method.Body!.Statements[^2].Span, actions.Add, token));
         Assert.That(actions, Has.Count.EqualTo(expected));
+    }
+
+    [TestCase("using System;")]
+    [TestCase("using SharpProof.Attributes;")]
+    public async Task RefactoringsDeclineConditionalContractImports(string import)
+    {
+        ArgumentNullException.ThrowIfNull(import);
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, $$"""
+            #if !DEBUG
+            {{import}}
+            #endif
+            public static class C {
+                public static void Run(int x) { if (x < 0) throw new System.Exception(); }
+            }
+            """);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var root = (await document.GetSyntaxRootAsync(token))!;
+        var method = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
+        var actions = new List<CodeAction>();
+        await new ContractPrologueRefactoringProvider().ComputeRefactoringsAsync(
+            new CodeRefactoringContext(document, method.Identifier.Span, actions.Add, token));
+        await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
+            new CodeRefactoringContext(document, method.Body!.Statements[0].Span, actions.Add, token));
+        Assert.That(actions, Is.Empty);
+    }
+
+    [Test]
+    public async Task RefactoringsDeclineCompilingCallsToAnUnrelatedContract()
+    {
+        const string source = """
+            public static class Sample
+            {
+                private static class Contract
+                {
+                    public static void Requires(bool condition) => throw new System.Exception();
+                }
+                public static void Run(int x)
+                {
+                    if (x < 0) throw new System.ArgumentException();
+                }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var root = (await document.GetSyntaxRootAsync(token))!;
+        var method = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Single(static declaration => declaration.Identifier.ValueText == "Run");
+        var actions = new List<CodeAction>();
+        await new ContractPrologueRefactoringProvider().ComputeRefactoringsAsync(
+            new CodeRefactoringContext(document, method.Identifier.Span, actions.Add, token));
+        await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
+            new CodeRefactoringContext(document, method.Body!.Statements[0].Span, actions.Add, token));
+        Assert.That(actions, Is.Empty);
     }
 
     [Test]

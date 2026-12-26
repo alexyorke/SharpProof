@@ -201,6 +201,14 @@ internal static class RuntimeGuardReader
 
             case IExpressionStatementOperation { Operation: IInvocationOperation invocation }
                 when IsThrowIf(invocation):
+                // A named paramName can run before the checked value and
+                // change it, or invalidate the entry values of later guards.
+                if (invocation.Arguments.Any(static argument => argument.Parameter?.Name == "paramName" &&
+                    !argument.Value.ConstantValue.HasValue && Strip(argument.Value) is not IParameterReferenceOperation))
+                {
+                    return false;
+                }
+
                 if (TryReadThrowIf(invocation, context, out var subject, out var atom) && subject is not null && TypeFits(subject, atom))
                 {
                     Accept(context, subject, atom.Accepted());
@@ -423,6 +431,11 @@ internal static class RuntimeGuardReader
     {
         subject = null;
         atom = default;
+        if (comparison.OperatorMethod != null)
+        {
+            return false;
+        }
+
         var left = Strip(comparison.LeftOperand);
         var right = Strip(comparison.RightOperand);
         IOperation other;
@@ -601,14 +614,8 @@ internal static class RuntimeGuardReader
         }
     }
 
-    // Implicit conversions do not change the value compared. C# leaves no operation for parentheses.
     private static IOperation Strip(IOperation operation)
     {
-        while (operation is IConversionOperation { IsImplicit: true } conversion)
-        {
-            operation = conversion.Operand;
-        }
-
-        return operation;
+        return DeclaredValidationReader.Strip(operation);
     }
 }

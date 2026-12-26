@@ -23,7 +23,14 @@ public sealed class OpaqueStructReferenceTests
 
         var instructions = lowering.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
         var write = instructions.OfType<IrWriteInstruction>().Single();
-        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Parameter));
+        // The unmodeled value still has an identifiable object receiver.
+        // A write through holder is distinct from a write to a ref parameter.
+        Assert.That(write.Region, Is.EqualTo(IrWriteRegion.Field));
+        Assert.That(write.Target, Is.InstanceOf<IrVariableTerm>());
+        var receiver = ((IrVariableTerm)write.Target!).Variable;
+        var holder = subject.Context.Parameters.Single(binding => binding.Parameter.Name == "holder").Current;
+        Assert.That(receiver == holder || instructions.OfType<IrAssignInstruction>().Any(assign => assign.Target == receiver &&
+            assign.Value is IrVariableTerm owner && owner.Variable == holder), Is.True);
         Assert.That(write.IsStore, Is.False);
         var number = subject.Context.Parameters.Single(binding => binding.Parameter.Name == "number").Current;
         var forgotten = instructions.OfType<IrHavocInstruction>()
