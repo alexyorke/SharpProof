@@ -722,6 +722,7 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual("evidence\n", (export_dir / "second.log").read_text())
 
     def test_incremental_restore_stamp_and_msbuild_parallelism_helpers(self):
+        self.copy("eng/scripts/SharpProof.Concurrency.psm1")
         self.copy("eng/scripts/SharpProof.ContainerExecution.psm1")
         self.write("SharpProof.slnx", '<Solution><Project Path="src/App/App.csproj" /></Solution>')
         self.write("src/App/App.csproj", '<Project Sdk="Microsoft.NET.Sdk" />')
@@ -1217,6 +1218,7 @@ class ToolingTests(unittest.TestCase):
             "dev-init.sh": "#!/bin/sh\n",
             "entrypoint.sh": "#!/bin/sh\n",
             "hybrid-command.sh": "#!/bin/sh\n",
+            "lease-exec.sh": "#!/bin/sh\n",
             "loop-command.sh": "#!/bin/sh\n",
             "toolchain.json": toolchain_payload + "\n",
         }
@@ -1751,6 +1753,238 @@ class ModuleVersionIdToolingTests(unittest.TestCase):
         grandchild_pid = int(grandchild_pid_file.read_text(encoding="utf-8").strip())
         self.assert_process_terminated(grandchild_pid)
         self.assertIsNone(sibling.poll(), "Unrelated sibling process must survive cancellation cleanup.")
+
+
+class ConcurrencyCoordinatorTests(unittest.TestCase):
+    LEASE_EXEC = REPOSITORY / "eng/container/lease-exec.sh"
+    CONCURRENCY_MODULE = REPOSITORY / "eng/scripts/SharpProof.Concurrency.psm1"
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="sharpproof-lease-test-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.lease_dir = self.root / "leases"
+        self.lease_dir.mkdir(mode=0o700)
+        self.env = os.environ.copy()
+        self.env.pop("GITHUB_ACTIONS", None)
+        self.env.pop("SHARPPROOF_MSBUILD_MAX_CPU_COUNT", None)
+        self.env.pop("SHARPPROOF_MSBUILD_MAXCPUCOUNT", None)
+        self.env.pop("SHARPPROOF_TEST_PROJECT_PARALLELISM", None)
+        self.env.pop("SHARPPROOF_SEMANTIC_TEST_PARALLELISM", None)
+        self.env["SHARPPROOF_CONCURRENCY_LEASE"] = "1"
+        self.env["SHARPPROOF_CONCURRENCY_LEASE_DIR"] = str(self.lease_dir)
+        for key in ("HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"):
+            directory = self.root / key.lower()
+            directory.mkdir(mode=0o700)
+            self.env[key] = str(directory)
+
+    def lease_count(self, kind="job", max_slots=32):
+        res = subprocess.run(
+            ["bash", str(self.LEASE_EXEC), "--count", "--kind", kind, "--lease-dir", str(self.lease_dir), "--max-slots", str(max_slots)],
+            env=self.env, capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(0, res.returncode, res.stderr)
+        return int(res.stdout.strip())
+
+    def pwsh_json(self, body, extra_env=None):
+        env = dict(self.env)
+        if extra_env:
+            for k, v in extra_env.items():
+                if v is None:
+                    env.pop(k, None)
+                else:
+                    env[k] = v
+        script = f"$ErrorActionPreference = 'Stop'\nImport-Module '{self.CONCURRENCY_MODULE}' -Force\n{body}\n"
+        res = subprocess.run(
+            ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+            env=env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        return json.loads(res.stdout.strip())
+
+    def start_holder(self, ready_file, release_file, kind="job", max_slots=32):
+        return subprocess.Popen(
+            [
+                "bash", str(self.LEASE_EXEC), "--kind", kind, "--lease-dir", str(self.lease_dir), "--max-slots", str(max_slots),
+                "--", "bash", "-c",
+                f"touch '{ready_file}'; while [ ! -f '{release_file}' ]; do sleep 0.05; done",
+            ],
+            env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+
+    def wait_file(self, path, timeout=5.0):
+        deadline = time.monotonic() + timeout
+        while not path.exists():
+            self.assertLess(time.monotonic(), deadline, f"Timed out waiting for {path}")
+            time.sleep(0.02)
+
+    def test_flock_lease_acquisition_fair_splitting_and_mid_wave_rebalancing(self):
+        self.assertEqual(0, self.lease_count())
+        holders = []
+        releases = []
+        try:
+            for i in range(4):
+                ready = self.root / f"ready-{i}"
+                release = self.root / f"release-{i}"
+                releases.append(release)
+                proc = self.start_holder(ready, release)
+                holders.append(proc)
+                self.wait_file(ready)
+                expected = i + 1
+                self.assertEqual(expected, self.lease_count())
+                if expected in (1, 2, 4):
+                    data = self.pwsh_json(
+                        "[pscustomobject]@{"
+                        "active=(Get-SharpProofActiveLeaseCount -Kind job);"
+                        "eff=(Get-SharpProofEffectiveProcessorCount -VisibleProcessors 28);"
+                        "m=(Get-SharpProofDynamicMsBuildMaxCpuCount -VisibleProcessors 28);"
+                        "wave=(Get-SharpProofDynamicWaveParallelism -BaseParallelism 28 -VisibleProcessors 28)"
+                        "} | ConvertTo-Json -Compress"
+                    )
+                    self.assertEqual(expected, data["active"])
+                    if expected == 1:
+                        self.assertEqual(28, data["eff"])
+                        self.assertEqual(16, data["m"])
+                        self.assertEqual(28, data["wave"])
+                    elif expected == 2:
+                        self.assertEqual(14, data["eff"])
+                        self.assertEqual(14, data["m"])
+                        self.assertEqual(14, data["wave"])
+                    elif expected == 4:
+                        self.assertEqual(7, data["eff"])
+                        self.assertEqual(7, data["m"])
+                        self.assertEqual(7, data["wave"])
+
+            # Release 2 holders mid-wave and verify scale-up back to 14 immediately.
+            releases[2].write_text("go", encoding="utf-8")
+            releases[3].write_text("go", encoding="utf-8")
+            holders[2].wait(timeout=5)
+            holders[3].wait(timeout=5)
+            self.assertEqual(2, self.lease_count())
+            scaled = self.pwsh_json(
+                "[pscustomobject]@{wave=(Get-SharpProofDynamicWaveParallelism -BaseParallelism 28 -VisibleProcessors 28)} | ConvertTo-Json -Compress"
+            )
+            self.assertEqual(14, scaled["wave"])
+        finally:
+            for rel in releases:
+                rel.write_text("go", encoding="utf-8")
+            for proc in holders:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(timeout=5)
+        self.assertEqual(0, self.lease_count())
+
+    def test_sigkill_crash_auto_releases_lease_with_zero_stale_locks(self):
+        ready = self.root / "crash-ready"
+        release = self.root / "crash-never"
+        holder = self.start_holder(ready, release)
+        try:
+            self.wait_file(ready)
+            self.assertEqual(1, self.lease_count())
+            # Simulate hard crash / OOM kill on the supervisor itself.
+            holder.kill()
+            holder.wait(timeout=5)
+        finally:
+            if holder.poll() is None:
+                holder.kill()
+                holder.wait(timeout=5)
+        self.assertEqual(0, self.lease_count(), "SIGKILL must release POSIX flock atomically with zero stale leases.")
+        # Immediate follow-up job must acquire slot 0 cleanly.
+        res = subprocess.run(
+            ["bash", str(self.LEASE_EXEC), "--kind", "job", "--lease-dir", str(self.lease_dir), "--", "bash", "-c", "echo $SHARPPROOF_CONCURRENCY_LEASE_SLOT"],
+            env=self.env, capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(0, res.returncode, res.stderr)
+        self.assertEqual("0", res.stdout.strip())
+
+    def test_fd_non_inheritance_prevents_background_daemon_lease_leak(self):
+        daemon_pid_file = self.root / "daemon.pid"
+        res = subprocess.run(
+            [
+                "bash", str(self.LEASE_EXEC), "--kind", "job", "--lease-dir", str(self.lease_dir), "--",
+                "bash", "-c", f"nohup sleep 300 >/dev/null 2>&1 & echo $! > '{daemon_pid_file}'",
+            ],
+            env=self.env, capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(0, res.returncode, res.stderr)
+        daemon_pid = int(daemon_pid_file.read_text(encoding="utf-8").strip())
+        self.addCleanup(lambda: os.kill(daemon_pid, signal.SIGKILL) if Path(f"/proc/{daemon_pid}").exists() else None)
+        # Background daemon is still alive, yet the lease MUST already be released.
+        os.kill(daemon_pid, 0)
+        self.assertEqual(0, self.lease_count(), "Background daemon must not inherit lease FD 9.")
+
+        # Verify stdin is preserved across the lease wrapper subshell.
+        stdin_res = subprocess.run(
+            ["bash", str(self.LEASE_EXEC), "--kind", "job", "--lease-dir", str(self.lease_dir), "--", "cat"],
+            input="preserved-stdin-payload\n", env=self.env, capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(0, stdin_res.returncode, stdin_res.stderr)
+        self.assertEqual("preserved-stdin-payload\n", stdin_res.stdout)
+
+    def test_restore_slots_cap_concurrent_restores(self):
+        r1 = self.root / "rst-ready-1"
+        r2 = self.root / "rst-ready-2"
+        r3 = self.root / "rst-ready-3"
+        rel1 = self.root / "rst-rel-1"
+        rel2 = self.root / "rst-rel-2"
+        rel3 = self.root / "rst-rel-3"
+        p1 = self.start_holder(r1, rel1, kind="restore", max_slots=2)
+        p2 = self.start_holder(r2, rel2, kind="restore", max_slots=2)
+        p3 = None
+        try:
+            self.wait_file(r1)
+            self.wait_file(r2)
+            p3 = self.start_holder(r3, rel3, kind="restore", max_slots=2)
+            time.sleep(0.3)
+            self.assertEqual(2, self.lease_count(kind="restore", max_slots=2))
+            self.assertFalse(r3.exists(), "Third restore must wait while 2 restore slots are occupied.")
+            rel1.write_text("go", encoding="utf-8")
+            p1.wait(timeout=5)
+            self.wait_file(r3)
+            self.assertEqual(2, self.lease_count(kind="restore", max_slots=2))
+            rel2.write_text("go", encoding="utf-8")
+            rel3.write_text("go", encoding="utf-8")
+            p2.wait(timeout=5)
+            p3.wait(timeout=5)
+        finally:
+            for rel in (rel1, rel2, rel3):
+                rel.write_text("go", encoding="utf-8")
+            for p in (p1, p2, p3):
+                if p is not None:
+                    if p.poll() is None:
+                        p.kill()
+                    p.wait(timeout=5)
+        self.assertEqual(0, self.lease_count(kind="restore", max_slots=2))
+
+    def test_ci_and_opt_out_bypass_coordination_and_nunit_worker_args(self):
+        for bypass_env in ({"GITHUB_ACTIONS": "true"}, {"SHARPPROOF_CONCURRENCY_LEASE": "0"}):
+            data = self.pwsh_json(
+                "$a = Add-SharpProofDynamicMsBuildArguments -Arguments @('build','App.csproj');"
+                "[pscustomobject]@{"
+                "enabled=(Test-SharpProofConcurrencyCoordinationEnabled);"
+                "eff=(Get-SharpProofEffectiveProcessorCount -VisibleProcessors 28);"
+                "args=[string[]]@($a)"
+                "} | ConvertTo-Json -Compress",
+                extra_env=bypass_env,
+            )
+            self.assertFalse(data["enabled"])
+            self.assertEqual(28, data["eff"])
+            self.assertEqual(["build", "App.csproj"], data["args"])
+
+        # Verify NUnit worker argument formatting for vstest, test, discovery skip, and idempotency.
+        nunit = self.pwsh_json(
+            "$v = Add-SharpProofNUnitWorkerArguments -Arguments @('vstest','Foo.dll','/TestCaseFilter:A') -Workers 2;"
+            "$d = Add-SharpProofNUnitWorkerArguments -Arguments @('vstest','Foo.dll','/ListFullyQualifiedTests') -Workers 2;"
+            "$e = Add-SharpProofNUnitWorkerArguments -Arguments @('test','Foo.csproj','--','NUnit.NumberOfTestWorkers=3') -Workers 1;"
+            "[pscustomobject]@{"
+            "vstest=[string[]]@($v);"
+            "discovery=[string[]]@($d);"
+            "existing=[string[]]@($e)"
+            "} | ConvertTo-Json -Compress"
+        )
+        self.assertEqual(["vstest", "Foo.dll", "/TestCaseFilter:A", "--", "NUnit.NumberOfTestWorkers=2"], nunit["vstest"])
+        self.assertEqual(["vstest", "Foo.dll", "/ListFullyQualifiedTests"], nunit["discovery"])
+        self.assertEqual(["test", "Foo.csproj", "--", "NUnit.NumberOfTestWorkers=3"], nunit["existing"])
 
 
 if __name__ == "__main__":
