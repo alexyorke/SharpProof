@@ -28,6 +28,10 @@ internal static class ContractStructuralKey
                 // dispatch slot may instead be inherited from e.g. Base<string>.
                 AppendType(builder, argument, null);
             }
+            // Dynamic and object close a generic parameter with the same CLR
+            // type. Dynamic invocations have a separate operation kind.
+            else if (part.Symbol is IDynamicTypeSymbol or INamedTypeSymbol { SpecialType: SpecialType.System_Object })
+            { builder.Append("object"); }
             else if (part.Symbol is ITypeParameterSymbol parameter)
             {
                 if (parameter.TypeParameterKind == TypeParameterKind.Type)

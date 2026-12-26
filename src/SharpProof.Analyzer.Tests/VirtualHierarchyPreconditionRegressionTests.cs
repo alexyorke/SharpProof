@@ -25,6 +25,8 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
 
     [TestCase("Match.Is<T>(x)", "Match.Is<string>(x)", 0)]
     [TestCase("Match.Is<T>(x)", "Match.Is<int>(x)", 1)]
+    [TestCase("Match.Is<object>(x)", "Match.Is<dynamic>(x)", 0)]
+    [TestCase("Match.Is<object[]>(x)", "Match.Is<dynamic[]>(x)", 0)]
     [TestCase("Match<T>.Enabled", "Match<string>.Enabled", 0)]
     [TestCase("Match<T>.Enabled", "Match<int>.Enabled", 1)]
     [TestCase("Match<T>.Is(x)", "Match<string>.Is(x)", 0)]
