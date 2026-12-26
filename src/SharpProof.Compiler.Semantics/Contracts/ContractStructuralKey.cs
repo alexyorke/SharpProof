@@ -7,6 +7,10 @@ namespace SharpProof.Compiler.Semantics;
 // differently named parameters compare equal when their operations match.
 internal static class ContractStructuralKey
 {
+    // Tuple element labels are not part of a constructed member's type.
+    private static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
+        .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
+
     internal static string Create(IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType)
     {
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
@@ -19,7 +23,7 @@ internal static class ContractStructuralKey
     // method. Use their positions so overrides may rename those parameters.
     private static void AppendType(StringBuilder builder, ITypeSymbol type, INamedTypeSymbol? containingType)
     {
-        foreach (var part in type.ToDisplayParts(SymbolDisplayFormat.FullyQualifiedFormat))
+        foreach (var part in type.ToDisplayParts(TypeFormat))
         {
             if (part.Symbol is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } formal &&
                 TypeArgument(containingType, formal) is { } argument)
@@ -150,6 +154,9 @@ internal static class ContractStructuralKey
                 break;
             case IInvocationOperation invocation:
                 AppendMember(builder, invocation.TargetMethod, containingType);
+                break;
+            case IObjectCreationOperation { Constructor: { } constructor }:
+                AppendMember(builder, constructor, containingType);
                 break;
             case IArgumentOperation argument:
                 // Children are in evaluation order even for reordered named arguments.

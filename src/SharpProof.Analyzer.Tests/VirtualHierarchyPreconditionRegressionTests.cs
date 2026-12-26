@@ -27,6 +27,9 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     [TestCase("Match.Is<T>(x)", "Match.Is<int>(x)", 1)]
     [TestCase("Match.Is<object>(x)", "Match.Is<dynamic>(x)", 0)]
     [TestCase("Match.Is<object[]>(x)", "Match.Is<dynamic[]>(x)", 0)]
+    [TestCase("Match.Is<(int a, int b)>(x)", "Match.Is<(int, int)>(x)", 0)]
+    [TestCase("Match.Test(new Check<T>(x))", "Match.Test(new Check<int>(x))", 1)]
+    [TestCase("Match.Test(new Check<T>(x))", "Match.Test(new Check<string>(x))", 0)]
     [TestCase("Match<T>.Enabled", "Match<string>.Enabled", 0)]
     [TestCase("Match<T>.Enabled", "Match<int>.Enabled", 1)]
     [TestCase("Match<T>.Is(x)", "Match<string>.Is(x)", 0)]
@@ -40,7 +43,10 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
             $$"""
             using SharpProof.Attributes;
+            public interface ICheck { bool Valid { get; } }
+            public sealed class Check<V>(object value) : ICheck { public bool Valid => value is V; }
             public static class Match {
+                public static bool Test(ICheck check) => check.Valid;
                 public static bool Is<V>(object value) => value is V;
                 public static bool Less(int a, int b) => a < b;
             }
