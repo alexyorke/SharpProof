@@ -6663,8 +6663,8 @@
       "declarationSha256": "1775a85c86a47a316e624ddb66e9b558be0e2da394f563ffd1ac940485e234e0",
       "methodName": "GroupAdjacent",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0243",
