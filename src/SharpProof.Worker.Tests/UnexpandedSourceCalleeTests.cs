@@ -979,6 +979,66 @@ public sealed class UnexpandedSourceCalleeTests
             Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)));
     }
 
+    [TestCase("S<int> s", "int i = 0; s.Change(i++); return i == 1;", "Proven")]
+    [TestCase("S<int> s", "N = 0; s.Change(1); return N == 0;", "Unknown")]
+    [TestCase("S<int> s", "int x = 1; s.Bump(ref x, out var y); return x == 1;", "Unknown")]
+    [TestCase("S<int> s", "int x = 1; s.Bump(ref x, out var y); return y == 0;", "Unknown")]
+    [TestCase("S<int> s", "int x = 1; int keep = 5; s.Bump(ref x, out _); return keep == 5;", "Proven")]
+    [TestCase("S<int> s", "int x = 0; try { s.Bump(ref x, out _); } catch { return x == 0; } return true;", "Unknown")]
+    [TestCase("S<int> s", "int i = 0; var v = s.GetRef(i++); return i == 1;", "Proven")]
+    [TestCase("S<int> s", "N = 0; var v = s.GetRef(1); return N == 0;", "Unknown")]
+    [TestCase("ref R r, ref int alias", "int old = alias; r.Write(1); return alias == old;", "Unknown")]
+    [TestCase("ref R r", "int i = 0; r.Write(i++); return i == 1;", "Proven")]
+    [TestCase("ref R r", "int keep = 4; r.Write(1); return keep == 4;", "Proven")]
+    [TestCase("ref R r", "int x = 0; try { r.WriteOut(out x); } catch { return x == 0; } return true;", "Unknown")]
+    [TestCase("ref R r", "int i = 0; var span = r.GetSpan(i++); return i == 1;", "Proven")]
+    [TestCase("", "var a = new Modeled(1); int keep = a.Count; a.Reset(); return keep == 1;", "Proven")]
+    [TestCase("", "var a = new Modeled(1); var b = a; a.Reset(); return b.Count == 1;", "Unknown")]
+    [TestCase("", "var a = new Modeled(1); a.Reset(); return a.Count == 1;", "Unknown")]
+    [TestCase("", "var a = new Modeled(1); try { a.Fail(); } catch { return a.Count == 1; } return true;", "Unknown")]
+    [TestCase("", "var p = new Pair(); p.Left = new Modeled(1); p.Left.Bump(); return p.Left.Count == 1;", "Unknown")]
+    [TestCase("", "var p = new Pair(); p.Left = new Modeled(1); p.Left.Bump(); return p.Left.Count == 0;", "Unknown")]
+    [TestCase("ref Modeled m", "int before = m.Count; m.Bump(); return m.Count == before;", "Unknown")]
+    public async Task StructInstanceOpaqueCallsPreserveEvaluationAndInvalidateReceiverAndOutputs(string parameters, string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync(Subject(parameters,
+            "public static int N; public struct S<T> { public int[] Arr; public int F; public void Change(int n) { F += n; N++; } " +
+            "public void Bump(ref int x, out int y) { x++; y = 2; N++; throw new System.Exception(); } " +
+            "public ref int GetRef(int n) { N += n; return ref Arr[0]; } } " +
+            "public ref struct R { public ref int Target; public void Write(int n) { Target += n; N++; } " +
+            "public void WriteOut(out int x) { x = 1; throw new System.Exception(); } " +
+            "public System.Span<byte> GetSpan(int n) { N += n; return default; } } " +
+            "public struct Modeled { public int Count; public Modeled(int c) { Count = c; } public void Bump() { Count++; } " +
+            "public void Reset() { this = default; } public void Fail() { Count = 99; throw new System.Exception(); } } " +
+            "public struct Pair { public Modeled Left; }", body));
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+        Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
+    [TestCase("int i = 0; ReadInner(key, ref output, i++); return i == 1;", "Proven")]
+    [TestCase("int old = output; ReadInner(key, ref output, 0); return output == old;", "Unknown")]
+    [TestCase("int old = alias; ReadInner(key, ref output, 0); return alias == old;", "Unknown")]
+    public async Task StructInstanceAllowsRefStructParametersPreserveEvaluationAndForgetAliases(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var source = "using SharpProof.Attributes; public readonly struct Ctx<TKey> where TKey : allows ref struct { " +
+            "private int ReadInner(TKey key, ref int output, int n) { output += n; return 0; } " +
+            "public bool Target(TKey key, ref int output, ref int alias) { Contract.Ensures(Contract.Result<bool>()); " + body + " } }";
+        var compilation = TestCompilation.Create("AllowsRefStruct", [("Subject.cs", source)],
+            Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13);
+        TestCompilation.AssertNoErrors(compilation);
+        var discovery = new ClaimManifestBuilder(compilation).Build();
+        using var project = new ShadowTestProject(CompilerManifestArtifactProducer.Create(compilation, "/project", "net10.0",
+            WorkerFeatureSet.All, discovery, WorkerBudgets.DefaultMaximumExpressionDepth, TestContext.CurrentContext.CancellationToken));
+        var claim = await VerifyAsync(project);
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+        Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedBody));
+    }
+
     private static string Subject(string parameters, string members, string body)
     {
         return "public static class Subject { " + members.Replace("_ ", Opaque, StringComparison.Ordinal) +

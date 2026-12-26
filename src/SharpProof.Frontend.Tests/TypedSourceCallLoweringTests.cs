@@ -1,3 +1,7 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -487,11 +491,12 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("s.Read(1)")]
     [TestCase("s.Computed")]
+    [TestCase("s[1]")]
     public void AReadonlyMemberOfAnUnmodeledStructUsesAnUnknownCall(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
         using var subject = TypedProgramSubject.Create("int Target(S<int> s) => " + expression + ";",
-            "public struct S<T> { public readonly int Read(int x) => x; public readonly int Computed => 1; }");
+            "public struct S<T> { public readonly int Read(int x) => x; public readonly int Computed => 1; public readonly int this[int i] => i; }");
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
@@ -500,14 +505,125 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Target(S<int> s) => s.Change();", "public struct S<T> { public int Change() { this = default; return 1; } }")]
     [TestCase("int Target(S s) => s.Read();", "public readonly ref struct S { public int Read() => 1; }")]
+    [TestCase("int Target(ref S s) => s.Write();", "public ref struct S { public int Write() => 1; }")]
     [TestCase("int Target(S<int> s, int x) => s.Read(ref x);", "public readonly struct S<T> { public int Read(ref int x) => ++x; }")]
+    [TestCase("int Target(S<int> s, int x, int y) { s.Write(ref x, in y); return x; }", "public struct S<T> { public void Write(ref int x, in int y) { x = y; } }")]
+    [TestCase("int Target(S<int> s) { try { return s.Change(); } catch { return 0; } }", "public struct S<T> { public int Change() { this = default; return 1; } }")]
+    [TestCase("int Target(S<int> s) { var v = s.GetRef(); return v; }", "public struct S<T> { public int[] Arr; public ref int GetRef() => ref Arr[0]; }")]
+    [TestCase("System.Span<byte> Target(ref S s) => s.GetSpan(1);", "public ref struct S { public System.Span<byte> GetSpan(int n) => default; }")]
+    [TestCase("System.Span<byte> Target(S<int> s) => s.GetSpan(1);", "public struct S<T> { public System.Span<byte> GetSpan(int n) => default; }")]
+    public void UnmodeledAndCallerLifetimeStructCallsUseUnknownCalls(string member, string type)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        ArgumentNullException.ThrowIfNull(type);
+        using var subject = TypedProgramSubject.Create(member, type);
+        subject.Context.AdmitsReferenceParameters = true;
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RefStructRootThisAndFieldChainCallsUseUnknownCalls()
+    {
+        var source = "public ref struct Inner { public System.Span<byte> GetSpan(int n) => default; public void Advance(int n) { } } " +
+            "public ref struct Outer { private Inner inner; public void Write(int n) { var s = this.inner.GetSpan(n); this.inner.Advance(n); this.Flush(); } " +
+            "private void Flush() { } }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "refstruct.cs");
+        var compilation = CSharpCompilation.Create("RefStructRoot", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Write");
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
+        { AdmitsReferenceParameters = true, AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Count(), Is.EqualTo(3));
+    }
+
+    [TestCase("int Target(scoped S s) => s.Read();", "public readonly ref struct S { public int Read() => 1; }")]
+    [TestCase("int Target() { S s = default; return s.Read(); }", "public readonly ref struct S { public int Read() => 1; }")]
+    [TestCase("int Target(ref int x) { S s = default; return Helper(s, ref x); } static int Helper(S s, ref int x) => s.Read();", "public readonly ref struct S { public int Read() => 1; }")]
+    [TestCase("int Target(S<int> s) => s.Computed;", "public struct S<T> { public int Computed => 1; }")]
+    [TestCase("int Target(S s) { var span = s.GetSpan(1); return span.Length; }", "public ref struct S { [System.Diagnostics.CodeAnalysis.UnscopedRef] public System.Span<byte> GetSpan(int n) => default; }")]
+    [TestCase("int Target(ref S s, ref int x) { var span = s.GetSpan(ref x); return span.Length; }", "public ref struct S { public System.Span<byte> GetSpan(ref int x) => default; }")]
+    [TestCase("int Target(S<int> s) { var span = s.GetSpan(); return span.Length; }", "public struct S<T> { [System.Diagnostics.CodeAnalysis.UnscopedRef] public System.Span<byte> GetSpan() => default; }")]
     [TestCase("int Target(S<int> s) => s.Read();", "public readonly struct S<T> { static int n = System.Environment.TickCount; public int Read() => n; }")]
     public void OmittedStructReceiversStillRequireSafeCalls(string member, string type)
     {
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(type);
-        using var subject = TypedProgramSubject.Create(member, type);
+        using var subject = TypedProgramSubject.Create(member, type, languageVersion: LanguageVersion.CSharp13);
+        subject.Context.AdmitsReferenceParameters = true;
         Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
+    [TestCase("int Target() { var c = new Counter(); c.Reset(); return c.Count; }")]
+    [TestCase("int Target() { var c = new Counter(); try { c.Bump(); } catch { } return c.Count; }")]
+    [TestCase("int Target() { var p = new Pair(); p.Left.Bump(); return p.Left.Count; }")]
+    [TestCase("int Target(Holder h) { h.Field.Bump(); return h.Field.Count; }")]
+    [TestCase("int Target(Counter[] a) { a[0].Bump(); return a[0].Count; }")]
+    [TestCase("int Target(ref Counter c) { c.Bump(); return c.Count; }")]
+    [TestCase("int Target(in Counter c) => c.Peek();")]
+    [TestCase("int Target() { new Counter().Reset(); return 0; }")]
+    public void ModeledStructOpaqueFallbackLowersWithReceiverInvalidation(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string types = "public struct Counter { public int Count; public void Bump() { Count++; } " +
+            "public void Reset() { this = default; } public readonly int Peek() => Count; } " +
+            "public struct Pair { public Counter Left; } public sealed class Holder { public Counter Field; }";
+        using var subject = TypedProgramSubject.Create(member, types);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
+    [Test]
+    public void ModeledStructRootThisOpaqueFallbackLowers()
+    {
+        const string source = "public struct Counter { public int Count; public void Step() { Reset(); } private void Reset() { this = default; } }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12), "modeled.cs");
+        var compilation = CSharpCompilation.Create("ModeledRootThis", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single(static m => m.Identifier.ValueText == "Step");
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!)
+        { AdmitsReferenceParameters = true, AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(syntax, model)!, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+    }
+
+    [TestCase("int Target(ref Counter c) => c.Prop;", true)]
+    [TestCase("int Target() { var c = new Counter(); c.Reset(); return c.Count; }", false)]
+    public void ModeledStructOpaqueFallbackRejectsAccessorsAndNonVerifierRetries(string member, bool verifierRetry)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        const string types = "public struct Counter { public int Count; public int Prop { get { this = default; return Count; } } public void Reset() { this = default; } }";
+        using var subject = TypedProgramSubject.Create(member, types);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowered = verifierRetry ? LowerClaim(subject) : subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [Test]
+    public void UnexpandedPassForgetsMutableUnmodeledStructLocal()
+    {
+        var work = string.Concat(Enumerable.Repeat("n++; ", 60));
+        var calls = string.Concat(Enumerable.Repeat("H(ref n); ", 80));
+        using var subject = TypedProgramSubject.Create(
+            "int Target(S<int> s) { int n = 0; " + calls + " s.Change(); return n; } " +
+            "static void H(ref int n) { " + work + " }",
+            "public struct S<T> { public void Change() { this = default; } }");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("int Target(int x) => Read(x);")]
