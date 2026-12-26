@@ -1,11 +1,44 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
 namespace SharpProof.CodeFixes;
 
 internal static class CodeFixCompilationValidation
 {
+    // A generated type or method can shadow an imported one without
+    // introducing a compiler error. Only bind names the edit introduced.
+    internal static async Task<bool> RebindsExistingCodeAsync(Document changed, SyntaxAnnotation marker, CancellationToken cancellationToken)
+    {
+        changed = changed ?? throw new ArgumentNullException(nameof(changed));
+        marker = marker ?? throw new ArgumentNullException(nameof(marker));
+        var model = (await changed.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
+        var root = await model.SyntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
+        var added = root.GetAnnotatedNodes(marker).Select(node => model.GetDeclaredSymbol(node, cancellationToken)!)
+            .ToImmutableHashSet(SymbolEqualityComparer.Default);
+        var names = added.Select(static symbol => symbol!.Name).ToImmutableHashSet(StringComparer.Ordinal);
+        var generated = await changed.Project.GetSourceGeneratedDocumentsAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var document in changed.Project.Documents.Concat(generated))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var treeRoot = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
+            SemanticModel? owner = null;
+            foreach (var name in treeRoot.DescendantNodes(node => !node.HasAnnotation(marker)).OfType<SimpleNameSyntax>())
+            {
+                if (!names.Contains(name.Identifier.ValueText))
+                { continue; }
+                owner ??= (await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
+                var binding = owner.GetSymbolInfo(name, cancellationToken);
+                if ((binding.Symbol is { } symbol && added.Contains(symbol.OriginalDefinition)) ||
+                    (binding.CandidateReason == CandidateReason.LateBound &&
+                     binding.CandidateSymbols.Any(candidate => added.Contains(candidate.OriginalDefinition))))
+                { return true; }
+            }
+        }
+        return false;
+    }
+
     // Compare the complete compilation, including errors introduced in existing
     // documents by a newly generated declaration. Unrelated existing errors do
     // not prevent an otherwise safe edit.

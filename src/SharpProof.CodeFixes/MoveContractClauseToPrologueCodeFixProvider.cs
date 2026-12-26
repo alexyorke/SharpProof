@@ -54,7 +54,9 @@ public sealed class MoveContractClauseToPrologueCodeFixProvider : CodeFixProvide
                 insertIndex++;
             }
 
-            if (insertIndex >= statementIndex)
+            // An opening #if often belongs to the first statement we cross.
+            if (insertIndex >= statementIndex ||
+                block.Statements.Skip(insertIndex).Take(statementIndex - insertIndex).Any(static item => item.ContainsDirectives))
             {
                 continue;
             }

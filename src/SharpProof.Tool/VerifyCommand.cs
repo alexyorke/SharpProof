@@ -109,7 +109,8 @@ internal static class VerifyCommand
             }
             // Evaluate imports and conditions under the same properties as the build.
             // A comment or an unrelated item named SharpProof does not activate verification.
-            var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference", "-getProperty:TargetFrameworks" };
+            var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference,PackageVersion",
+                "-getProperty:TargetFrameworks,SharpProofProfile,SharpProofVerify,_SharpProofToolsDirectory,ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled,DesignTimeBuild,Language" };
             query.AddRange(arguments.Where(static argument => argument.StartsWith("-p:", StringComparison.Ordinal)));
             if (!string.IsNullOrWhiteSpace(configuration))
             {
@@ -117,8 +118,9 @@ internal static class VerifyCommand
             }
             var targets = new Queue<string>();
             targets.Enqueue(framework?.Trim() ?? string.Empty);
-            var missing = new List<string>();
+            var missing = new List<(string Framework, string? VersionAttribute, bool AddVersion)>();
             var multiTarget = false;
+            var baselineFramework = framework?.Trim();
             try
             {
                 while (targets.TryDequeue(out var target))
@@ -147,19 +149,67 @@ internal static class VerifyCommand
                             }
                             if (targets.Count > 0)
                             {
+                                if (usesBaseline && targets.Count > 1)
+                                {
+                                    return (1, "Select one target with --framework when writing or checking a baseline.");
+                                }
+                                baselineFramework = targets.Peek();
                                 continue;
                             }
                         }
                     }
-                    if (!root.GetProperty("Items").GetProperty("PackageReference").EnumerateArray().Any(static item =>
+                    // Check inner builds individually. A successful compilation
+                    // alone does not show that the verifier targets participated.
+                    if (properties.ValueKind == JsonValueKind.Object && properties.TryGetProperty("SharpProofProfile", out var profile) &&
+                        string.Equals(profile.GetString()?.Trim(), "off", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return (1, "SharpProofProfile is off. Enable a verification profile before running verify.");
+                    }
+                    if (properties.ValueKind == JsonValueKind.Object &&
+                        (properties.TryGetProperty("SharpProofVerify", out var verify) && !string.Equals(verify.GetString(), "true", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(Metadata(properties, "DesignTimeBuild"), "true", StringComparison.OrdinalIgnoreCase) ||
+                         Metadata(properties, "Language") is { Length: > 0 } language && !string.Equals(language, "C#", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return (1, "Project settings prevent SharpProofVerify from running. Enable verification for a regular C# build before running verify.");
+                    }
+                    if (noRestore && (properties.ValueKind != JsonValueKind.Object ||
+                        !properties.TryGetProperty("_SharpProofToolsDirectory", out var tools) || string.IsNullOrWhiteSpace(tools.GetString())))
+                    {
+                        return (1, "SharpProof verifier targets are missing. Run verify without --no-restore to restore them.");
+                    }
+                    var references = root.GetProperty("Items").GetProperty("PackageReference").EnumerateArray().Where(static item =>
                     {
                         global::SharpProof.Internal.InputValidation.Require(item, nameof(item));
                         var id = item.GetProperty("Identity").GetString();
                         return string.Equals(id, "SharpProof", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(id, "SharpProof.Verifier", StringComparison.OrdinalIgnoreCase);
-                    }))
+                    }).ToArray();
+                    if (references.Length == 0)
                     {
-                        missing.Add(target);
+                        var central = properties.ValueKind == JsonValueKind.Object &&
+                            properties.TryGetProperty("ManagePackageVersionsCentrally", out var managed) &&
+                            string.Equals(managed.GetString(), "true", StringComparison.OrdinalIgnoreCase);
+                        var noOverrides = central && properties.TryGetProperty("CentralPackageVersionOverrideEnabled", out var enabled) &&
+                            string.Equals(enabled.GetString(), "false", StringComparison.OrdinalIgnoreCase);
+                        string? pinned = null;
+                        if (noOverrides)
+                        {
+                            foreach (var item in root.GetProperty("Items").GetProperty("PackageVersion").EnumerateArray())
+                            {
+                                if (string.Equals(item.GetProperty("Identity").GetString(), "SharpProof", StringComparison.OrdinalIgnoreCase))
+                                { pinned = Metadata(item, "Version"); }
+                            }
+                            if (pinned != null && !string.IsNullOrWhiteSpace(packageVersion) &&
+                                !string.Equals(packageVersion.Trim(), pinned, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return (1, $"SharpProof is centrally pinned to {pinned}. Version overrides are disabled.");
+                            }
+                        }
+                        missing.Add((target, !central ? "Version" : noOverrides ? null : "VersionOverride", noOverrides && pinned == null));
+                    }
+                    else if (!references.Any(IncludesBuildAssets))
+                    {
+                        return (1, "SharpProof package references exclude build assets. Include the verifier targets before running verify.");
                     }
                 }
             }
@@ -183,22 +233,38 @@ internal static class VerifyCommand
             {
                 var version = ResolvePackageVersion(packageVersion);
                 var injectProps = Path.Combine(temporaryDirectory!, "SharpProof.ZeroInvasion.props");
-                var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"),
-                    new XAttribute("Version", version), new XAttribute("PrivateAssets", "all"));
-                if (multiTarget || !string.IsNullOrWhiteSpace(framework))
+                var references = new List<XElement>();
+                foreach (var group in missing.GroupBy(static item => (item.VersionAttribute, item.AddVersion)))
                 {
-                    // TargetFrameworks may be declared only in the outer build.
-                    // In a single-target restore this early import can also run
-                    // before the project has assigned TargetFramework.
-                    var condition = string.Join(" Or ", missing.Select(static target =>
-                        "'$(TargetFramework)' == '" + target + "'"));
-                    reference.SetAttributeValue("Condition", multiTarget ? condition : "'$(TargetFramework)' == '' Or " + condition);
+                    var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"),
+                        group.Key.VersionAttribute == null ? null : new XAttribute(group.Key.VersionAttribute, version), new XAttribute("PrivateAssets", "all"));
+                    if (multiTarget || !string.IsNullOrWhiteSpace(framework))
+                    {
+                        // A single-target restore can import this before the
+                        // project has assigned TargetFramework.
+                        var condition = string.Join(" Or ", group.Select(static item =>
+                            "'$(TargetFramework)' == '" + item.Framework + "'"));
+                        reference.SetAttributeValue("Condition", multiTarget ? condition : "'$(TargetFramework)' == '' Or " + condition);
+                    }
+                    references.Add(reference);
+                    if (group.Key.AddVersion)
+                    {
+                        references.Add(new XElement("PackageVersion", new XAttribute("Include", "SharpProof"),
+                            new XAttribute("Version", version), reference.Attribute("Condition")));
+                    }
                 }
                 // The global import also runs in project references. Only the
                 // selected project was evaluated for a missing package.
                 var projectCondition = "'$(MSBuildProjectFullPath)' == '" + ToolProcess.EscapeMsBuildPath(fullProjectPath) + "'";
-                var propsContent = new XElement("Project", new XElement("ItemGroup",
-                    new XAttribute("Condition", projectCondition), reference)).ToString();
+                // Later project items can remove the early PackageReference.
+                // Check activation in the actual inner build after all imports.
+                var propsContent = new XElement("Project",
+                    new XElement("ItemGroup", new XAttribute("Condition", projectCondition), references),
+                    new XElement("Target", new XAttribute("Name", "_SharpProofRequireInjectedVerification"),
+                        new XAttribute("AfterTargets", "Build"),
+                        new XAttribute("Condition", projectCondition + " And '$(IsCrossTargetingBuild)' != 'true'"),
+                        new XElement("Error", new XAttribute("Condition", "'$(_SharpProofVerifyActive)' != 'true'"),
+                            new XAttribute("Text", "SharpProof verification did not run. Check the project's package references and build settings.")))).ToString();
                 await File.WriteAllTextAsync(injectProps, propsContent, cancellationToken).ConfigureAwait(false);
                 arguments.Add("-p:CustomBeforeMicrosoftCommonProps=" + injectProps);
             }
@@ -214,9 +280,21 @@ internal static class VerifyCommand
             var summary = string.Create(CultureInfo.InvariantCulture,
                 $"SharpProof verify ({mode}) exited with code {result.ExitCode}.{Environment.NewLine}{result.Output}");
 
-            if (usesBaseline && File.Exists(baselineResultPath))
+            if (usesBaseline)
             {
-                var response = EvidenceSet.LoadExplainable(baselineResultPath!, null, null, cancellationToken);
+                // The verifier scopes an explicit result path to its inner
+                // framework directory when TargetFrameworks is set.
+                if (multiTarget)
+                {
+                    var folder = Directory.EnumerateDirectories(temporaryDirectory!).FirstOrDefault(path =>
+                        string.Equals(Path.GetFileName(path), baselineFramework, StringComparison.OrdinalIgnoreCase));
+                    baselineResultPath = folder == null ? null : Path.Combine(folder, "result.json");
+                }
+                if (!File.Exists(baselineResultPath))
+                {
+                    return (1, summary + Environment.NewLine + "No verification result was produced for the requested baseline.");
+                }
+                var response = EvidenceSet.LoadExplainable(baselineResultPath, null, null, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(writeBaselinePath))
                 {
                     var baseline = BaselineRatchet.Create(response);
@@ -244,6 +322,33 @@ internal static class VerifyCommand
             {
                 Directory.Delete(temporaryDirectory, recursive: true);
             }
+        }
+    }
+
+    private static string? Metadata(JsonElement item, string name)
+    {
+        global::SharpProof.Internal.InputValidation.Require(item, nameof(item));
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        // MSBuild metadata names are case-insensitive. Its JSON preserves the project's spelling.
+        foreach (var property in item.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            { return property.Value.GetString(); }
+        }
+        return null;
+    }
+
+    private static bool IncludesBuildAssets(JsonElement item)
+    {
+        global::SharpProof.Internal.InputValidation.Require(item, nameof(item));
+        return (Metadata(item, "IncludeAssets") is not { } include || HasBuild(include)) &&
+            !HasBuild(Metadata(item, "ExcludeAssets"));
+
+        static bool HasBuild(string? assets)
+        {
+            return assets?.Split(';', StringSplitOptions.TrimEntries).Any(static value =>
+                string.Equals(value, "build", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(value, "all", StringComparison.OrdinalIgnoreCase)) == true;
         }
     }
 

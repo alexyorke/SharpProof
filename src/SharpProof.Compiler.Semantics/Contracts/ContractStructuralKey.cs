@@ -62,15 +62,29 @@ internal static class ContractStructuralKey
         return null;
     }
 
-    private static void AppendMember(StringBuilder builder, ISymbol member, INamedTypeSymbol? containingType)
+    private static void AppendMember(StringBuilder builder, ISymbol member, INamedTypeSymbol? containingType, bool dispatch = false)
     {
+        var bound = member;
+        if (dispatch || member is IMethodSymbol or IPropertySymbol && member.IsOverride && member.IsSealed)
+        {
+            // An override and its base declaration use the same dispatch slot.
+            // Keep the type arguments of the call, including constructed methods.
+            while (member is IMethodSymbol { OverriddenMethod: { } methodSlot })
+            { member = methodSlot; }
+            while (member is IPropertySymbol { OverriddenProperty: { } propertySlot })
+            { member = propertySlot; }
+            builder.Append(" virtual");
+            // A covariant return can change which operator binds at the call
+            // site even though the runtime implementation is the same.
+            AppendType(builder, bound is IMethodSymbol call ? call.ReturnType : ((IPropertySymbol)bound).Type, containingType);
+        }
         builder.Append(' ').Append(member.OriginalDefinition.GetDocumentationCommentId());
         if (member.ContainingType is { IsGenericType: true } owner)
         {
             builder.Append(" on ");
             AppendType(builder, owner, containingType);
         }
-        if (member is IMethodSymbol { IsGenericMethod: true } method)
+        if (bound is IMethodSymbol { IsGenericMethod: true } method)
         {
             foreach (var argument in method.TypeArguments)
             {
@@ -78,6 +92,17 @@ internal static class ContractStructuralKey
                 AppendType(builder, argument, containingType);
             }
         }
+    }
+
+    private static ITypeSymbol NumericType(ITypeSymbol type, CSharpCompilation compilation)
+    {
+        type = ArgumentNullGuard.NotNull(type, nameof(type));
+        compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+        { type = nullable.TypeArguments[0]; }
+        type = (type as INamedTypeSymbol)?.EnumUnderlyingType ?? type;
+        // char and ushort have the same range despite requiring an explicit cast.
+        return type.SpecialType == SpecialType.System_Char ? compilation.GetSpecialType(SpecialType.System_UInt16) : type;
     }
 
     private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType,
@@ -142,6 +167,9 @@ internal static class ContractStructuralKey
                 // between a companion receiver and an override's `this`.
                 builder.Append(" null)");
                 return;
+            case IDefaultValueOperation { Type: { } defaultType }:
+                AppendType(builder, defaultType, containingType);
+                break;
             case ITypeOfOperation typeOf:
                 AppendType(builder, typeOf.TypeOperand, containingType);
                 break;
@@ -163,6 +191,23 @@ internal static class ContractStructuralKey
             case IBinaryPatternOperation pattern:
                 builder.Append(' ').Append(pattern.OperatorKind);
                 break;
+            case IIncrementOrDecrementOperation increment:
+                builder.Append(increment.IsPostfix ? " postfix" : " prefix").Append(increment.IsChecked ? " checked" : string.Empty);
+                break;
+            case IEventAssignmentOperation subscription:
+                builder.Append(subscription.Adds ? " add" : " remove");
+                break;
+            case ICompoundAssignmentOperation assignment:
+                var checkedStore = assignment.IsChecked ||
+                    (assignment.OperatorKind is BinaryOperatorKind.LeftShift or BinaryOperatorKind.UnsignedRightShift &&
+                    assignment.Target.Type is { } storage &&
+                    assignment.SemanticModel?.Compilation is CSharpCompilation context &&
+                    (NumericType(storage, context).SpecialType is SpecialType.System_SByte or SpecialType.System_Int16 ||
+                     (assignment.OperatorKind == BinaryOperatorKind.LeftShift &&
+                      NumericType(storage, context).SpecialType is SpecialType.System_Byte or SpecialType.System_UInt16)) &&
+                    CSharpOperationSemantics.CheckedContext(assignment, context.Options.CheckOverflow) == true);
+                builder.Append(' ').Append(assignment.OperatorKind).Append(checkedStore ? " checked" : string.Empty);
+                break;
             case IBinaryOperation binary:
                 builder.Append(' ').Append(binary.OperatorKind).Append(binary.IsChecked ? " checked" : string.Empty);
                 break;
@@ -170,10 +215,14 @@ internal static class ContractStructuralKey
                 builder.Append(' ').Append(unary.OperatorKind).Append(unary.IsChecked ? " checked" : string.Empty);
                 break;
             case IMemberReferenceOperation member:
-                AppendMember(builder, member.Member, containingType);
+                // The same symbol can be invoked virtually or directly via base.
+                var dispatch = member is IMethodReferenceOperation { IsVirtual: true } ||
+                    member is IPropertyReferenceOperation { Property: { IsVirtual: true } or { IsOverride: true } or { IsAbstract: true } } &&
+                    member.Instance?.Syntax is not BaseExpressionSyntax;
+                AppendMember(builder, member.Member, containingType, dispatch);
                 break;
             case IInvocationOperation invocation:
-                AppendMember(builder, invocation.TargetMethod, containingType);
+                AppendMember(builder, invocation.TargetMethod, containingType, invocation.IsVirtual);
                 break;
             case IObjectCreationOperation { Constructor: { } constructor }:
                 AppendMember(builder, constructor, containingType);
@@ -186,10 +235,20 @@ internal static class ContractStructuralKey
                 builder.Append(conversion.IsTryCast ? " as " : " ");
                 if (conversion.Type != null)
                 { AppendType(builder, conversion.Type, containingType); }
-                builder.Append(conversion.IsChecked ? " checked" : string.Empty);
+                // Roslyn omits IsChecked on enum and lifted numeric casts.
+                var overflowChecked = conversion.IsChecked || (!conversion.IsImplicit &&
+                    conversion.Operand.Type is { } source && conversion.Type is { } target &&
+                    conversion.SemanticModel?.Compilation is CSharpCompilation compilation &&
+                    NumericType(target, compilation) is { SpecialType: not (SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal) } destination &&
+                    NumericType(source, compilation) is { SpecialType: not SpecialType.System_Decimal } operand &&
+                    compilation.ClassifyConversion(operand, destination) is { IsNumeric: true, IsExplicit: true } &&
+                    CSharpOperationSemantics.CheckedContext(conversion, compilation.Options.CheckOverflow) == true);
+                builder.Append(overflowChecked ? " checked" : string.Empty);
                 break;
         }
-        if (operation.ConstantValue is { HasValue: true } constant)
+        // A concrete default may be constant even when the corresponding
+        // generic default was not. Its substituted type already fixes the value.
+        if (operation is not IDefaultValueOperation && operation.ConstantValue is { HasValue: true } constant)
         {
             builder.Append(" =").Append(operation.Type?.SpecialType).Append(':')
                 .Append(Convert.ToString(constant.Value, System.Globalization.CultureInfo.InvariantCulture));

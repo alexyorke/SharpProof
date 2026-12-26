@@ -12,6 +12,281 @@ public sealed class DocumentedValidationRouteTests
 {
     private const string OpenApiRule = "SP0062";
 
+    [Test]
+    public async Task OutVariableGroupDoesNotImplyAnEmptyPrefix()
+    {
+        const string registration = """
+            var groups = new System.Collections.Generic.Dictionary<string, object> { ["api"] = app.MapGroup("api") };
+            if (groups.TryGetValue("api", out var g)) g.MapGet("/items/{id}", Handlers.Act);
+            """;
+        await AssertSilent(registration, "get", "/items/{id}");
+    }
+
+    [Test]
+    public async Task GroupAssignmentInAnIfConditionWithOutArgumentIsAmbiguous()
+    {
+        const string registration = """
+            bool TryGet(out object group) { group = app.MapGroup("actual"); return true; }
+            object g;
+            if (TryGet(out g) || (g = app.MapGroup("fallback")) != null)
+                g.MapGet("/items/{id}", Handlers.Act);
+            """;
+        await AssertSilent(registration, "get", "/fallback/items/{id}");
+    }
+
+    [Test]
+    public async Task GroupAssignmentInAnIfConditionPrecedesItsBranches()
+    {
+        await AssertSilent("var g = app.MapGroup(\"old\"); if (app == null || (g = app.MapGroup(\"new\")) != null) g.MapGet(\"/items/{id}\", Handlers.Act);",
+            "get", "/old/items/{id}");
+        const string registration = "var g = app.MapGroup(\"old\"); if ((g = app.MapGroup(\"new\")) != null) g.MapGet(\"/items/{id}\", Handlers.Act);";
+        await AssertSilent(registration, "get", "/old/items/{id}");
+        await AssertRoute(registration, "get", "/new/items/{id}", "GET /new/items/{id}");
+    }
+
+    [Test]
+    public async Task RouteGroupCanBeAssignedAfterDeclaration()
+    {
+        const string registration = "object g; g = app.MapGroup(\"api\"); g.MapGet(\"/items/{id}\", Handlers.Act);";
+        await AssertSilent(registration, "get", "/items/{id}");
+        await AssertRoute(registration, "get", "/api/items/{id}", "GET /api/items/{id}");
+    }
+
+    [Test]
+    public async Task QueryObjectUsesItsExplicitPrefix()
+    {
+        const string source = ControllerStubs + """
+            namespace Other {
+                public sealed class FromQueryAttribute : System.Attribute { }
+                public sealed class RouteAttribute : System.Attribute { public RouteAttribute(string route) {} }
+            }
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { public string Name { get; set; } = ""; }
+            }
+            public sealed class Filter { public int Limit { get; set; } }
+            [Other.Route("wrong")]
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items")]
+                public int Get([Other.FromQuery, Microsoft.AspNetCore.Mvc.FromQuery(Name = "opts")] Filter filter) => filter.Limit;
+            }
+            """;
+        const string api = """
+            {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[
+                {"name":"opts.Limit","in":"query","schema":{"type":"integer","minimum":1}}
+            ]}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", api));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [Test]
+    public async Task GroupAssignmentInTheOppositeBranchCannotReachARegistration()
+    {
+        const string registration = "var g = app.MapGroup(\"old\"); if (Environment.TickCount < 0) g = app.MapGroup(\"new\"); else g.MapGet(\"/items/{id}\", Handlers.Act);";
+        await AssertSilent(registration, "get", "/new/items/{id}");
+        await AssertRoute(registration, "get", "/old/items/{id}", "GET /old/items/{id}");
+    }
+
+    [Test]
+    public async Task NestedGroupReassignmentIsVisibleInsideItsBlock()
+    {
+        const string registration = "object g = app.MapGroup(\"old\"); { g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act); }";
+        await AssertSilent(registration, "get", "/old/items/{id}");
+        await AssertRoute(registration, "get", "/new/items/{id}", "GET /new/items/{id}");
+    }
+
+    [Test]
+    public async Task TopLevelGroupReassignmentReplacesItsPrefix()
+    {
+        var source = Stubs.Replace("namespace Microsoft.AspNetCore.Builder",
+            "object app = new object(); var g = app.MapGroup(\"old\"); g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act);\nnamespace Microsoft.AspNetCore.Builder",
+            StringComparison.Ordinal);
+        var compilation = AnalyzerTestHost.CreateCompilation(source, [OpenApiRule]);
+        compilation = compilation.WithOptions(compilation.Options.WithOutputKind(OutputKind.ConsoleApplication));
+        var options = ImmutableDictionary<string, string>.Empty
+            .Add("build_property.SharpProofProfile", "strict")
+            .Add("build_property.SharpProofFeatures", "contracts");
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options,
+            [DocumentedValidationSidecar.Named("old.json", OpenApi("get", "/old/items/{id}", 1000)),
+             DocumentedValidationSidecar.Named("new.json", OpenApi("get", "/new/items/{id}", 1000))]);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "GET /new/items/{id}");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task PathAndQueryAliasesUseTheirOwnSchemas(bool reverse)
+    {
+        const string source = ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class BindAttribute : System.Attribute { }
+                public sealed class FromRouteAttribute : System.Attribute { public string Name { get; set; } = ""; }
+                public sealed class FromQueryAttribute : System.Attribute { public string Name { get; set; } = ""; }
+            }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items/{id}")]
+                public int Get([Microsoft.AspNetCore.Mvc.Bind, Microsoft.AspNetCore.Mvc.FromRoute(Name = "id")] int key, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "id")] int count) {
+                    if (key < 1) throw new System.ArgumentException();
+                    return count;
+                }
+            }
+            """;
+        const string path = """{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}""";
+        const string query = """{"name":"id","in":"query","schema":{"type":"integer"}}""";
+        var api = "{\"openapi\":\"3.0.1\",\"paths\":{\"/items/{id}\":{\"get\":{\"parameters\":[" +
+            (reverse ? query + "," + path : path + "," + query) + "]}}}}";
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", api));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
+    public async Task QueryObjectPropertyInheritsQueryBindingWhenHeaderSharesItsName()
+    {
+        const string source = ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromQueryAttribute : System.Attribute { }
+                public sealed class FromHeaderAttribute : System.Attribute { public string Name { get; set; } = ""; }
+            }
+            public sealed class Filter { public int Limit { get; set; } }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromQuery] Filter filter,
+                    [Microsoft.AspNetCore.Mvc.FromHeader(Name = "limit")] int header) => filter.Limit;
+            }
+            """;
+        const string api = """
+            {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[
+                {"name":"limit","in":"query","schema":{"type":"integer","minimum":1}},
+                {"name":"limit","in":"header","schema":{"type":"integer"}}
+            ]}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", api));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "'Limit'");
+    }
+
+    [Test]
+    public async Task HeaderAliasUsesOperationOverrideOfInheritedSchema()
+    {
+        const string source = ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromHeaderAttribute : System.Attribute { public string Name { get; set; } = ""; }
+            }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromHeader(Name = "x-id")] int id) => id;
+            }
+            """;
+        const string api = """
+            {"openapi":"3.0.1","paths":{"/items":{"parameters":[
+                {"name":"x-id","in":"header","schema":{"type":"integer"}}
+            ],"get":{"parameters":[{"name":"x-id","in":"header","schema":{"type":"integer","minimum":1}}]}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", api));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [Test]
+    public async Task ScalarBodyIsNotAPathParameter()
+    {
+        const string source = ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromBodyAttribute : System.Attribute { }
+            }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items/{id}")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromBody] int id) => id;
+            }
+            """;
+        AnalyzerTestHost.AssertIds(await Analyze(source, "get", "/items/{id}"), []);
+    }
+
+    [Test]
+    public async Task OperationInheritsPathParametersUnlessOverridden()
+    {
+        const string source = Stubs + "public static class Program { public static void Main() { new object().MapGet(\"/items/{id}\", Handlers.Act); } }";
+        const string api = """
+            {"openapi":"3.0.1","paths":{"/items/{id}":{"parameters":[
+                {"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1,"maximum":1000}}
+            ],"get":{}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", api));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [TestCase("[controller]/{id}")]
+    [TestCase("~/[controller]/{id}")]
+    public async Task ControllerTokenInActionTemplateIsExpanded(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        await AssertController("", "[Microsoft.AspNetCore.Mvc.HttpGet(\"" + pattern + "\")]", "get", "/items/{id}", "GET /Items/{id}");
+    }
+
+    [Test]
+    public async Task DelegateFactoryIsNotTheRegisteredHandler()
+    {
+        var diagnostics = await Analyze(Stubs +
+            "public static class Factory { public static Func<int,object> Make(int id) => x => x; }" +
+            Program("app.MapGet(\"/items/{id}\", Factory.Make(42));"), "get", "/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [TestCase("(Func<int, object>)Handlers.Act")]
+    [TestCase("new Func<int, object>(Handlers.Act)")]
+    public async Task ExplicitDelegateBindsItsTarget(string handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        await AssertRoute("app.MapGet(\"/items/{id}\", " + handler + ");", "get", "/items/{id}", "GET /items/{id}");
+    }
+
+    [TestCase("(app.MapGroup(\"api\"))")]
+    [TestCase("app.MapGroup(\"api\")!")]
+    public async Task TransparentExpressionsKeepTheGroupPrefix(string builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        await AssertRoute(builder + ".MapGet(\"/items/{id}\", Handlers.Act);", "get", "/api/items/{id}", "GET /api/items/{id}");
+    }
+
+    [Test]
+    public async Task ReassignedGroupDoesNotUseThePreviousRoute()
+    {
+        const string registration = "object g = app.MapGroup(\"old\"); g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act);";
+        await AssertSilent(registration, "get", "/old/items/{id}");
+        await AssertRoute(registration, "get", "/new/items/{id}", "GET /new/items/{id}");
+        await AssertSilent("object g = app.MapGroup(\"old\"); if (app != null) g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act);",
+            "get", "/old/items/{id}");
+    }
+
+    [TestCase("{id=1}")]
+    [TestCase("{id:regex(^[0-9]{{3}}$)}")]
+    [TestCase("{**id}")]
+    [TestCase("{*id}")]
+    public async Task ParameterModifiersAreNotPartOfTheOpenApiName(string segment)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        await AssertRoute("app.MapGet(\"/items/" + segment + "\", Handlers.Act);", "get", "/items/{id}", "GET /items/{id}");
+    }
+
+    [Test]
+    public async Task RouteBindingUsesTheWireName()
+    {
+        var diagnostics = await Analyze(ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromRouteAttribute : System.Attribute { public string Name { get; set; } = ""; }
+            }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items/{id}")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromRoute(Name = "id")] int key) => key;
+            }
+            """, "get", "/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
     private const string Stubs = """
         using System;
         using Microsoft.AspNetCore.Builder;

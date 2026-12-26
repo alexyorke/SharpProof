@@ -51,7 +51,7 @@ internal sealed record ExplainFilter(
         {
             return [WorkerClaimOutcome.Refuted, WorkerClaimOutcome.Unknown];
         }
-        if (string.IsNullOrWhiteSpace(outcomeOption))
+        if (outcomeOption == null)
         {
             return [];
         }
@@ -59,7 +59,8 @@ internal sealed record ExplainFilter(
         foreach (var raw in outcomeOption.Split(',', StringSplitOptions.TrimEntries))
         {
             if (!Enum.TryParse<WorkerClaimOutcome>(raw, ignoreCase: true, out var parsed) ||
-                parsed is not (WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted or WorkerClaimOutcome.Unknown))
+                parsed is not (WorkerClaimOutcome.Proven or WorkerClaimOutcome.Refuted or WorkerClaimOutcome.Unknown) ||
+                !raw.Equals(parsed.ToString(), StringComparison.OrdinalIgnoreCase))
             {
                 throw new ArgumentException("Option --outcome must be a comma-separated list of proven, refuted, or unknown.");
             }
