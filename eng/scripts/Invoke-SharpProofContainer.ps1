@@ -45,6 +45,11 @@ param(
     # CI runs the package phase of pr in a separate parallel job.
     [switch]$SkipPackageTests,
 
+    # CI's build lane collects isolated Attributes/Fuzz coverage directly over
+    # the Release build produced by security, avoiding a second container and
+    # duplicate test-project compilation.
+    [switch]$IncludeIsolatedCoverage,
+
     [switch]$NoBuild,
 
     [switch]$ReuseTestHarness,
@@ -106,6 +111,9 @@ if ($PSBoundParameters.ContainsKey('ComparisonRef') -and $Command -ne 'coverage-
 if ($SkipPackageTests -and $Command -notin @('pr', 'pr-gates')) {
     throw '-SkipPackageTests is supported only for pr and pr-gates.'
 }
+if ($IncludeIsolatedCoverage -and $Command -ne 'security') {
+    throw '-IncludeIsolatedCoverage is supported only for security.'
+}
 if ($Command -in @('pr', 'pr-gates') -and $SemanticCohort -eq 'Gates') {
     throw 'The Gates-only cohort uses semantic-tests; pr retains its package phases.'
 }
@@ -142,16 +150,28 @@ if (-not [string]::IsNullOrWhiteSpace($Target) -and
 
 # Build the repository-only analyzer once before any project builds. The
 # solution can build projects in parallel, so individual projects must not
-# race to write its bin/obj directories.
-if ($Command -notin @('help', 'doctor', 'layout', 'restore', 'dependency-audit', 'format-check', 'lint', 'docs') -and
-    -not $NoBuild -and -not $Fast) {
+# race to write its bin/obj directories. Coverage shards (Semantic, Package,
+# Isolated) compile with RunAnalyzersDuringBuild=false, where Directory.Build.targets
+# omits DefensiveCodingAnalyzer, so they skip this pre-build.
+$needsDefensiveAnalyzer =
+$Command -notin @('help', 'doctor', 'layout', 'restore', 'dependency-audit', 'format-check', 'lint', 'docs') -and
+-not $NoBuild -and -not $Fast -and
+-not ($Command -eq 'coverage' -and $CoveragePart -ne 'All')
+if ($needsDefensiveAnalyzer) {
     $defensiveAnalyzerProject = Join-Path $repositoryRoot `
         'src/DefensiveCodingAnalyzer/DefensiveCodingAnalyzer.csproj'
     Invoke-SharpProofRequiredDotnet @(
         'restore', $defensiveAnalyzerProject, '--locked-mode')
-    # Some top-level commands build a Release project after entering with the
-    # default Debug configuration (for example, security).
-    foreach ($analyzerConfiguration in @('Debug', 'Release')) {
+    # Only build Release in addition to Debug when a command invoked with the
+    # default Debug configuration internally compiles Release projects.
+    $analyzerConfigurations = if ($Configuration -ceq 'Debug' -and
+        $Command -in @('security', 'pr', 'pr-gates', 'nightly', 'pack', 'pack-tool', 'fuzz-nightly', 'library-build', 'coverage')) {
+        @('Debug', 'Release')
+    }
+    else {
+        @($Configuration)
+    }
+    foreach ($analyzerConfiguration in $analyzerConfigurations) {
         Invoke-SharpProofRequiredDotnet @(
             'build', $defensiveAnalyzerProject, '--configuration', $analyzerConfiguration,
             '--no-restore', '-p:RunAnalyzersDuringBuild=false')
@@ -578,6 +598,14 @@ SharpProof canonical container commands
         Invoke-SharpProofRequiredDotnet @(
             'build', 'SharpProof.slnx', '--configuration', 'Release',
             '--no-restore', '-warnaserror')
+        if ($IncludeIsolatedCoverage) {
+            & (Join-Path $PSScriptRoot 'Export-SharpProofEmbeddedSymbols.ps1') -RepositoryRoot $repositoryRoot -Configuration Release
+            Invoke-RequiredScript 'eng/scripts/Invoke-SharpProofCoverage.ps1' `
+                'Isolated coverage collection failed.' ([ordered]@{
+                    TestFilter = $TestFilter
+                    Part       = 'Isolated'
+                }).AsReadOnly()
+        }
     }
     'layout' {
         & (Join-Path $repositoryRoot 'eng/scripts/Test-SharpProofRepositoryLayout.ps1') -EvaluateProjects
@@ -595,24 +623,76 @@ SharpProof canonical container commands
         if ($SelfApplicationPhase -ne 'Samples') {
             $sourceProjects = Get-SelfApplicationSourceProject
             Invoke-SelfApplicationBootstrapBuild
-            $ordinal = 0
+            # Non-test projects (including analyzers and shared libraries) are
+            # referenced by downstream projects, so analyze them serially first
+            # to avoid overwriting a DLL while another compilation loads it.
+            # Test projects are leaves and can be analyzed concurrently.
+            $libraryProjects = [Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
+            $leafTestProjects = [Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
             foreach ($project in $sourceProjects) {
+                if ($project -match '\.(Integration)?Tests\.csproj$') {
+                    $leafTestProjects.Add($project)
+                }
+                else {
+                    $libraryProjects.Add($project)
+                }
+            }
+            $librarySnapshot = $libraryProjects.ToImmutable()
+            $ordinal = 0
+            foreach ($project in $librarySnapshot) {
                 $ordinal++
                 Write-Host ("Self-applying SharpProof ({0}/{1}): {2}" -f
-                    $ordinal, $sourceProjects.Length,
+                    $ordinal, $librarySnapshot.Length,
                     [IO.Path]::GetRelativePath($repositoryRoot, $project))
                 $arguments = New-SelfApplicationBuildArgument -Project $project
                 Invoke-SharpProofRequiredDotnet ([string[]]@($arguments))
             }
-
+            $leafSnapshot = $leafTestProjects.ToImmutable()
+            if ($leafSnapshot.Length -gt 0) {
+                $selfApplyParallelism = Get-SharpProofBuildParallelism -RepositoryRoot $repositoryRoot
+                $selfApplyTimeout = Resolve-SharpProofSolutionTestTimeoutSeconds `
+                    -RepositoryRoot $repositoryRoot -TimeoutSeconds 0 -WasSpecified $false
+                $selfApplyTasks = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
+                foreach ($project in $leafSnapshot) {
+                    $relative = [IO.Path]::GetRelativePath($repositoryRoot, $project).Replace('\', '/')
+                    $arguments = New-SelfApplicationBuildArgument -Project $project -AdditionalArguments @(
+                        '-p:SharpProofVerify=false',
+                        '-p:UseSharedCompilation=false',
+                        '/nodeReuse:false')
+                    $selfApplyTasks.Add(([ordered]@{
+                                Name      = $relative
+                                Arguments = $arguments
+                                Slots     = 1
+                            }).AsReadOnly())
+                }
+                Write-Host "Self-applying SharpProof across $($leafSnapshot.Length) test project(s) with parallelism $selfApplyParallelism."
+                $prepareSelfApply = {
+                    param([object]$task)
+                    return ([ordered]@{
+                            Arguments = $task.Arguments
+                        }).AsReadOnly()
+                }
+                $selfApplyRun = Invoke-SharpProofParallelDotnetTests `
+                    -Tests ($selfApplyTasks.ToImmutable()) `
+                    -RepositoryRoot $repositoryRoot `
+                    -Parallelism $selfApplyParallelism `
+                    -TimeoutSeconds $selfApplyTimeout `
+                    -Prepare $prepareSelfApply `
+                    -Label 'Self-application build'
+                if ($selfApplyRun.Failures.Length -ne 0) {
+                    throw "Self-application builds failed:`n$($selfApplyRun.Failures -join "`n")"
+                }
+            }
         }
         if ($SelfApplicationPhase -ne 'Sources') {
             # Package-backed samples exercise the same analyzer payload through
             # the supported package-consumer path.  The sample harness creates and
             # cleans its own isolated local feed and temporary build roots.
+            $sampleArguments = [ordered]@{ Configuration = $Configuration }
+            if ($SelfApplicationPhase -ne 'Samples') { $sampleArguments['NoBuild'] = $true }
             Invoke-RequiredScript 'eng/scripts/Test-SharpProofSamples.ps1' `
                 'SharpProof self-application sample validation failed.' `
-            ([ordered]@{ Configuration = $Configuration }).AsReadOnly()
+                $sampleArguments.AsReadOnly()
         }
     }
     'perf-self' {

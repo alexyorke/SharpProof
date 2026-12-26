@@ -5,12 +5,15 @@ param(
     [string]$Configuration = 'Release',
 
     [Parameter()]
-    [string]$PackageSource
+    [string]$PackageSource,
+
+    [switch]$NoBuild
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $sampleConfiguration = $Configuration
+$skipFeedBuild = [bool]$NoBuild
 Import-Module (Join-Path $PSScriptRoot 'SharpProof.PackageIdentity.psm1') -Force
 
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -245,13 +248,15 @@ function New-LocalPackageFeed {
     if ($manifest.schemaVersion -ne 1) {
         throw 'Unsupported package-project manifest schema.'
     }
-    foreach ($project in @($manifest.projects)) {
-        $projectPath = Join-Path $repositoryRoot ([string]$project)
-        $build = Invoke-CapturedDotNet -Arguments ([Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(
-                    'build', $projectPath, '--configuration', $Configuration, '--nologo',
-                    '-p:RunAnalyzersDuringBuild=false',
-                    '-p:GeneratePackageOnBuild=false')))
-        Assert-ExitCode $build $true "Building $projectPath before symbol extraction"
+    if (-not $skipFeedBuild) {
+        foreach ($project in @($manifest.projects)) {
+            $projectPath = Join-Path $repositoryRoot ([string]$project)
+            $build = Invoke-CapturedDotNet -Arguments ([Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(
+                        'build', $projectPath, '--configuration', $Configuration, '--nologo',
+                        '-p:RunAnalyzersDuringBuild=false',
+                        '-p:GeneratePackageOnBuild=false')))
+            Assert-ExitCode $build $true "Building $projectPath before symbol extraction"
+        }
     }
     & (Join-Path $PSScriptRoot 'Export-SharpProofEmbeddedSymbols.ps1') `
         -RepositoryRoot $repositoryRoot -Configuration $Configuration
