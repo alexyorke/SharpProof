@@ -62,14 +62,15 @@ public sealed class VerifyCommandTests
         }
     }
 
-    [Test]
-    public async Task InjectOnlyForMissingInnerBuilds()
+    [TestCase(null)]
+    [TestCase("net10.0")]
+    public async Task InjectOnlyForMissingInnerBuilds(string? framework)
     {
         var ct = TestContext.CurrentContext.CancellationToken;
         var project = Path.GetTempFileName();
         try
         {
-            var result = await VerifyCommand.RunAsync(project, null, null, null, null, false, null,
+            var result = await VerifyCommand.RunAsync(project, null, framework, null, null, false, null,
                 async (_, _, _, token, args) =>
                 {
                     if (args[0] == "msbuild")
@@ -80,7 +81,7 @@ public sealed class VerifyCommandTests
                         }
                         if (args.Contains("-p:TargetFramework=net10.0"))
                         {
-                            return (0, """{"Items":{"PackageReference":[]}}""");
+                            return (0, """{"Properties":{"TargetFrameworks":"net8.0;net10.0"},"Items":{"PackageReference":[]}}""");
                         }
                         return (0, """{"Properties":{"TargetFrameworks":"net8.0;net10.0"}}""");
                     }

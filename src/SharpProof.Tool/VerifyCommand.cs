@@ -111,17 +111,22 @@ internal static class VerifyCommand
                     var root = document.RootElement;
                     // TargetFramework is blank in an outer build. Its references
                     // are not necessarily the references of any of its inner builds.
-                    if (target.Length == 0 && root.TryGetProperty("Properties", out var properties) &&
+                    if (root.TryGetProperty("Properties", out var properties) &&
                         properties.GetProperty("TargetFrameworks").GetString() is { Length: > 0 } frameworks)
                     {
-                        foreach (var inner in frameworks.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                        // Restore can visit all frameworks even for a selected build.
+                        // Scope an injected reference to the selected inner build.
+                        multiTarget = true;
+                        if (target.Length == 0)
                         {
-                            targets.Enqueue(inner);
-                        }
-                        if (targets.Count > 0)
-                        {
-                            multiTarget = true;
-                            continue;
+                            foreach (var inner in frameworks.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                targets.Enqueue(inner);
+                            }
+                            if (targets.Count > 0)
+                            {
+                                continue;
+                            }
                         }
                     }
                     if (!root.GetProperty("Items").GetProperty("PackageReference").EnumerateArray().Any(static item =>
