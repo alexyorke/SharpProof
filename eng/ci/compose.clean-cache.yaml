@@ -1,0 +1,7 @@
+# Replaces persistent NuGet and .dotnet volumes with per-run throwaway volumes
+# so missing restore or lockfile issues reproduce locally as on fresh CI runners.
+volumes:
+  sharpproof-nuget:
+    name: ${SHARPPROOF_CLEAN_NUGET_VOLUME}
+  sharpproof-dotnet-home:
+    name: ${SHARPPROOF_CLEAN_DOTNET_VOLUME}

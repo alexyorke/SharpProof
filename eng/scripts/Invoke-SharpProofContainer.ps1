@@ -81,6 +81,22 @@ if ($env:SHARPPROOF_CONTAINER -cne '1' -or
     throw 'SharpProof container commands require the canonical container contract.'
 }
 
+if ($Command -notin @('help', 'doctor') -and
+    $env:SHARPPROOF_ENTRYPOINT_FRESHNESS_CHECKED -cne '1' -and
+    (Test-Path -LiteralPath (Join-Path $repositoryRoot 'eng/container/toolchain.json') -PathType Leaf) -and
+    (Test-Path -LiteralPath '/opt/sharpproof/toolchain.json' -PathType Leaf)) {
+    $freshnessErrors = @(& (Join-Path $PSScriptRoot 'Test-SharpProofToolingFreshness.ps1') -RepositoryRoot $repositoryRoot |
+            Where-Object { $_.status -ceq 'error' })
+    if ($freshnessErrors.Count -gt 0) {
+        foreach ($freshnessError in $freshnessErrors) {
+            [Console]::Error.WriteLine("WARNING: $($freshnessError.message) $($freshnessError.action)")
+        }
+        if ($env:SHARPPROOF_REQUIRE_FRESH_IMAGE -ceq '1') {
+            throw 'Tooling image is stale relative to workspace eng/container/.'
+        }
+    }
+}
+
 New-Variable -Name reusableTestCommands -Option Constant -Value (
     [System.Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(
             'test', 'test-changed', 'semantic-tests', 'portable-tests',
