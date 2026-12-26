@@ -408,20 +408,32 @@ internal static partial class CSharpOperationSemantics
         return null;
     }
 
-    // Whether a reference comparison is between two concatenations written in
-    // it. A term does not say which evaluation it is, so two of the same
-    // operands would be one object. A body holds each result in a variable.
+    // A clause describes a concatenation's text. Its term cannot distinguish
+    // separate evaluations or the buffered overload's allocation, so it cannot
+    // establish identity even against a non-null operand. Bodies hold results in variables.
     internal static bool ComparesComputedStrings(IrFactory factory, IrTerm left, IrTerm right)
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         left = RepositoryParameterGuard.NotNull(left, nameof(left));
         right = RepositoryParameterGuard.NotNull(right, nameof(right));
-        return IsComputed(left) && IsComputed(right);
+        return left is not IrNullTerm && right is not IrNullTerm && (IsComputed(left) || IsComputed(right));
 
         bool IsComputed(IrTerm operand)
         {
-            return operand.Type != factory.StringType && IrTraversal.Any(operand, static term =>
-                term is IrBinaryTerm { Operator: IrBinaryOperator.StringConcat });
+            return operand.Type != factory.StringType && CarriesConcat(operand);
+        }
+
+        // Only the selected value carries identity. A conditional test can
+        // read concatenated text without returning the concatenation.
+        static bool CarriesConcat(IrTerm term)
+        {
+            return term switch
+            {
+                IrBinaryTerm { Operator: IrBinaryOperator.StringConcat } => true,
+                IrCastTerm cast => CarriesConcat(cast.Operand),
+                IrConditionalTerm choice => CarriesConcat(choice.WhenTrue) || CarriesConcat(choice.WhenFalse),
+                _ => false
+            };
         }
     }
 

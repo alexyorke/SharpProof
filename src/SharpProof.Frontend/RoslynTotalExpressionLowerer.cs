@@ -228,10 +228,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     var left = LowerClause(concatenation.LeftOperand, state, depth + 1);
                     var right = LowerClause(concatenation.RightOperand, state, depth + 1);
                     var classification = First([left.Classification, right.Classification]);
-                    return classification.IsExact
-                        ? new(CSharpOperationSemantics.StringConcat(_factory, left.Value, right.Value).Value,
-                            And(left.SafeCondition, right.SafeCondition), classification)
-                        : Failed(operation, classification.Abstention);
+                    if (!classification.IsExact)
+                    { return Failed(operation, classification.Abstention); }
+                    // Like an emitted concatenation, dropping a constant empty
+                    // operand keeps the other reference when it is non-null.
+                    var concatenated = concatenation.LeftOperand.ConstantValue is { HasValue: true, Value: null or "" }
+                        ? CoalesceEmptyString(right.Value)
+                        : concatenation.RightOperand.ConstantValue is { HasValue: true, Value: null or "" }
+                            ? CoalesceEmptyString(left.Value)
+                            : CSharpOperationSemantics.StringConcat(_factory, left.Value, right.Value).Value;
+                    return new(concatenated, And(left.SafeCondition, right.SafeCondition), classification);
                 }
             case IBinaryOperation binary:
                 {
@@ -1085,10 +1091,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // as String.Concat: a distinct empty operand keeps its own reference.
         if (operands.Count == 1 && !deferred)
         {
-            var operand = operands[0];
-            return Capture(operation, new(_factory.Conditional(
-                _factory.Binary(IrBinaryOperator.Equal, operand, _factory.Null(operand.Type)), _factory.String(""), operand),
-                block, FrontendSubsetClassification.Exact));
+            return Capture(operation, new(CoalesceEmptyString(operands[0]), block, FrontendSubsetClassification.Exact));
         }
         if (operands.Count == 1)
         { operands.Insert(0, _factory.String("")); }
@@ -1103,6 +1106,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             constant.Clear();
         }
+    }
+
+    private IrTerm CoalesceEmptyString(IrTerm operand)
+    {
+        return _factory.Conditional(_factory.Binary(IrBinaryOperator.Equal, operand, _factory.Null(operand.Type)),
+            _factory.String(""), operand);
     }
 
     private TotalBodyValue CaptureStringConcatenation(IOperation operation, ImmutableArray<IrTerm> operands, IrBlockId block,
