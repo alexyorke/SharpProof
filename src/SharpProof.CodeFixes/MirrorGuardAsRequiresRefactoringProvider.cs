@@ -54,9 +54,12 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             { return; }
             // WrittenInside tracks assignments, but a helper or user getter
             // can also mutate an object reached through a parameter.
-            if (prior is IfStatementSyntax earlier &&
-                model.GetOperation(earlier.Condition, context.CancellationToken) is { } test &&
-                test.DescendantsAndSelf().Any(static part => part is IInvocationOperation or IDynamicInvocationOperation or
+            // For ThrowIf* skip only the framework call itself. Its arguments,
+            // including an explicit parameter name, still run before this guard.
+            var evaluated = prior is IfStatementSyntax earlier
+                ? model.GetOperation(earlier.Condition, context.CancellationToken)?.DescendantsAndSelf()
+                : model.GetOperation(((ExpressionStatementSyntax)prior).Expression, context.CancellationToken)?.Descendants();
+            if (evaluated == null || evaluated.Any(static part => part is IInvocationOperation or IDynamicInvocationOperation or
                     IPropertyReferenceOperation or IObjectCreationOperation or
                     IBinaryOperation { OperatorMethod: not null } or IUnaryOperation { OperatorMethod: not null } or
                     IConversionOperation { OperatorMethod: not null }))

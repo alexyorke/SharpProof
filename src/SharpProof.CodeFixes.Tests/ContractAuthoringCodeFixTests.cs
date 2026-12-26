@@ -178,6 +178,8 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("", "#if !DEBUG\nif (x < 0) throw new ArgumentException();\n#endif", 0)]
     [TestCase("#if !DEBUG\nif (x > 50) throw new ArgumentException();", "if (x < 0) throw new ArgumentException();\n#endif", 0)]
     [TestCase("if (Reset(a)) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(x, Reset(a).ToString());", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(x);", "if (a[0] < 0) throw new ArgumentException();", 1)]
     [TestCase("if (x > 50) throw new ArgumentException();", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 1)]
     public async Task MirrorOnlyGuardsOnUnchangedEntryValues(string before, string guard, int expected)
     {
