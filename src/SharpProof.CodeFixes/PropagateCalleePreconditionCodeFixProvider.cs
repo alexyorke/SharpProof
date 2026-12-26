@@ -38,14 +38,15 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
             var invocation = root.FindNode(diagnostic.Location.SourceSpan)
                 .FirstAncestorOrSelf<InvocationExpressionSyntax>();
             if (invocation == null ||
-                invocation.FirstAncestorOrSelf<BaseMethodDeclarationSyntax>() is not { Body: { } block } ||
+                invocation.FirstAncestorOrSelf<BaseMethodDeclarationSyntax>() is not { Body: { } block } declaration ||
                 model.GetOperation(invocation, context.CancellationToken) is not IInvocationOperation call)
             {
                 continue;
             }
 
             var enclosing = model.GetEnclosingSymbol(invocation.SpanStart, context.CancellationToken) as IMethodSymbol;
-            if (enclosing == null)
+            if (enclosing == null ||
+                !SymbolEqualityComparer.Default.Equals(enclosing, model.GetDeclaredSymbol(declaration, context.CancellationToken)))
             {
                 continue;
             }
@@ -63,10 +64,12 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
                 insertIndex++;
             }
 
-            var updatedBlock = block.WithStatements(block.Statements.InsertRange(insertIndex, clauses));
+            var marker = new SyntaxAnnotation();
+            var updatedBlock = block.WithStatements(block.Statements.InsertRange(insertIndex,
+                clauses.Select(clause => clause.WithAdditionalAnnotations(marker))));
             var updatedRoot = ContractPrologueRefactoringProvider.EnsureSharpProofUsing(root.ReplaceNode(block, updatedBlock));
             var changedDocument = document.WithSyntaxRoot(updatedRoot);
-            if (await CodeFixCompilationValidation.HasNewErrorsAsync(document.Project, changedDocument.Project, context.CancellationToken).ConfigureAwait(false))
+            if (!await ContractPrologueRefactoringProvider.BindsContractClausesAsync(document.Project, changedDocument, marker, context.CancellationToken).ConfigureAwait(false))
             {
                 continue;
             }
@@ -92,33 +95,35 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
             StringComparer.Ordinal);
         var builder = ImmutableArray.CreateBuilder<StatementSyntax>();
         var useIsNotNull = model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp9 };
+        var flow = model.AnalyzeDataFlow(block);
 
         foreach (var argument in call.Arguments)
         {
-            if (argument.Parameter is not { } calleeParameter ||
-                argument.Syntax is not ArgumentSyntax argumentSyntax ||
-                model.GetSymbolInfo(argumentSyntax.Expression, cancellationToken).Symbol is not IParameterSymbol callerParameter ||
-                !SymbolEqualityComparer.Default.Equals(callerParameter.ContainingSymbol, enclosing))
-            {
-                continue;
-            }
-
-            var identifier = SyntaxFactory.IdentifierName(callerParameter.Name);
-            foreach (var attribute in calleeParameter.GetAttributes())
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var attribute in argument.Parameter?.GetAttributes() ?? [])
             {
                 var attrClass = attribute.AttributeClass;
                 if (attrClass?.ContainingAssembly.Name != "SharpProof.Attributes" ||
-                    attrClass.ContainingNamespace is not { Name: "Attributes", ContainingNamespace: { Name: "SharpProof", ContainingNamespace.IsGlobalNamespace: true } })
+                    attrClass.ContainingNamespace is not { Name: "Attributes", ContainingNamespace: { Name: "SharpProof", ContainingNamespace.IsGlobalNamespace: true } } ||
+                    attrClass.Name is not ("PositiveAttribute" or "NonNullAttribute" or "InRangeAttribute"))
                 {
                     continue;
                 }
 
+                // Do not constrain an unrelated parameter when the violated
+                // argument is a constant, a conversion or a reassigned local.
+                if (argument.Value is not IParameterReferenceOperation { Parameter: { } callerParameter, Syntax: IdentifierNameSyntax name } ||
+                    !SymbolEqualityComparer.Default.Equals(callerParameter.ContainingSymbol, enclosing) ||
+                    flow is not { Succeeded: true } || flow.WrittenInside.Contains(callerParameter, SymbolEqualityComparer.Default))
+                { return []; }
+                var identifier = name.WithoutTrivia();
                 ExpressionSyntax? condition = attrClass.Name switch
                 {
                     "NonNullAttribute" => callerParameter.Type.SpecialType == SpecialType.System_String || !useIsNotNull
                         ? SyntaxFactory.BinaryExpression(
                             SyntaxKind.NotEqualsExpression,
-                            identifier,
+                            callerParameter.Type.SpecialType is SpecialType.System_String or SpecialType.System_Object ? identifier :
+                                SyntaxFactory.CastExpression(SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword)), identifier),
                             SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression))
                         : SyntaxFactory.IsPatternExpression(
                             identifier,
