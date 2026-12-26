@@ -20,6 +20,22 @@ public sealed class NUnitExportCoverageTests
 {
     private const string DefaultSource = "using SharpProof.Attributes; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > value); return value; } }";
 
+    [TestCase("SharpProof.Regression")]
+    [TestCase("sharpproof.regression")]
+    public async Task ReplayAssemblyIsDistinctFromTheConsumer(string assemblyName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(assemblyName);
+        using var fixture = new ExportFixture();
+        var project = XDocument.Load(fixture.ProjectPath);
+        project.Descendants("AssemblyName").Single().Value = assemblyName;
+        project.Save(fixture.ProjectPath);
+        fixture.Snapshot = fixture.Snapshot with { AssemblyName = assemblyName };
+        await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
+        var replay = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
+        var actual = replay.Descendants("AssemblyName").SingleOrDefault()?.Value ?? "SharpProof.Regression";
+        Assert.That(actual, Is.Not.EqualTo(assemblyName).IgnoreCase);
+    }
+
     [TestCase("netstandard2.0", "net8.0", false)]
     [TestCase("netstandard2.1", "net8.0", true)]
     [TestCase("net8.0", "net8.0", false)]

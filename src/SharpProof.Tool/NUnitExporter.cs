@@ -214,7 +214,11 @@ internal static class NUnitExporter
         var resultType = ScalarTypeName(symbol.ReturnType);
         var probe = CSharpSyntaxTree.ParseText(ConsumerImport + "sealed class SharpProofRegression { void Replay() {\n" +
             string.Join("\n", variables) + "\n" + resultType + " result = " + call + ";\n} }", cancellationToken: cancellationToken);
-        var consumer = CSharpCompilation.Create("SharpProof.Regression", [probe],
+        // An extern alias disambiguates types, but the two assemblies must
+        // also have distinct identities when the test host loads them.
+        var replayAssembly = string.Equals(snapshot.AssemblyName, "SharpProof.Regression", StringComparison.OrdinalIgnoreCase)
+            ? "SharpProof.Regression.Tests" : "SharpProof.Regression";
+        var consumer = CSharpCompilation.Create(replayAssembly, [probe],
             compilation.References.Append(compilation.ToMetadataReference(aliases: [ConsumerAlias])),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var probeRoot = await probe.GetRootAsync(cancellationToken).ConfigureAwait(false);
@@ -234,6 +238,7 @@ internal static class NUnitExporter
         var hostLanguage = language < LanguageVersion.CSharp10 ? LanguageVersion.CSharp10 : language;
         var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
             new XElement("PropertyGroup", new XElement("TargetFramework", testFramework),
+                new XElement("AssemblyName", replayAssembly),
                 new XElement("LangVersion", LanguageVersionFacts.ToDisplayString(hostLanguage)),
                 new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"),
                 new XElement("ManagePackageVersionsCentrally", "false")),
