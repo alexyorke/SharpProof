@@ -54,7 +54,8 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
             }
 
             var clauses = BuildMissingRequiresClauses(call, enclosing, block, model, context.CancellationToken);
-            if (clauses.IsEmpty)
+            if (clauses.IsEmpty ||
+                await HasExplicitRequirementsAsync(call.TargetMethod, document.Project.Solution, context.CancellationToken).ConfigureAwait(false))
             {
                 continue;
             }
@@ -85,6 +86,28 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
         }
     }
 
+    // An explicit requirement may be the violated clause. Copying an
+    // unrelated attribute cannot fix it, even if every input is forwarded.
+    private static async Task<bool> HasExplicitRequirementsAsync(IMethodSymbol method, Solution solution, CancellationToken cancellationToken)
+    {
+        foreach (var reference in method.DeclaringSyntaxReferences)
+        {
+            var syntax = await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var invocation in syntax.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (invocation.Expression is not (MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Requires" }
+                    or SimpleNameSyntax { Identifier.ValueText: "Requires" }))
+                { continue; }
+                if (solution.GetDocument(reference.SyntaxTree) is not { } source ||
+                    await source.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is not { } model ||
+                    model.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol
+                    { Name: "Requires", ContainingType.Name: "Contract", ContainingAssembly.Name: "SharpProof.Attributes" })
+                { return true; }
+            }
+        }
+        return false;
+    }
+
     private static ImmutableArray<StatementSyntax> BuildMissingRequiresClauses(
         IInvocationOperation call,
         IMethodSymbol enclosing,
@@ -98,17 +121,6 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
         var builder = ImmutableArray.CreateBuilder<StatementSyntax>();
         var useIsNotNull = model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp9 };
         var flow = model.AnalyzeDataFlow(block);
-
-        // An explicit requirement may be the violated clause. Copying an
-        // unrelated attribute cannot fix it, even when every input is forwarded.
-        foreach (var reference in call.TargetMethod.DeclaringSyntaxReferences)
-        {
-            var syntax = reference.GetSyntax(cancellationToken);
-            if (syntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(static invocation =>
-                invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Requires" }
-                    or SimpleNameSyntax { Identifier.ValueText: "Requires" }))
-            { return []; }
-        }
 
         foreach (var argument in call.Arguments)
         {
@@ -125,7 +137,11 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
                 if (argument.Value is not IParameterReferenceOperation { Parameter: { } callerParameter, Syntax: IdentifierNameSyntax name } ||
                     !SymbolEqualityComparer.Default.Equals(callerParameter.ContainingSymbol, enclosing) ||
                     flow is not { Succeeded: true } || flow.WrittenInside.Contains(callerParameter, SymbolEqualityComparer.Default))
-                { return []; }
+                {
+                    if (attrClass.Name is "NonNullAttribute" or "PositiveAttribute" or "InRangeAttribute")
+                    { return []; }
+                    continue;
+                }
                 var identifier = name.WithoutTrivia();
                 ExpressionSyntax? condition = attrClass.Name switch
                 {

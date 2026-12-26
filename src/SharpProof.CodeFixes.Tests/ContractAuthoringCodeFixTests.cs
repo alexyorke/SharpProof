@@ -430,17 +430,23 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("", "int x", "x = 0; return F(x);", null)]
     [TestCase("", "\n#if !DEBUG\nint x\n#endif\n", "\n#if !DEBUG\nreturn F(x);\n#else\nreturn 0;\n#endif\n", null)]
     [TestCase("", "int @class", "return F(@class);", "Contract.Requires(@class > 0);")]
-    public async Task PropagationRequiresAnUnchangedParameterAndTheRealContract(string members, string parameter, string body, string? expected)
+    [TestCase("static int Requires(int n) => n;", "int x", "return F(x);", "Contract.Requires(x > 0);", "bool trace = false", "Requires(n)")]
+    [TestCase("static int Helper(int n) => n;", "int x", "return F(x);", "Contract.Requires(x > 0);", "bool trace = false", "Helper(n)")]
+    [TestCase("", "int x", "return F(x);", "Contract.Requires(x > 0);", "[ResourceBooleanInput(1, 1)] bool trace = false", "n")]
+    public async Task PropagationRequiresAnUnchangedParameterAndTheRealContract(string members, string parameter, string body, string? expected,
+        string optional = "bool trace = false", string expression = "n")
     {
         ArgumentNullException.ThrowIfNull(members);
         ArgumentNullException.ThrowIfNull(parameter);
         ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(optional);
+        ArgumentNullException.ThrowIfNull(expression);
         using var workspace = new AdhocWorkspace();
         var document = CreateDocument(workspace, $$"""
             using SharpProof.Attributes;
             static class C {
                 {{members}}
-                static int F([Positive] int n, bool trace = false) => n;
+                static int F([Positive] int n, {{optional}}) => {{expression}};
                 static int M({{parameter}}) { {{body}} }
             }
             """);
