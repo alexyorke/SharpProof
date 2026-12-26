@@ -98,8 +98,9 @@ public sealed class VerifyCommandTests
         }
     }
 
-    [Test]
-    public async Task InjectionDoesNotDuplicateAReferencedProjectsPackage()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task InjectionDoesNotDuplicateAReferencedProjectsPackage(bool outerOnly)
     {
         var ct = TestContext.CurrentContext.CancellationToken;
         var root = Directory.CreateTempSubdirectory("sharpproof-graph-");
@@ -107,7 +108,9 @@ public sealed class VerifyCommandTests
         {
             var project = Path.Combine(root.FullName, "App.csproj");
             var dependency = Path.Combine(root.FullName, "Lib.csproj");
-            const string props = "<PropertyGroup><TargetFrameworks>net8.0;net10.0</TargetFrameworks></PropertyGroup>";
+            var props = outerOnly
+                ? """<PropertyGroup Condition="'$(TargetFramework)' == ''"><TargetFrameworks>net8.0;net10.0</TargetFrameworks></PropertyGroup>"""
+                : "<PropertyGroup><TargetFrameworks>net8.0;net10.0</TargetFrameworks></PropertyGroup>";
             await File.WriteAllTextAsync(project, "<Project Sdk=\"Microsoft.NET.Sdk\">" + props + """
                 <ItemGroup>
                   <PackageReference Include="SharpProof" Version="1.0.0" Condition="'$(TargetFramework)' == 'net8.0'" />
@@ -123,10 +126,10 @@ public sealed class VerifyCommandTests
                     if (args[0] == "msbuild")
                     { return await ToolProcess.RunAsync(command, directory, timeout, token, args); }
                     var injection = args.Single(static arg => arg.StartsWith("-p:CustomBeforeMicrosoftCommonProps=", StringComparison.Ordinal));
-                    foreach (var path in new[] { project, dependency })
+                    foreach (var (path, target) in new[] { (project, "net10.0"), (dependency, "net10.0"), (project, "net8.0") })
                     {
                         var query = await ToolProcess.RunAsync(command, directory, timeout, token,
-                            "msbuild", path, "-nologo", "-p:TargetFramework=net10.0", injection, "-getItem:PackageReference");
+                            "msbuild", path, "-nologo", "-p:TargetFramework=" + target, injection, "-getItem:PackageReference");
                         Assert.That(query.ExitCode, Is.Zero, query.Output);
                         using var json = System.Text.Json.JsonDocument.Parse(query.Output);
                         var items = json.RootElement.GetProperty("Items").GetProperty("PackageReference").EnumerateArray();

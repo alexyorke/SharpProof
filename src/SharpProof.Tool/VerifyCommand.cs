@@ -155,10 +155,14 @@ internal static class VerifyCommand
                 var injectProps = Path.Combine(temporaryDirectory, "SharpProof.ZeroInvasion.props");
                 var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"),
                     new XAttribute("Version", version), new XAttribute("PrivateAssets", "all"));
-                if (multiTarget)
+                if (multiTarget || !string.IsNullOrWhiteSpace(framework))
                 {
-                    reference.SetAttributeValue("Condition", string.Join(" Or ", missing.Select(static target =>
-                        "'$(TargetFramework)' == '" + target + "'")));
+                    // TargetFrameworks may be declared only in the outer build.
+                    // In a single-target restore this early import can also run
+                    // before the project has assigned TargetFramework.
+                    var condition = string.Join(" Or ", missing.Select(static target =>
+                        "'$(TargetFramework)' == '" + target + "'"));
+                    reference.SetAttributeValue("Condition", multiTarget ? condition : "'$(TargetFramework)' == '' Or " + condition);
                 }
                 // The global import also runs in project references. Only the
                 // selected project was evaluated for a missing package.
