@@ -25,7 +25,7 @@ checking that no CoreLib source changed.
 build.cmd / build.ps1 / build.sh Thin build entrypoint wrappers
 restore.cmd / restore.sh        Restore entrypoints
 test.cmd / test.sh              Build and run unit/integration tests
-ci.sh                           The CI lanes, runnable locally (`./ci.sh --list`)
+ci.sh / ci.ps1                  The CI lanes, preflight, doctor, and Windows PowerShell parity wrapper (`./ci.sh --list`)
 SharpProof.slnx                  Non-sample source projects (/src/ and /tests/ folders)
 SharpProof.*.slnf                Focused test solution filters
 Directory.Build.props/targets   Arcade imports and repository-wide settings

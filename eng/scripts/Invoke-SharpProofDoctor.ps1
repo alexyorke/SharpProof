@@ -17,6 +17,12 @@ else { Add-Check 'sdk' 'ok' $sdk }
 if ($sdk -notmatch '^\d+\.\d+\.\d+' -or [version](($sdk -split '-')[0]) -lt [version]'9.0.300') {
     Add-Check 'portable-host' 'error' 'Portable analysis requires SDK 9.0.300 / Roslyn 4.14 or later.' 'Install a supported SDK and check global.json.'
 }
+if ($env:SHARPPROOF_CONTAINER -ceq '1' -and
+    (Test-Path -LiteralPath (Join-Path (Get-Location).Path 'eng/container/toolchain.json') -PathType Leaf)) {
+    foreach ($freshnessCheck in @(& (Join-Path $PSScriptRoot 'Test-SharpProofToolingFreshness.ps1') -RepositoryRoot (Get-Location).Path)) {
+        $checks.Add($freshnessCheck)
+    }
+}
 $runtimes = [Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(& dotnet --list-runtimes 2>$null))
 $configuration = $null
 $packages = [Collections.Immutable.ImmutableArray[object]]::Empty

@@ -47,14 +47,46 @@ if git_directory="$(git -c safe.directory="${repo_root}" -C "${repo_root}" \
 fi
 
 unset SHARPPROOF_GOLDEN_SOURCE_ROOT
-if [[ "${command_name}" = "dev" ]]; then
-  exec /bin/bash "$@"
-fi
 if [[ "${command_name}" = "doctor" ]]; then
   # Inspect the selected consumer and its existing imports/assets in place.
   # A disposable task clone intentionally omits ignored restore outputs.
   cd "${repo_root}"
   exec pwsh -NoLogo -NoProfile -File ./eng/scripts/Invoke-SharpProofDoctor.ps1 "$@"
+fi
+
+warn_if_tooling_stale() {
+  local workspace_container="${repo_root}/eng/container"
+  if [[ ! -f "${workspace_container}/toolchain.json" || ! -f /opt/sharpproof/toolchain.json ]]; then
+    return 0
+  fi
+  local drifted=() pair image_file workspace_file image_hash workspace_hash
+  for pair in \
+    "/opt/sharpproof/toolchain.json:toolchain.json" \
+    "/opt/sharpproof/Dockerfile:Dockerfile" \
+    "/usr/local/bin/sharpproof-container:entrypoint.sh"; do
+    image_file="${pair%%:*}"
+    workspace_file="${workspace_container}/${pair#*:}"
+    if [[ -f "${image_file}" && -f "${workspace_file}" ]]; then
+      image_hash="$(tr -d '\r' < "${image_file}" | sha256sum | awk '{print $1}')"
+      workspace_hash="$(tr -d '\r' < "${workspace_file}" | sha256sum | awk '{print $1}')"
+      if [[ "${image_hash}" != "${workspace_hash}" ]]; then
+        drifted+=("eng/container/${pair#*:}")
+      fi
+    fi
+  done
+  export SHARPPROOF_ENTRYPOINT_FRESHNESS_CHECKED=1
+  if ((${#drifted[@]} > 0)); then
+    echo "WARNING: Running tooling image is stale relative to workspace (${drifted[*]}). Run './ci.sh doctor' for details, or refresh with 'SHARPPROOF_IMAGE_REGISTRY=ghcr.io/alexyorke/sharpproof-tooling ./ci.sh image-pull' or './ci.sh image'." >&2
+    if [[ "${SHARPPROOF_REQUIRE_FRESH_IMAGE:-}" == 1 ]]; then
+      exit 2
+    fi
+  fi
+}
+
+warn_if_tooling_stale
+
+if [[ "${command_name}" = "dev" ]]; then
+  exec /bin/bash "$@"
 fi
 
 case "${command_name}" in
