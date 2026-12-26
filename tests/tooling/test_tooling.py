@@ -4,11 +4,14 @@ Run tests/tooling/run.sh on the Docker host with the prepared tooling image.
 No .NET build, test campaign, network access, or nested Docker is required.
 """
 
+import concurrent.futures
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import selectors
 import shutil
 import signal
@@ -1493,6 +1496,235 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual(0, doc_res.returncode, doc_res.stdout + doc_res.stderr)
         parsed_doc = json.loads(doc_res.stdout)
         self.assertEqual(1, parsed_doc["schemaVersion"])
+
+
+class ModuleVersionIdToolingTests(unittest.TestCase):
+    RUNNER = REPOSITORY / "eng/scripts/Invoke-SharpProofModuleVersionId.sh"
+    SCRIPT = REPOSITORY / "eng/scripts/Get-SharpProofModuleVersionId.ps1"
+    GUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+    SHA_MVID_RE = re.compile(r"^[0-9A-F]{64}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="sharpproof-mvid-test-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.env = os.environ.copy()
+        for key in ("HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"):
+            directory = self.root / key.lower()
+            directory.mkdir(mode=0o700)
+            self.env[key] = str(directory)
+        self.env["SHARPPROOF_SECRET_CANARY"] = "super-secret-canary-value-do-not-leak"
+
+    def find_managed_assemblies(self):
+        shared_root = Path("/usr/share/dotnet/shared/Microsoft.NETCore.App")
+        candidates = sorted(shared_root.glob("10.*/System.Runtime.dll")) + sorted(shared_root.glob("10.*/System.Text.Json.dll"))
+        if len(candidates) < 2:
+            candidates = sorted(shared_root.glob("*/System.Runtime.dll")) + sorted(shared_root.glob("*/System.Text.Json.dll"))
+        self.assertGreaterEqual(len(candidates), 2, "Expected at least two managed runtime assemblies in canonical container.")
+        return candidates[0], candidates[1]
+
+    def run_runner(self, *args, timeout=30):
+        return subprocess.run(
+            ["bash", str(self.RUNNER), *args],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+
+    def assert_process_terminated(self, pid):
+        deadline = time.monotonic() + 2.0
+        while True:
+            try:
+                os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                pass
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            if time.monotonic() >= deadline:
+                stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8") if Path(f"/proc/{pid}/stat").exists() else "missing"
+                self.fail(f"Process {pid} was not terminated (stat={stat!r}).")
+            time.sleep(0.05)
+
+    def test_normal_single_and_include_sha256_match_exact_formats(self):
+        asm_a, _ = self.find_managed_assemblies()
+        diag = self.root / "diag-ok.json"
+        res_mvid = self.run_runner("--path", str(asm_a), "--timeout-ms", "15000", "--diagnostics-file", str(diag))
+        self.assertEqual(0, res_mvid.returncode, res_mvid.stderr)
+        mvid = res_mvid.stdout.strip()
+        self.assertRegex(mvid, self.GUID_RE)
+        parsed_diag = json.loads(diag.read_text(encoding="utf-8"))
+        self.assertEqual("ok", parsed_diag["status"])
+        self.assertEqual(0, parsed_diag["exitCode"])
+        self.assertTrue(parsed_diag["targetExists"])
+
+        res_both = self.run_runner("--path", str(asm_a), "--include-sha256", "--timeout-ms", "15000")
+        self.assertEqual(0, res_both.returncode, res_both.stderr)
+        combined = res_both.stdout.strip()
+        self.assertRegex(combined, self.SHA_MVID_RE)
+        sha_hex, mvid_part = combined.split(":", 1)
+        expected_sha = hashlib.sha256(asm_a.read_bytes()).hexdigest().upper()
+        self.assertEqual(expected_sha, sha_hex)
+        self.assertEqual(mvid, mvid_part)
+        self.assertNotEqual(sha_hex.lower(), mvid_part)
+
+        # Direct PowerShell script produces the exact same output.
+        direct = subprocess.run(
+            ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(self.SCRIPT), "-Path", str(asm_a), "-IncludeSha256"],
+            env=self.env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(0, direct.returncode, direct.stderr)
+        self.assertEqual(combined, direct.stdout.strip())
+
+    def test_changed_binary_at_same_path_updates_mvid_and_sha256(self):
+        asm_a, asm_b = self.find_managed_assemblies()
+        target = self.root / "SharpProof.Attributes.dll"
+        shutil.copy2(asm_a, target)
+        first = self.run_runner("--path", str(target), "--include-sha256", "--timeout-ms", "15000")
+        self.assertEqual(0, first.returncode, first.stderr)
+        shutil.copy2(asm_b, target)
+        second = self.run_runner("--path", str(target), "--include-sha256", "--timeout-ms", "15000")
+        self.assertEqual(0, second.returncode, second.stderr)
+        sha_a, mvid_a = first.stdout.strip().split(":", 1)
+        sha_b, mvid_b = second.stdout.strip().split(":", 1)
+        self.assertNotEqual(sha_a, sha_b)
+        self.assertNotEqual(mvid_a, mvid_b)
+
+    def test_parallel_overlapping_invocations_succeed(self):
+        asm_a, asm_b = self.find_managed_assemblies()
+        targets = [asm_a, asm_b, asm_a, asm_b]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            futs = [pool.submit(self.run_runner, "--path", str(t), "--include-sha256", "--timeout-ms", "15000") for t in targets]
+            results = [f.result() for f in futs]
+        for res in results:
+            self.assertEqual(0, res.returncode, res.stderr)
+            self.assertRegex(res.stdout.strip(), self.SHA_MVID_RE)
+        self.assertEqual(results[0].stdout.strip(), results[2].stdout.strip())
+        self.assertEqual(results[1].stdout.strip(), results[3].stdout.strip())
+
+    def test_missing_input_fails_clearly_with_diagnostics(self):
+        missing = self.root / "does-not-exist.dll"
+        diag = self.root / "diag-missing.json"
+        res = self.run_runner("--path", str(missing), "--timeout-ms", "15000", "--diagnostics-file", str(diag))
+        self.assertNotEqual(0, res.returncode)
+        raw_diag = diag.read_text(encoding="utf-8")
+        self.assertNotIn("super-secret-canary-value-do-not-leak", raw_diag)
+        parsed = json.loads(raw_diag)
+        self.assertEqual("child_error", parsed["status"])
+        self.assertFalse(parsed["targetExists"])
+
+    def test_invalid_assembly_and_non_metadata_binary_fail_clearly(self):
+        bad_file = self.root / "not-a-pe.dll"
+        bad_file.write_text("definitely not a portable executable", encoding="utf-8")
+        res_bad = self.run_runner("--path", str(bad_file), "--timeout-ms", "15000")
+        self.assertNotEqual(0, res_bad.returncode)
+
+        native_bin = Path("/bin/sh")
+        res_native = self.run_runner("--path", str(native_bin), "--timeout-ms", "15000")
+        self.assertNotEqual(0, res_native.returncode)
+
+    def test_child_error_propagates_exit_code_and_diagnostics(self):
+        failing_double = self.root / "fail-double.sh"
+        failing_double.write_text("#!/usr/bin/env bash\necho 'simulated child failure' >&2\nexit 42\n", encoding="utf-8")
+        failing_double.chmod(0o755)
+        diag = self.root / "diag-child-error.json"
+        asm_a, _ = self.find_managed_assemblies()
+        res = self.run_runner(
+            "--path", str(asm_a),
+            "--timeout-ms", "5000",
+            "--executable", str(failing_double),
+            "--diagnostics-file", str(diag),
+        )
+        self.assertEqual(42, res.returncode)
+        self.assertIn("simulated child failure", res.stderr)
+        parsed = json.loads(diag.read_text(encoding="utf-8"))
+        self.assertEqual("child_error", parsed["status"])
+        self.assertEqual(42, parsed["exitCode"])
+
+    def test_deliberate_hanging_double_times_out_cleans_only_own_children_and_allows_next_job(self):
+        asm_a, _ = self.find_managed_assemblies()
+        grandchild_pid_file = self.root / "grandchild.pid"
+        hang_double = self.root / "hang-double.sh"
+        hang_double.write_text(
+            f"#!/usr/bin/env bash\nsleep 300 &\necho $! > {grandchild_pid_file}\nsleep 300\n",
+            encoding="utf-8",
+        )
+        hang_double.chmod(0o755)
+        diag = self.root / "diag-timeout.json"
+        sibling = subprocess.Popen(["sleep", "300"])
+        self.addCleanup(lambda: (sibling.kill(), sibling.wait()))
+        t0 = time.monotonic()
+        res = self.run_runner(
+            "--path", str(asm_a),
+            "--timeout-ms", "500",
+            "--executable", str(hang_double),
+            "--diagnostics-file", str(diag),
+            timeout=15,
+        )
+        elapsed = time.monotonic() - t0
+        self.assertEqual(124, res.returncode, res.stderr)
+        self.assertLess(elapsed, 5.0)
+        self.assertIn("timed out", res.stderr)
+        raw_diag = diag.read_text(encoding="utf-8")
+        self.assertNotIn("super-secret-canary-value-do-not-leak", raw_diag)
+        parsed = json.loads(raw_diag)
+        self.assertEqual("timeout", parsed["status"])
+        self.assertEqual(124, parsed["exitCode"])
+        self.assertEqual(500, parsed["timeoutMs"])
+        self.assertIn("sleep", parsed["processTree"])
+        grandchild_pid = int(grandchild_pid_file.read_text(encoding="utf-8").strip())
+        self.assert_process_terminated(grandchild_pid)
+        self.assertIsNone(sibling.poll(), "Unrelated sibling process must survive timeout cleanup.")
+
+        # Prove the next normal job runs and succeeds immediately.
+        followup = self.run_runner("--path", str(asm_a), "--include-sha256", "--timeout-ms", "15000")
+        self.assertEqual(0, followup.returncode, followup.stderr)
+        self.assertRegex(followup.stdout.strip(), self.SHA_MVID_RE)
+
+    def test_cancellation_sigterm_cleans_only_own_children_and_writes_diagnostics(self):
+        asm_a, _ = self.find_managed_assemblies()
+        grandchild_pid_file = self.root / "cancel-grandchild.pid"
+        ready_file = self.root / "cancel-ready"
+        hang_double = self.root / "cancel-double.sh"
+        hang_double.write_text(
+            f"#!/usr/bin/env bash\nsleep 300 &\necho $! > {grandchild_pid_file}\ntouch {ready_file}\nsleep 300\n",
+            encoding="utf-8",
+        )
+        hang_double.chmod(0o755)
+        diag = self.root / "diag-cancel.json"
+        sibling = subprocess.Popen(["sleep", "300"])
+        self.addCleanup(lambda: (sibling.kill(), sibling.wait()))
+        proc = subprocess.Popen(
+            [
+                "bash", str(self.RUNNER),
+                "--path", str(asm_a),
+                "--timeout-ms", "30000",
+                "--executable", str(hang_double),
+                "--diagnostics-file", str(diag),
+            ],
+            env=self.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        deadline = time.monotonic() + 5.0
+        while not ready_file.exists():
+            self.assertLess(time.monotonic(), deadline, "Hanging double never signaled ready.")
+            time.sleep(0.02)
+        proc.send_signal(signal.SIGTERM)
+        _, stderr = proc.communicate(timeout=10)
+        self.assertEqual(143, proc.returncode, stderr)
+        self.assertIn("cancelled by TERM", stderr)
+        raw_diag = diag.read_text(encoding="utf-8")
+        self.assertNotIn("super-secret-canary-value-do-not-leak", raw_diag)
+        parsed = json.loads(raw_diag)
+        self.assertEqual("cancelled_TERM", parsed["status"])
+        self.assertEqual(143, parsed["exitCode"])
+        grandchild_pid = int(grandchild_pid_file.read_text(encoding="utf-8").strip())
+        self.assert_process_terminated(grandchild_pid)
+        self.assertIsNone(sibling.poll(), "Unrelated sibling process must survive cancellation cleanup.")
 
 
 if __name__ == "__main__":
