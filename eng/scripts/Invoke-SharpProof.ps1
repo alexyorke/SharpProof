@@ -23,8 +23,16 @@ else {
 $lintImage = "${project}-lint:local"
 
 $script:CleanCacheSpec = $null
+$script:CiParityEnabled = $false
 $script:SavedEnvironment = @{}
 $script:LastCommandExitCode = 0
+$script:ExplicitMode = ''
+$script:ExplicitStorage = ''
+$script:ExplicitSharedNuGetCache = $null
+$script:ExplicitMsbuildMaxCpuCount = $null
+$script:StopPersistent = $false
+$script:EffectiveSharedNuGetCache = $false
+$script:EffectiveMsbuildMaxCpuCount = 0
 
 function Set-ScopedEnv([string]$Name, [string]$Value) {
     if (-not $script:SavedEnvironment.ContainsKey($Name)) {
@@ -40,6 +48,9 @@ function Restore-ScopedEnv {
 }
 
 function Enable-CiParity {
+    $script:CiParityEnabled = $true
+    $script:EffectiveSharedNuGetCache = $false
+    $script:EffectiveMsbuildMaxCpuCount = 0
     $parityEnv = Get-SharpProofCiParityEnvironment -ExistingPackageVersion ([string]$env:SHARPPROOF_CI_PACKAGE_VERSION)
     foreach ($key in $parityEnv.Keys) {
         Set-ScopedEnv -Name $key -Value ([string]$parityEnv[$key])
@@ -48,6 +59,7 @@ function Enable-CiParity {
 
 function Enable-CleanCache {
     if ($null -ne $script:CleanCacheSpec) { return }
+    $script:EffectiveSharedNuGetCache = $false
     $script:CleanCacheSpec = Get-SharpProofCleanCacheSpec -ProjectName $project
     Set-ScopedEnv -Name 'SHARPPROOF_CLEAN_NUGET_VOLUME' -Value ([string]$script:CleanCacheSpec.NuGetVolume)
     Set-ScopedEnv -Name 'SHARPPROOF_CLEAN_DOTNET_VOLUME' -Value ([string]$script:CleanCacheSpec.DotNetVolume)
@@ -62,6 +74,64 @@ function Get-ToolingTreeTag {
     }
     finally {
         $sha.Dispose()
+    }
+}
+
+function Get-HostWorktreeStateDirectory([string]$RootPath) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes($RootPath.ToLowerInvariant())
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant().Substring(0, 16)
+    }
+    finally {
+        $sha.Dispose()
+    }
+    return Join-Path ([IO.Path]::GetTempPath()) "sharpproof-worktree-$hash"
+}
+
+function Write-HostLoopSourceManifest([string]$RootPath, [string]$DestinationPath) {
+    $manifestDirectory = Split-Path -Parent $DestinationPath
+    [IO.Directory]::CreateDirectory($manifestDirectory) | Out-Null
+    $allBytes = New-Object System.IO.MemoryStream
+    try {
+        foreach ($gitArgs in @(
+                @('diff', '--name-only', '--no-renames', '--no-ext-diff', '--ignore-submodules=all', '-z', 'HEAD', '--', '.'),
+                @('ls-files', '-z', '--others', '--exclude-standard', '--'),
+                @('ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', 'nupkgs/'))) {
+            $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+            $startInfo.FileName = 'git'
+            $startInfo.WorkingDirectory = $RootPath
+            $startInfo.UseShellExecute = $false
+            $startInfo.RedirectStandardOutput = $true
+            $startInfo.RedirectStandardError = $true
+            $startInfo.CreateNoWindow = $true
+            $quoted = New-Object 'System.Collections.Generic.List[string]'
+            foreach ($arg in $gitArgs) {
+                if ($arg -match '[\s"]') {
+                    $quoted.Add('"' + $arg.Replace('"', '\"') + '"')
+                }
+                else {
+                    $quoted.Add($arg)
+                }
+            }
+            $startInfo.Arguments = ($quoted.ToArray() -join ' ')
+            $process = [Diagnostics.Process]::Start($startInfo)
+            try {
+                $process.StandardOutput.BaseStream.CopyTo($allBytes)
+                $stderr = $process.StandardError.ReadToEnd()
+                $process.WaitForExit()
+                if ($process.ExitCode -ne 0) {
+                    throw "Host git manifest scan failed: $stderr"
+                }
+            }
+            finally {
+                $process.Dispose()
+            }
+        }
+        [IO.File]::WriteAllBytes($DestinationPath, $allBytes.ToArray())
+    }
+    finally {
+        $allBytes.Dispose()
     }
 }
 
@@ -107,17 +177,23 @@ function Invoke-ComposeRun {
     $arguments.Add('--project-directory')
     $arguments.Add($repositoryRoot)
 
-    $hasOverrides = ($ComposeOverrides.Count -gt 0) -or ($null -ne $script:CleanCacheSpec)
-    if ($hasOverrides) {
+    $effectiveOverrides = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($override in $ComposeOverrides) {
+        $effectiveOverrides.Add($override)
+    }
+    if ($script:EffectiveSharedNuGetCache -and $null -eq $script:CleanCacheSpec -and -not $script:CiParityEnabled) {
+        $effectiveOverrides.Add('eng/dev/compose.shared-cache.yaml')
+    }
+    if ($null -ne $script:CleanCacheSpec) {
+        $effectiveOverrides.Add([string]$script:CleanCacheSpec.ComposeOverride)
+    }
+
+    if ($effectiveOverrides.Count -gt 0) {
         $arguments.Add('-f')
         $arguments.Add((Join-Path $repositoryRoot 'compose.yaml'))
-        foreach ($override in $ComposeOverrides) {
+        foreach ($override in $effectiveOverrides) {
             $arguments.Add('-f')
             $arguments.Add((Join-Path $repositoryRoot $override))
-        }
-        if ($null -ne $script:CleanCacheSpec) {
-            $arguments.Add('-f')
-            $arguments.Add((Join-Path $repositoryRoot ([string]$script:CleanCacheSpec.ComposeOverride)))
         }
     }
 
@@ -164,10 +240,192 @@ function Invoke-ComposeRun {
     }
 }
 
+function Stop-PersistentDevServices([string[]]$Services, [string]$Storage, [bool]$SharedNuGet) {
+    $stateDir = Get-HostWorktreeStateDirectory -RootPath $repositoryRoot
+    $overallExit = 0
+    foreach ($mode in $Services) {
+        $composeFiles = New-Object 'System.Collections.Generic.List[string]'
+        $composeFiles.Add((Join-Path $repositoryRoot 'compose.yaml'))
+        if ($mode -eq 'hybrid') {
+            $composeFiles.Add((Join-Path $repositoryRoot 'eng/dev/compose.hybrid.yaml'))
+        }
+        if ($Storage -eq 'ram') {
+            $composeFiles.Add((Join-Path $repositoryRoot 'eng/dev/compose.ram.yaml'))
+        }
+        if ($SharedNuGet) {
+            $composeFiles.Add((Join-Path $repositoryRoot 'eng/dev/compose.shared-cache.yaml'))
+        }
+        $overrideFile = Join-Path $stateDir "compose.$mode.worktree.yaml"
+        if (Test-Path -LiteralPath $overrideFile -PathType Leaf) {
+            $composeFiles.Add($overrideFile)
+        }
+        $stopArgs = New-Object 'System.Collections.Generic.List[string]'
+        $stopArgs.Add('compose')
+        $stopArgs.Add('--project-directory')
+        $stopArgs.Add($repositoryRoot)
+        foreach ($file in $composeFiles) {
+            $stopArgs.Add('-f')
+            $stopArgs.Add($file)
+        }
+        $stopArgs.Add('rm')
+        $stopArgs.Add('-sf')
+        $stopArgs.Add($mode)
+        $previousErrorAction = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & docker @($stopArgs.ToArray())
+            if ($LASTEXITCODE -ne 0) { $overallExit = $LASTEXITCODE }
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorAction
+        }
+    }
+    if (Test-Path -LiteralPath $stateDir) {
+        Remove-Item -LiteralPath $stateDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $script:LastCommandExitCode = $overallExit
+}
+
+function Invoke-PersistentDevMode {
+    param(
+        [Parameter(Mandatory = $true)][string]$Mode,
+        [Parameter(Mandatory = $true)][string]$Storage,
+        [Parameter(Mandatory = $true)][bool]$SharedNuGet,
+        [Parameter(Mandatory = $true)][int]$MsbuildMaxCpuCount,
+        [string[]]$CommandArgs = @()
+    )
+
+    $commonDirectory = (& git -C $repositoryRoot rev-parse --path-format=absolute --git-common-dir).Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Run this wrapper from a Git checkout.' }
+    $gitDirectory = (& git -C $repositoryRoot rev-parse --absolute-git-dir).Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve Git checkout metadata.' }
+    $commonDirectory = (Resolve-Path -LiteralPath $commonDirectory).Path
+    $gitDirectory = (Resolve-Path -LiteralPath $gitDirectory).Path
+    $mountPlan = Get-SharpProofWorktreeMountPlan -GitCommonDirectory $commonDirectory -GitDirectory $gitDirectory
+
+    $composeFiles = New-Object 'System.Collections.Generic.List[string]'
+    $composeFiles.Add((Join-Path $repositoryRoot 'compose.yaml'))
+    if ($Mode -eq 'hybrid') {
+        $composeFiles.Add((Join-Path $repositoryRoot 'eng/dev/compose.hybrid.yaml'))
+    }
+    if ($Storage -eq 'ram') {
+        $composeFiles.Add((Join-Path $repositoryRoot 'eng/dev/compose.ram.yaml'))
+    }
+    if ($SharedNuGet -and $null -eq $script:CleanCacheSpec) {
+        $composeFiles.Add((Join-Path $repositoryRoot 'eng/dev/compose.shared-cache.yaml'))
+    }
+    if ($null -ne $script:CleanCacheSpec) {
+        $composeFiles.Add((Join-Path $repositoryRoot ([string]$script:CleanCacheSpec.ComposeOverride)))
+    }
+
+    if ([string]::IsNullOrWhiteSpace($env:SHARPPROOF_USE_MSBUILD_SERVER)) {
+        Set-ScopedEnv -Name 'SHARPPROOF_USE_MSBUILD_SERVER' -Value '0'
+    }
+    if ([string]::IsNullOrWhiteSpace($env:SHARPPROOF_INCREMENTAL_RESTORE)) {
+        Set-ScopedEnv -Name 'SHARPPROOF_INCREMENTAL_RESTORE' -Value '1'
+    }
+    if ($MsbuildMaxCpuCount -gt 0) {
+        Set-ScopedEnv -Name 'SHARPPROOF_MSBUILD_MAX_CPU_COUNT' -Value ([string]$MsbuildMaxCpuCount)
+    }
+
+    $stateDir = Get-HostWorktreeStateDirectory -RootPath $repositoryRoot
+    $overrideFile = Join-Path $stateDir "compose.$Mode.worktree.yaml"
+    if ($mountPlan.IsWorktree) {
+        [IO.Directory]::CreateDirectory($stateDir) | Out-Null
+        $persistentPointer = Join-Path $stateDir 'git-pointer'
+        [IO.File]::WriteAllText($persistentPointer, [string]$mountPlan.PointerContents, (New-Object System.Text.UTF8Encoding($false)))
+        $gitMountTarget = if ($Mode -eq 'loop') { '/workspace/HostSource/.git' } else { '/workspace/SharpProof/.git' }
+        $commonMount = [string]$mountPlan.CommonHostPath
+        $pointerMount = ConvertTo-SharpProofDockerHostPath -Path $persistentPointer
+        $overrideYaml = @(
+            'services:'
+            "  ${Mode}:"
+            '    volumes:'
+            "      - `"${commonMount}:/git-common:ro`""
+            "      - `"${pointerMount}:${gitMountTarget}:ro`""
+        ) -join "`n"
+        [IO.File]::WriteAllText($overrideFile, $overrideYaml + "`n", (New-Object System.Text.UTF8Encoding($false)))
+        $composeFiles.Add($overrideFile)
+    }
+
+    $baseComposeArgs = New-Object 'System.Collections.Generic.List[string]'
+    $baseComposeArgs.Add('compose')
+    $baseComposeArgs.Add('--project-directory')
+    $baseComposeArgs.Add($repositoryRoot)
+    foreach ($file in $composeFiles) {
+        $baseComposeArgs.Add('-f')
+        $baseComposeArgs.Add($file)
+    }
+
+    $upArgs = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($arg in $baseComposeArgs) { $upArgs.Add($arg) }
+    $upArgs.Add('up')
+    $upArgs.Add('-d')
+    $upArgs.Add($Mode)
+
+    $manifestHostPath = $null
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & docker @($upArgs.ToArray())
+        if ($LASTEXITCODE -ne 0) {
+            $script:LastCommandExitCode = $LASTEXITCODE
+            return
+        }
+
+        $execArgs = New-Object 'System.Collections.Generic.List[string]'
+        foreach ($arg in $baseComposeArgs) { $execArgs.Add($arg) }
+        $execArgs.Add('exec')
+        $execArgs.Add('-T')
+        if ($MsbuildMaxCpuCount -gt 0) {
+            $execArgs.Add('-e')
+            $execArgs.Add("SHARPPROOF_MSBUILD_MAX_CPU_COUNT=$MsbuildMaxCpuCount")
+        }
+        else {
+            $execArgs.Add('-e')
+            $execArgs.Add('SHARPPROOF_MSBUILD_MAX_CPU_COUNT=0')
+        }
+        $execArgs.Add('-e')
+        $execArgs.Add("SHARPPROOF_INCREMENTAL_RESTORE=$($env:SHARPPROOF_INCREMENTAL_RESTORE)")
+        if (-not [string]::IsNullOrWhiteSpace($env:SHARPPROOF_UPDATE_GOLDEN)) {
+            $execArgs.Add('-e')
+            $execArgs.Add("SHARPPROOF_UPDATE_GOLDEN=$($env:SHARPPROOF_UPDATE_GOLDEN)")
+        }
+
+        if ($Mode -eq 'loop') {
+            $manifestName = '.sharpproof-loop-manifest.' + [Guid]::NewGuid().ToString('N')
+            $manifestHostPath = Join-Path $repositoryRoot (Join-Path 'artifacts' $manifestName)
+            Write-HostLoopSourceManifest -RootPath $repositoryRoot -DestinationPath $manifestHostPath
+            $execArgs.Add('-e')
+            $execArgs.Add("SHARPPROOF_LOOP_SOURCE_MANIFEST=/workspace/LoopArtifacts/$manifestName")
+            $execArgs.Add($Mode)
+            $execArgs.Add('sharpproof-loop')
+        }
+        else {
+            $execArgs.Add($Mode)
+            $execArgs.Add('sharpproof-hybrid')
+        }
+        foreach ($arg in $CommandArgs) {
+            $execArgs.Add($arg)
+        }
+        & docker @($execArgs.ToArray())
+        $script:LastCommandExitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorAction
+        if ($null -ne $manifestHostPath -and (Test-Path -LiteralPath $manifestHostPath)) {
+            Remove-Item -LiteralPath $manifestHostPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Invoke-Tooling([string[]]$Arguments) {
     $extraEnv = @('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GITHUB_SHA')
     if (-not [string]::IsNullOrWhiteSpace($env:SHARPPROOF_REQUIRE_FRESH_IMAGE)) {
         $extraEnv += 'SHARPPROOF_REQUIRE_FRESH_IMAGE'
+    }
+    if ($script:EffectiveMsbuildMaxCpuCount -gt 0) {
+        $extraEnv += 'SHARPPROOF_MSBUILD_MAX_CPU_COUNT'
     }
     Invoke-ComposeRun -Service 'tooling' -ServiceArguments $Arguments -ExtraEnvironment $extraEnv
 }
@@ -574,6 +832,40 @@ try {
             Enable-CleanCache
             $position++
         }
+        elseif ($flag -eq '-Mode' -or $flag -eq '--mode') {
+            if ($position + 1 -ge $ToolingArguments.Count) { throw "$flag requires auto, tooling, hybrid, or loop." }
+            $position++
+            $script:ExplicitMode = $ToolingArguments[$position]
+            $position++
+        }
+        elseif ($flag -eq '-Storage' -or $flag -eq '--storage') {
+            if ($position + 1 -ge $ToolingArguments.Count) { throw "$flag requires ext4 or ram." }
+            $position++
+            $script:ExplicitStorage = $ToolingArguments[$position]
+            $position++
+        }
+        elseif ($flag -eq '-SharedNuGetCache' -or $flag -eq '--shared-nuget-cache') {
+            $script:ExplicitSharedNuGetCache = $true
+            $position++
+        }
+        elseif ($flag -eq '-NoSharedNuGetCache' -or $flag -eq '--no-shared-nuget-cache') {
+            $script:ExplicitSharedNuGetCache = $false
+            $position++
+        }
+        elseif ($flag -eq '-MsbuildMaxCpuCount' -or $flag -eq '--msbuild-max-cpu-count') {
+            if ($position + 1 -ge $ToolingArguments.Count) { throw "$flag requires an integer from 0 to 256." }
+            $position++
+            $parsedCpu = 0
+            if (-not [int]::TryParse($ToolingArguments[$position], [ref]$parsedCpu) -or $parsedCpu -lt 0 -or $parsedCpu -gt 256) {
+                throw "$flag must be an integer from 0 to 256."
+            }
+            $script:ExplicitMsbuildMaxCpuCount = $parsedCpu
+            $position++
+        }
+        elseif ($flag -eq '-Stop' -or $flag -eq '--stop') {
+            $script:StopPersistent = $true
+            $position++
+        }
         else {
             break
         }
@@ -588,37 +880,80 @@ try {
     $command = $commandArgs[0]
     $rest = @(if ($commandArgs.Count -gt 1) { $commandArgs[1..($commandArgs.Count - 1)] })
 
-    switch ($command) {
-        'preflight' { Invoke-HostPreflight -RemainingArgs $rest }
-        'doctor' { Invoke-HostDoctor -RemainingArgs $rest }
-        'lint' { Invoke-Lint }
-        'image' {
-            $registry = [string]$env:SHARPPROOF_IMAGE_REGISTRY
-            $pulled = $false
-            if (-not [string]::IsNullOrWhiteSpace($registry) -and $env:SHARPPROOF_IMAGE_PUSH -ne '1') {
+    $workflowPlan = Get-SharpProofDevWorkflowPlan `
+        -Command $command `
+        -ExplicitMode $script:ExplicitMode `
+        -EnvMode ([string]$env:SHARPPROOF_DEV_MODE) `
+        -ExplicitStorage $script:ExplicitStorage `
+        -EnvStorage ([string]$env:SHARPPROOF_DEV_STORAGE) `
+        -ExplicitSharedNuGetCache $script:ExplicitSharedNuGetCache `
+        -EnvSharedNuGetCache ([string]$env:SHARPPROOF_SHARED_NUGET_CACHE) `
+        -ExplicitMsbuildMaxCpuCount $script:ExplicitMsbuildMaxCpuCount `
+        -EnvMsbuildMaxCpuCount ([string]$env:SHARPPROOF_MSBUILD_MAX_CPU_COUNT) `
+        -CiParity $script:CiParityEnabled `
+        -CleanCache ($null -ne $script:CleanCacheSpec) `
+        -IsGithubActions ($env:GITHUB_ACTIONS -ceq 'true') `
+        -UpdateGolden ($env:SHARPPROOF_UPDATE_GOLDEN -ceq '1')
+
+    $script:EffectiveSharedNuGetCache = [bool]$workflowPlan.SharedNuGetCache
+    $script:EffectiveMsbuildMaxCpuCount = [int]$workflowPlan.MsbuildMaxCpuCount
+    if ($script:EffectiveMsbuildMaxCpuCount -gt 0) {
+        Set-ScopedEnv -Name 'SHARPPROOF_MSBUILD_MAX_CPU_COUNT' -Value ([string]$script:EffectiveMsbuildMaxCpuCount)
+    }
+
+    if ($script:StopPersistent) {
+        $servicesToStop = if ($script:ExplicitMode -in @('hybrid', 'loop')) {
+            @($script:ExplicitMode)
+        }
+        elseif ($env:SHARPPROOF_DEV_MODE -in @('hybrid', 'loop')) {
+            @([string]$env:SHARPPROOF_DEV_MODE)
+        }
+        else {
+            @('loop', 'hybrid')
+        }
+        Stop-PersistentDevServices -Services $servicesToStop -Storage ([string]$workflowPlan.Storage) -SharedNuGet $script:EffectiveSharedNuGetCache
+    }
+    elseif ([string]$workflowPlan.Mode -in @('hybrid', 'loop')) {
+        Invoke-PersistentDevMode `
+            -Mode ([string]$workflowPlan.Mode) `
+            -Storage ([string]$workflowPlan.Storage) `
+            -SharedNuGet $script:EffectiveSharedNuGetCache `
+            -MsbuildMaxCpuCount $script:EffectiveMsbuildMaxCpuCount `
+            -CommandArgs $commandArgs
+    }
+    else {
+        switch ($command) {
+            'preflight' { Invoke-HostPreflight -RemainingArgs $rest }
+            'doctor' { Invoke-HostDoctor -RemainingArgs $rest }
+            'lint' { Invoke-Lint }
+            'image' {
+                $registry = [string]$env:SHARPPROOF_IMAGE_REGISTRY
+                $pulled = $false
+                if (-not [string]::IsNullOrWhiteSpace($registry) -and $env:SHARPPROOF_IMAGE_PUSH -ne '1') {
+                    $pulled = Invoke-VerifiedImagePull -Registry $registry -Tag (Get-ToolingTreeTag) -Destination $toolingImage
+                }
+                if ($pulled) { $script:LastCommandExitCode = 0 } else { Invoke-BuildToolingImage }
+            }
+            'image-pull' {
+                $registry = if (-not [string]::IsNullOrWhiteSpace($env:SHARPPROOF_IMAGE_REGISTRY)) {
+                    $env:SHARPPROOF_IMAGE_REGISTRY
+                }
+                else {
+                    'ghcr.io/alexyorke/sharpproof-tooling'
+                }
                 $pulled = Invoke-VerifiedImagePull -Registry $registry -Tag (Get-ToolingTreeTag) -Destination $toolingImage
+                $script:LastCommandExitCode = if ($pulled) { 0 } else { 1 }
             }
-            if ($pulled) { $script:LastCommandExitCode = 0 } else { Invoke-BuildToolingImage }
-        }
-        'image-pull' {
-            $registry = if (-not [string]::IsNullOrWhiteSpace($env:SHARPPROOF_IMAGE_REGISTRY)) {
-                $env:SHARPPROOF_IMAGE_REGISTRY
+            'lint-image' {
+                Invoke-BuildLintImage
             }
-            else {
-                'ghcr.io/alexyorke/sharpproof-tooling'
+            'tooling' {
+                if ($rest.Count -eq 0) { throw 'tooling requires a subcommand.' }
+                Invoke-Tooling -Arguments $rest
             }
-            $pulled = Invoke-VerifiedImagePull -Registry $registry -Tag (Get-ToolingTreeTag) -Destination $toolingImage
-            $script:LastCommandExitCode = if ($pulled) { 0 } else { 1 }
-        }
-        'lint-image' {
-            Invoke-BuildLintImage
-        }
-        'tooling' {
-            if ($rest.Count -eq 0) { throw 'tooling requires a subcommand.' }
-            Invoke-Tooling -Arguments $rest
-        }
-        default {
-            Invoke-Tooling -Arguments $commandArgs
+            default {
+                Invoke-Tooling -Arguments $commandArgs
+            }
         }
     }
 }

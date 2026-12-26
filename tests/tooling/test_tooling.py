@@ -565,6 +565,188 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual("committed\n", (target / "removed.cs").read_text())
         self.assertFalse((target / "added.cs").exists())
 
+    def test_loop_host_manifest_syncs_edits_renames_deletions_and_rejects_traversal(self):
+        target, env = self.loop_environment()
+        source, artifacts = self.root / "source", self.root / "artifacts"
+        def source_git(*args):
+            subprocess.run([GIT, "-C", str(source), *args], env=env, check=True, capture_output=True, timeout=15)
+        source_git("init", "-q")
+        source_git("config", "user.email", "tooling-test@example.invalid")
+        source_git("config", "user.name", "Tooling regression")
+        for name in ("keep.cs", "rename_old.cs", "delete_me.cs"):
+            (source / name).write_text("original\n")
+        (source / ".gitignore").write_text("artifacts/\n")
+        source_git("add", ".")
+        source_git("commit", "-qm", "fixture")
+        self.command("sp", "import pathlib, sys; pathlib.Path('artifacts', sys.argv[1] + '.log').write_text('ok\\n')")
+
+        manifest = self.root / "manifest.bin"
+        def run_with_manifest(paths, command="cmd", expect=0):
+            manifest.write_bytes(b"".join(p.encode("utf-8") + b"\x00" for p in paths))
+            run_env = dict(env, SHARPPROOF_LOOP_SOURCE_MANIFEST=str(manifest))
+            result = subprocess.run(["bash", str(REPOSITORY / "eng/container/loop-command.sh"), command],
+                                    env=run_env, cwd=self.root, capture_output=True, text=True, timeout=30)
+            self.assertEqual(expect, result.returncode, result.stdout + result.stderr)
+            return result
+
+        # Initial empty manifest syncs HEAD cleanly.
+        run_with_manifest([], "initial")
+        keep_mtime = (target / "keep.cs").stat().st_mtime_ns
+        self.assertEqual("original\n", (target / "rename_old.cs").read_text())
+
+        # Rename (old removed + new added), edit, delete, and untracked addition via manifest.
+        (source / "rename_old.cs").unlink()
+        (source / "rename_new.cs").write_text("renamed\n")
+        (source / "delete_me.cs").unlink()
+        (source / "added.cs").write_text("new\n")
+        run_with_manifest(["rename_old.cs", "rename_new.cs", "delete_me.cs", "added.cs"], "sync")
+        self.assertEqual(keep_mtime, (target / "keep.cs").stat().st_mtime_ns)
+        self.assertFalse((target / "rename_old.cs").exists())
+        self.assertEqual("renamed\n", (target / "rename_new.cs").read_text())
+        self.assertFalse((target / "delete_me.cs").exists())
+        self.assertEqual("new\n", (target / "added.cs").read_text())
+        self.assertEqual("ok\n", (artifacts / "sync.log").read_text())
+
+        # Unsafe paths in a host manifest must fail closed before touching target.
+        for bad_path in ("../escape.cs", "/etc/passwd", "a/../b.cs"):
+            with self.subTest(bad_path=bad_path):
+                bad = run_with_manifest([bad_path], "bad", expect=125)
+                self.assertIn("unsafe path", bad.stderr)
+
+    def test_hybrid_lock_isolation_and_evidence_export(self):
+        workspace = tempfile.TemporaryDirectory(prefix="hybrid-", dir=os.environ["SHARPPROOF_TOOLING_TEST_WORKSPACE"])
+        self.addCleanup(workspace.cleanup)
+        repo = Path(workspace.name) / "repo"
+        artifacts_dir = repo / "artifacts"
+        export_dir = self.root / "hybrid-export"
+        artifacts_dir.mkdir(parents=True)
+        export_dir.mkdir(parents=True)
+        env = dict(self.env, SHARPPROOF_REPO_ROOT=str(repo), SHARPPROOF_HYBRID_ARTIFACTS_ROOT=str(export_dir))
+
+        # Active flock blocks overlapping hybrid commands.
+        descriptor = os.open(artifacts_dir, os.O_RDONLY)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            blocked = subprocess.run(["bash", str(REPOSITORY / "eng/container/hybrid-command.sh"), "build"],
+                                     env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(125, blocked.returncode, blocked.stderr)
+            self.assertIn("Another SharpProof hybrid command owns", blocked.stderr)
+        finally:
+            os.close(descriptor)
+
+        # Build outputs stay in private artifacts; non-build evidence exports on success and failure.
+        servers = self.root / "hybrid-servers"
+        env["MOCK_HYBRID_SERVERS"] = str(servers)
+        def stop_servers():
+            for pid in servers.read_text().split() if servers.exists() else []:
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        self.addCleanup(stop_servers)
+        self.command("sp", r'''
+            import os, pathlib, subprocess, sys
+            out = pathlib.Path("artifacts/bin/app.dll")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with out.open("a") as f:
+                f.write("built\n")
+            pathlib.Path("artifacts", sys.argv[1] + ".log").write_text("evidence\n")
+            srv = subprocess.Popen(["sleep", "60"], close_fds=False, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(os.environ["MOCK_HYBRID_SERVERS"], "a") as f:
+                f.write(f"{srv.pid}\n")
+            sys.exit(int(os.environ.get("MOCK_HYBRID_EXIT", "0")))
+        ''')
+
+        def run_hybrid(command, status=0):
+            res = subprocess.run(["bash", str(REPOSITORY / "eng/container/hybrid-command.sh"), command],
+                                 env=dict(env, MOCK_HYBRID_EXIT=str(status)), cwd=self.root,
+                                 capture_output=True, text=True, timeout=30)
+            self.assertEqual(status, res.returncode, res.stdout + res.stderr)
+
+        run_hybrid("first")
+        self.assertEqual("evidence\n", (export_dir / "first.log").read_text())
+        self.assertFalse((export_dir / "bin").exists(), "bin/ stays in the private native volume")
+        self.assertEqual("built\n", (artifacts_dir / "bin/app.dll").read_text())
+
+        # Second command (failing) still runs without lock contention from background server and exports its log.
+        run_hybrid("second", status=2)
+        self.assertEqual("built\nbuilt\n", (artifacts_dir / "bin/app.dll").read_text())
+        self.assertFalse((artifacts_dir / "first.log").exists(), "stale evidence is cleared before next run")
+        self.assertEqual("evidence\n", (export_dir / "second.log").read_text())
+
+    def test_incremental_restore_stamp_and_msbuild_parallelism_helpers(self):
+        self.copy("eng/scripts/SharpProof.ContainerExecution.psm1")
+        self.write("SharpProof.slnx", '<Solution><Project Path="src/App/App.csproj" /></Solution>')
+        self.write("src/App/App.csproj", '<Project Sdk="Microsoft.NET.Sdk" />')
+        self.write("src/App/packages.lock.json", '{"version": 1}')
+        assets = self.write("artifacts/obj/App/project.assets.json", '{}')
+        self.write("eng/scripts/check_perf_helpers.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            Import-Module "$PSScriptRoot/SharpProof.ContainerExecution.psm1" -Force
+            $root = (Resolve-Path "$PSScriptRoot/../..").Path
+            $assets = Join-Path $root 'artifacts/obj/App/project.assets.json'
+
+            $env:SHARPPROOF_MSBUILD_MAX_CPU_COUNT = '2'
+            $buildArgs = Add-SharpProofMsbuildParallelismArgument -Arguments @('build', 'src/App/App.csproj')
+            $explicitArgs = Add-SharpProofMsbuildParallelismArgument -Arguments @('build', 'src/App/App.csproj', '-m:1')
+            $vstestArgs = Add-SharpProofMsbuildParallelismArgument -Arguments @('vstest', 'app.dll')
+
+            $env:SHARPPROOF_INCREMENTAL_RESTORE = ''
+            $fp1 = Get-SharpProofRestoreInputFingerprint -RepositoryRoot $root
+            $disabledCheck = Test-SharpProofIncrementalStampUpToDate -RepositoryRoot $root -StampKey 'k' -Fingerprint $fp1 -RequiredOutputs @($assets)
+
+            $env:SHARPPROOF_INCREMENTAL_RESTORE = '1'
+            $beforeSave = Test-SharpProofIncrementalStampUpToDate -RepositoryRoot $root -StampKey 'k' -Fingerprint $fp1 -RequiredOutputs @($assets)
+            Save-SharpProofIncrementalStamp -RepositoryRoot $root -StampKey 'k' -Fingerprint $fp1
+            $afterSave = Test-SharpProofIncrementalStampUpToDate -RepositoryRoot $root -StampKey 'k' -Fingerprint $fp1 -RequiredOutputs @($assets)
+
+            [IO.File]::WriteAllText((Join-Path $root 'src/App/packages.lock.json'), '{"version": 2}')
+            $fp2 = Get-SharpProofRestoreInputFingerprint -RepositoryRoot $root
+            $afterLockEdit = Test-SharpProofIncrementalStampUpToDate -RepositoryRoot $root -StampKey 'k' -Fingerprint $fp2 -RequiredOutputs @($assets)
+            Save-SharpProofIncrementalStamp -RepositoryRoot $root -StampKey 'k' -Fingerprint $fp2
+            Remove-Item -LiteralPath $assets -Force
+            $afterMissingAsset = Test-SharpProofIncrementalStampUpToDate -RepositoryRoot $root -StampKey 'k' -Fingerprint $fp2 -RequiredOutputs @($assets)
+
+            [pscustomobject]@{
+                buildHasM = ($buildArgs -contains '-m:2')
+                explicitPreserved = (($explicitArgs -contains '-m:1') -and -not ($explicitArgs -contains '-m:2'))
+                vstestUnchanged = (-not ($vstestArgs -contains '-m:2'))
+                disabledCheck = $disabledCheck
+                beforeSave = $beforeSave
+                afterSave = $afterSave
+                fpChanged = ($fp1 -cne $fp2)
+                afterLockEdit = $afterLockEdit
+                afterMissingAsset = $afterMissingAsset
+            } | ConvertTo-Json -Compress
+        ''')
+        result = self.pwsh("check_perf_helpers.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertTrue(data["buildHasM"])
+        self.assertTrue(data["explicitPreserved"])
+        self.assertTrue(data["vstestUnchanged"])
+        self.assertFalse(data["disabledCheck"])
+        self.assertFalse(data["beforeSave"])
+        self.assertTrue(data["afterSave"])
+        self.assertTrue(data["fpChanged"])
+        self.assertFalse(data["afterLockEdit"])
+        self.assertFalse(data["afterMissingAsset"])
+        self.assertFalse(assets.exists())
+
+    def test_dev_compose_overlays_declare_opt_in_hybrid_ram_and_shared_cache(self):
+        hybrid = (REPOSITORY / "eng/dev/compose.hybrid.yaml").read_text(encoding="utf-8")
+        ram = (REPOSITORY / "eng/dev/compose.ram.yaml").read_text(encoding="utf-8")
+        shared = (REPOSITORY / "eng/dev/compose.shared-cache.yaml").read_text(encoding="utf-8")
+        self.assertIn("sharpproof-hybrid-artifacts:/workspace/SharpProof/artifacts", hybrid)
+        self.assertIn("SHARPPROOF_HYBRID_ARTIFACTS_ROOT: /workspace/HybridArtifacts", hybrid)
+        self.assertIn("type: tmpfs", ram)
+        self.assertIn("SHARPPROOF_RAM_ARTIFACTS_SIZE", ram)
+        self.assertIn("SHARPPROOF_RAM_WORKSPACE_SIZE", ram)
+        self.assertIn("sharpproof-shared-nuget", shared)
+        self.assertIn("NUGET_SCRATCH: /home/sharpproof/.nuget/packages/.scratch", shared)
+        self.assertIn("DOTNET_CLI_HOME: /tmp/dotnet-home", shared)
+
     def powershell_fixture(self):
         self.write("eng/scripts/SharpProof.ContainerExecution.psm1", '''
             function Assert-SharpProofContainer { param($Message) }
@@ -962,6 +1144,7 @@ class ToolingTests(unittest.TestCase):
             "dev-command.sh": "#!/bin/sh\n",
             "dev-init.sh": "#!/bin/sh\n",
             "entrypoint.sh": "#!/bin/sh\n",
+            "hybrid-command.sh": "#!/bin/sh\n",
             "loop-command.sh": "#!/bin/sh\n",
             "toolchain.json": toolchain_payload + "\n",
         }
@@ -1176,6 +1359,77 @@ class ToolingTests(unittest.TestCase):
         compose_call = compose_calls[0]
         self.assertIn(str(common) + ":/git-common:ro", compose_call["args"])
         self.assertEqual(1, len(compose_call["pointers"]))
+
+        # Opt-out dev workflow plan unit tests (defaults, qualification fallback, CI parity, explicit opt-outs).
+        self.write("eng/scripts/check_dev_workflow_plan.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.HostParity.ps1"
+            $localTest = Get-SharpProofDevWorkflowPlan -Command 'test'
+            $localBuild = Get-SharpProofDevWorkflowPlan -Command 'build'
+            $localGolden = Get-SharpProofDevWorkflowPlan -Command 'test' -UpdateGolden $true
+            $localQual = Get-SharpProofDevWorkflowPlan -Command 'coverage-changed'
+            $localPack = Get-SharpProofDevWorkflowPlan -Command 'pack'
+            $ciParityTest = Get-SharpProofDevWorkflowPlan -Command 'test' -CiParity $true
+            $ghaTest = Get-SharpProofDevWorkflowPlan -Command 'test' -IsGithubActions $true
+            $optOutTooling = Get-SharpProofDevWorkflowPlan -Command 'test' -ExplicitMode 'tooling'
+            $optOutEnv = Get-SharpProofDevWorkflowPlan -Command 'test' -EnvMode 'tooling' -EnvStorage 'ext4' -EnvSharedNuGetCache '0'
+            $optOutStorageCache = Get-SharpProofDevWorkflowPlan -Command 'test' -ExplicitStorage 'ext4' -ExplicitSharedNuGetCache $false -ExplicitMsbuildMaxCpuCount 0
+            $cleanCacheTest = Get-SharpProofDevWorkflowPlan -Command 'test' -CleanCache $true
+            [pscustomobject]@{
+                localTest = $localTest
+                localBuild = $localBuild
+                localGolden = $localGolden
+                localQual = $localQual
+                localPack = $localPack
+                ciParityTest = $ciParityTest
+                ghaTest = $ghaTest
+                optOutTooling = $optOutTooling
+                optOutEnv = $optOutEnv
+                optOutStorageCache = $optOutStorageCache
+                cleanCacheTest = $cleanCacheTest
+            } | ConvertTo-Json -Depth 4 -Compress
+        ''')
+        plan_res = self.pwsh("check_dev_workflow_plan.ps1")
+        self.assertEqual(0, plan_res.returncode, plan_res.stdout + plan_res.stderr)
+        plans = json.loads(plan_res.stdout)
+        self.assertEqual({"Mode": "loop", "Storage": "ram", "SharedNuGetCache": True, "MsbuildMaxCpuCount": 4}, plans["localTest"])
+        self.assertEqual({"Mode": "loop", "Storage": "ram", "SharedNuGetCache": True, "MsbuildMaxCpuCount": 4}, plans["localBuild"])
+        self.assertEqual({"Mode": "hybrid", "Storage": "ram", "SharedNuGetCache": True, "MsbuildMaxCpuCount": 4}, plans["localGolden"])
+        self.assertEqual({"Mode": "tooling", "Storage": "ram", "SharedNuGetCache": True, "MsbuildMaxCpuCount": 0}, plans["localQual"])
+        self.assertEqual({"Mode": "tooling", "Storage": "ram", "SharedNuGetCache": True, "MsbuildMaxCpuCount": 0}, plans["localPack"])
+        self.assertEqual({"Mode": "tooling", "Storage": "ext4", "SharedNuGetCache": False, "MsbuildMaxCpuCount": 0}, plans["ciParityTest"])
+        self.assertEqual({"Mode": "tooling", "Storage": "ext4", "SharedNuGetCache": False, "MsbuildMaxCpuCount": 0}, plans["ghaTest"])
+        self.assertEqual({"Mode": "tooling", "Storage": "ram", "SharedNuGetCache": True, "MsbuildMaxCpuCount": 0}, plans["optOutTooling"])
+        self.assertEqual({"Mode": "tooling", "Storage": "ext4", "SharedNuGetCache": False, "MsbuildMaxCpuCount": 0}, plans["optOutEnv"])
+        self.assertEqual({"Mode": "loop", "Storage": "ext4", "SharedNuGetCache": False, "MsbuildMaxCpuCount": 0}, plans["optOutStorageCache"])
+        self.assertEqual({"Mode": "loop", "Storage": "ram", "SharedNuGetCache": False, "MsbuildMaxCpuCount": 4}, plans["cleanCacheTest"])
+
+        # End-to-end linked worktree via ci.ps1: default local `test` uses RAM loop + shared NuGet cache + -m:4,
+        # while `-Mode tooling -NoSharedNuGetCache` opts back out cleanly.
+        self.log.unlink()
+        dev_env = dict(self.env)
+        for key in ("GITHUB_ACTIONS", "SHARPPROOF_DEV_MODE", "SHARPPROOF_DEV_STORAGE",
+                    "SHARPPROOF_SHARED_NUGET_CACHE", "SHARPPROOF_MSBUILD_MAX_CPU_COUNT"):
+            dev_env.pop(key, None)
+        res = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(linked / "ci.ps1"),
+                              "test", "-Target", "SharpProof.Frontend.Tests", "-Fast"],
+                             env=dev_env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        dev_calls = [c["args"] for c in self.calls() if c["args"][:1] == ["compose"]]
+        self.assertTrue(any("up" in a and "loop" in a and any(x.endswith("compose.ram.yaml") for x in a)
+                            and any(x.endswith("compose.shared-cache.yaml") for x in a) for a in dev_calls), dev_calls)
+        self.assertTrue(any("exec" in a and "sharpproof-loop" in a
+                            and "SHARPPROOF_MSBUILD_MAX_CPU_COUNT=4" in a for a in dev_calls), dev_calls)
+
+        self.log.unlink()
+        res = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(linked / "ci.ps1"),
+                              "-Mode", "tooling", "-NoSharedNuGetCache", "test", "-Target", "SharpProof.Frontend.Tests"],
+                             env=dev_env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        optout_calls = [c["args"] for c in self.calls() if c["args"][:1] == ["compose"]]
+        self.assertTrue(any("run" in a and "tooling" in a for a in optout_calls), optout_calls)
+        self.assertFalse(any(any(x.endswith("compose.shared-cache.yaml") or x.endswith("compose.ram.yaml") for x in a)
+                             for a in optout_calls), optout_calls)
         pointer, contents = next(iter(compose_call["pointers"].items()))
         self.assertEqual("gitdir: /git-common/worktrees/ps-linked\n", contents)
         self.assertFalse(Path(pointer).exists(), "temporary pointer must be removed")

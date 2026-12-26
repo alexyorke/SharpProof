@@ -29,6 +29,9 @@ x-sharpproof-common: &sharpproof-common
     # Keep automatic CPU/2 project parallelism by default, but allow a
     # caller running several containers to cap each container's lane budget.
     SHARPPROOF_TEST_PROJECT_PARALLELISM: ${SHARPPROOF_TEST_PROJECT_PARALLELISM:-}
+    # Opt-in persistent-workspace tuning: leave unset for disposable tasks.
+    SHARPPROOF_INCREMENTAL_RESTORE: ${SHARPPROOF_INCREMENTAL_RESTORE:-}
+    SHARPPROOF_MSBUILD_MAX_CPU_COUNT: ${SHARPPROOF_MSBUILD_MAX_CPU_COUNT:-}
   volumes:
     - .:/workspace/SharpProof
     - *sharpproof-nuget-volume
@@ -48,7 +51,7 @@ services:
     user: "${SHARPPROOF_USER_UID:-1000}:${SHARPPROOF_USER_GID:-1000}"
     environment:
       <<: *sharpproof-environment
-      DOTNET_CLI_USE_MSBUILD_SERVER: "1"
+      DOTNET_CLI_USE_MSBUILD_SERVER: ${SHARPPROOF_USE_MSBUILD_SERVER:-1}
       SHARPPROOF_ORIGIN_URL: ${SHARPPROOF_ORIGIN_URL:-https://github.com/alexyorke/SharpProof.git}
       SHARPPROOF_DEV_REF: ${SHARPPROOF_DEV_REF:-}
     volumes:
@@ -62,7 +65,7 @@ services:
     user: "${SHARPPROOF_USER_UID:-1000}:${SHARPPROOF_USER_GID:-1000}"
     environment:
       <<: *sharpproof-environment
-      DOTNET_CLI_USE_MSBUILD_SERVER: "1"
+      DOTNET_CLI_USE_MSBUILD_SERVER: ${SHARPPROOF_USE_MSBUILD_SERVER:-1}
       SHARPPROOF_ORIGIN_URL: ${SHARPPROOF_ORIGIN_URL:-https://github.com/alexyorke/SharpProof.git}
       SHARPPROOF_LOOP_SOURCE_ROOT: /workspace/HostSource
       SHARPPROOF_LOOP_ARTIFACTS_ROOT: /workspace/LoopArtifacts

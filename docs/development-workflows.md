@@ -18,6 +18,7 @@ docker compose run --rm tooling pr
 
 | Need | Entry point | Evidence and limits |
 | --- | --- | --- |
+| Fast edit-test iteration | `.\ci.ps1 test -Target <project> -Fast` or `.\ci.ps1 build -Target <project>` | Default (opt-out) local RAM `tmpfs` `loop` container with host-side fast sync, shared NuGet cache, and incremental restore (`-Mode tooling` opts out); see [container development](container-development.md#high-throughput-workflows-docker-desktop-and-wsl-2-opt-out-by-default) |
 | One regression | `tooling test -Target <project.csproj> -TestFilter <filter>` | Restores/builds the project, then runs its assembly with the VSTest filter |
 | Changed project feedback | `tooling test-changed` or `tooling quick` | Selects impacted tests from Git changes; `quick` selects Debug and `-Fast` |
 | Full development check | `tooling check` | Restore/build, semantic tests, package tests, and timing profile |
