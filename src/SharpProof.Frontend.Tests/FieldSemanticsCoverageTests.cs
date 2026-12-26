@@ -23,6 +23,8 @@ internal sealed class FieldSemanticsCoverageTests
             public static decimal Money;
             public static System.Text.StringBuilder Builder;
             public static int[] Table;
+            public static System.DateTime Stamp;
+            public static Boxed Pair;
         }
         public struct Boxed { public int F; }
         public struct StructHolder { public static int Plain; }
@@ -42,11 +44,23 @@ internal sealed class FieldSemanticsCoverageTests
     [TestCase("Money", true)]
     [TestCase("Builder", true)]
     [TestCase("Table", true)]
+    [TestCase("Stamp", false)]
+    [TestCase("Pair", false)]
     public void AStaticStoreIsAdmittedAfterInitializationOnlyForAPlainMutableStatic(string name, bool expected)
     {
         var (compilation, _) = Compile();
         var field = compilation.GetTypeByMetadataName("Holder")!.GetMembers(name).OfType<IFieldSymbol>().Single();
         Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, compilation.Assembly), Is.EqualTo(expected));
+    }
+
+    [TestCase("Stamp", true)]
+    [TestCase("Pair", true)]
+    [TestCase("Fixed", false)]
+    public void APlainStaticSimpleAssignmentAdmitsStructFieldsAfterInitialization(string name, bool expected)
+    {
+        var (compilation, _) = Compile();
+        var field = compilation.GetTypeByMetadataName("Holder")!.GetMembers(name).OfType<IFieldSymbol>().Single();
+        Assert.That(CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, compilation.Assembly, simpleAssignment: true), Is.EqualTo(expected));
     }
 
     [Test]
