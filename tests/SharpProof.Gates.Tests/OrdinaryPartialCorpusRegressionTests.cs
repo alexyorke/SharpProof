@@ -92,5 +92,7 @@ public sealed class OrdinaryPartialCorpusRegressionTests
         Assert.That(observation.SemanticOutcome, Is.EqualTo(AnalyzerSemanticOutcome.Unknown));
         Assert.That(observation.Verdict, Is.EqualTo(CorpusVerdict.Proven));
         Assert.That(observation.Diagnostics, Is.Empty);
+        await Assert.ThatAsync(() => OpenSourceCorpusRunner.ObserveAsync(document, new CancellationToken(canceled: true)),
+            Throws.InstanceOf<OperationCanceledException>());
     }
 }

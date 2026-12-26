@@ -766,6 +766,8 @@ internal static class NUnitExporter
                     return "_argument" + parameter.Parameter.Ordinal.ToString(CultureInfo.InvariantCulture);
                 case ILiteralOperation literal when literal.ConstantValue.HasValue && literal.Type != null && IsScalar(literal.Type):
                     return Constant(literal.ConstantValue.Value!, literal.Type);
+                case IDefaultValueOperation { Type: { } type } when IsScalar(type):
+                    return "default(" + ScalarTypeName(type) + ")";
                 case IFieldReferenceOperation field when field.Field.HasConstantValue && IsScalar(field.Field.Type):
                     return Constant(field.Field.ConstantValue!, field.Field.Type);
                 case IConversionOperation conversion when conversion.OperatorMethod == null && conversion.Type != null && IsScalar(conversion.Type):

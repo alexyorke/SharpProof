@@ -22,6 +22,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!CSharpOperationSemantics.IsObjectReferenceEquals(invocation.TargetMethod))
         { return null; }
+        var preconditions = MetadataCallee?.Invoke(invocation.TargetMethod);
         var values = ImmutableArray.CreateBuilder<IrTerm>(2);
         values.Count = 2;
         // Roslyn preserves source argument order; ordinals retain named bindings.
@@ -30,9 +31,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
             var lowered = LowerBodyValue(argument.Value, block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(invocation, lowered.Continuation, lowered.Classification.Abstention); }
-            values[argument.Parameter!.Ordinal] = lowered.Value;
+            values[argument.Parameter!.Ordinal] = preconditions == null ? lowered.Value : Pin(argument, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
+        if (preconditions != null)
+        { MetadataPreconditions!(invocation, preconditions, values.ToImmutable(), block); }
         return new(_factory.Binary(IrBinaryOperator.Equal, values[0], values[1]), block, FrontendSubsetClassification.Exact);
     }
 

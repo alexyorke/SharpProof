@@ -142,7 +142,7 @@ internal static class DeveloperCommands
                     VerificationReport.Write(rendered, explained, filter);
                     if (options.Get("sarif") is { } explainSarifPath)
                     {
-                        await SarifExporter.WriteAsync(explained, explainSarifPath, Directory.GetCurrentDirectory(), cancellationToken).ConfigureAwait(false);
+                        await SarifExporter.WriteAsync(explained, explainSarifPath, Directory.GetCurrentDirectory(), cancellationToken, filter).ConfigureAwait(false);
                     }
                     exitCode = 0;
                     presentation = CommandPresentation.CreateExplainFiltered(explained, filter, exitCode, rendered.ToString());

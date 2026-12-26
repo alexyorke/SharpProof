@@ -24,7 +24,7 @@ internal static class SetupDoctor
     }
 
     internal static async Task<int> RunAsync(string projectPath, string? verification, TextWriter output,
-        ProcessRunner runProcess, bool containerMarkerAvailable, CancellationToken cancellationToken)
+        ProcessRunner runProcess, bool containerMarkerAvailable, CancellationToken cancellationToken, string? framework = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectPath);
         ArgumentNullException.ThrowIfNull(output);
@@ -53,9 +53,11 @@ internal static class SetupDoctor
 
         try
         {
-            var evaluation = await runProcess("dotnet", directory, cancellationToken, "msbuild", projectPath, "-nologo",
+            string[] query = ["msbuild", projectPath, "-nologo",
                 "-getProperty:NETCoreSdkVersion,SharpProofProfile,SharpProofFeatures,SharpProofVerify,SharpProofVerifyPolicy,SharpProofAssumptionPolicy,DefineConstants,ProjectAssetsFile,TargetFramework,TargetFrameworks",
-                "-getItem:PackageReference").ConfigureAwait(false);
+                "-getItem:PackageReference"];
+            var evaluation = await runProcess("dotnet", directory, cancellationToken,
+                framework == null ? query : [.. query, "-p:TargetFramework=" + framework]).ConfigureAwait(false);
             if (evaluation.ExitCode != 0)
             {
                 Check(false, "Project evaluation", "The project could not be evaluated. Check its SDK and imports; no restore/build was run.");
@@ -68,6 +70,22 @@ internal static class SetupDoctor
             {
                 ArgumentException.ThrowIfNullOrEmpty(name);
                 return properties.GetProperty(name).GetString() ?? string.Empty;
+            }
+            if (framework == null && Property("TargetFrameworks").Length > 0)
+            {
+                await output.WriteLineAsync(("WARN Multitarget project: repeat qualification for every target framework.").AsMemory(), cancellationToken).ConfigureAwait(false);
+                // The outer build can have no package references or imported
+                // defaults even when all inner builds are configured correctly.
+                if (Property("TargetFramework").Length == 0)
+                {
+                    var targets = Property("TargetFrameworks").Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                    foreach (var target in targets)
+                    {
+                        await output.WriteLineAsync(("Target framework " + target).AsMemory(), cancellationToken).ConfigureAwait(false);
+                        failed |= await RunAsync(projectPath, verification, output, runProcess, containerMarkerAvailable, cancellationToken, target).ConfigureAwait(false) != 0;
+                    }
+                    return failed || targets.Length == 0 ? 1 : 0;
+                }
             }
             var container = verification == "container";
             var verify = Property("SharpProofVerify");
@@ -144,11 +162,6 @@ internal static class SetupDoctor
                 if (compatible)
                 { resolvedVersion = packageVersions.Single(); }
                 await output.WriteLineAsync(("WARN Existing restore assets do not establish freshness; restore again after dependency changes.").AsMemory(), cancellationToken).ConfigureAwait(false);
-            }
-
-            if (Property("TargetFrameworks").Length > 0)
-            {
-                await output.WriteLineAsync(("WARN Multitarget project: repeat qualification for every target framework.").AsMemory(), cancellationToken).ConfigureAwait(false);
             }
 
             if (container)

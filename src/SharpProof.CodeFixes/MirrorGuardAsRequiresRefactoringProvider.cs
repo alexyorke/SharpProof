@@ -174,6 +174,7 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             (part is IParameterReferenceOperation or ILiteralOperation or IArgumentOperation or
                 IFieldReferenceOperation { Field.IsConst: true } or IArrayElementReferenceOperation or
                 IParenthesizedOperation or IDefaultValueOperation or INameOfOperation or ITypeOfOperation or
+                IConditionalOperation { ConstantValue.HasValue: true } or
                 // Interface tests and casts can invoke IDynamicInterfaceCastable.
                 IIsTypeOperation { TypeOperand.TypeKind: not (TypeKind.Interface or TypeKind.TypeParameter) } or
                 ITypePatternOperation { MatchedType.TypeKind: not (TypeKind.Interface or TypeKind.TypeParameter) } or
@@ -199,12 +200,21 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         SemanticModel model,
         CancellationToken cancellationToken)
     {
-        return call.TargetMethod.Parameters.Length == 3 &&
-            call.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 1) is { Syntax: ArgumentSyntax argument } &&
-            (model.GetConstantValue(argument.Expression, cancellationToken).HasValue ||
-             model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is IParameterSymbol)
-            ? argument.Expression.WithoutTrivia()
-            : null;
+        // Generic numeric guards may round both arguments before comparing.
+        // A direct integral comparison would describe a different constraint.
+        if (call.TargetMethod.Parameters.Length != 3 ||
+            call.TargetMethod.Parameters[0].Type.SpecialType is SpecialType.System_Single or SpecialType.System_Double ||
+            call.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 1) is not { Syntax: ArgumentSyntax argument } ||
+            (!model.GetConstantValue(argument.Expression, cancellationToken).HasValue &&
+             model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is not IParameterSymbol))
+        { return null; }
+
+        var operand = argument.Expression.WithoutTrivia();
+        // A binary or conditional constant can bind less tightly than the
+        // generated comparison when the formatted document is parsed again.
+        return operand is BinaryExpressionSyntax or ConditionalExpressionSyntax or IsPatternExpressionSyntax
+            ? SyntaxFactory.ParenthesizedExpression(operand)
+            : operand;
     }
 
     private static bool IsThrowOnly(StatementSyntax statement)

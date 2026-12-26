@@ -2633,6 +2633,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (model.StringConcatenation && (CSharpOperationSemantics.IsConcatenationOperand(invocation.Syntax) ||
             CSharpOperationSemantics.IsStringOnlyInterpolationHole(invocation) || IsSplicedHole(invocation)))
         { return Approximate(invocation, block, FrontendAbstention.UnsupportedOperationKind); }
+        var preconditions = MetadataCallee?.Invoke(invocation.TargetMethod);
         var arguments = ImmutableArray.CreateBuilder<IrTerm>(model.ParameterCount);
         arguments.Count = model.ParameterCount;
         foreach (var argument in invocation.Arguments)
@@ -2641,10 +2642,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (!lowered.Classification.IsExact)
             { return lowered; }
             var parameter = argument.Parameter ?? throw new InvalidOperationException("A scalar call argument has no parameter.");
-            arguments[parameter.Ordinal] = lowered.Value;
+            arguments[parameter.Ordinal] = preconditions == null ? lowered.Value : Pin(argument, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
         var boundArguments = arguments.ToImmutable();
+        if (preconditions != null)
+        { MetadataPreconditions!(invocation, preconditions, boundArguments, block); }
         RecordScalarEffects(invocation, invocation.TargetMethod, model, boundArguments, block);
         var rule = model.Apply(boundArguments);
         if (model.StringConcatenation && rule.Classification.IsExact)

@@ -108,12 +108,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             return allocated;
         }
         block = CheckReceiver(operation, receiver!.Value.Value, block);
-        if (CollectionStoreAsksObject(method, null, arguments))
-        {
-            if (!AllowOpaqueCalls)
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-            block = AskObject(operation, values[0], block);
-        }
+        var asksObject = CollectionStoreAsksObject(method, null, arguments);
+        if (asksObject && !AllowOpaqueCalls)
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var owner = AsObject(receiver.Value.Value);
         var count = QueuePosition(_factory.PureOpaque(countField, owner));
         var name = method.AssociatedSymbol?.Name ?? method.Name;
@@ -131,7 +128,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, values[0], tail);
             _builder.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, countField,
                 _factory.Binary(IrBinaryOperator.Add, oldCount.Value, _factory.Integer(1)));
-            return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
+            return new(_factory.Boolean(false), asksObject ? AskObject(operation, values[0], block) : block, FrontendSubsetClassification.Exact);
         }
         var empty = _builder!.CreateBlock("queue:empty");
         var normal = _builder.CreateBlock("queue:dequeue");
