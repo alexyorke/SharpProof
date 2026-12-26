@@ -129,6 +129,14 @@ public sealed class DocumentedValidationGuardFormTests
             "Parameter 'value' is checked at runtime and admits " + admitted + ", but its XML documentation does not state it");
     }
 
+    [Test]
+    public async Task SourceDefinedThrowHelperDoesNotImplyRuntimeValidation()
+    {
+        var source = NameBody.Replace("GUARD", "System.ArgumentNullException.ThrowIfNull(name);", StringComparison.Ordinal) +
+            " namespace System { public static class ArgumentNullException { public static void ThrowIfNull(string value) { } } }";
+        AnalyzerTestHost.AssertIds(await Analyze(source), []);
+    }
+
     [TestCase("if (name is null) throw new System.ArgumentNullException(nameof(name));")]
     [TestCase("if (name == null) throw new System.ArgumentNullException(nameof(name));")]
     [TestCase("if (!(name is not null)) throw new System.ArgumentNullException(nameof(name));")]

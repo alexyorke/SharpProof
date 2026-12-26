@@ -42,6 +42,15 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             insertIndex++;
         }
 
+        // An intervening statement can change a parameter or return without
+        // reaching this guard. Only cross other entry guards.
+        var guardIndex = block.Statements.IndexOf(statement);
+        for (var index = insertIndex; index < guardIndex; index++)
+        {
+            if (TryExtractRequiresCondition(block.Statements[index], model, context.CancellationToken) == null)
+            { return; }
+        }
+
         var updatedBlock = block.WithStatements(block.Statements.Insert(insertIndex, requiresStatement));
         var updatedRoot = ContractPrologueRefactoringProvider.EnsureSharpProofUsing(compilationUnit.ReplaceNode(block, updatedBlock));
         var changedDocument = context.Document.WithSyntaxRoot(updatedRoot);
@@ -63,12 +72,15 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
 
         if (statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax invocation } &&
             model.GetOperation(invocation, cancellationToken) is IInvocationOperation { TargetMethod: { IsStatic: true } method } call &&
-            method.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+            method.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
+            SymbolEqualityComparer.Default.Equals(method.ContainingAssembly,
+                model.Compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly))
         {
             // A named paramName can precede the value being checked.
             var guarded = call.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 0);
             if (guarded?.Syntax is not ArgumentSyntax argument ||
-                model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is not IParameterSymbol parameter)
+                model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is not IParameterSymbol parameter ||
+                model.AnalyzeDataFlow(invocation) is not { Succeeded: true, WrittenInside.IsEmpty: true })
             {
                 return null;
             }
@@ -99,7 +111,8 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         if (statement is IfStatementSyntax { Else: null } ifStatement && IsThrowOnly(ifStatement.Statement))
         {
             var dataFlow = model.AnalyzeDataFlow(ifStatement.Condition);
-            if (dataFlow == null || !dataFlow.Succeeded || dataFlow.ReadInside.Any(static symbol => symbol is not IParameterSymbol))
+            if (dataFlow == null || !dataFlow.Succeeded || !dataFlow.WrittenInside.IsEmpty ||
+                dataFlow.ReadInside.Any(static symbol => symbol is not IParameterSymbol))
             {
                 return null;
             }

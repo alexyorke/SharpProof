@@ -163,6 +163,41 @@ public sealed class ContractAuthoringCodeFixTests
         Assert.That(compilation!.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 
+    [TestCase("x = 4;", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 0)]
+    [TestCase("if (x < 0) return 0;", "if (x < 0) throw new ArgumentException();", 0)]
+    [TestCase("", "if (x++ < 0) throw new ArgumentException();", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: (x = 1).ToString(), value: x);", 0)]
+    [TestCase("", "ArgumentNullException.ThrowIfNull(name);", 0)]
+    [TestCase("if (x > 50) throw new ArgumentException();", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 1)]
+    public async Task MirrorOnlyGuardsOnUnchangedEntryValues(string before, string guard, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(guard);
+        using var workspace = new AdhocWorkspace();
+        var source = $$"""
+            using System;
+            namespace System {
+                public static class ArgumentNullException { public static void ThrowIfNull(string value) { } }
+            }
+            public static class Sample {
+                public static int Run(int x, string name) {
+                    {{before}}
+                    {{guard}}
+                    return x;
+                }
+            }
+            """;
+        var document = CreateDocument(workspace, source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var root = (await document.GetSyntaxRootAsync(token))!;
+        var method = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Single(static declaration => declaration.Identifier.ValueText == "Run");
+        var actions = new List<CodeAction>();
+        await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
+            new CodeRefactoringContext(document, method.Body!.Statements[^2].Span, actions.Add, token));
+        Assert.That(actions, Has.Count.EqualTo(expected));
+    }
+
     [Test]
     public async Task RefactoringsDeclineIneligibleContextsAndRespectExistingUsingsOrPrologues()
     {

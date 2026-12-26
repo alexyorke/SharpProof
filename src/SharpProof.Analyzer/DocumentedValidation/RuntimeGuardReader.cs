@@ -312,6 +312,8 @@ internal static class RuntimeGuardReader
     {
         return NamespaceNames.Of(invocation.TargetMethod.ContainingNamespace) == "System" &&
             invocation.TargetMethod.ContainingType is { Name: "ArgumentNullException" or "ArgumentOutOfRangeException" or "ArgumentException" } &&
+            SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingAssembly,
+                invocation.SemanticModel?.Compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly) &&
             ThrowIfMethods.Contains(invocation.TargetMethod.Name);
     }
 
