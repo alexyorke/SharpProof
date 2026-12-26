@@ -652,29 +652,39 @@ internal static class CorpusGate
         RepositoryParameterGuard.RequireInitialized(cases.IsDefault, nameof(cases), "Array must be initialized.");
         var syntheticCases = cases.Where(static item =>
             item.Origin == CorpusOrigin.SyntheticMetamorphic).ToImmutableArray();
-        using var slots = new SemaphoreSlim(
-            Math.Min(2, Math.Max(1, Environment.ProcessorCount)));
-        // WhenAll publishes results in input task order, regardless of completion order.
-        var syntheticObservations = (await Task.WhenAll(Enumerable.Range(0, syntheticCases.Length).Select(
+        var parallelism = Math.Min(4, Math.Max(1, Environment.ProcessorCount));
+        using var slots = new SemaphoreSlim(parallelism);
+        // Run synthetic cases and open-source assemblies concurrently while
+        // preserving exact input ordering in the merged observation list.
+        var syntheticTask = Task.WhenAll(Enumerable.Range(0, syntheticCases.Length).Select(
             async index =>
             {
                 RepositoryParameterGuard.RequireInitialized(index < 0, nameof(index), "Value must be initialized.");
-                await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
-                try
-                {
-                    return await ObserveCaseAsync(syntheticCases[index], cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                finally
-                {
-                    slots.Release();
-                }
-            })).ConfigureAwait(false)).ToImmutableArray();
-        return syntheticObservations.AddRange(
-            await OpenSourceCorpusRunner.ObserveAsync(
-                    openSourceDocument,
-                    cancellationToken)
-                .ConfigureAwait(false));
+                var item = syntheticCases[index];
+                return await CorpusObservationCache.GetOrComputeSyntheticAsync(
+                        item,
+                        async () =>
+                        {
+                            await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
+                            try
+                            {
+                                return await ObserveCaseAsync(item, cancellationToken)
+                                    .ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                slots.Release();
+                            }
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }));
+        var openSourceTask = OpenSourceCorpusRunner.ObserveAsync(
+            openSourceDocument,
+            cancellationToken);
+        await Task.WhenAll(syntheticTask, openSourceTask).ConfigureAwait(false);
+        return (await syntheticTask.ConfigureAwait(false)).ToImmutableArray()
+            .AddRange(await openSourceTask.ConfigureAwait(false));
     }
 
     private static CorpusObservation Observe(
@@ -732,37 +742,52 @@ internal static class CorpusGate
 
         RepositoryParameterGuard.RequireInitialized(cases.IsDefault, nameof(cases), "Array must be initialized.");
         RepositoryParameterGuard.RequireInitialized(firstPass.IsDefault, nameof(firstPass), "Array must be initialized.");
-        var failures = ImmutableArray.CreateBuilder<string>();
         var byId = firstPass.ToImmutableDictionary(
             static observation => observation.CaseId,
             StringComparer.Ordinal);
-        foreach (var item in cases.Where(static item =>
-                     item.Origin == CorpusOrigin.SyntheticMetamorphic))
+        var synthetic = cases.Where(static item =>
+            item.Origin == CorpusOrigin.SyntheticMetamorphic).ToImmutableArray();
+        var parallelism = Math.Min(4, Math.Max(1, Environment.ProcessorCount));
+        using var slots = new SemaphoreSlim(parallelism);
+        var perCaseFailures = await Task.WhenAll(synthetic.Select(async item =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var compilation = AnalyzerGateHost.CreateCompilation(
-                item.Source,
-                $"CacheReplay_{item.SeedId}");
-            var nativeOutcome = byId[item.Id].NativeOutcome;
-            var first = Observe(
-                item,
-                await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
-                        compilation,
-                        item.Mode,
-                        concurrentAnalysis: true,
-                        cancellationToken)
-                    .ConfigureAwait(false),
-                nativeOutcome);
-            var second = Observe(
-                item,
-                await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
-                        compilation,
-                        item.Mode,
-                        concurrentAnalysis: true,
-                        cancellationToken)
-                    .ConfigureAwait(false),
-                nativeOutcome);
-            failures.AddRange(CorpusObservationComparison.CompareCached(byId[item.Id], first, second));
+            await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var compilation = AnalyzerGateHost.CreateCompilation(
+                    item.Source,
+                    $"CacheReplay_{item.SeedId}");
+                var nativeOutcome = byId[item.Id].NativeOutcome;
+                var first = Observe(
+                    item,
+                    await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
+                            compilation,
+                            item.Mode,
+                            concurrentAnalysis: true,
+                            cancellationToken)
+                        .ConfigureAwait(false),
+                    nativeOutcome);
+                var second = Observe(
+                    item,
+                    await AnalyzerGateHost.AnalyzeWithSemanticOutcomesAsync(
+                            compilation,
+                            item.Mode,
+                            concurrentAnalysis: true,
+                            cancellationToken)
+                        .ConfigureAwait(false),
+                    nativeOutcome);
+                return CorpusObservationComparison.CompareCached(byId[item.Id], first, second);
+            }
+            finally
+            {
+                slots.Release();
+            }
+        })).ConfigureAwait(false);
+        var failures = ImmutableArray.CreateBuilder<string>();
+        foreach (var itemFailures in perCaseFailures)
+        {
+            failures.AddRange(itemFailures);
         }
         return failures.ToImmutable();
     }
@@ -777,12 +802,25 @@ internal static class CorpusGate
         RepositoryParameterGuard.RequireInitialized(cases.IsDefault, nameof(cases), "Array must be initialized.");
         RepositoryParameterGuard.RequireInitialized(firstPass.IsDefault, nameof(firstPass), "Array must be initialized.");
         var selected = cases.Where(static item =>
-            item.Origin == CorpusOrigin.SyntheticMetamorphic);
+            item.Origin == CorpusOrigin.SyntheticMetamorphic).ToImmutableArray();
         var expected = firstPass.ToImmutableDictionary(
             static observation => observation.CaseId,
             StringComparer.Ordinal);
+        using var slots = new SemaphoreSlim(Math.Min(8, Math.Max(2, Environment.ProcessorCount * 2)));
         var observations = (await Task.WhenAll(
-            selected.Select(item => ReplayCaseAsync(item, expected[item.Id].NativeOutcome, cancellationToken)))
+            selected.Select(async item =>
+            {
+                await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    return await ReplayCaseAsync(item, expected[item.Id].NativeOutcome, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                finally
+                {
+                    slots.Release();
+                }
+            }))
             .ConfigureAwait(false)).ToImmutableArray();
         return CorpusObservationComparison.CompareConcurrent(expected, observations);
     }

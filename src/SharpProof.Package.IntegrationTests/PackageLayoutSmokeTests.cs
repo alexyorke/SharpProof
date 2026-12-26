@@ -21,8 +21,12 @@ namespace SharpProof.Package.Test;
 [Parallelizable(ParallelScope.Children)]
 public sealed partial class PackageLayoutSmokeTests
 {
-    private static ImmutableDictionary<string, string>
-        s_sharedCompilationServerIds = ImmutableDictionary.Create<string, string>(StringComparer.Ordinal);
+    private static readonly string s_sharedCompilationServerId =
+        SharedCompilerServer.Register(
+            "sharpproof-package-layout-" +
+            typeof(PackageLayoutSmokeTests).Assembly.ManifestModule
+                .ModuleVersionId.ToString("N") + "-" +
+            Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private static readonly string[] s_nativeResourceMetricNames = ["LoopBodyEntries", "ArrayAllocations", "AllocatedElements"];
 

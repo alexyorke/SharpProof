@@ -146,34 +146,51 @@ internal static class NativeEffectOracleGate
             : ImmutableSortedDictionary<string, SourceEffectSummary>.Empty;
         var owned = preparations.ToImmutableDictionary(preparation => preparation.Entry.CallableId, StringComparer.Ordinal);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
+        var orderedIds = methodIds.OrderBy(static id => id, StringComparer.Ordinal).ToImmutableArray();
+        var parallelism = Math.Min(orderedIds.Length, Math.Min(4, Math.Max(1, Environment.ProcessorCount)));
+        using var slots = new SemaphoreSlim(Math.Max(1, parallelism));
+        var verifiedEntries = await Task.WhenAll(orderedIds.Select(async id =>
+        {
+            await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var target = targets[id];
+                var preparation = owned[target.Entry.CallableId];
+                var claim = preparation.EffectClaims.Single(claim => claim.ContractKind == (summary ? WorkerEffectContractKind.EffectContract
+                    : capabilities ? WorkerEffectContractKind.AllowedCapabilities
+                    : purity ? WorkerEffectContractKind.EnforcePure : allocations
+                    ? WorkerEffectContractKind.ZeroAllocations : WorkerEffectContractKind.DoesNotThrow));
+                var evidence = summary
+                    ? await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
+                    : capabilities
+                    ? await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
+                    : purity
+                    ? await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
+                    : allocations
+                    ? await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
+                    : (await NativeExceptionEffectVerifier.VerifyClaimsAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false))[claim.ClaimId];
+                var outcome = evidence.Outcome switch
+                {
+                    ProvenOutcome => WorkerClaimOutcome.Proven,
+                    RefutedOutcome => WorkerClaimOutcome.Refuted,
+                    _ => WorkerClaimOutcome.Unknown
+                };
+                RequireReplayValidatedWitness(evidence, allocations, purity, capabilities, summary);
+                return (Id: id, Target: target, Preparation: preparation, Evidence: evidence, Outcome: outcome);
+            }
+            finally
+            {
+                slots.Release();
+            }
+        })).ConfigureAwait(false);
+
         using var oracle = new NativeExceptionWitnessOracle(compilation);
         using var allocationOracle = new NativeAllocationWitnessOracle(compilation);
-        var rows = ImmutableArray.CreateBuilder<NativeEffectOracleRow>(methodIds.Length);
-        foreach (var id in methodIds.OrderBy(id => id, StringComparer.Ordinal))
+        var rows = ImmutableArray.CreateBuilder<NativeEffectOracleRow>(orderedIds.Length);
+        foreach (var (id, target, preparation, evidence, outcome) in verifiedEntries)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var target = targets[id];
-            var preparation = owned[target.Entry.CallableId];
-            var claim = preparation.EffectClaims.Single(claim => claim.ContractKind == (summary ? WorkerEffectContractKind.EffectContract
-                : capabilities ? WorkerEffectContractKind.AllowedCapabilities
-                : purity ? WorkerEffectContractKind.EnforcePure : allocations
-                ? WorkerEffectContractKind.ZeroAllocations : WorkerEffectContractKind.DoesNotThrow));
-            var evidence = summary
-                ? await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
-                : capabilities
-                ? await NativeEffectSiteVerifier.VerifyCapabilitiesAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
-                : purity
-                ? await NativeEffectSiteVerifier.VerifyPurityAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
-                : allocations
-                ? await NativeEffectSiteVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false)
-                : (await NativeExceptionEffectVerifier.VerifyClaimsAsync(preparation, new WorkerBudgets(), cancellationToken).ConfigureAwait(false))[claim.ClaimId];
-            var outcome = evidence.Outcome switch
-            {
-                ProvenOutcome => WorkerClaimOutcome.Proven,
-                RefutedOutcome => WorkerClaimOutcome.Refuted,
-                _ => WorkerClaimOutcome.Unknown
-            };
-            RequireReplayValidatedWitness(evidence, allocations, purity, capabilities, summary);
             var checkAllocation = allocations || summary && evidence.AllocationWitness != null;
             // Native verifier refutations carry the replay-validated witness
             // family selected by each effect mode's maintained producer.

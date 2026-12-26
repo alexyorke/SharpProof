@@ -21,10 +21,29 @@ internal static class OpenSourceCorpusRunner
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var bySource = ImmutableDictionary.CreateBuilder<string, CorpusObservation>(StringComparer.Ordinal);
-        foreach (var source in SplitBySource(document))
+        var sources = SplitBySource(document);
+        var parallelism = Math.Min(sources.Length, Math.Min(4, Math.Max(1, Environment.ProcessorCount)));
+        using var slots = new SemaphoreSlim(Math.Max(1, parallelism));
+        var sourceBatches = await Task.WhenAll(sources.Select(async source =>
         {
-            foreach (var observation in await ObserveSourceAsync(source, document, cancellationToken).ConfigureAwait(false))
+            await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await CorpusObservationCache.GetOrComputeOpenSourceAsync(
+                        source,
+                        () => ObserveSourceAsync(source, document, cancellationToken),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                slots.Release();
+            }
+        })).ConfigureAwait(false);
+        var bySource = ImmutableDictionary.CreateBuilder<string, CorpusObservation>(StringComparer.Ordinal);
+        foreach (var batch in sourceBatches)
+        {
+            foreach (var observation in batch)
             {
                 bySource.Add(observation.CaseId, observation);
             }

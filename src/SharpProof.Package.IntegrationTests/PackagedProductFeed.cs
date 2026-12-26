@@ -12,6 +12,7 @@ public sealed class PackagedProductFeedLifecycle
     [OneTimeTearDown]
     public void RemoveFeed()
     {
+        SharedCompilerServer.ShutdownAll();
         PackagedProductFeed.DisposeShared();
         PackageLayoutSmokeTests.DisposeSharedPackageCache();
         FinalCompilationProbeTests.DisposeSharedPackageCache();
@@ -35,9 +36,10 @@ internal sealed class PackagedProductFeed : IDisposable
     private static readonly Lazy<Task<PackagedProductFeed>> s_shared =
         new(CreateAsync, LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly string s_sharedCompilationServerId =
-        "sharpproof-package-feed-" +
-        typeof(PackagedProductFeed).Assembly.ManifestModule.ModuleVersionId
-            .ToString("N");
+        SharedCompilerServer.Register(
+            "sharpproof-package-feed-" +
+            typeof(PackagedProductFeed).Assembly.ManifestModule.ModuleVersionId
+                .ToString("N"));
 
     private readonly TempDirectory? _ownedDirectory;
 
