@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>L'input del launcher SharpProof non è valido: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>Il verificatore SharpProof non è terminato dopo l'interruzione; il processo è stato abbandonato.</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>Il verificatore SharpProof ha lasciato un processo discendente che trattiene l'output; l'output è stato eliminato.</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>Non è stato possibile pubblicare il risultato del processo worker SharpProof.</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>Avvio del verificatore SharpProof non riuscito: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>I percorsi di output di SharpProof devono essere distinti.</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>I percorsi di output di SharpProof non devono coincidere con i percorsi di input.</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>I percorsi di output, input, cache e worker di SharpProof devono essere distinti.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>I percorsi di pubblicazione di SharpProof non devono coincidere con gli output gestiti dal compilatore.</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>L'acquisizione del compilatore SharpProof non deve coincidere con i percorsi di pubblicazione o chiamata.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>I percorsi di pubblicazione e acquisizione di SharpProof non devono coincidere con gli input del compilatore.</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>Il nonce di acquisizione del compilatore SharpProof deve essere un nuovo GUID.</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>La verifica SharpProof non ha pubblicato un risultato corrente valido: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>L'esportazione di contratti SharpProof '{0}' supera il limite di dimensione e non è stata contrassegnata.</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>L'esportazione di contratti SharpProof '{0}' ha uno schema sconosciuto e non è stata contrassegnata.</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>Lo shim di attività SharpProof net472 non è riuscito a individuare la directory del pacchetto.</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>Lo shim di attività SharpProof net472 non ha trovato SharpProof.Worker.dll accanto a tools/net472.</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>SharpProof non è riuscito ad avviare dotnet né un worker autonomo incluso per eseguire l'attività '{0}'. Installare un runtime .NET 6/8/9/10 o impostare SHARPPROOF_BUNDLED_WORKER_PATH.</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>L'attività out-of-process SharpProof '{0}' non è riuscita (codice di uscita {1}). {2} {3}</value>
+  </data>
+</root>

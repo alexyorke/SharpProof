@@ -167,6 +167,7 @@ public sealed partial class PackageLayoutSmokeTests
                 "THIRD-PARTY-NOTICES.txt",
                 .. ExpectedConditionalAnalyzerEntries,
                 "tools/net472/SharpProof.BuildTasks.dll",
+                .. ExpectedLocalizedCultures.Select(static culture => "tools/net472/" + culture + "/SharpProof.BuildTasks.resources.dll"),
                 .. ExpectedToolEntries.Select(static entry => entry.Replace("tools/net10/", "tools/net6/", StringComparison.Ordinal)),
                 .. ExpectedToolEntries.Select(static entry => entry.Replace("tools/net10/", "tools/net8/", StringComparison.Ordinal)),
                 .. ExpectedToolEntries,
@@ -240,6 +241,7 @@ public sealed partial class PackageLayoutSmokeTests
         var expectedPdbEntries = packageEntries
             .Where(static entry =>
                 entry.EndsWith(".dll", StringComparison.Ordinal) &&
+                !entry.EndsWith(".resources.dll", StringComparison.Ordinal) &&
                 Path.GetFileName(entry).StartsWith(
                     "SharpProof.",
                     StringComparison.Ordinal))

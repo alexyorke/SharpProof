@@ -26,10 +26,49 @@
     <file src="..\SharpProof.Package\build\SharpProof.targets" target="build" />
     <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\SharpProof.CodeFixes.dll" target="tools\analyzers\dotnet\cs" />
     <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\SharpProof.CodeFixes.pdb" target="tools\analyzers\dotnet\cs" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\cs\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\cs" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\de\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\de" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\es\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\es" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\fr\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\fr" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\it\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\it" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\ja\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\ja" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\ko\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\ko" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\pl\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\pl" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\pt-BR\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\pt-BR" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\ru\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\ru" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\tr\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\tr" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\zh-Hans\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\zh-Hans" />
+    <file src="..\..\artifacts\bin\SharpProof.CodeFixes\$configuration$\netstandard2.0\zh-Hant\SharpProof.CodeFixes.resources.dll" target="tools\analyzers\dotnet\cs\zh-Hant" />
     <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\SharpProof.Analyzer.dll" target="tools\analyzers\dotnet\cs" />
     <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\SharpProof.Analyzer.pdb" target="tools\analyzers\dotnet\cs" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\cs\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\cs" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\de\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\de" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\es\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\es" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\fr\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\fr" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\it\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\it" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\ja\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\ja" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\ko\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\ko" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\pl\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\pl" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\pt-BR\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\pt-BR" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\ru\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\ru" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\tr\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\tr" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\zh-Hans\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\zh-Hans" />
+    <file src="..\..\artifacts\bin\SharpProof.Analyzer\$configuration$\netstandard2.0\zh-Hant\SharpProof.Analyzer.resources.dll" target="tools\analyzers\dotnet\cs\zh-Hant" />
     <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\SharpProof.CompilerCollector.dll" target="tools\collector" />
     <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\SharpProof.CompilerCollector.pdb" target="tools\collector" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\cs\SharpProof.CompilerCollector.resources.dll" target="tools\collector\cs" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\de\SharpProof.CompilerCollector.resources.dll" target="tools\collector\de" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\es\SharpProof.CompilerCollector.resources.dll" target="tools\collector\es" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\fr\SharpProof.CompilerCollector.resources.dll" target="tools\collector\fr" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\it\SharpProof.CompilerCollector.resources.dll" target="tools\collector\it" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\ja\SharpProof.CompilerCollector.resources.dll" target="tools\collector\ja" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\ko\SharpProof.CompilerCollector.resources.dll" target="tools\collector\ko" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\pl\SharpProof.CompilerCollector.resources.dll" target="tools\collector\pl" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\pt-BR\SharpProof.CompilerCollector.resources.dll" target="tools\collector\pt-BR" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\ru\SharpProof.CompilerCollector.resources.dll" target="tools\collector\ru" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\tr\SharpProof.CompilerCollector.resources.dll" target="tools\collector\tr" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\zh-Hans\SharpProof.CompilerCollector.resources.dll" target="tools\collector\zh-Hans" />
+    <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\zh-Hant\SharpProof.CompilerCollector.resources.dll" target="tools\collector\zh-Hant" />
     <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\SharpProof.*.pdb" target="tools\shared\netstandard2.0" exclude="**\SharpProof.CompilerCollector.pdb" />
     <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\SharpProof.Compiler.Semantics.dll" target="tools\shared\netstandard2.0" />
     <file src="..\..\artifacts\bin\SharpProof.CompilerCollector\$configuration$\netstandard2.0\SharpProof.CompilerArtifact.dll" target="tools\shared\netstandard2.0" />
@@ -59,6 +98,19 @@
     <file src="..\..\THIRD-PARTY-NOTICES.txt" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\SharpProof.BuildTasks.dll" target="tools\net472" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\SharpProof.BuildTasks.pdb" target="tools\net472" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\cs\SharpProof.BuildTasks.resources.dll" target="tools\net472\cs" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\de\SharpProof.BuildTasks.resources.dll" target="tools\net472\de" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\es\SharpProof.BuildTasks.resources.dll" target="tools\net472\es" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\fr\SharpProof.BuildTasks.resources.dll" target="tools\net472\fr" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\it\SharpProof.BuildTasks.resources.dll" target="tools\net472\it" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\ja\SharpProof.BuildTasks.resources.dll" target="tools\net472\ja" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\ko\SharpProof.BuildTasks.resources.dll" target="tools\net472\ko" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\pl\SharpProof.BuildTasks.resources.dll" target="tools\net472\pl" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\pt-BR\SharpProof.BuildTasks.resources.dll" target="tools\net472\pt-BR" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\ru\SharpProof.BuildTasks.resources.dll" target="tools\net472\ru" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\tr\SharpProof.BuildTasks.resources.dll" target="tools\net472\tr" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\zh-Hans\SharpProof.BuildTasks.resources.dll" target="tools\net472\zh-Hans" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\zh-Hant\SharpProof.BuildTasks.resources.dll" target="tools\net472\zh-Hant" />
     <file src="$nativeroot$/z3/4.12.2/linux-x64/Microsoft.Z3.dll" target="tools/net6" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.*.pdb" target="tools\net6" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.CompilerArtifact.dll" target="tools\net6" />
@@ -70,6 +122,19 @@
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\SharpProof.BuildTasks.dll" target="tools\net6" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\SharpProof.BuildTasks.pdb" target="tools\net6" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\SharpProof.BuildTasks.deps.json" target="tools\net6" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\cs\SharpProof.BuildTasks.resources.dll" target="tools\net6\cs" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\de\SharpProof.BuildTasks.resources.dll" target="tools\net6\de" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\es\SharpProof.BuildTasks.resources.dll" target="tools\net6\es" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\fr\SharpProof.BuildTasks.resources.dll" target="tools\net6\fr" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\it\SharpProof.BuildTasks.resources.dll" target="tools\net6\it" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\ja\SharpProof.BuildTasks.resources.dll" target="tools\net6\ja" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\ko\SharpProof.BuildTasks.resources.dll" target="tools\net6\ko" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\pl\SharpProof.BuildTasks.resources.dll" target="tools\net6\pl" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\pt-BR\SharpProof.BuildTasks.resources.dll" target="tools\net6\pt-BR" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\ru\SharpProof.BuildTasks.resources.dll" target="tools\net6\ru" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\tr\SharpProof.BuildTasks.resources.dll" target="tools\net6\tr" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\zh-Hans\SharpProof.BuildTasks.resources.dll" target="tools\net6\zh-Hans" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\zh-Hant\SharpProof.BuildTasks.resources.dll" target="tools\net6\zh-Hant" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Worker.dll" target="tools\net6" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Worker.deps.json" target="tools\net6" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Worker.runtimeconfig.json" target="tools\net6" />
@@ -84,6 +149,19 @@
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\SharpProof.BuildTasks.dll" target="tools\net8" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\SharpProof.BuildTasks.pdb" target="tools\net8" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\SharpProof.BuildTasks.deps.json" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\cs\SharpProof.BuildTasks.resources.dll" target="tools\net8\cs" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\de\SharpProof.BuildTasks.resources.dll" target="tools\net8\de" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\es\SharpProof.BuildTasks.resources.dll" target="tools\net8\es" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\fr\SharpProof.BuildTasks.resources.dll" target="tools\net8\fr" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\it\SharpProof.BuildTasks.resources.dll" target="tools\net8\it" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\ja\SharpProof.BuildTasks.resources.dll" target="tools\net8\ja" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\ko\SharpProof.BuildTasks.resources.dll" target="tools\net8\ko" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\pl\SharpProof.BuildTasks.resources.dll" target="tools\net8\pl" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\pt-BR\SharpProof.BuildTasks.resources.dll" target="tools\net8\pt-BR" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\ru\SharpProof.BuildTasks.resources.dll" target="tools\net8\ru" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\tr\SharpProof.BuildTasks.resources.dll" target="tools\net8\tr" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\zh-Hans\SharpProof.BuildTasks.resources.dll" target="tools\net8\zh-Hans" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\zh-Hant\SharpProof.BuildTasks.resources.dll" target="tools\net8\zh-Hant" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.dll" target="tools\net8" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.deps.json" target="tools\net8" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.runtimeconfig.json" target="tools\net8" />
@@ -98,6 +176,19 @@
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\SharpProof.BuildTasks.dll" target="tools\net10" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\SharpProof.BuildTasks.pdb" target="tools\net10" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\SharpProof.BuildTasks.deps.json" target="tools\net10" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\cs\SharpProof.BuildTasks.resources.dll" target="tools\net10\cs" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\de\SharpProof.BuildTasks.resources.dll" target="tools\net10\de" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\es\SharpProof.BuildTasks.resources.dll" target="tools\net10\es" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\fr\SharpProof.BuildTasks.resources.dll" target="tools\net10\fr" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\it\SharpProof.BuildTasks.resources.dll" target="tools\net10\it" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\ja\SharpProof.BuildTasks.resources.dll" target="tools\net10\ja" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\ko\SharpProof.BuildTasks.resources.dll" target="tools\net10\ko" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\pl\SharpProof.BuildTasks.resources.dll" target="tools\net10\pl" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\pt-BR\SharpProof.BuildTasks.resources.dll" target="tools\net10\pt-BR" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\ru\SharpProof.BuildTasks.resources.dll" target="tools\net10\ru" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\tr\SharpProof.BuildTasks.resources.dll" target="tools\net10\tr" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\zh-Hans\SharpProof.BuildTasks.resources.dll" target="tools\net10\zh-Hans" />
+    <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\zh-Hant\SharpProof.BuildTasks.resources.dll" target="tools\net10\zh-Hant" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Worker.dll" target="tools\net10" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Worker.deps.json" target="tools\net10" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Worker.runtimeconfig.json" target="tools\net10" />

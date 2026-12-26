@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>Die Eingabe des SharpProof-Startprogramms ist ungültig: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>Die SharpProof-Überprüfung wurde nach der Beendigung nicht beendet; der Prozess wurde aufgegeben.</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>Die SharpProof-Überprüfung hinterließ einen untergeordneten Prozess, der die Ausgabe blockierte; die Ausgabe wurde verworfen.</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>Das Ergebnis des SharpProof-Workers konnte nicht veröffentlicht werden.</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>Start der SharpProof-Überprüfung fehlgeschlagen: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>SharpProof-Ausgabepfade müssen eindeutig sein.</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>SharpProof-Ausgabepfade dürfen keine Eingabepfade als Alias verwenden.</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>Ausgabe-, Eingabe-, Cache- und Worker-Pfade von SharpProof müssen eindeutig sein.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>SharpProof-Veröffentlichungspfade dürfen keine vom Compiler verwalteten Ausgaben als Alias verwenden.</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>Die SharpProof-Compilererfassung darf keine Veröffentlichungs- oder Aufrufpfade als Alias verwenden.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>SharpProof-Veröffentlichungs- und Erfassungspfade dürfen keine Compilereingaben als Alias verwenden.</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>Die Nonce für die SharpProof-Compilererfassung muss eine neue GUID sein.</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>Die SharpProof-Überprüfung hat kein gültiges aktuelles Ergebnis veröffentlicht: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>Der SharpProof-Vertragsexport '{0}' überschreitet das Größenlimit und wurde nicht gestempelt.</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>Der SharpProof-Vertragsexport '{0}' hat ein unbekanntes Schema und wurde nicht gestempelt.</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>Der SharpProof net472-Aufgaben-Shim konnte sein Paketverzeichnis nicht finden.</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>Der SharpProof net472-Aufgaben-Shim konnte SharpProof.Worker.dll neben tools/net472 nicht finden.</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>SharpProof konnte weder dotnet noch einen gebündelten abhängigkeitsfreien Worker zum Ausführen der Aufgabe '{0}' starten. Installieren Sie eine .NET 6/8/9/10-Laufzeit oder legen Sie SHARPPROOF_BUNDLED_WORKER_PATH fest.</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>Die Out-of-Process-Aufgabe '{0}' von SharpProof ist fehlgeschlagen (Exitcode {1}). {2} {3}</value>
+  </data>
+</root>

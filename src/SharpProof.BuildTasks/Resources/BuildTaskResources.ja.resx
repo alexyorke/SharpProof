@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>SharpProof ランチャーの入力が無効です: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>SharpProof 検証ツールは強制終了後に終了しなかったため、プロセスは破棄されました。</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>SharpProof 検証ツールの出力を保持したままの子孫プロセスが残ったため、出力は破棄されました。</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>SharpProof ワーカーの結果を公開できませんでした。</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>SharpProof 検証ツールの起動に失敗しました: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>SharpProof の出力パスはすべて異なる必要があります。</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>SharpProof の出力パスを入力パスのエイリアスにすることはできません。</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>SharpProof の出力、入力、キャッシュ、およびワーカーのパスはすべて異なる必要があります。</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>SharpProof の公開パスをコンパイラ所有の出力のエイリアスにすることはできません。</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>SharpProof のコンパイラ キャプチャを公開パスまたは呼び出しパスのエイリアスにすることはできません。</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>SharpProof の公開パスおよびキャプチャ パスをコンパイラ入力のエイリアスにすることはできません。</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>SharpProof コンパイラ キャプチャの nonce は新しい GUID である必要があります。</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>SharpProof 検証は有効な最新の結果を公開しませんでした: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>SharpProof コントラクト エクスポート '{0}' はサイズ制限を超えているため、スタンプされませんでした。</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>SharpProof コントラクト エクスポート '{0}' には不明なスキーマが含まれているため、スタンプされませんでした。</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>SharpProof net472 タスク シムはパッケージ ディレクトリを見つけられませんでした。</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>SharpProof net472 タスク シムは tools/net472 の横に SharpProof.Worker.dll を見つけられませんでした。</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>SharpProof はタスク '{0}' を実行するための dotnet またはバンドルされたゼロ依存ワーカーを起動できませんでした。.NET 6/8/9/10 ランタイムをインストールするか、SHARPPROOF_BUNDLED_WORKER_PATH を設定してください。</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>SharpProof アウトプロセス タスク '{0}' が失敗しました (終了コード {1})。{2} {3}</value>
+  </data>
+</root>

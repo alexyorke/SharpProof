@@ -84,10 +84,29 @@ public sealed partial class PackageLayoutSmokeTests
         "System.Text.Json.dll"
     ];
 
+    private static readonly ImmutableArray<string> ExpectedLocalizedCultures = [
+        "cs",
+        "de",
+        "es",
+        "fr",
+        "it",
+        "ja",
+        "ko",
+        "pl",
+        "pt-BR",
+        "ru",
+        "tr",
+        "zh-Hans",
+        "zh-Hant"
+    ];
+
     private static readonly ImmutableArray<string> ExpectedConditionalAnalyzerEntries = [
         "tools/analyzers/dotnet/cs/SharpProof.Analyzer.dll",
+        .. ExpectedLocalizedCultures.Select(static culture => "tools/analyzers/dotnet/cs/" + culture + "/SharpProof.Analyzer.resources.dll"),
         "tools/analyzers/dotnet/cs/SharpProof.CodeFixes.dll",
+        .. ExpectedLocalizedCultures.Select(static culture => "tools/analyzers/dotnet/cs/" + culture + "/SharpProof.CodeFixes.resources.dll"),
         "tools/collector/SharpProof.CompilerCollector.dll",
+        .. ExpectedLocalizedCultures.Select(static culture => "tools/collector/" + culture + "/SharpProof.CompilerCollector.resources.dll"),
         "tools/shared/netstandard2.0/Microsoft.Bcl.AsyncInterfaces.dll",
         "tools/shared/netstandard2.0/SharpProof.Compiler.Semantics.dll",
         "tools/shared/netstandard2.0/SharpProof.CompilerArtifact.dll",
@@ -113,6 +132,7 @@ public sealed partial class PackageLayoutSmokeTests
         "tools/net10/Microsoft.Z3.dll",
         "tools/net10/SharpProof.BuildTasks.deps.json",
         "tools/net10/SharpProof.BuildTasks.dll",
+        .. ExpectedLocalizedCultures.Select(static culture => "tools/net10/" + culture + "/SharpProof.BuildTasks.resources.dll"),
         "tools/net10/SharpProof.CompilerArtifact.dll",
         "tools/net10/SharpProof.Host.dll",
         "tools/net10/SharpProof.Ir.dll",

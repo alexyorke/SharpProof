@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Help_Overview" xml:space="preserve">
+    <value>SharpProof オプション診断ツール
+使用方法:
+  dotnet sharpproof init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;] [--local-feed &lt;dir&gt;]
+  dotnet sharpproof doctor [--project &lt;csproj&gt; [--verification portable|container]]
+  dotnet sharpproof explain [--result &lt;result.json&gt;] [--claim &lt;id&gt;] [--only-failures] [--outcome &lt;proven|refuted|unknown&gt;] [--method &lt;name&gt;] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;]
+  dotnet sharpproof compare --baseline &lt;result.json&gt; --current &lt;result.json&gt; [--fail-on-regression]
+        [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--baseline-request &lt;json&gt;] [--baseline-compiler-manifest &lt;json&gt;]
+  dotnet sharpproof export-test --project &lt;csproj&gt; --result &lt;result.json&gt; (--claim &lt;id&gt; | --method &lt;name&gt;) --output &lt;new-directory&gt; [--workspace &lt;root&gt;]
+        [--test-framework nunit|xunit|mstest] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;]
+  dotnet sharpproof conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+  dotnet sharpproof --help | &lt;command&gt; --help | --version
+コマンドは --format text|json|markdown (既定: text) を受け付けます。短縮エイリアス: -p (--project), -r (--result), -f (--format), -o (--output), -c (--claim), -m (--method)。
+init は --apply が指定されない限り変更をプレビューします。
+--project なしの doctor はプロジェクトを評価せずに SDK/ランタイム情報を検出します。--project を指定すると評価済み構成と既存の復元エビデンスを確認します。どちらのモードも復元、ビルド、ソルバーの読み込みを行いません。
+explain は保存されたワーカー プロトコルを検証し、記録された結果を説明します。現在のソースは検証しません。--result を省略すると、artifacts/sharpproof または obj 配下の唯一の result.json が自動的に選択されます。
+このツールのインストールは任意です。通常の SharpProof PackageReference だけでビルド検証が有効になります。</value>
+  </data>
+  <data name="Help_Init" xml:space="preserve">
+    <value>使用方法:
+  dotnet sharpproof init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;] [--local-feed &lt;dir&gt;] [--format text|json|markdown]
+オプション:
+  -p, --project &lt;csproj&gt;           対象の SDK スタイル C# プロジェクト (必須)。
+  --verification &lt;mode&gt;            portable (既定)、native、または container。
+  --apply                          計画されたファイルを書き込む (--apply なしではプレビューのみ)。
+  --consumer-image &lt;image&gt;         コンテナー検証用の SHA-256 固定イメージ。
+  --local-feed &lt;dir&gt;               プレビュー パッケージ用のローカル ディレクトリ NuGet ソースを追加する。
+  -f, --format &lt;fmt&gt;               text (既定)、json、または markdown。
+例:
+  dotnet sharpproof init -p MyLibrary.csproj --verification native --apply</value>
+  </data>
+  <data name="Help_Doctor" xml:space="preserve">
+    <value>使用方法:
+  dotnet sharpproof doctor [--project &lt;csproj&gt; [--verification portable|container]] [--format text|json|markdown]
+オプション:
+  -p, --project &lt;csproj&gt;           プロジェクト構成と復元エビデンスを評価する。
+  --verification &lt;mode&gt;            portable または container。
+  -f, --format &lt;fmt&gt;               text (既定)、json、または markdown。
+注意: --project を省略すると SDK/ランタイムの検出結果のみを報告します。セットアップの問題がある場合は終了コード 1 を返します。
+例:
+  dotnet sharpproof doctor -p MyLibrary.csproj</value>
+  </data>
+  <data name="Help_Explain" xml:space="preserve">
+    <value>使用方法:
+  dotnet sharpproof explain [--result &lt;result.json&gt;] [--claim &lt;id&gt;] [--only-failures] [--outcome &lt;list&gt;] [--method &lt;name&gt;] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+オプション:
+  -r, --result &lt;json&gt;              result.json へのパス (現在のディレクトリで一意の場合は自動検出)。
+  -c, --claim &lt;id&gt;                 単一の主張 ID に絞り込む。
+  --only-failures                  Refuted と Unknown の主張のみを表示する。
+  --outcome &lt;list&gt;                 カンマ区切りの結果: proven, refuted, unknown。
+  -m, --method &lt;name&gt;              メソッド名に &lt;name&gt; を含む主張をフィルターする。
+  -f, --format &lt;fmt&gt;               text (既定)、json、または markdown。
+注意: 保存されたエビデンスのみを読み取ります。現在のソースは検証しません。
+例:
+  dotnet sharpproof explain --only-failures</value>
+  </data>
+  <data name="Help_Compare" xml:space="preserve">
+    <value>使用方法:
+  dotnet sharpproof compare --baseline &lt;result.json&gt; --current &lt;result.json&gt; [--fail-on-regression] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--baseline-request &lt;json&gt;] [--baseline-compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+オプション:
+  --baseline &lt;json&gt;                ベースライン result.json (必須)。
+  --current &lt;json&gt;                 現在の result.json (必須)。
+  --fail-on-regression             回帰が検出された場合に終了コード 1 を返す。
+  -f, --format &lt;fmt&gt;               text (既定)、json、または markdown。
+例:
+  dotnet sharpproof compare --baseline base/result.json --current artifacts/sharpproof/result.json --fail-on-regression</value>
+  </data>
+  <data name="Help_ExportTest" xml:space="preserve">
+    <value>使用方法:
+  dotnet sharpproof export-test --project &lt;csproj&gt; --result &lt;result.json&gt; (--claim &lt;id&gt; | --method &lt;name&gt;) --output &lt;new-directory&gt; [--workspace &lt;root&gt;] [--test-framework nunit|xunit|mstest] [--request &lt;json&gt;] [--compiler-manifest &lt;json&gt;] [--format text|json|markdown]
+オプション:
+  -p, --project &lt;csproj&gt;           コンシューマー C# プロジェクト (必須)。
+  -r, --result &lt;json&gt;              result.json へのパス (必須)。
+  -c, --claim &lt;id&gt;                 エクスポートする反証済み主張の正確な ID。
+  -m, --method &lt;name&gt;              メソッド名で一意の反証済み主張を選択する。
+  -o, --output &lt;dir&gt;               回帰テスト プロジェクト用の新しい出力ディレクトリ (必須)。
+  --workspace &lt;root&gt;               正規コンテナー ワークスペースのルート。
+  --test-framework &lt;fw&gt;            nunit (既定)、xunit、または mstest。
+  -f, --format &lt;fmt&gt;               text (既定)、json、または markdown。
+例:
+  dotnet sharpproof export-test -p MyLibrary.csproj -r artifacts/sharpproof/result.json -m Midpoint -o ../MyLibrary.Regression --test-framework xunit</value>
+  </data>
+  <data name="Help_Conformance" xml:space="preserve">
+    <value>使用方法:
+  dotnet sharpproof conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+注意: 実行中のサービスを OpenAPI ドキュメントに対して検証します。--header は複数回指定できます。</value>
+  </data>
+  <data name="Help_DeveloperCommands" xml:space="preserve">
+    <value>SharpProof 開発者ツール
+  init --project &lt;csproj&gt; [--verification portable|native|container] [--apply] [--consumer-image &lt;digest-pinned-image&gt;]
+  doctor [--project &lt;csproj&gt; [--verification portable|container]]
+  verify --project &lt;csproj&gt; [--configuration Debug|Release] [--framework &lt;tfm&gt;] [--verify-policy &lt;policy&gt;] [--assumption-policy &lt;policy&gt;] [--no-restore] [--version &lt;version&gt;]
+  collect --output &lt;manifest.json&gt; --assembly-name &lt;name&gt; --source &lt;file.cs&gt;... [--reference &lt;ref.dll&gt;...] [--define &lt;SYM&gt;...] [@args.rsp]
+  explain --result &lt;json&gt; [--claim &lt;id&gt;]
+  compare --baseline &lt;json&gt; --current &lt;json&gt; [--fail-on-regression]
+  export-test --project &lt;csproj&gt; --result &lt;json&gt; --claim &lt;id&gt; --output &lt;new-directory&gt; [--workspace &lt;root&gt;]
+  conformance --document &lt;openapi.json&gt; --base-url &lt;local-url&gt; [--header "Name: value"]... [--timeout &lt;seconds&gt;] [--allow-writes] [--allow-remote] [--output &lt;report.json&gt;]
+名前付きコマンドは --format text|json|markdown (既定: text) を受け付けます。init は --apply がない限りセットアップをプレビューします。エビデンス パス: --request &lt;json&gt; --compiler-manifest &lt;json&gt;。compare では --baseline-request と --baseline-compiler-manifest も使用できます。終了コード: 0 成功、1 セットアップ/回帰エラー、2 無効な引数/エビデンス。</value>
+  </data>
+  <data name="Error_InvalidFormat" xml:space="preserve">
+    <value>--format は text、json、または markdown である必要があります。</value>
+  </data>
+  <data name="Error_UnknownCommand" xml:space="preserve">
+    <value>不明なコマンドです。sharpproof --help を実行してください。</value>
+  </data>
+  <data name="Error_ExpectedNamedOption" xml:space="preserve">
+    <value>名前付きオプション --option が必要です。</value>
+  </data>
+  <data name="Error_SwitchOptionTakesNoValue" xml:space="preserve">
+    <value>スイッチ オプション --{0} は値を取りません。</value>
+  </data>
+  <data name="Error_MissingOptionValue" xml:space="preserve">
+    <value>--{0} の値がありません</value>
+  </data>
+  <data name="Error_DuplicateOption" xml:space="preserve">
+    <value>重複したオプション --{0}</value>
+  </data>
+  <data name="Error_UnknownOption" xml:space="preserve">
+    <value>不明なオプション --{0}{1}</value>
+  </data>
+  <data name="Error_DidYouMeanOption" xml:space="preserve">
+    <value> --{0} ではありませんか?</value>
+  </data>
+  <data name="Error_RequiredOption" xml:space="preserve">
+    <value>必須オプション --{0}</value>
+  </data>
+  <data name="Error_ClaimOrMethodExclusive" xml:space="preserve">
+    <value>--claim または --method のいずれか一方のみを指定してください。</value>
+  </data>
+  <data name="Error_ClaimOrMethodRequired" xml:space="preserve">
+    <value>必須オプション --claim (または --method)。</value>
+  </data>
+  <data name="Error_NoRefutedClaimMatchedMethod" xml:space="preserve">
+    <value>--method '{0}' に一致する反証済みの主張がありません。</value>
+  </data>
+  <data name="Error_MultipleRefutedClaimsMatchedMethod" xml:space="preserve">
+    <value>複数の反証済みの主張が --method '{0}' に一致しました。--claim を指定してください: {1}</value>
+  </data>
+  <data name="Error_RequiredResultNotFound" xml:space="preserve">
+    <value>必須オプション --result (artifacts/sharpproof または obj/*/SharpProof 配下に result.json が見つかりませんでした)。</value>
+  </data>
+  <data name="Error_MultipleResultsFound" xml:space="preserve">
+    <value>複数の result.json ファイルが見つかりました。--result で 1 つ指定してください: {0}</value>
+  </data>
+  <data name="Error_CompareIdentityMismatch" xml:space="preserve">
+    <value>同じアセンブリ ID およびターゲット フレームワークのエビデンスを比較してください。</value>
+  </data>
+  <data name="Error_CompareSpecPackMismatch" xml:space="preserve">
+    <value>同じ仕様パックの選択とカタログを使用するエビデンスを比較してください。</value>
+  </data>
+  <data name="Error_ComparePolicyMismatch" xml:space="preserve">
+    <value>同じ検証ポリシーおよび仮定ポリシーを使用するエビデンスを比較してください。</value>
+  </data>
+  <data name="Note_CompareBudgetsDiffer" xml:space="preserve">
+    <value>注意: 検証バジェットが異なります。結果の変化は異なるリソース制限を反映している可能性があります。</value>
+  </data>
+  <data name="Note_CompareVersionsDiffer" xml:space="preserve">
+    <value>注意: ワーカーまたは API 仕様のバージョンが異なります。結果の変化は検証セマンティクスの変更を反映している可能性があります。</value>
+  </data>
+  <data name="Summary_CompareResult" xml:space="preserve">
+    <value>{0} 件の変更、{1} 件の回帰。既存の検証ポリシーは引き続き適用されます。</value>
+  </data>
+  <data name="Summary_ExportProject" xml:space="preserve">
+    <value>{0} 回帰プロジェクトをエクスポートしました。コンシューマー コードは実行されていません。正規コンテナーで dotnet test を実行してください。</value>
+  </data>
+  <data name="Scope_Init" xml:space="preserve">
+    <value>プロジェクト セットアップ計画。復元、ビルド、証明、コンシューマー実行は行いません。</value>
+  </data>
+  <data name="Scope_DoctorDiscovery" xml:space="preserve">
+    <value>SDK 検出のみ。プロジェクト評価、復元、ビルド、ソルバー実行は行いません。</value>
+  </data>
+  <data name="Message_DoctorNextSteps" xml:space="preserve">
+    <value>実際の構成とネイティブ ソルバーを確認するには、SharpProof でコンシューマーをビルドするか --project を指定してください。</value>
+  </data>
+  <data name="Scope_ExportTest" xml:space="preserve">
+    <value>検証済みの保存エビデンスから生成されました。コンシューマー コードは実行されていません。</value>
+  </data>
+</root>

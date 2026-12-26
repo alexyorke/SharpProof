@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="RunVerifier_InvalidInput" xml:space="preserve">
+    <value>SharpProof başlatıcı girdisi geçersiz: {0}: {1}</value>
+  </data>
+  <data name="RunVerifier_ProcessAbandoned" xml:space="preserve">
+    <value>SharpProof doğrulayıcı sonlandırıldıktan sonra çıkmadı; işlem terk edildi.</value>
+  </data>
+  <data name="RunVerifier_OutputDiscarded" xml:space="preserve">
+    <value>SharpProof doğrulayıcı çıktısını tutan bir alt işlem bıraktı; çıktı atıldı.</value>
+  </data>
+  <data name="RunVerifier_PublicationFailed" xml:space="preserve">
+    <value>SharpProof çalışan sonucu yayımlanamadı.</value>
+  </data>
+  <data name="RunVerifier_LaunchFailed" xml:space="preserve">
+    <value>SharpProof doğrulayıcı başlatılamadı: {0}: {1}</value>
+  </data>
+  <data name="Invalidate_DistinctOutputs" xml:space="preserve">
+    <value>SharpProof çıktı yolları birbirinden farklı olmalıdır.</value>
+  </data>
+  <data name="Invalidate_OutputAliasesInput" xml:space="preserve">
+    <value>SharpProof çıktı yolları girdi yollarıyla çakışmamalıdır.</value>
+  </data>
+  <data name="Invalidate_DistinctCacheAndWorker" xml:space="preserve">
+    <value>SharpProof çıktı, girdi, önbellek ve çalışan yolları birbirinden farklı olmalıdır.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerOutputs" xml:space="preserve">
+    <value>SharpProof yayımlama yolları derleyiciye ait çıktılarla çakışmamalıdır.</value>
+  </data>
+  <data name="Invalidate_CaptureAliasesPublication" xml:space="preserve">
+    <value>SharpProof derleyici yakalama yolu yayımlama veya çağrı yollarıyla çakışmamalıdır.</value>
+  </data>
+  <data name="Invalidate_AliasesCompilerInputs" xml:space="preserve">
+    <value>SharpProof yayımlama ve yakalama yolları derleyici girdileriyle çakışmamalıdır.</value>
+  </data>
+  <data name="Invalidate_InvalidNonce" xml:space="preserve">
+    <value>SharpProof derleyici yakalama tek kullanımlık değeri yeni bir GUID olmalıdır.</value>
+  </data>
+  <data name="Validate_InvalidResult" xml:space="preserve">
+    <value>SharpProof doğrulaması geçerli bir güncel sonuç yayımlamadı: {0}</value>
+  </data>
+  <data name="Stamp_SizeLimitExceeded" xml:space="preserve">
+    <value>'{0}' SharpProof sözleşme dışa aktarımı boyut sınırını aşıyor ve damgalanmadı.</value>
+  </data>
+  <data name="Stamp_UnknownSchema" xml:space="preserve">
+    <value>'{0}' SharpProof sözleşme dışa aktarımında bilinmeyen bir şema var ve damgalanmadı.</value>
+  </data>
+  <data name="NetFramework_MissingPackageDir" xml:space="preserve">
+    <value>SharpProof net472 görev katmanı paket dizinini bulamadı.</value>
+  </data>
+  <data name="NetFramework_MissingWorker" xml:space="preserve">
+    <value>SharpProof net472 görev katmanı, tools/net472 yanında SharpProof.Worker.dll dosyasını bulamadı.</value>
+  </data>
+  <data name="NetFramework_StartFailed" xml:space="preserve">
+    <value>SharpProof, '{0}' görevini çalıştırmak için dotnet'i veya paketlenmiş bağımsız çalışanı başlatamadı. Bir .NET 6/8/9/10 çalışma zamanı yükleyin veya SHARPPROOF_BUNDLED_WORKER_PATH değişkenini ayarlayın.</value>
+  </data>
+  <data name="NetFramework_TaskFailed" xml:space="preserve">
+    <value>SharpProof işlem dışı '{0}' görevi başarısız oldu (çıkış kodu {1}). {2} {3}</value>
+  </data>
+</root>

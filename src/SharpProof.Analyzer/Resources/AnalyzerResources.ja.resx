@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SP0060_Title" xml:space="preserve">
+    <value>静的リソース上限</value>
+  </data>
+  <data name="SP0060_MessageFormat" xml:space="preserve">
+    <value>メソッド '{0}': {1}</value>
+  </data>
+  <data name="SP0060_Description" xml:space="preserve">
+    <value>ループ本体の総実行回数、累積配列割り当ておよび要素数の証明済み上限、または明示的な Unknown の理由を報告します。</value>
+  </data>
+  <data name="SP0002_Title" xml:space="preserve">
+    <value>純粋性が証明されていません</value>
+  </data>
+  <data name="SP0002_MessageFormat" xml:space="preserve">
+    <value>メソッド '{0}' は [EnforcePure] でマークされていますが、その効果は観測可能な純粋性を証明しません</value>
+  </data>
+  <data name="SP0002_Description" xml:space="preserve">
+    <value>不明または観測可能な効果があるため、[EnforcePure] の成功判定を行えません。</value>
+  </data>
+  <data name="SP0013_Title" xml:space="preserve">
+    <value>[ZeroAllocations] メソッド内の割り当て</value>
+  </data>
+  <data name="SP0013_MessageFormat" xml:space="preserve">
+    <value>メソッド '{1}' は [ZeroAllocations] でマークされていますが、操作 '{0}' が割り当てを行います</value>
+  </data>
+  <data name="SP0013_Description" xml:space="preserve">
+    <value>[ZeroAllocations] メソッド内の既知の割り当てを報告します。</value>
+  </data>
+  <data name="SP0015_Title" xml:space="preserve">
+    <value>許可されていない機能の使用</value>
+  </data>
+  <data name="SP0015_MessageFormat" xml:space="preserve">
+    <value>メソッド '{1}' は [AllowedCapabilities] でマークされていますが、操作 '{0}' には次の機能が必要です: {2}</value>
+  </data>
+  <data name="SP0015_Description" xml:space="preserve">
+    <value>宣言されたセットに含まれない既知の機能を報告します。</value>
+  </data>
+  <data name="SP0016_Title" xml:space="preserve">
+    <value>機能コントラクトが証明されていません</value>
+  </data>
+  <data name="SP0016_MessageFormat" xml:space="preserve">
+    <value>メソッド '{1}' は [AllowedCapabilities] でマークされていますが、操作 '{0}' の機能を検証できませんでした: {2}</value>
+  </data>
+  <data name="SP0016_Description" xml:space="preserve">
+    <value>詳細な効果サマリーが不明のままになっている機能コントラクトを報告します。</value>
+  </data>
+  <data name="SP0024_Title" xml:space="preserve">
+    <value>無効な SharpProof コントラクト引数</value>
+  </data>
+  <data name="SP0024_MessageFormat" xml:space="preserve">
+    <value>SharpProof コントラクト '{0}' に無効な引数 '{1}' があります: {2}</value>
+  </data>
+  <data name="SP0024_Description" xml:space="preserve">
+    <value>形式が正しくない SharpProof コントラクト引数または制御引数を報告します。</value>
+  </data>
+  <data name="SP0025_Title" xml:space="preserve">
+    <value>無効な SharpProof アナライザー構成</value>
+  </data>
+  <data name="SP0025_MessageFormat" xml:space="preserve">
+    <value>SharpProof アナライザー オプション '{0}' に無効な値 '{1}' があります: {2}</value>
+  </data>
+  <data name="SP0025_Description" xml:space="preserve">
+    <value>コンパイル全体で無効な SharpProof アナライザー オプションを報告します。</value>
+  </data>
+  <data name="SP0027_Title" xml:space="preserve">
+    <value>事前条件違反</value>
+  </data>
+  <data name="SP0027_MessageFormat" xml:space="preserve">
+    <value>'{0}' の呼び出しが事前条件 '{1}' に違反しています</value>
+  </data>
+  <data name="SP0027_Description" xml:space="preserve">
+    <value>コンパイラによってバインドされ、具体的に false として再生される事前条件のみを報告します。</value>
+  </data>
+  <data name="SP0030_Title" xml:space="preserve">
+    <value>例外コントラクト違反</value>
+  </data>
+  <data name="SP0030_MessageFormat" xml:space="preserve">
+    <value>メソッド '{0}' は {1} でマークされていますが、操作 '{2}' は許可されていない例外をスローする可能性があります: {3}</value>
+  </data>
+  <data name="SP0030_Description" xml:space="preserve">
+    <value>宣言された例外コントラクトに含まれない既知の送出例外を報告します。</value>
+  </data>
+  <data name="SP0045_Title" xml:space="preserve">
+    <value>ゼロ割り当てコントラクトが証明されていません</value>
+  </data>
+  <data name="SP0045_MessageFormat" xml:space="preserve">
+    <value>メソッド '{0}' は [ZeroAllocations] でマークされていますが、割り当てが発生しないことを検証できませんでした: {1}</value>
+  </data>
+  <data name="SP0045_Description" xml:space="preserve">
+    <value>詳細な効果サマリーが不明のままになっている [ZeroAllocations] メソッドを報告します。</value>
+  </data>
+  <data name="SP0046_Title" xml:space="preserve">
+    <value>例外コントラクトが証明されていません</value>
+  </data>
+  <data name="SP0046_MessageFormat" xml:space="preserve">
+    <value>メソッド '{0}' は {1} でマークされていますが、その例外動作を検証できませんでした: {2}</value>
+  </data>
+  <data name="SP0046_Description" xml:space="preserve">
+    <value>詳細な効果サマリーが不明のままになっている例外コントラクトを報告します。</value>
+  </data>
+  <data name="SP0047_Title" xml:space="preserve">
+    <value>選択された分析が不完全です</value>
+  </data>
+  <data name="SP0047_MessageFormat" xml:space="preserve">
+    <value>SharpProof は選択されたメソッド '{0}' を完全に分析できませんでした: {1}</value>
+  </data>
+  <data name="SP0047_Description" xml:space="preserve">
+    <value>サポートされているアナライザーのサブセット外にある選択メソッドを報告します。</value>
+  </data>
+  <data name="SP0049_Title" xml:space="preserve">
+    <value>コンパイラ マニフェストの出力に失敗しました</value>
+  </data>
+  <data name="SP0049_MessageFormat" xml:space="preserve">
+    <value>SharpProof は最終コンパイラ マニフェストを出力できませんでした: {0}</value>
+  </data>
+  <data name="SP0049_Description" xml:space="preserve">
+    <value>コンパイラの最終コンパイルの証明における致命的な失敗を報告します。</value>
+  </data>
+  <data name="SP0050_Title" xml:space="preserve">
+    <value>コントラクト API を検証できませんでした</value>
+  </data>
+  <data name="SP0050_MessageFormat" xml:space="preserve">
+    <value>SharpProof は参照されている SharpProof.Attributes アセンブリを検証できなかったため、コントラクト分析は無効になっています: {0}</value>
+  </data>
+  <data name="SP0050_Description" xml:space="preserve">
+    <value>コントラクト API アセンブリを読み取るか証明できなかったことを報告します。これにより、すべてのコントラクト分析が暗黙的に無効になります。</value>
+  </data>
+  <data name="SP0052_Title" xml:space="preserve">
+    <value>効果コントラクトが証明されていません</value>
+  </data>
+  <data name="SP0052_MessageFormat" xml:space="preserve">
+    <value>メソッド '{0}' は [EffectContract] でマークされていますが、効果コントラクトがその本体の完全なサマリーをカバーしていません: {1}</value>
+  </data>
+  <data name="SP0052_Description" xml:space="preserve">
+    <value>潜在的な効果サマリーが宣言された [EffectContract] を超える完全なメソッド本体を報告します。</value>
+  </data>
+  <data name="SPCF_DefaultDescription" xml:space="preserve">
+    <value>テキストによるシグネチャの再構築を行わずに、コンパイラにバインドされた ContractFor コンパニオン宣言を検証します。</value>
+  </data>
+  <data name="SPCF0001_Title" xml:space="preserve">
+    <value>無効な ContractFor ターゲット</value>
+  </data>
+  <data name="SPCF0001_MessageFormat" xml:space="preserve">
+    <value>コントラクト コンパニオン '{0}' は、解決可能な 1 つの名前付きターゲット型を識別していません</value>
+  </data>
+  <data name="SPCF0002_Title" xml:space="preserve">
+    <value>重複する ContractFor コンパニオン</value>
+  </data>
+  <data name="SPCF0002_MessageFormat" xml:space="preserve">
+    <value>ターゲット型 '{0}' に複数の ContractFor コンパニオンがあります。正確に 1 つ必要です</value>
+  </data>
+  <data name="SPCF0003_Title" xml:space="preserve">
+    <value>無効な ContractFor コンパニオン型</value>
+  </data>
+  <data name="SPCF0003_MessageFormat" xml:space="preserve">
+    <value>コントラクト コンパニオン '{0}' は、ジェネリック アリティと制約がターゲット '{1}' と完全に一致する静的クラスである必要があります</value>
+  </data>
+  <data name="SPCF0004_Title" xml:space="preserve">
+    <value>ContractFor メンバーがありません</value>
+  </data>
+  <data name="SPCF0004_MessageFormat" xml:space="preserve">
+    <value>ターゲット メソッド '{0}' には '{1}' 内に完全に一致する通常のコンパニオン メンバーがありません</value>
+  </data>
+  <data name="SPCF0005_Title" xml:space="preserve">
+    <value>ContractFor メンバーのシグネチャが一致しません</value>
+  </data>
+  <data name="SPCF0005_MessageFormat" xml:space="preserve">
+    <value>コンパニオン メソッド '{0}' は、レシーバー、ジェネリック制約、ref 種類、NULL 許容性、戻り値の型を含めて、ターゲット オーバーロードと完全に一致しません</value>
+  </data>
+  <data name="SPCF0006_Title" xml:space="preserve">
+    <value>あいまいな ContractFor メンバー</value>
+  </data>
+  <data name="SPCF0006_MessageFormat" xml:space="preserve">
+    <value>メソッド '{0}' のコンパニオン マッピングがあいまいです</value>
+  </data>
+  <data name="SPCF0007_Title" xml:space="preserve">
+    <value>ContractFor メンバー本体が必要です</value>
+  </data>
+  <data name="SPCF0007_MessageFormat" xml:space="preserve">
+    <value>コンパニオン メソッド '{0}' にはコンパイラにバインドされたソース本体が必要です</value>
+  </data>
+  <data name="SPCF0008_Title" xml:space="preserve">
+    <value>無効な ContractFor 句の配置</value>
+  </data>
+  <data name="SPCF0008_MessageFormat" xml:space="preserve">
+    <value>コンパニオン メソッド '{1}' 内の Contract.{0} の配置が無効です: {2}</value>
+  </data>
+  <data name="SPCF0009_Title" xml:space="preserve">
+    <value>ContractFor コンパニオンが自身をターゲットにしています</value>
+  </data>
+  <data name="SPCF0009_MessageFormat" xml:space="preserve">
+    <value>コントラクト コンパニオン '{0}' は自身をターゲットにできません</value>
+  </data>
+  <data name="SPCF0009_Description" xml:space="preserve">
+    <value>コンパニオンとターゲットが同じ型である ContractFor 関係を拒否します。</value>
+  </data>
+  <data name="SPCF0010_Title" xml:space="preserve">
+    <value>循環する ContractFor 関係</value>
+  </data>
+  <data name="SPCF0010_MessageFormat" xml:space="preserve">
+    <value>コントラクト コンパニオン '{0}' が ContractFor サイクル内で '{1}' をターゲットにしています</value>
+  </data>
+  <data name="SPCF0010_Description" xml:space="preserve">
+    <value>コンパニオン型とターゲット型の循環に含まれる ContractFor 関係を拒否します。</value>
+  </data>
+  <data name="SPCF0011_Title" xml:space="preserve">
+    <value>ContractFor メンバー上のサポートされていない属性</value>
+  </data>
+  <data name="SPCF0011_MessageFormat" xml:space="preserve">
+    <value>コンパニオン メソッド '{0}' が {1} を宣言していますが、ContractFor メンバーはターゲットに対してこれを宣言できません</value>
+  </data>
+  <data name="SPCF0011_Description" xml:space="preserve">
+    <value>コンパニオン メンバーはターゲットに対して EnforcePure、ZeroAllocations、AllowedCapabilities、DoesNotThrow、AllowedExceptions を宣言できます。EffectContract と ResourceUpperBound はターゲット自体に配置する必要があります。</value>
+  </data>
+  <data name="SP0061_Title" xml:space="preserve">
+    <value>ドキュメント化された検証がコードと一致しません</value>
+  </data>
+  <data name="SP0061_MessageFormat" xml:space="preserve">
+    <value>{0} は '{1}' としてドキュメント化されていますが、{2}</value>
+  </data>
+  <data name="SP0061_Description" xml:space="preserve">
+    <value>同じ値に対する宣言と実行時チェックによって確立されていない、または宣言や実行時チェックの裏付けがない XML ドキュメントの &lt;param&gt; または &lt;returns&gt; の検証文を報告します。HTTP エントリ ハンドラーは呼び出し元の事前条件ではなく、実行時ガードと宣言されたフレームワーク検証に対してチェックされます。</value>
+  </data>
+  <data name="SP0062_Title" xml:space="preserve">
+    <value>OpenAPI パラメーターがコードまたはドキュメントと一致しません</value>
+  </data>
+  <data name="SP0062_Description" xml:space="preserve">
+    <value>ハンドラーが実行する検証またはハンドラー パラメーターの XML ドキュメントと一致しない、HTTP エントリ ルートの OpenAPI 3 パラメーター制約 (範囲または NULL 許容性) を報告します。</value>
+  </data>
+  <data name="SP0063_Title" xml:space="preserve">
+    <value>実行時検証がドキュメント化されていません</value>
+  </data>
+  <data name="SP0063_MessageFormat" xml:space="preserve">
+    <value>{0} は実行時にチェックされ {1} を許容しますが、XML ドキュメントにその記載がありません</value>
+  </data>
+  <data name="SP0063_Description" xml:space="preserve">
+    <value>実行時ガードまたは DataAnnotation がパラメーターに適用しているにもかかわらず、XML ドキュメントに記載されていない範囲または非 NULL 要件を報告します。</value>
+  </data>
+  <data name="SP0064_Title" xml:space="preserve">
+    <value>ドキュメントの主張はレビュー待ちです</value>
+  </data>
+  <data name="SP0064_Description" xml:space="preserve">
+    <value>ローカル モデルがパラメーターのドキュメントから提案したものの人がまだ承認または却下していない検証の主張、あるいはモデルが主張として読み取れなかった内容を報告します。承認された主張のみがチェックされます。</value>
+  </data>
+  <data name="Intrinsic_NestedOld" xml:space="preserve">
+    <value>Contract.{0} は Contract.Old 内に入れ子にできません</value>
+  </data>
+  <data name="Intrinsic_InvalidOldSignature" xml:space="preserve">
+    <value>値引数が正確に 1 つ必要です</value>
+  </data>
+  <data name="Intrinsic_InvalidValueAtReturnSignature" xml:space="preserve">
+    <value>外側の呼び出し可能メンバーの out パラメーターが必要です</value>
+  </data>
+  <data name="Intrinsic_InvalidResultSignature" xml:space="preserve">
+    <value>呼び出し可能メンバーの戻り値の型に一致する結果型が必要です</value>
+  </data>
+  <data name="Intrinsic_InvalidPlacement" xml:space="preserve">
+    <value>Contract.Ensures 内での使用が必要です</value>
+  </data>
+  <data name="Placement_Conditional" xml:space="preserve">
+    <value>無条件のプロローグ ステートメントが必要です</value>
+  </data>
+  <data name="Placement_Unreachable" xml:space="preserve">
+    <value>到達可能なプロローグ ステートメントが必要です</value>
+  </data>
+  <data name="Placement_Late" xml:space="preserve">
+    <value>コントラクト以外のすべてのステートメントより前に句を配置する必要があります</value>
+  </data>
+  <data name="Placement_Direct" xml:space="preserve">
+    <value>直接のプロローグ ステートメントが必要です</value>
+  </data>
+</root>
