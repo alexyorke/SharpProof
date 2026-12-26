@@ -75,6 +75,32 @@ class ReleaseTrustTests(unittest.TestCase):
             release_trust.check(self.sha, "refs/tags/v1.0.0", release_trust.REPOSITORY, "push", diverged)
 
 
+class CiTimingTests(unittest.TestCase):
+    def report(self, pages):
+        return subprocess.run(
+            [sys.executable, str(REPOSITORY / "eng/ci/timings.py")],
+            input=json.dumps(pages), text=True, capture_output=True, timeout=10)
+
+    def test_latest_finish_first_with_setup_and_task_times(self):
+        def timed(name, start, end):
+            return dict(name=name, started_at="2026-07-01T00:00:" + start + "Z",
+                        completed_at="2026-07-01T00:00:" + end + "Z")
+
+        package = timed("package-0", "05", "45")
+        package["steps"] = [timed("Run ./.github/actions/setup-tooling", "07", "15"),
+                            timed("./ci.sh package-0", "15", "42")]
+        report = self.report([{"jobs": [timed("plan", "00", "04"), package]},
+                              {"jobs": [timed("late", "30", "48"),
+                                        dict(name="image", conclusion="skipped"),
+                                        dict(name="coverage", completed_at=None)]}])
+        self.assertEqual(0, report.returncode, report.stderr)
+        self.assertIn("| package-0 | 5 | 8 | 27 | 40 | 45 |", report.stdout)
+        self.assertIn("| late | 30 | — | — | 18 | 48 |", report.stdout)
+        self.assertLess(report.stdout.index("| late |"), report.stdout.index("| package-0 |"))
+        self.assertNotIn("| image |", report.stdout)
+        self.assertNotIn("| coverage |", report.stdout)
+
+
 class ToolingTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="sharpproof-tooling-")
@@ -86,7 +112,9 @@ class ToolingTests(unittest.TestCase):
         self.bin.mkdir()
         self.log = self.root / "docker.jsonl"
         self.env = os.environ.copy()
-        for key in ("SHARPPROOF_TOOLING_IMAGE", "SHARPPROOF_WINDOWS_NATIVE_CACHE", "GITHUB_STEP_SUMMARY"):
+        for key in ("SHARPPROOF_TOOLING_IMAGE", "SHARPPROOF_WINDOWS_NATIVE_CACHE",
+                    "SHARPPROOF_MUSL_NATIVE_CACHE", "SHARPPROOF_FREEBSD_NATIVE_CACHE",
+                    "SHARPPROOF_IMAGE_REGISTRY", "SHARPPROOF_IMAGE_PUSH", "GITHUB_STEP_SUMMARY"):
             self.env.pop(key, None)
         # PowerShell initializes profile/cache directories before loading a script.
         # Keep those writes private to each fixture on the container's /tmp mount.
@@ -113,6 +141,17 @@ class ToolingTests(unittest.TestCase):
                 log.write(json.dumps({"args": args, "pointers": pointers}) + "\n")
             if args[:3] == ["buildx", "imagetools", "inspect"]:
                 print("sha256:" + "a" * 64)
+            if args[0] == "pull":
+                sys.exit(int(os.environ.get("MOCK_PULL_STATUS", "0")))
+            if "-TaskGroup" in args and args[args.index("-TaskGroup") + 1] == "Projects":
+                reports = pathlib.Path("artifacts/api-coverage")
+                reports.mkdir(parents=True, exist_ok=True)
+                for kind in ("catalog", "intrinsic"):
+                    for extension in ("json", "md"):
+                        path = reports / f"{kind}-test-evidence.{extension}"
+                        if path.name != os.environ.get("MOCK_MISSING_REPORT"):
+                            path.write_text(kind + " evidence")
+                sys.exit(int(os.environ.get("MOCK_PROJECTS_STATUS", "0")))
             if "SHARPPROOF_LONGFUZZ_OUTPUT=/workspace/LongFuzzOutput" in args:
                 mount = next(m for m in mounts if m.endswith(":/workspace/LongFuzzOutput"))
                 output = pathlib.Path(mount.rsplit(":", 1)[0])
@@ -171,13 +210,8 @@ class ToolingTests(unittest.TestCase):
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
 
-    def evidence(self):
-        self.write("artifacts/api-coverage/catalog-test-evidence.json", "{}")
-        self.write("artifacts/api-coverage/intrinsic-test-evidence.json", "{}")
-
     def test_image_override_reaches_build_lint_and_scan(self):
         self.initialize_git()
-        self.evidence()
         self.env["SHARPPROOF_TOOLING_IMAGE"] = "example.invalid/custom:tested"
         result = self.ci("image", "repository", "self-apply")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
@@ -205,21 +239,64 @@ class ToolingTests(unittest.TestCase):
             else:
                 sys.exit(int(os.environ["MOCK_ATTESTATION_STATUS"]))
         ''')
-        for version, status, trusted in (("2.101.0", "0", False),
-                                         ("2.104.0", "1", False),
-                                         ("2.104.0", "0", True)):
-            with self.subTest(version=version, status=status):
+        for version, status, pull in (("2.101.0", "0", "0"), ("2.104.0", "1", "0"),
+                                      ("2.104.0", "0", "1"), ("2.104.0", "0", "0")):
+            with self.subTest(version=version, status=status, pull=pull):
+                trusted = version == "2.104.0" and status == "0"
+                hit = trusted and pull == "0"
                 self.log.unlink(missing_ok=True)
-                env = dict(self.env, MOCK_GH_VERSION=version, MOCK_ATTESTATION_STATUS=status)
+                env = dict(self.env, MOCK_GH_VERSION=version, MOCK_ATTESTATION_STATUS=status, MOCK_PULL_STATUS=pull)
                 result = self.ci("image", env=env)
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                 calls = [call["args"] for call in self.calls()]
                 pulls = [a for a in calls if a[0] == "pull"]
                 self.assertEqual(trusted, bool(pulls))
-                self.assertEqual(not trusted, any(a[:2] == ["buildx", "build"] for a in calls))
+                self.assertEqual(not hit, any(a[:2] == ["buildx", "build"] for a in calls))
                 if trusted:
                     self.assertEqual(self.env["SHARPPROOF_IMAGE_REGISTRY"] + "@sha256:" + "a" * 64,
                                      pulls[0][-1])
+
+                # Before native cache restoration the action can only pull.
+                # A miss returns control to the action without building.
+                self.log.unlink()
+                probe = self.ci("image-pull", env=env)
+                self.assertEqual(hit, probe.returncode == 0, probe.stdout + probe.stderr)
+                calls = [call["args"] for call in self.calls()]
+                self.assertEqual(hit, any(a[0] == "tag" for a in calls))
+                self.assertFalse(any(a[:2] == ["buildx", "build"] for a in calls))
+
+    def test_publisher_builds_fresh_and_reports_pushed_digest_for_attestation(self):
+        self.initialize_git()
+        output = self.root / "outputs"
+        registry = "ghcr.io/alexyorke/sharpproof-tooling"
+        env = dict(self.env, SHARPPROOF_IMAGE_REGISTRY=registry, SHARPPROOF_IMAGE_PUSH="1",
+                   GITHUB_OUTPUT=str(output))
+        result = self.ci("image", env=env)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        calls = [call["args"] for call in self.calls()]
+        self.assertEqual(["buildx", "tag", "push", "buildx"], [args[0] for args in calls])
+        self.assertEqual("build", calls[0][1])
+        self.assertEqual(calls[2][-1], calls[3][3])
+        self.assertEqual(["image-name=" + registry, "image-digest=sha256:" + "a" * 64],
+                         output.read_text().splitlines())
+
+    def test_projects_requires_fresh_api_evidence_and_keeps_coverage_failures(self):
+        self.initialize_git()
+        summary = self.root / "summary"
+        self.env["GITHUB_STEP_SUMMARY"] = str(summary)
+        result = self.ci("projects")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("catalog evidence", summary.read_text())
+        self.assertIn("intrinsic evidence", summary.read_text())
+        for report in ("catalog-test-evidence.json", "intrinsic-test-evidence.json",
+                       "catalog-test-evidence.md", "intrinsic-test-evidence.md"):
+            with self.subTest(report=report):
+                self.write("artifacts/api-coverage/" + report, "stale")
+                result = self.ci("projects", env=dict(self.env, MOCK_MISSING_REPORT=report))
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(report, result.stderr)
+        result = self.ci("projects", env=dict(self.env, MOCK_PROJECTS_STATUS="1"))
+        self.assertNotEqual(0, result.returncode)
 
     def test_linked_worktree_mounts_metadata_for_all_compose_lanes(self):
         self.initialize_git()
@@ -227,8 +304,7 @@ class ToolingTests(unittest.TestCase):
         linked = self.root / "linked"
         self.git("worktree", "add", "--detach", str(linked), "HEAD")
         self.repo = linked
-        self.evidence()
-        result = self.ci("build", "repository", "self-apply", "worker-b", "fuzz-0")
+        result = self.ci("build", "repository", "self-apply", "worker-b", "projects", "fuzz-0")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         calls = [call for call in self.calls() if call["args"][:1] == ["compose"] and "run" in call["args"]]
         # The lint run reuses the lint image built from the pulled tooling image.
@@ -241,8 +317,10 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual({"security", "format-check", "lint", "docs", "layout", "test", "coverage", "self-apply"},
                          {command[0] for command in commands})
         self.assertIn(["coverage", "-CoveragePart", "Isolated"], commands)
-        self.assertEqual({"FullyQualifiedName~DotnetApiInventoryTests|FullyQualifiedName~ApiSpecRuntimeOracleTests", "TestCategory=LongFuzz"},
-                         {command[command.index("-TestFilter") + 1] for command in commands if "-TestFilter" in command})
+        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "Projects"], commands)
+        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "WorkerB"], commands)
+        self.assertEqual(["TestCategory=LongFuzz"],
+                         [command[command.index("-TestFilter") + 1] for command in commands if "-TestFilter" in command])
         for call in calls:
             self.assertIn(str(common) + ":/git-common:ro", call["args"])
             self.assertEqual(1, len(call["pointers"]))
@@ -440,6 +518,43 @@ class ToolingTests(unittest.TestCase):
     def pwsh(self, script, *arguments):
         return subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "eng/scripts" / script), *arguments],
                               env=self.env, capture_output=True, text=True, timeout=30)
+
+    def test_verifier_defaults_get_an_early_start_in_package_partitions(self):
+        self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
+        self.copy("eng/scripts/package-test-seconds.json")
+        self.write("eng/scripts/estimate.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.PackagePartitions.ps1"
+            $seconds = Get-Content "$PSScriptRoot/package-test-seconds.json" -Raw | ConvertFrom-Json -AsHashtable
+            $class = 'SharpProof.Package.Test.VerifierPackageDefaultsTests'
+            $cases = @(foreach ($method in @(
+                'OnePackageReferenceRunsStrictVerificationWithoutSharpProofProperties',
+                'OnePackageReferenceFailsTheBuildForARefutedClaimByDefault',
+                'ExplicitProfileOverridesCompletePackageDefaults')) {
+                foreach ($index in 1..8) {
+                    [pscustomobject]@{method = "$class.$method"; filter = "$method$index"}
+                }
+            })
+            foreach ($partition in 0..3) {
+                $filters = @(Get-SharpProofPackagePartitionFilters $cases $partition 4 $seconds)
+                $weight = 0
+                foreach ($case in $cases) {
+                    if ($case.filter -in $filters) {
+                        $weight += Get-SharpProofPackageCaseSeconds $seconds $case.method
+                    }
+                }
+                [pscustomobject]@{ filters = $filters; seconds = $weight } | ConvertTo-Json -Compress
+            }
+        ''')
+        result = self.pwsh("estimate.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        parts = [json.loads(line) for line in result.stdout.splitlines()]
+        filters = [name for part in parts for name in part["filters"]]
+        self.assertEqual(24, len(filters))
+        self.assertEqual(24, len(set(filters)))
+        # Six serial consumer builds should precede a 30-second worker shard.
+        for part in parts:
+            self.assertGreater(part["seconds"], 30)
 
     def test_package_coverage_forwards_the_requested_filter(self):
         self.powershell_fixture()
