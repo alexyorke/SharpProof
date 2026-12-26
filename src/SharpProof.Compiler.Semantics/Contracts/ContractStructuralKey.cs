@@ -194,6 +194,9 @@ internal static class ContractStructuralKey
             case IIncrementOrDecrementOperation increment:
                 builder.Append(increment.IsPostfix ? " postfix" : " prefix").Append(increment.IsChecked ? " checked" : string.Empty);
                 break;
+            case IEventAssignmentOperation subscription:
+                builder.Append(subscription.Adds ? " add" : " remove");
+                break;
             case ICompoundAssignmentOperation assignment:
                 var checkedStore = assignment.IsChecked ||
                     (assignment.OperatorKind is BinaryOperatorKind.LeftShift or BinaryOperatorKind.UnsignedRightShift &&

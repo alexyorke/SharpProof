@@ -149,9 +149,9 @@ internal static class CompanionScaffolding
         // Global imports may be declared in another source file and select
         // a different type in a different build configuration.
         foreach (var name in declaration.DescendantNodes(node => node.SpanStart < signatureEnd)
-            .OfType<IdentifierNameSyntax>().TakeWhile(node => node.SpanStart < signatureEnd))
+            .OfType<SimpleNameSyntax>().TakeWhile(node => node.SpanStart < signatureEnd))
         {
-            if (model.GetAliasInfo(name, cancellationToken) is { } alias)
+            if (name is IdentifierNameSyntax identifier && model.GetAliasInfo(identifier, cancellationToken) is { } alias)
             {
                 if (alias.DeclaringSyntaxReferences.Any(import =>
                     IsConditional(import.SyntaxTree.GetRoot(cancellationToken), import.Span.Start, import.Span.End)))

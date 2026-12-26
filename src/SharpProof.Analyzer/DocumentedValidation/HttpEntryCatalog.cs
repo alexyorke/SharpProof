@@ -553,7 +553,15 @@ internal static class HttpEntryCatalog
         var symbol = model.GetSymbolInfo(name, cancellationToken).Symbol;
         foreach (var reference in symbol?.DeclaringSyntaxReferences ?? ImmutableArray<SyntaxReference>.Empty)
         {
-            if (reference.GetSyntax(cancellationToken) is VariableDeclaratorSyntax variable)
+            var syntax = reference.GetSyntax(cancellationToken);
+            if (syntax is SingleVariableDesignationSyntax)
+            {
+                // Out and deconstructed locals can already be route groups.
+                // No initializer establishes an empty route prefix.
+                uncertain = true;
+                return null;
+            }
+            if (syntax is VariableDeclaratorSyntax variable)
             {
                 var value = variable.Initializer?.Value;
                 // Follow straight-line reassignments before the registration.

@@ -120,6 +120,7 @@ internal static class VerifyCommand
             targets.Enqueue(framework?.Trim() ?? string.Empty);
             var missing = new List<(string Framework, string? VersionAttribute, bool AddVersion)>();
             var multiTarget = false;
+            var baselineFramework = framework?.Trim();
             try
             {
                 while (targets.TryDequeue(out var target))
@@ -148,6 +149,11 @@ internal static class VerifyCommand
                             }
                             if (targets.Count > 0)
                             {
+                                if (usesBaseline && targets.Count > 1)
+                                {
+                                    return (1, "Select one target with --framework when writing or checking a baseline.");
+                                }
+                                baselineFramework = targets.Peek();
                                 continue;
                             }
                         }
@@ -274,9 +280,21 @@ internal static class VerifyCommand
             var summary = string.Create(CultureInfo.InvariantCulture,
                 $"SharpProof verify ({mode}) exited with code {result.ExitCode}.{Environment.NewLine}{result.Output}");
 
-            if (usesBaseline && File.Exists(baselineResultPath))
+            if (usesBaseline)
             {
-                var response = EvidenceSet.LoadExplainable(baselineResultPath!, null, null, cancellationToken);
+                // The verifier scopes an explicit result path to its inner
+                // framework directory when TargetFrameworks is set.
+                if (multiTarget)
+                {
+                    var folder = Directory.EnumerateDirectories(temporaryDirectory!).FirstOrDefault(path =>
+                        string.Equals(Path.GetFileName(path), baselineFramework, StringComparison.OrdinalIgnoreCase));
+                    baselineResultPath = folder == null ? null : Path.Combine(folder, "result.json");
+                }
+                if (!File.Exists(baselineResultPath))
+                {
+                    return (1, summary + Environment.NewLine + "No verification result was produced for the requested baseline.");
+                }
+                var response = EvidenceSet.LoadExplainable(baselineResultPath, null, null, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(writeBaselinePath))
                 {
                     var baseline = BaselineRatchet.Create(response);
