@@ -289,7 +289,7 @@ function Invoke-RequiredScript(
     [string]$Failure,
     [Collections.IDictionary]$Arguments = ([ordered]@{}).AsReadOnly()) {
     & (Join-Path $repositoryRoot $RelativePath) @Arguments
-    if ($LASTEXITCODE -ne 0) { throw $Failure }
+    if ((Test-Path -Path 'Variable:LASTEXITCODE') -and $LASTEXITCODE -ne 0) { throw $Failure }
 }
 
 function Invoke-PipelineCommand(

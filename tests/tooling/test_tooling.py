@@ -1877,6 +1877,25 @@ class ToolingTests(unittest.TestCase):
             env=dict(self.env, MOCK_GRYPE_EXIT="1"), capture_output=True, text=True, timeout=30)
         self.assertNotEqual(0, vuln.returncode)
 
+    def test_coverage_merge_succeeds_in_fresh_pwsh_strict_mode(self):
+        self.powershell_fixture()
+        self.copy("eng/scripts/Invoke-SharpProofContainer.ps1")
+        self.copy("eng/scripts/Invoke-SharpProofCoverage.ps1")
+        self.copy("eng/scripts/Resolve-SharpProofContainedPath.ps1")
+        self.write("artifacts/coverage/shard-a/lines.tsv", "src/Demo/File.cs:10\t1\nsrc/Demo/File.cs:11\t0\n")
+        self.write("artifacts/coverage/shard-b/lines.tsv", "src/Demo/File.cs:11\t1\n")
+
+        res = self.pwsh("Invoke-SharpProofContainer.ps1", "-Command", "coverage-merge", "-MinimumLinePercent", "100")
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        summary = (self.repo / "artifacts/coverage/summary.md").read_text(encoding="utf-8")
+        self.assertIn("| **Total** | 2 | 2 | 100.00 |", summary)
+
+        # Uncovered line below floor fails closed.
+        self.write("artifacts/coverage/shard-b/lines.tsv", "src/Demo/File.cs:11\t0\n")
+        low = self.pwsh("Invoke-SharpProofContainer.ps1", "-Command", "coverage-merge", "-MinimumLinePercent", "100")
+        self.assertNotEqual(0, low.returncode)
+        self.assertIn("50.00", low.stdout + low.stderr)
+
 
 class ModuleVersionIdToolingTests(unittest.TestCase):
     RUNNER = REPOSITORY / "eng/scripts/Invoke-SharpProofModuleVersionId.sh"
