@@ -12,14 +12,17 @@ function Get-SharpProofPackageCaseSeconds {
 
 function Get-SharpProofPackagePartitionFilters {
     param([object[]]$Cases, [int]$Partition, [int]$Count, [Collections.IDictionary]$Seconds = @{})
-    # Give each filter, heaviest first, to the partition with the least time of
-    # its class, so every partition gets an even share of each class,
-    # including the heavy package-layout cases. The weights only decide where a
-    # case runs: every filter goes to exactly one partition whatever they say.
+    # Give each filter, heaviest classes and cases first, to the partition with
+    # the least time of its class, so every partition gets an even share of each
+    # class and smaller classes backfill overall partition load. Millisecond
+    # weights keep fast unlisted unit tests (0.1s) from inflating a class's
+    # share relative to multi-second consumer-build fixtures. The weights only
+    # decide where a case runs: every filter goes to exactly one partition.
     $classLoad = @{}
     $load = [long[]]::new($Count)
     $selected = [Collections.Generic.List[string]]::new()
-    $units = @($Cases | Group-Object { $_.filter } -CaseSensitive | ForEach-Object {
+    $hasWeights = $Seconds.Count -gt 0
+    $rawUnits = @($Cases | Group-Object { $_.filter } -CaseSensitive | ForEach-Object {
             $size = 0L
             foreach ($case in $_.Group) {
                 $caseName = if ($case -is [Collections.IDictionary] -and $case.Contains('name')) {
@@ -31,10 +34,27 @@ function Get-SharpProofPackagePartitionFilters {
                 else {
                     ''
                 }
-                $size += Get-SharpProofPackageCaseSeconds $Seconds $case.method $caseName
+                if (-not [string]::IsNullOrEmpty($caseName) -and $Seconds.Contains($caseName)) {
+                    $size += [long]$Seconds[$caseName] * 1000L
+                }
+                elseif ($Seconds.Contains($case.method)) {
+                    $size += [long]$Seconds[$case.method] * 1000L
+                }
+                elseif ($hasWeights) {
+                    $size += 100L
+                }
+                else {
+                    $size += 1000L
+                }
             }
             [pscustomobject]@{ filter = $_.Name; size = $size; class = $_.Group[0].method -replace '\.[^.]+$', '' }
-        } | Sort-Object class, @{ Expression = 'size'; Descending = $true }, filter -CaseSensitive)
+        })
+    $classTotals = @{}
+    foreach ($unit in $rawUnits) {
+        if (-not $classTotals.ContainsKey($unit.class)) { $classTotals[$unit.class] = 0L }
+        $classTotals[$unit.class] += $unit.size
+    }
+    $units = @($rawUnits | Sort-Object @{ Expression = { $classTotals[$_.class] }; Descending = $true }, class, @{ Expression = 'size'; Descending = $true }, filter -CaseSensitive)
     foreach ($unit in $units) {
         if (-not $classLoad.ContainsKey($unit.class)) { $classLoad[$unit.class] = [long[]]::new($Count) }
         $target = 0

@@ -492,19 +492,49 @@ function Get-SelfApplicationSourceProject {
 }
 
 function Invoke-SelfApplicationBootstrapBuild {
-    # Build the complete source tree once with the self lane disabled so
-    # every analyzer and generator output is available as a stable input.
+    param(
+        [Collections.Generic.IReadOnlyList[string]]$SourceProjects = $null
+    )
+    # Build the source-project closure once with the self lane disabled so
+    # every analyzer and generator output is available as a stable input,
+    # skipping unrelated test-infrastructure projects (Fuzz, Gates, Smoke).
     # Analyzer diagnostics are not needed here: the build lane already
     # enforces them, and the per-project builds add SharpProof's.
-    Invoke-SharpProofRequiredDotnet @('restore', 'SharpProof.slnx', '--locked-mode')
-    Invoke-SharpProofRequiredDotnet @(
-        'build', 'SharpProof.slnx', '--configuration', $Configuration,
-        '--no-restore', '--nologo',
-        '-p:RunAnalyzersDuringBuild=false',
-        '-p:SharpProofSelfApplication=false',
-        '-p:SharpProofProfile=off',
-        '-p:SharpProofVerify=false',
-        '-p:GeneratePackageOnBuild=false')
+    $buildTarget = 'SharpProof.slnx'
+    $temporaryFilter = $null
+    try {
+        if ($null -ne $SourceProjects -and $SourceProjects.Count -gt 0) {
+            $filterProjects = [string[]]@(
+                $SourceProjects |
+                    ForEach-Object { [IO.Path]::GetRelativePath($repositoryRoot, $_).Replace('\', '/') } |
+                    Sort-Object -Unique
+            )
+            $temporaryFilter = Join-Path $repositoryRoot (
+                '.sharpproof-self-apply-bootstrap-' + [Guid]::NewGuid().ToString('N') + '.slnf')
+            ([ordered]@{
+                solution = ([ordered]@{
+                        path     = 'SharpProof.slnx'
+                        projects = $filterProjects
+                    }).AsReadOnly()
+            }).AsReadOnly() | ConvertTo-Json -Depth 4 |
+                Set-Content -LiteralPath $temporaryFilter -Encoding utf8NoBOM
+            $buildTarget = $temporaryFilter
+        }
+        Invoke-SharpProofRequiredDotnet @('restore', $buildTarget, '--locked-mode')
+        Invoke-SharpProofRequiredDotnet @(
+            'build', $buildTarget, '--configuration', $Configuration,
+            '--no-restore', '--nologo',
+            '-p:RunAnalyzersDuringBuild=false',
+            '-p:SharpProofSelfApplication=false',
+            '-p:SharpProofProfile=off',
+            '-p:SharpProofVerify=false',
+            '-p:GeneratePackageOnBuild=false')
+    }
+    finally {
+        if ($null -ne $temporaryFilter -and (Test-Path -LiteralPath $temporaryFilter)) {
+            Remove-Item -LiteralPath $temporaryFilter -Force
+        }
+    }
 }
 
 function New-SelfApplicationBuildArgument(
@@ -568,7 +598,7 @@ function New-SelfApplicationVerifier {
 
 function Invoke-PerfSelf {
     $sourceProjects = Get-SelfApplicationSourceProject
-    Invoke-SelfApplicationBootstrapBuild
+    Invoke-SelfApplicationBootstrapBuild -SourceProjects $sourceProjects
     $verifier = New-SelfApplicationVerifier
     $resultRoot = Get-PerfOwnedDirectory 'artifacts/perf/self'
     $builds = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
@@ -701,7 +731,7 @@ SharpProof canonical container commands
     'self-apply' {
         if ($SelfApplicationPhase -ne 'Samples') {
             $sourceProjects = Get-SelfApplicationSourceProject
-            Invoke-SelfApplicationBootstrapBuild
+            Invoke-SelfApplicationBootstrapBuild -SourceProjects $sourceProjects
             # Non-test projects (including analyzers and shared libraries) are
             # referenced by downstream projects, so analyze them serially first
             # to avoid overwriting a DLL while another compilation loads it.
@@ -732,14 +762,27 @@ SharpProof canonical container commands
                 $selfApplyTimeout = Resolve-SharpProofSolutionTestTimeoutSeconds `
                     -RepositoryRoot $repositoryRoot -TimeoutSeconds 0 -WasSpecified $false
                 $selfApplyTasks = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
-                foreach ($project in $leafSnapshot) {
-                    $relative = [IO.Path]::GetRelativePath($repositoryRoot, $project).Replace('\', '/')
-                    $arguments = New-SelfApplicationBuildArgument -Project $project -AdditionalArguments @(
+                # Start the largest leaf test projects first so stragglers
+                # (such as Worker.Tests) do not run alone at the end of the wave.
+                $orderedLeafProjects = @($leafSnapshot | ForEach-Object {
+                        $projectDirectory = Split-Path -Parent $_
+                        $sourceBytes = 0L
+                        foreach ($sourceFile in @(Get-ChildItem -LiteralPath $projectDirectory -Filter '*.cs' -Recurse -File -ErrorAction SilentlyContinue)) {
+                            $sourceBytes += $sourceFile.Length
+                        }
+                        [pscustomobject]@{
+                            Path     = $_
+                            Relative = [IO.Path]::GetRelativePath($repositoryRoot, $_).Replace('\', '/')
+                            Bytes    = $sourceBytes
+                        }
+                    } | Sort-Object @{ Expression = 'Bytes'; Descending = $true }, Relative -CaseSensitive)
+                foreach ($entry in $orderedLeafProjects) {
+                    $arguments = New-SelfApplicationBuildArgument -Project $entry.Path -AdditionalArguments @(
                         '-p:SharpProofVerify=false',
                         '-p:UseSharedCompilation=false',
                         '/nodeReuse:false')
                     $selfApplyTasks.Add(([ordered]@{
-                                Name      = $relative
+                                Name      = $entry.Relative
                                 Arguments = $arguments
                                 Slots     = 1
                             }).AsReadOnly())
