@@ -1,0 +1,55 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "CSharpier.MsBuild": {
+        "type": "Direct",
+        "requested": "[1.4.2, )",
+        "resolved": "1.4.2",
+        "contentHash": "2n5/7QsmXSebzI11+cFZmT0WQUNUNegbwUOQIeqVNm47NcdBpVcFV+vJrXweICQhtSSSGFU89zzNGkji7TVDhw=="
+      },
+      "Gress": {
+        "type": "Direct",
+        "requested": "[2.2.0, )",
+        "resolved": "2.2.0",
+        "contentHash": "gl+DYQ7NExH5JBKAF8dcEQMAH3oMjysKXtQPdr6saEpyl5YNvAPwnJ4667M7BUGhEDiUyrEF90XgZfFGdfMVVw=="
+      },
+      "PowerKit": {
+        "type": "Direct",
+        "requested": "[2.5.0, )",
+        "resolved": "2.5.0",
+        "contentHash": "LALGtX4D5UGKpqrvhQBIjpKY7HNQo6f6fxV+AJdqDhtO839L7QXQBcenudOcgQSSl2rWTqSb+MLhiuZeisPjRg=="
+      },
+      "PowerKit.Json": {
+        "type": "Direct",
+        "requested": "[2.5.0, )",
+        "resolved": "2.5.0",
+        "contentHash": "jcKuMMFomW59b6ymUr3Yr06eqyoQYNFKxcB3f0wzlULoArQGLzzi1KHSvQi+a7WjmCpwOk2oYgPRO4uWHWzB3w==",
+        "dependencies": {
+          "PowerKit": "2.5.0"
+        }
+      },
+      "TagLibSharp": {
+        "type": "Direct",
+        "requested": "[2.3.0, )",
+        "resolved": "2.3.0",
+        "contentHash": "Qo4z6ZjnIfbR3Us1Za5M2vQ97OWZPmODvVmepxZ8XW0UIVLGdO2T63/N3b23kCcyiwuIe0TQvMEQG8wUCCD1mA=="
+      },
+      "YoutubeExplode": {
+        "type": "Direct",
+        "requested": "[6.6.4, )",
+        "resolved": "6.6.4",
+        "contentHash": "5sj6UPLd5Ao8O5U1T/jF46PfEtg0vCsrhviv4M6Na1sn6I0K1waP3tyeyhlvS4J/aiEnNAKAVgJsVnaJQA5i/Q=="
+      },
+      "YoutubeExplode.Converter": {
+        "type": "Direct",
+        "requested": "[6.6.4, )",
+        "resolved": "6.6.4",
+        "contentHash": "cQQJrG/Zx3DYdnJnGJistCE5FVaA6HxoMZHiKre3K6buVXze4j6iONfSDJPGIPUt6KwD/RBOdmezkOp2q3YjvA==",
+        "dependencies": {
+          "YoutubeExplode": "6.6.4"
+        }
+      }
+    }
+  }
+}

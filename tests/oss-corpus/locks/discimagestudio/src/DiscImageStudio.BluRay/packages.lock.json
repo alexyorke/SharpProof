@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "discimagestudio.core": {
+        "type": "Project"
+      },
+      "discimagestudio.iso": {
+        "type": "Project"
+      }
+    }
+  }
+}
