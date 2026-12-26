@@ -13,6 +13,20 @@ namespace SharpProof.CodeFixes.Test;
 [TestFixture]
 public sealed class ResultTypeCodeFixTests
 {
+    [TestCase("dynamic", "Contract.Result<int>()")]
+    [TestCase("dynamic[]", "Contract.Result<int[]>()[0]")]
+    public async Task ResultRepairMustKeepEnsuresStaticallyBound(string type, string expression)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(expression);
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "true").WithText(SourceText.From(
+            "using SharpProof.Attributes; public static class Fixture { public static " + type +
+            " Run() { Contract.Ensures(" + expression + " > 0); return default; } }"));
+        var diagnostic = (await AnalyzeAsync(document)).Single(item => item.Id == "SP0024");
+        Assert.That(await GetFixesAsync(document, diagnostic), Is.Empty);
+    }
+
     [TestCase("Contract.Result<long>() >= 0", "Contract.Result<int>() >= 0")]
     [TestCase("Contract.Result<short>() >= 0", "Contract.Result<int>() >= 0")]
     public async Task FixUsesCallableReturnTypeAndRemovesUsageDiagnostic(string expression, string expected)

@@ -29,7 +29,8 @@ public sealed class CompanionRefactoringProvider : CodeRefactoringProvider
         var annotationsEnabled = (model.GetNullableContext(declaration.SpanStart) & NullableContext.AnnotationsEnabled) != 0;
         if (!await CompanionScaffolding.HasNullableContextAsync(target, context.Document.Project, annotationsEnabled, context.CancellationToken).ConfigureAwait(false))
         { return; }
-        MemberDeclarationSyntax companion = CompanionScaffolding.Companion(target);
+        var marker = new SyntaxAnnotation();
+        MemberDeclarationSyntax companion = CompanionScaffolding.Companion(target).WithAdditionalAnnotations(marker);
         if (!target.ContainingNamespace.IsGlobalNamespace)
         {
             companion = SyntaxFactory.NamespaceDeclaration(SyntaxFactory.ParseName(CompanionScaffolding.NamespaceName(target.ContainingNamespace)))
@@ -39,9 +40,10 @@ public sealed class CompanionRefactoringProvider : CodeRefactoringProvider
             .WithLeadingTrivia(SyntaxFactory.ParseLeadingTrivia(annotationsEnabled ? "#nullable enable\n" : "#nullable disable\n"))
             .NormalizeWhitespace()
             .WithAdditionalAnnotations(Formatter.Annotation);
-        var generatedDocument = context.Document.Project.AddDocument(target.Name + "Contracts.cs", compilation.GetText());
+        var generatedDocument = context.Document.Project.AddDocument(target.Name + "Contracts.cs", compilation);
         if (await CodeFixCompilationValidation.HasNewErrorsAsync(context.Document.Project, generatedDocument.Project,
-                context.CancellationToken).ConfigureAwait(false))
+                context.CancellationToken).ConfigureAwait(false) ||
+            await CodeFixCompilationValidation.RebindsExistingCodeAsync(generatedDocument, marker, context.CancellationToken).ConfigureAwait(false))
         { return; }
         context.RegisterRefactoring(CodeAction.Create(
             CodeFixResources.GetString(nameof(CodeFixResources.GenerateCompanion_Title)),

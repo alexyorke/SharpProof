@@ -239,6 +239,36 @@ public sealed class CompanionScaffoldingTests
     }
 
     [Test]
+    public async Task GeneratingACompanionMustNotShadowAnImportedType()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "namespace N { public static class Api { public static int Read() => 1; } }");
+        document = document.Project.AddDocument("Existing.cs", SourceText.From(
+            "using Other; namespace Other { public static class ApiContracts { public static int Read() => 2; } } " +
+            "namespace N { public static class Existing { public static int Run() => ApiContracts.Read(); } }"))
+            .Project.GetDocument(document.Id)!;
+        Assert.That(await CompilerErrorsAsync(document), Is.Empty);
+        Assert.That(await RefactoringsAsync(document), Is.Empty);
+    }
+
+    [Test]
+    public async Task RepairMustNotShadowAnImportedMethodInAnotherPartialDeclaration()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace,
+            "public interface Api { int Read(); int Existing(); }",
+            "[SharpProof.Attributes.ContractFor(typeof(Api))] public static partial class ApiContracts { }");
+        document = document.Project.AddDocument("OtherPart.cs", SourceText.From(
+            "using static Helpers; public static class Helpers { public static int Read(Api receiver) => 1; } " +
+            "public static partial class ApiContracts { public static int Existing(Api receiver) => Read(receiver); }"))
+            .Project.GetDocument(document.Id)!;
+        Assert.That(await CompilerErrorsAsync(document), Is.Empty);
+        var diagnostic = (await CompanionDiagnosticsAsync(document)).Single(item =>
+            (item ?? throw new ArgumentNullException(nameof(item))).Id == "SPCF0004");
+        Assert.That(await MissingMemberFixesAsync(document, diagnostic), Is.Empty);
+    }
+
+    [Test]
     public async Task GenerationDeclinesATypeThatWouldBreakAnExistingDocument()
     {
         using var workspace = new AdhocWorkspace();
