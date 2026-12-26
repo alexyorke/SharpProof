@@ -423,6 +423,11 @@ internal static class RuntimeGuardReader
     {
         subject = null;
         atom = default;
+        if (comparison.OperatorMethod != null)
+        {
+            return false;
+        }
+
         var left = Strip(comparison.LeftOperand);
         var right = Strip(comparison.RightOperand);
         IOperation other;
@@ -601,14 +606,8 @@ internal static class RuntimeGuardReader
         }
     }
 
-    // Implicit conversions do not change the value compared. C# leaves no operation for parentheses.
     private static IOperation Strip(IOperation operation)
     {
-        while (operation is IConversionOperation { IsImplicit: true } conversion)
-        {
-            operation = conversion.Operand;
-        }
-
-        return operation;
+        return DeclaredValidationReader.Strip(operation);
     }
 }
