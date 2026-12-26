@@ -8,20 +8,20 @@ internal sealed partial class PassiveLoopCutter
     private readonly PassiveCallableCandidate _candidate;
     private readonly CancellationToken _cancellation;
     private int _work = PassiveCallableVcBuilder.MaximumSteps * WorkerBudgets.DefaultMaximumExpressionDepth;
-    private readonly ImmutableDictionary<IrBlockId, ImmutableArray<IrBlockId>.Builder>.Builder _predecessors = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableArray<IrBlockId>.Builder>();
-    private readonly ImmutableHashSet<(IrBlockId From, IrBlockId To)>.Builder _backEdges = ImmutableHashSet.CreateBuilder<(IrBlockId From, IrBlockId To)>();
-    private readonly ImmutableDictionary<IrBlockId, ImmutableHashSet<IrBlockId>.Builder>.Builder _loops = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableHashSet<IrBlockId>.Builder>();
-    private readonly ImmutableDictionary<IrBlockId, ImmutableArray<IrBlockId>.Builder>.Builder _loopOrders = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableArray<IrBlockId>.Builder>();
-    private readonly ImmutableArray<IrBlockId>.Builder _loopHeaderOrder = ImmutableArray.CreateBuilder<IrBlockId>();
-    private readonly ImmutableArray<IrBlockId>.Builder _reachableOrder = ImmutableArray.CreateBuilder<IrBlockId>();
-    private readonly ImmutableHashSet<IrBlockId>.Builder _reachable = ImmutableHashSet.CreateBuilder<IrBlockId>();
-    private readonly ImmutableArray<IrBlockId>.Builder _finished = ImmutableArray.CreateBuilder<IrBlockId>();
-    private readonly ImmutableDictionary<IrBlockId, ImmutableArray<IrVarId>>.Builder _havoc = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableArray<IrVarId>>();
+    private readonly Dictionary<IrBlockId, List<IrBlockId>> _predecessors = [];
+    private readonly HashSet<(IrBlockId From, IrBlockId To)> _backEdges = [];
+    private readonly Dictionary<IrBlockId, HashSet<IrBlockId>> _loops = [];
+    private readonly Dictionary<IrBlockId, List<IrBlockId>> _loopOrders = [];
+    private readonly List<IrBlockId> _loopHeaderOrder = [];
+    private readonly List<IrBlockId> _reachableOrder = [];
+    private readonly HashSet<IrBlockId> _reachable = [];
+    private readonly List<IrBlockId> _finished = [];
+    private readonly Dictionary<IrBlockId, ImmutableArray<IrVarId>> _havoc = [];
     // The field stores of each loop whose every heap store is one of them,
     // through a receiver over inputs, or an element store; any other heap
     // store forgets the heap.
-    private readonly ImmutableDictionary<IrBlockId, ImmutableArray<Cell>?>.Builder _cells = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableArray<Cell>?>();
-    private readonly ImmutableHashSet<IrBlockId>.Builder _storesElements = ImmutableHashSet.CreateBuilder<IrBlockId>();
+    private readonly Dictionary<IrBlockId, ImmutableArray<Cell>?> _cells = [];
+    private readonly HashSet<IrBlockId> _storesElements = [];
 
     // A location a loop stores to: its receiver over inputs the loop does not
     // write, the field, and a store that writes it.
@@ -31,7 +31,7 @@ internal sealed partial class PassiveLoopCutter
         public IrTerm Target { get; init; } = Target ?? throw new System.ArgumentNullException(nameof(Target));
         public IrWriteInstruction Store { get; init; } = Store ?? throw new System.ArgumentNullException(nameof(Store));
     }
-    private readonly ImmutableDictionary<IrBlockId, ExceptionComponent>.Builder _exceptionComponents = ImmutableDictionary.CreateBuilder<IrBlockId, ExceptionComponent>();
+    private readonly Dictionary<IrBlockId, ExceptionComponent> _exceptionComponents = [];
     private ImmutableArray<Invariant> _invariants = [];
 
     internal sealed record Encoding(IrProgram Program, ImmutableHashSet<IrInstructionId> Stops)
@@ -99,7 +99,7 @@ internal sealed partial class PassiveLoopCutter
         {
             return cutter.FindLoops()
                 ? [.. cutter._loops.OrderBy(loop => loop.Key.Value).Select(loop =>
-                    new Loop(loop.Key, loop.Value.ToImmutable(), cutter._havoc[loop.Key], cutter._cells[loop.Key] is { } cells
+                    new Loop(loop.Key, [.. loop.Value], cutter._havoc[loop.Key], cutter._cells[loop.Key] is { } cells
                         ? [.. cells.Select(cell => (IrTerm)candidate.Factory.PureOpaque(cell.Field, cell.Target))]
                         : []))]
                 : [];
@@ -129,31 +129,30 @@ internal sealed partial class PassiveLoopCutter
         if (_candidate.Program.Blocks.Length > PassiveCallableVcBuilder.MaximumSteps ||
             _candidate.Parameters.Length > PassiveCallableVcBuilder.MaximumSteps)
         { throw new ConstructionLimitException(); }
-        var active = ImmutableHashSet.CreateBuilder<IrBlockId>();
-        var stack = ImmutableStack<(IrBlockId Block, bool Exit)>.Empty;
-        stack = stack.Push((_candidate.Program.Entry, false));
-        while (!stack.IsEmpty)
+        var active = new HashSet<IrBlockId>();
+        var stack = new Stack<(IrBlockId Block, bool Exit)>();
+        stack.Push((_candidate.Program.Entry, false));
+        while (stack.Count != 0)
         {
             Spend();
-            stack = stack.Pop(out var frame);
-            var (block, exit) = frame;
+            var (block, exit) = stack.Pop();
             if (exit)
             { active.Remove(block); _finished.Add(block); continue; }
             if (!_reachable.Add(block))
             { continue; }
             _reachableOrder.Add(block);
             active.Add(block);
-            stack = stack.Push((block, true));
+            stack.Push((block, true));
             foreach (var target in Targets(_candidate.Program.GetBlock(block).Terminator))
             {
                 Spend();
                 if (!_predecessors.TryGetValue(target, out var predecessors))
-                { _predecessors.AddUnique(target, predecessors = ImmutableArray.CreateBuilder<IrBlockId>()); }
+                { _predecessors.Add(target, predecessors = []); }
                 predecessors.Add(block);
                 if (active.Contains(target))
                 { _backEdges.Add((block, target)); }
                 else
-                { stack = stack.Push((target, false)); }
+                { stack.Push((target, false)); }
             }
         }
         if (_backEdges.Count == 0)
@@ -171,47 +170,46 @@ internal sealed partial class PassiveLoopCutter
         }
         if (!FindExceptionComponents())
         { return false; }
+        var seen = new HashSet<IrBlockId>();
+        var pending = new Stack<IrBlockId>();
         foreach (var (latch, header) in _backEdges.OrderBy(edge => edge.To.Value).ThenBy(edge => edge.From.Value))
         {
             if (_exceptionComponents.ContainsKey(header))
             { continue; }
             // A natural header must dominate its latch. Bounded reachability
             // with that header removed detects an irreducible entry.
-            var seen = ImmutableHashSet.CreateBuilder<IrBlockId>();
-            var pending = ImmutableStack<IrBlockId>.Empty;
-            pending = pending.Push(_candidate.Program.Entry);
-            while (!pending.IsEmpty)
+            seen.Clear();
+            pending.Clear();
+            pending.Push(_candidate.Program.Entry);
+            while (pending.Count != 0)
             {
                 Spend();
-                pending = pending.Pop(out var block);
+                var block = pending.Pop();
                 if (block == header || !seen.Add(block))
                 { continue; }
                 if (block == latch)
                 { return false; }
                 foreach (var target in Targets(_candidate.Program.GetBlock(block).Terminator))
-                { Spend(); pending = pending.Push(target); }
+                { Spend(); pending.Push(target); }
             }
             if (!_loops.TryGetValue(header, out var nodes))
             {
-                nodes = ImmutableHashSet.CreateBuilder<IrBlockId>();
-                nodes.Add(header);
-                _loops.AddUnique(header, nodes);
-                var order = ImmutableArray.CreateBuilder<IrBlockId>();
-                order.Add(header);
-                _loopOrders.AddUnique(header, order);
+                nodes = [header];
+                _loops.Add(header, nodes);
+                _loopOrders.Add(header, [header]);
                 _loopHeaderOrder.Add(header);
             }
             var nodeOrder = _loopOrders[header];
-            pending = pending.Push(latch);
-            while (!pending.IsEmpty)
+            pending.Push(latch);
+            while (pending.Count != 0)
             {
                 Spend();
-                pending = pending.Pop(out var block);
+                var block = pending.Pop();
                 if (block == header || !nodes.Add(block))
                 { continue; }
                 nodeOrder.Add(block);
                 foreach (var predecessor in _predecessors[block])
-                { Spend(); pending = pending.Push(predecessor); }
+                { Spend(); pending.Push(predecessor); }
             }
         }
         var inputs = _candidate.Parameters.SelectMany(parameter => ((parameter.Entry.IsDefault || parameter.Current.IsDefault || parameter.Old.IsDefault) ? throw new System.ArgumentException("Value must be initialized.", nameof(parameter)) : (ImmutableArray.Create(parameter.Entry, parameter.Current, parameter.Old)))).ToImmutableHashSet();
@@ -220,12 +218,12 @@ internal sealed partial class PassiveLoopCutter
             var nodeOrder = _loopOrders[header];
             Spend();
             var written = WrittenVariables(nodeOrder);
-            _havoc.AddUnique(header, written);
+            _havoc.Add(header, written);
             var instructions = nodeOrder.SelectMany(node => node.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(node)) : (_candidate.Program.GetBlock(node).Instructions)).ToImmutableArray();
             Spend(instructions.Length);
             // A copy of one unwritten input can name a stable cell, but only
             // after every path to that store assigned it.
-            var copyBuilder = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm>();
+            var copies = new Dictionary<IrVarId, IrTerm>();
             foreach (var group in instructions.SelectMany(IrInstructionFacts.WrittenVariables).Distinct()
                 .Select(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : ((Variable: variable, Writers: instructions.Where(instruction => IrInstructionFacts.WrittenVariables(instruction).Contains(variable)).ToImmutableArray()))))
             {
@@ -233,13 +231,12 @@ internal sealed partial class PassiveLoopCutter
                 if (group.Writers.All(writer => writer is IrAssignInstruction { Value: IrVariableTerm source } &&
                         inputs.Contains(source.Variable) && !written.Contains(source.Variable)) &&
                     group.Writers.Select(writer => ((IrVariableTerm)((IrAssignInstruction)writer).Value).Variable).Distinct().Count() == 1)
-                { copyBuilder.AddUnique(group.Variable, ((IrAssignInstruction)group.Writers[0]).Value); }
+                { copies.Add(group.Variable, ((IrAssignInstruction)group.Writers[0]).Value); }
             }
-            var copies = copyBuilder.ToImmutable();
             var allCopies = copies.Keys.ToImmutableHashSet();
-            var generatedCopies = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableHashSet<IrVarId>>();
-            var copiesAtEntry = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableHashSet<IrVarId>>();
-            var copiesAtExit = ImmutableDictionary.CreateBuilder<IrBlockId, ImmutableHashSet<IrVarId>>();
+            var generatedCopies = new Dictionary<IrBlockId, ImmutableHashSet<IrVarId>>(nodeOrder.Count);
+            var copiesAtEntry = new Dictionary<IrBlockId, ImmutableHashSet<IrVarId>>(nodeOrder.Count);
+            var copiesAtExit = new Dictionary<IrBlockId, ImmutableHashSet<IrVarId>>(nodeOrder.Count);
             foreach (var node in nodeOrder)
             {
                 var generated = ImmutableHashSet.CreateBuilder<IrVarId>();
@@ -249,8 +246,8 @@ internal sealed partial class PassiveLoopCutter
                     if (instruction is IrAssignInstruction assignment && copies.ContainsKey(assignment.Target))
                     { generated.Add(assignment.Target); }
                 }
-                generatedCopies.AddUnique(node, generated.ToImmutable());
-                copiesAtExit.AddUnique(node, allCopies);
+                generatedCopies.Add(node, generated.ToImmutable());
+                copiesAtExit.Add(node, allCopies);
             }
             // Must analysis: a copy is available only if every path from this
             // iteration's header assigned it. The header starts empty even if
@@ -281,19 +278,19 @@ internal sealed partial class PassiveLoopCutter
                     }
                 }
             } while (changed);
-            var copiesBeforeStore = ImmutableDictionary.CreateBuilder<IrInstructionId, ImmutableDictionary<IrVarId, IrTerm>>();
+            var copiesBeforeStore = new Dictionary<IrInstructionId, Dictionary<IrVarId, IrTerm>>();
             foreach (var node in nodeOrder)
             {
-                var available = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm>();
+                var available = new Dictionary<IrVarId, IrTerm>();
                 foreach (var variable in copiesAtEntry[node])
-                { available.AddUnique(variable, copies[variable]); }
+                { available.Add(variable, copies[variable]); }
                 foreach (var instruction in _candidate.Program.GetBlock(node).Instructions)
                 {
                     Spend();
                     if (instruction is IrAssignInstruction assignment && copies.TryGetValue(assignment.Target, out var source))
                     { available[assignment.Target] = source; }
                     if (instruction is IrWriteInstruction store)
-                    { copiesBeforeStore.AddUnique(store.Id, available.ToImmutable()); }
+                    { copiesBeforeStore.Add(store.Id, new Dictionary<IrVarId, IrTerm>(available)); }
                 }
             }
             // Calls and memory havocs can change every cell. A fixed cell's
@@ -325,7 +322,7 @@ internal sealed partial class PassiveLoopCutter
                 if (!cells!.Any(cell => cell.Target.Id == target.Id && cell.Field == write.Field!.Value))
                 { cells!.Add(new(target, write.Field!.Value, write)); }
             }
-            _cells.AddUnique(header, cells == null ? null : cells.ToImmutable());
+            _cells.Add(header, cells == null ? null : cells.ToImmutable());
         }
         return true;
     }
@@ -333,13 +330,15 @@ internal sealed partial class PassiveLoopCutter
     private Encoding Encode(bool unroll)
     {
         var builder = new IrProgramBuilder(_candidate.Factory);
-        var blocks = ImmutableDictionary.CreateBuilder<(IrBlockId Block, int Layer), IrBlockId>();
-        var pending = ImmutableQueue<(IrBlockId Block, int Layer)>.Empty;
+        var blocks = new Dictionary<(IrBlockId Block, int Layer), IrBlockId>();
+        var pending = new Queue<(IrBlockId Block, int Layer)>();
         var stops = ImmutableHashSet.CreateBuilder<IrInstructionId>();
         var callMarkers = ImmutableDictionary.CreateBuilder<IrInstructionId, IrInstructionId>();
         var checkpoints = ImmutableDictionary.CreateBuilder<IrInstructionId, int>();
         var pendingThrows = ImmutableDictionary.CreateBuilder<IrInstructionId, ImmutableArray<IrThrowInstruction>>();
-        var originalMarkers = _candidate.CallPreconditions.Select(clause => clause.Marker).ToImmutableHashSet();
+        var originalMarkers = new HashSet<IrInstructionId>();
+        foreach (var clause in _candidate.CallPreconditions)
+        { originalMarkers.Add(clause.Marker); }
         var instructions = 0;
         var allocatedBlocks = 0;
         IrBlockId CreateBlock(string name)
@@ -357,8 +356,8 @@ internal sealed partial class PassiveLoopCutter
             if (!blocks.TryGetValue(key, out var encoded))
             {
                 encoded = CreateBlock("loop:" + original.Value.ToString(CultureInfo.InvariantCulture) + ":" + layer.ToString(CultureInfo.InvariantCulture));
-                blocks.AddUnique(key, encoded);
-                pending = pending.Enqueue(key);
+                blocks.Add(key, encoded);
+                pending.Enqueue(key);
             }
             return encoded;
         }
@@ -367,11 +366,10 @@ internal sealed partial class PassiveLoopCutter
         builder.SetEntry(!unroll && _exceptionComponents.TryGetValue(originalEntry, out var entryComponent)
             ? Router(entryComponent, entrySite)
             : Checked(originalEntry, entrySite, Block(originalEntry, 0)));
-        while (!pending.IsEmpty)
+        while (pending.Count != 0)
         {
             Spend();
-            pending = pending.Dequeue(out var frame);
-            var (original, layer) = frame;
+            var (original, layer) = pending.Dequeue();
             var encoded = blocks[(original, layer)];
             var source = _candidate.Program.GetBlock(original);
             if (!unroll && _havoc.TryGetValue(original, out var writes))

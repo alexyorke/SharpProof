@@ -968,4 +968,44 @@ internal sealed class PassiveCallableVcTests
         Assert.That(result.Outcome, Is.Not.TypeOf<RefutedOutcome>());
         Assert.That(result.Reason, Is.EqualTo(WorkerClaimReason.ResourceLimit));
     }
+
+    [Test]
+    public async Task LoopCutResourceLimitUsesEarlyPurityPrefixWitnessBeforeLoopSearch()
+    {
+        var subject = new ScalarSubject();
+        var factory = subject.Factory;
+        var entry = subject.Builder.CreateBlock();
+        var header = subject.Builder.CreateBlock();
+        var body = subject.Builder.CreateBlock();
+        var exit = subject.Builder.CreateBlock();
+        var x = subject.Parameter.Current;
+        subject.Builder.Write(entry, subject.Site, IrWriteRegion.Static);
+        var acc = factory.Variable(x);
+        for (var step = 0; step < 12; step++)
+        {
+            var next = factory.CreateVariable("m" + step.ToString(System.Globalization.CultureInfo.InvariantCulture), factory.IntegerType);
+            subject.Builder.Assign(entry, subject.Site, next,
+                factory.Binary(IrBinaryOperator.Multiply, acc, factory.Binary(IrBinaryOperator.Add, acc, factory.Integer(step + 3))));
+            acc = factory.Variable(next);
+        }
+        subject.Builder.Goto(entry, subject.Site, header);
+        subject.Builder.Branch(header, subject.Site,
+            factory.Binary(IrBinaryOperator.GreaterThan, factory.Variable(x), factory.Integer(0)), body, exit);
+        subject.Builder.Assign(body, subject.Site, x,
+            factory.Binary(IrBinaryOperator.Subtract, factory.Variable(x), factory.Integer(1)));
+        subject.Builder.Goto(body, subject.Site, header);
+        subject.Builder.Return(exit, subject.Site, factory.Variable(x));
+        var plan = Build(subject.Candidate(factory.Boolean(true)));
+        Assert.That(plan.LoopSearch, Is.Not.Null);
+        using (var cutSession = new CallableSolverSession(plan.Factory, new IrSmtBackendOptions(20_000)))
+        {
+            var cutResult = await cutSession.CheckAsync(plan.PurityQuery(), TestContext.CurrentContext.CancellationToken);
+            Assert.That(cutResult.Status, Is.EqualTo(BackendCheckStatus.Unknown));
+            Assert.That(cutResult.FailureReason, Is.EqualTo(BackendFailureReason.ResourceLimit));
+        }
+        using var solver = new PassiveCallableSolver(plan, queryRlimit: 20_000, methodRlimit: 500_000);
+        var result = await solver.VerifyPurityAsync(TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Outcome, Is.TypeOf<RefutedOutcome>());
+        Assert.That(result.WriteWitness, Is.EqualTo(subject.Site));
+    }
 }

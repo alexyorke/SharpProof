@@ -89,31 +89,54 @@ internal static class IrTermAnalysis
     public static int GetDepth(IrTerm root)
     {
         ArgumentNullGuard.NotNull(root, nameof(root));
-        var memo = ImmutableDictionary<IrId, int>.Empty;
-        return GetDepth(root, memo).Value;
+        return GetDepth(root, []);
     }
 
-    internal static (int Value, ImmutableDictionary<IrId, int> Memo) GetDepth(
-        IrTerm root,
-        ImmutableDictionary<IrId, int> memo)
+    internal static int GetDepth(IrTerm root, Dictionary<IrId, int> memo)
     {
         ArgumentNullGuard.NotNull(root, nameof(root));
         ArgumentNullGuard.NotNull(memo, nameof(memo));
-        return IrTraversal.FoldBottomUp(
-            root,
-            memo,
-            static (term, children, depths) =>
+        if (memo.TryGetValue(root.Id, out var existing))
+        {
+            return existing;
+        }
+        if (root is IrBooleanTerm or IrIntegerTerm or IrStringTerm or IrNullTerm or IrEmptyArrayTerm or IrVariableTerm)
+        {
+            memo[root.Id] = 1;
+            return 1;
+        }
+        var pending = new Stack<(IrTerm Term, bool Ready)>();
+        var children = new Stack<IrTerm>();
+        pending.Push((root, false));
+        while (pending.Count != 0)
+        {
+            var (term, ready) = pending.Pop();
+            if (memo.ContainsKey(term.Id))
             {
-                RepositoryParameterGuard.RequireInitialized(children.IsDefault, nameof(children), "Children must be initialized.");
-
-                depths = RepositoryParameterGuard.NotNull(depths, nameof(depths));
-                term = RepositoryParameterGuard.NotNull(term, nameof(term));
-                var depth = 1;
-                foreach (var child in children)
+                continue;
+            }
+            children.Clear();
+            IrTraversal.PushChildren(term, children);
+            if (!ready && children.Count != 0)
+            {
+                pending.Push((term, true));
+                while (children.Count != 0)
                 {
-                    depth = Math.Max(depth, 1 + depths[child.Id]);
+                    var child = children.Pop();
+                    if (!memo.ContainsKey(child.Id))
+                    {
+                        pending.Push((child, false));
+                    }
                 }
-                return depth;
-            });
+                continue;
+            }
+            var depth = 1;
+            while (children.Count != 0)
+            {
+                depth = Math.Max(depth, 1 + memo[children.Pop().Id]);
+            }
+            memo[term.Id] = depth;
+        }
+        return memo[root.Id];
     }
 }

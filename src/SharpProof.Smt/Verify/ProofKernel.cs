@@ -200,8 +200,7 @@ internal sealed class ProofKernel(ISmtBackend backend)
         CancellationToken cancellationToken)
     {
         if (assignments.Count != query.ModelVariables.Length ||
-            query.ModelVariables.Any(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : (!assignments.ContainsKey(variable))) ||
-            assignments.Keys.Any(key => key.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(key)) : (!query.ModelVariables.Contains(key))))
+            query.ModelVariables.Any(variable => variable.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(variable)) : !assignments.ContainsKey(variable)))
         {
             return false;
         }
