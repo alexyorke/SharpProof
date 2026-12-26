@@ -272,6 +272,10 @@ internal sealed partial class TotalLoweringContext
     // unknown call. The analyzer reports violations without a replay, and that
     // constructor may throw, so it keeps refusing such a call.
     internal bool AdmitsUnknownInitializerCalls { get; init; }
+    // Whether this frame entered an instance member of a beforefieldinit type
+    // without proving its type initializer free, so static members of its own
+    // type must still verify type initialization.
+    internal bool UncheckedTypeInitialization { get; set; }
     // Opt-in prototype (docs/design/lowering-core.md): one lowering, in which
     // each inlined call fails alone and becomes an unknown call.
     internal object Origin { get; } = new();

@@ -677,8 +677,11 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? InlineSourceSetter(IOperation store, IPropertyReferenceOperation property, IOperation assigned, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return _preserveSourceCall != null || property.Property.SetMethod is not { } setter
-            ? null : InlineSourceMember(store, setter, property.Instance, property.Arguments, block, depth, assigned);
+        if (_preserveSourceCall != null || property.Property.SetMethod is not { } setter)
+        { return null; }
+        return ExactVirtualTarget(setter, property.Instance, baseCall: property.Instance?.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax) is { } exact
+            ? InlineSourceMember(store, exact, property.Instance, property.Arguments, block, depth, assigned, exactTarget: true)
+            : InlineSourceMember(store, setter, property.Instance, property.Arguments, block, depth, assigned);
     }
 
     private TotalBodyValue? BindSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
@@ -828,7 +831,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var callerFilter = callerRegion == null ? null : EnclosingRegionFilter(callerRegion);
         var externalFilterSearch = _externalFilterSearch || callerFilter != null || HasEnclosingCatchFilter(callerRegion);
         var returned = callee.Result is { } result
-            ? _context.Temporary(unexpanded ? _context.Type(method.ReturnType) : _context.Factory.GetVariableInfo(result).Type)
+            ? _context.Temporary(unexpanded || graph == null ? _context.Type(method.ReturnType) : _context.Factory.GetVariableInfo(result).Type)
             : (IrVarId?)null;
         // A generic container's declaration types bridge to the caller's.
         var awaitedType = awaited ? TotalLoweringContext.ReturnedType(method) : null;
@@ -860,6 +863,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 !callee.CopiesReceiver && !callee.WritesBackReferences && !callee.ForgetsReferenceOutputs &&
                 !callee.UsesCallSiteArguments && !callee.AwaitsAsync && !callee.DetachesAsync &&
                 !callee.BindsOpaqueAsyncCall && !callee.CopiesReferenceResult &&
+                !callee.UncheckedTypeInitialization &&
                 !externalFilterSearch && !detached && !awaited &&
                 references == null && readOnly == null && writeBack == null;
             if (canMemoizeUnlowerable && _calls.IsKnownUnlowerable(callee.Target, callee.Receiver != null))
@@ -895,6 +899,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
                     constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true) is { } unknown)
             { return unknown; }
+            if (discarded && callee.UncheckedTypeInitialization)
+            { return null; }
         }
         IrTerm? receiver = null;
         // An unmodeled struct has no receiver binding. Its own this has no
@@ -1019,8 +1025,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             block = value.Continuation;
             if (!value.Classification.IsExact)
             { return new(marker, block, value.Classification); }
-            argumentBuffer[argumentBuffer.Count - 1] = Bridge(value.Value,
-                _context.Factory.GetVariableInfo(callee.Parameters[callee.Parameters.Length - 1].Entry).Type);
+            argumentBuffer[argumentBuffer.Count - 1] = callee.UsesCallSiteArguments
+                ? value.Value
+                : Bridge(value.Value,
+                    _context.Factory.GetVariableInfo(callee.Parameters[callee.Parameters.Length - 1].Entry).Type);
             marker = value.Value;
         }
         // A shared parameter's entry is its reference cell itself.

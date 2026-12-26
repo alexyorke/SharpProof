@@ -328,10 +328,10 @@ internal static partial class CSharpOperationSemantics
         if (property.IsIndexer || property.IsStatic || property.IsVirtual || property.IsOverride || property.IsAbstract ||
             property.SetMethod is not { IsInitOnly: true } setter || HasSynchronizedEntry(setter) ||
             !property.ContainingType.IsReferenceType || setter.DeclaringSyntaxReferences.Length != 1 ||
-            setter.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null })
+            setter.DeclaringSyntaxReferences[0].GetSyntax() is not (Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or
+                Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax))
         { return null; }
-        return property.ContainingType.GetMembers().OfType<IFieldSymbol>()
-            .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+        return BackingField(property);
     }
 
     // admits: which backing or returned field the read may stand for;

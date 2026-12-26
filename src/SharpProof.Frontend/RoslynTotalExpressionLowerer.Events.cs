@@ -56,7 +56,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private bool MayUseStaticEvent(INamedTypeSymbol owner)
     {
         return owner.StaticConstructors.Length == 0 || !ShadowCallSkeleton &&
-            (TypeInitializationFree?.Invoke(owner) == true ||
-                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner));
+            (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner));
     }
 }
