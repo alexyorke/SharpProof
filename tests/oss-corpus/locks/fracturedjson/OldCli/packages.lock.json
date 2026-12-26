@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "Mono.Options": {
+        "type": "Direct",
+        "requested": "[6.6.0.161, )",
+        "resolved": "6.6.0.161",
+        "contentHash": "hX0hERiBJqZOD/2QlRWgxCI50cZmQUEA6xyoEaUlCMgKlkf8CLH4Op+kaNtfSXJuWTPA6ApROa6DRBLjQdTK4g=="
+      },
+      "System.IO.Pipelines": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "BLzjlRMGs7R3lNV763TRdjLn1kCJwfhXx8fguyb9h+qF5xBAH8AEDE+6q2I88szqpOK4KTyNOhwjE8yUCoS+Iw=="
+      },
+      "System.Text.Encodings.Web": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "PgJZu3Gxl8eZu89G3dNHMWe5oxMxyj4k+K+tv4pTLj4CWVaKQS0xbv4aBgm0Z5TdHf1u6Ma/IGCWkdXrWWfbEQ=="
+      },
+      "System.Text.Json": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "z6dXhGH77lAOQXKUUmYMlAWXsLAnORVqAMRzrQ8ZluLGw9wVar2UY54GIlvf+Bw8U0ZsjH0pAq1B+SPoguDHJg==",
+        "dependencies": {
+          "System.IO.Pipelines": "10.0.16",
+          "System.Text.Encodings.Web": "10.0.16"
+        }
+      },
+      "fracturedjson": {
+        "type": "Project",
+        "dependencies": {
+          "System.Text.Json": "[10.0.16, )"
+        }
+      }
+    }
+  }
+}

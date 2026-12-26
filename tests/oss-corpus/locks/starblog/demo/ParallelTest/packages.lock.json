@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net7.0": {
+      "Dumpify": {
+        "type": "Direct",
+        "requested": "[0.6.5, )",
+        "resolved": "0.6.5",
+        "contentHash": "DqbKm1aVP/RSHQWCCHB30P4tzKZV9NEkwdUbQ+4+8GNJpfqBqZW5KOyv+05WFhvlqa0z6d9PIkqqDSfpCUmDkA==",
+        "dependencies": {
+          "Spectre.Console": "0.48.0"
+        }
+      },
+      "Spectre.Console": {
+        "type": "Transitive",
+        "resolved": "0.48.0",
+        "contentHash": "4Mc1UT7Azgtyb8FyNwK5FZmoZbKuT5PmY7ZwaKUytjD5kGFMNBACpOZTwYtkuY377YkYtZYBeDDTJUwTW86QXw==",
+        "dependencies": {
+          "System.Memory": "4.5.5"
+        }
+      },
+      "System.Memory": {
+        "type": "Transitive",
+        "resolved": "4.5.5",
+        "contentHash": "XIWiDvKPXaTveaB7HVganDlOCRoj03l+jrwNvcge/t8vhGYKvqV+dMv6G4SAX2NoNmN0wZfVPTAlFwZcZvVOUw=="
+      }
+    }
+  }
+}

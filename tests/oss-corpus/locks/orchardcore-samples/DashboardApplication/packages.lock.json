@@ -1,0 +1,2156 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "OrchardCore.Admin": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "XrbwThoRBzL76Wak0m87dXKVr/MfFYKgRzApCJULJC1vIYZiJSU7ZuH1h/UJ7vOB0dlcd8bjh2t2Bef6vT1B2g==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.Data.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "OrchardCore.ResourceManagement": "3.0.1",
+          "OrchardCore.Settings.Core": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Application.Mvc.Targets": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "jFy4rXAKTrAtGb46lxh+/wf2Q2Pv4ezOXoPSUqZiS3em6RT6oAEEfP3TM9uvUBO06vpGmO3H/vgrkWgI/sapPg==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "NodaTime": "3.3.2",
+          "OrchardCore.Application.Targets": "3.0.1",
+          "OrchardCore.Mvc.Core": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0",
+          "ncrontab": "3.4.0"
+        }
+      },
+      "OrchardCore.Features": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "VgMwGZlgojwV8Hs9Ih5QXfo5LVEleLJIn7VyiYsKxc9JULg047TlwEiK9X91HyXDhcfCHtYYWR2k4raD8fiJWg==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.Deployment.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Features.Core": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "OrchardCore.ResourceManagement": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Infrastructure": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "n/QLj2LW0qPIB31LYPeB+ZpIn4aq++g1XJqrpjXNLClr7lYJbXFySkDNYfh8NcjJ2u4WgGDhaRnbI0J0T4aSKA==",
+        "dependencies": {
+          "AngleSharp": "1.4.0",
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Fluid.Core": "2.31.0",
+          "HtmlSanitizer": "9.1.893-beta",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "MimeKit": "4.17.0",
+          "NodaTime": "3.3.2",
+          "OrchardCore": "3.0.1",
+          "OrchardCore.Data.YesSql": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "ZString": "2.6.0",
+          "libphonenumber-csharp": "9.0.31",
+          "ncrontab": "3.4.0"
+        }
+      },
+      "OrchardCore.Navigation": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "mD9qyFlTy3A9sBSNB6oi51ATFYqdWmIIAseZahJWy/PED8HBwvF1Naa2orrcYeRBrXY0mxC4ph2C2wrdB6qupA==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Data.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Recipes": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "ou58ef5x+xPn+GZ0XJZZ/QBtM0zaPnWt+5mlXk88qyxDc6wgVlApiv3PhKpShKAXnblJxkor4COXRtPQ0F12pw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.Data.Abstractions": "3.0.1",
+          "OrchardCore.Deployment.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "OrchardCore.Recipes.Core": "3.0.1",
+          "OrchardCore.ResourceManagement": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Resources": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "P7YWUPp6ADFXWzQ1vTG/sRlspAJ2OuaWFJWjtVKxjLU0l7/3103NTEULmxYLGU5qQ4kpvu99xhFxyJWN6GKXlA==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.DisplayManagement.Liquid": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.ResourceManagement.Core": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Roles": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "3kTz5BNwMwa+VaHC8iyFhEyDuu4QTYX8j8ifqI/myxZXG2GH7VUH0V3wxbTIDpXGbeTFj6xTvL0FlUv8+ZwXSQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "GraphQL": "8.8.4",
+          "GraphQL.DataLoader": "8.8.4",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.Data.Abstractions": "3.0.1",
+          "OrchardCore.Deployment.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "OrchardCore.ResourceManagement": "3.0.1",
+          "OrchardCore.Roles.Core": "3.0.1",
+          "OrchardCore.Users.Core": "3.0.1",
+          "OrchardCore.Workflows.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "YesSql.Filters.Abstractions": "5.4.7",
+          "YesSql.Filters.Query": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Settings": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "6mLxYIzFUtv0Pduw9A2/1fLXvmmdoS6cb/g0SDwYwKBOhn3J5wb0aqFQwaVKBirBhwPHJCnGMW/W7Gdb7E2tZw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.Data.Abstractions": "3.0.1",
+          "OrchardCore.Deployment.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Liquid.Abstractions": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "OrchardCore.Roles.Core": "3.0.1",
+          "OrchardCore.Settings.Core": "3.0.1",
+          "OrchardCore.Setup.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Setup": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "KnMB3KcrQ7abLOsdljykr2ye5V+unWizERXNB+SliuUQd2CTB1u4i3IURXsp2WGoa/RQ5YLNjYcYG2jUaB5JNw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.Data": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Localization.Core": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "OrchardCore.Setup.Core": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Tenants": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "0DHDkSGld3FOLa14uLlN8bPvsgm0/XkQA9O/T/Y4gFcaHWbY8kSLPNlBAipklo/qZhZFtdTHkRpnUqKDeop1gw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "NJsonSchema": "11.6.1",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.Data.Abstractions": "3.0.1",
+          "OrchardCore.Deployment.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Localization.Abstractions": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "OrchardCore.ResourceManagement": "3.0.1",
+          "OrchardCore.Setup.Abstractions": "3.0.1",
+          "OrchardCore.Setup.Core": "3.0.1",
+          "OrchardCore.Workflows.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Themes": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "/ak1b+UsugNltmHzxYjTkmXQRvaph2bByHHv9k/kqcEQh17PLtCxOtYImcwzhoHWZ4Dt7kP3jSLJXrQvC9V+7w==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.Deployment.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "OrchardCore.ResourceManagement": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Users": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "li76Et2zCyTdEH9YAoLejL1vdMsOVaNKTpirs2qXTkOkexfEuG/46rhZuc89HBxTPuW73vLH56dImC5mMNjcFw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "GraphQL": "8.8.4",
+          "GraphQL.DataLoader": "8.8.4",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.Extensions.Http.Resilience": "10.6.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.Apis.GraphQL.Abstractions": "3.0.1",
+          "OrchardCore.AuditTrail.Abstractions": "3.0.1",
+          "OrchardCore.ContentManagement.Display": "3.0.1",
+          "OrchardCore.ContentManagement.GraphQL": "3.0.1",
+          "OrchardCore.Data.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Email.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Liquid.Abstractions": "3.0.1",
+          "OrchardCore.Localization.Abstractions": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "OrchardCore.ResourceManagement": "3.0.1",
+          "OrchardCore.Roles.Core": "3.0.1",
+          "OrchardCore.Settings.Core": "3.0.1",
+          "OrchardCore.Setup.Abstractions": "3.0.1",
+          "OrchardCore.Sms.Abstractions": "3.0.1",
+          "OrchardCore.Sms.Core": "3.0.1",
+          "OrchardCore.Users.Core": "3.0.1",
+          "OrchardCore.Workflows.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "YesSql.Filters.Abstractions": "5.4.7",
+          "YesSql.Filters.Query": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "SafeMode": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "+ll7JtcZIDmQpnAYWk3TLa0OyyXcCs+fg9Uv7l755TiKsOj+b5oK/lX9UdZ9JDwyDwWVfft3K51Ie5ZPoSaXpw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Theme.Targets": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "TheAdmin": {
+        "type": "Direct",
+        "requested": "[3.0.1, )",
+        "resolved": "3.0.1",
+        "contentHash": "c3IPlwWY6Sy4xE0+Cul2Ct8uUgNE9HfEWWCFFHUBpuqRwAPttfJA9WOKXMjl9XPJjwp6iRacCmyDUHSWefdbog==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "GraphQL": "8.8.4",
+          "GraphQL.DataLoader": "8.8.4",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.Admin": "3.0.1",
+          "OrchardCore.AdminMenu": "3.0.1",
+          "OrchardCore.AdminMenu.Abstractions": "3.0.1",
+          "OrchardCore.Contents": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Lists": "3.0.1",
+          "OrchardCore.ResourceManagement": "3.0.1",
+          "OrchardCore.Theme.Targets": "3.0.1",
+          "OrchardCore.Themes": "3.0.1",
+          "OrchardCore.Users.Core": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "YesSql.Filters.Abstractions": "5.4.7",
+          "YesSql.Filters.Query": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "AngleSharp": {
+        "type": "Transitive",
+        "resolved": "1.4.0",
+        "contentHash": "6ph8mpaQx0KL0COYRt0kI8MB9gSp1PtKijKMhJU//+aVFgKAJLKDesG/+26JSaVCOrHNgPf12wpfoyRcMYOeXg=="
+      },
+      "AngleSharp.Css": {
+        "type": "Transitive",
+        "resolved": "1.0.0-beta.159",
+        "contentHash": "5JGPxdYJnMs/bVIJ3lMDmqj4coGuTc+sn2Noa6Hl7Kvr6j1U6ej59DOjhnvZrFcgC4Rz6gkppYy4wx6Fc3JHQA==",
+        "dependencies": {
+          "AngleSharp": "[1.0.0, 2.0.0)"
+        }
+      },
+      "AnyAscii": {
+        "type": "Transitive",
+        "resolved": "0.3.3",
+        "contentHash": "OY4df79Q9eTerwvelKcAINt7bzrndMoG97Dkk6Qf9RfuNOjqB0FxygTcgu0fLu+0i9rJNZ9SRb5Ka+lpTqolOQ=="
+      },
+      "Azure.Core": {
+        "type": "Transitive",
+        "resolved": "1.53.0",
+        "contentHash": "x9c/toFMOtRrlTdFuE7rlGCVAduQzWVfKmLz5juj41zJAXEhYD5hluiUyyAEzJ6OxpBnKtiaBztzwpZITAVjtg==",
+        "dependencies": {
+          "Microsoft.Bcl.AsyncInterfaces": "10.0.3",
+          "Microsoft.Identity.Client": "4.83.1",
+          "Microsoft.Identity.Client.Extensions.Msal": "4.83.1",
+          "System.ClientModel": "1.10.0",
+          "System.Memory.Data": "10.0.3"
+        }
+      },
+      "Azure.Identity": {
+        "type": "Transitive",
+        "resolved": "1.21.0",
+        "contentHash": "GeFv8sGwRKvDKwI2WFy8r0mhmlxEVZg24Sit2NogTjiSO8RVjllWM65OT6e1sKjOvG8V74y7hAbaELUUPjZQSw==",
+        "dependencies": {
+          "Azure.Core": "1.53.0"
+        }
+      },
+      "BouncyCastle.Cryptography": {
+        "type": "Transitive",
+        "resolved": "2.6.2",
+        "contentHash": "7oWOcvnntmMKNzDLsdxAYqApt+AjpRpP2CShjMfIa3umZ42UQMvH0tl1qAliYPNYO6vTdcGMqnRrCPmsfzTI1w=="
+      },
+      "Castle.Core": {
+        "type": "Transitive",
+        "resolved": "5.2.1",
+        "contentHash": "wHARzQA695jwwKreOzNsq54KiGqKP38tv8hi8e2FXDEC/sA6BtrX90tVPDkOfVu13PbEzr00TCV8coikl+D1Iw=="
+      },
+      "Dapper.StrongName": {
+        "type": "Transitive",
+        "resolved": "2.1.66",
+        "contentHash": "+HmSubOkKcP9VQ/GciP7+NXEqab7TE9VwS4k2zVdJ+g8w64gYSVED0COplIhJiClRpHrrI/f51y+6oNFpK35/Q=="
+      },
+      "Fluid.Core": {
+        "type": "Transitive",
+        "resolved": "2.31.0",
+        "contentHash": "HowYbawChrOQLgbezHp/pKY3TUdkNwrpz4CE9z2QHvx4769JXP5IjurpoPGFfz+73RcxxC04niukIXjygAYIzw==",
+        "dependencies": {
+          "Parlot": "1.5.2",
+          "TimeZoneConverter": "7.2.0"
+        }
+      },
+      "GraphQL": {
+        "type": "Transitive",
+        "resolved": "8.8.4",
+        "contentHash": "Ey/3R5ydkfriUG6PXiZPdeGkyLADQ/wZMgDBtHto5ZvSv+PtzpOD8YX0WAFvW3SA7Ldvwzw5S3RVBSB97imANA==",
+        "dependencies": {
+          "GraphQL-Parser": "9.5.0",
+          "GraphQL.Analyzers": "8.8.4"
+        }
+      },
+      "GraphQL-Parser": {
+        "type": "Transitive",
+        "resolved": "9.5.0",
+        "contentHash": "5XWJGKHdVi8pyD4P0EglmJmlXEGs0HzvGlEBf3+/Ve1jLYBBKIOkKvY0Ej17b9Kn1bbBxkrmghqbmsMbkLL1nQ=="
+      },
+      "GraphQL.Analyzers": {
+        "type": "Transitive",
+        "resolved": "8.8.4",
+        "contentHash": "uzsOFK6wKUjefBhejWX6bzomjAM2tgqFWdjvTK26skYzGZPqA9r4Ra+AeOR3aARWlQetmB1T7nG5fIMfZfyLQw=="
+      },
+      "GraphQL.DataLoader": {
+        "type": "Transitive",
+        "resolved": "8.8.4",
+        "contentHash": "UDwk963UXkO01cK8niOtEG6RmtB6kevbFBCH8EhlLYmNnFMgZygEnqjyHB9HPFV/YhqsNvoVT4O8M/0w/Mu5lA==",
+        "dependencies": {
+          "GraphQL": "[8.8.4, 9.0.0)"
+        }
+      },
+      "HtmlSanitizer": {
+        "type": "Transitive",
+        "resolved": "9.1.893-beta",
+        "contentHash": "R3vcswGRL3NDJw7Loj4dfFEFOweojkUenyleZhUetJg2c77Kmsf1ActMnmo1g2eLF8dT6PQy+2zIJ4TRUEwz5g==",
+        "dependencies": {
+          "AngleSharp": "1.4.0",
+          "AngleSharp.Css": "1.0.0-beta.159"
+        }
+      },
+      "Json.More.Net": {
+        "type": "Transitive",
+        "resolved": "2.2.0",
+        "contentHash": "fiyEZJNgiCzDa7/N9bZ+CnM5qnawyJ54+CkHNZ2svwxWBWNNFzydJ7RlroqMdOjokGBiLcKIxdajNvOklzlYqQ=="
+      },
+      "JsonPath.Net": {
+        "type": "Transitive",
+        "resolved": "2.2.0",
+        "contentHash": "oARgzvSWx8Xp7Y3oxapPDmB+gIGw31aqY0YS2xA0HfydYJMvWW6e0KeJIfPeCmqiOqKcOOXSwAYF/3yE+VhCOg==",
+        "dependencies": {
+          "Json.More.Net": "2.2.0"
+        }
+      },
+      "libphonenumber-csharp": {
+        "type": "Transitive",
+        "resolved": "9.0.31",
+        "contentHash": "AN4XNK/PDENSdV7BngwX1U4DCGTDf3Ns4hODkPbFXa8uV9xs/3lrX2VgOchZFFzRQUmJbe0T6YAz2S+d4Abkow=="
+      },
+      "Microsoft.AspNetCore.Mvc.Razor.Extensions": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "M0h+ChPgydX2xY17agiphnAVa/Qh05RAP8eeuqGGhQKT10claRBlLNO6d2/oSV8zy0RLHzwLnNZm5xuC/gckGA==",
+        "dependencies": {
+          "Microsoft.AspNetCore.Razor.Language": "6.0.0",
+          "Microsoft.CodeAnalysis.Razor": "6.0.0"
+        }
+      },
+      "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": {
+        "type": "Transitive",
+        "resolved": "10.0.8",
+        "contentHash": "fUjqx9rVmMcavMqjOQqQIDM2E8IQVcQ10JIze4IIQKnYNvrprsERIeLMS6MKRZOU/OM/INrl604rsLHXXxBRAQ==",
+        "dependencies": {
+          "Microsoft.AspNetCore.Mvc.Razor.Extensions": "6.0.0",
+          "Microsoft.CodeAnalysis.Razor": "6.0.0",
+          "Microsoft.Extensions.DependencyModel": "10.0.8"
+        }
+      },
+      "Microsoft.AspNetCore.Razor.Language": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "yCtBr1GSGzJrrp1NJUb4ltwFYMKHw/tJLnIDvg9g/FnkGIEzmE19tbCQqXARIJv5kdtBgsoVIdGLL+zmjxvM/A=="
+      },
+      "Microsoft.Bcl.AsyncInterfaces": {
+        "type": "Transitive",
+        "resolved": "10.0.3",
+        "contentHash": "TV62UsrJZPX6gbt3c4WrtXh7bmaDIcMqf9uft1cc4L6gJXOU07hDGEh+bFQh/L2Az0R1WVOkiT66lFqS6G2NmA=="
+      },
+      "Microsoft.Bcl.Cryptography": {
+        "type": "Transitive",
+        "resolved": "9.0.4",
+        "contentHash": "YgZYAWzyNuPVtPq6WNm0bqOWNjYaWgl5mBWTGZyNoXitYBUYSp6iUB9AwK0V1mo793qRJUXz2t6UZrWITZSvuQ=="
+      },
+      "Microsoft.CodeAnalysis.Analyzers": {
+        "type": "Transitive",
+        "resolved": "5.3.0",
+        "contentHash": "KuLhbZwB0L8JikL86AE5VWEp3RLNjIcp+j8yz9EJ/UBgRz4+qDEjHg/tluRFbpYpD/e37BqaaNFbQ0vqawBwWQ=="
+      },
+      "Microsoft.CodeAnalysis.Common": {
+        "type": "Transitive",
+        "resolved": "5.3.0",
+        "contentHash": "uC0qk3jzTQY7i90ehfnCqaOZpBUGJyPMiHJ3c0jOb8yaPBjWzIhVdNxPbeVzI74DB0C+YgBKPLqUkgFZzua5Mg==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0-2.25625.1"
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp": {
+        "type": "Transitive",
+        "resolved": "5.3.0",
+        "contentHash": "SQFNGQF4f7UfDXKxMzzGNMr3fjrPDIjLfmRvvVgDCw+dyvEHDaRfHuKA5q0Pr0/JW0Gcw89TxrxrS/MjwBvluQ==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0-2.25625.1",
+          "Microsoft.CodeAnalysis.Common": "[5.3.0]"
+        }
+      },
+      "Microsoft.CodeAnalysis.Razor": {
+        "type": "Transitive",
+        "resolved": "6.0.0",
+        "contentHash": "uqdzuQXxD7XrJCbIbbwpI/LOv0PBJ9VIR0gdvANTHOfK5pjTaCir+XcwvYvBZ5BIzd0KGzyiamzlEWw1cK1q0w==",
+        "dependencies": {
+          "Microsoft.AspNetCore.Razor.Language": "6.0.0",
+          "Microsoft.CodeAnalysis.CSharp": "4.0.0",
+          "Microsoft.CodeAnalysis.Common": "4.0.0"
+        }
+      },
+      "Microsoft.Data.SqlClient": {
+        "type": "Transitive",
+        "resolved": "6.1.0",
+        "contentHash": "xLUg2ZKmtYiZc2NhOhkXzL6jm28RU1eNGjms5QX5GecRjmNnqdt7F2zWjlbeSqngkODrvdFiQdbF7nHG8x3/5A==",
+        "dependencies": {
+          "Azure.Identity": "1.13.2",
+          "Microsoft.Bcl.Cryptography": "9.0.4",
+          "Microsoft.Data.SqlClient.SNI.runtime": "6.0.2",
+          "Microsoft.IdentityModel.JsonWebTokens": "7.7.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "7.7.1",
+          "Microsoft.SqlServer.Server": "1.0.0",
+          "System.Configuration.ConfigurationManager": "9.0.4",
+          "System.Security.Cryptography.Pkcs": "9.0.4"
+        }
+      },
+      "Microsoft.Data.SqlClient.SNI.runtime": {
+        "type": "Transitive",
+        "resolved": "6.0.2",
+        "contentHash": "f+pRODTWX7Y67jXO3T5S2dIPZ9qMJNySjlZT/TKmWVNWe19N8jcWmHaqHnnchaq3gxEKv1SWVY5EFzOD06l41w=="
+      },
+      "Microsoft.Data.Sqlite": {
+        "type": "Transitive",
+        "resolved": "10.0.8",
+        "contentHash": "iyDWyD6r/SnqgoYYQIlLhxL1ZIGZr+SByMXrJKSA1w7sOt7bPMJmN3h2laqwKqyQkjh/lUPJ7LTXwpvqzhggOQ==",
+        "dependencies": {
+          "Microsoft.Data.Sqlite.Core": "10.0.8",
+          "SQLitePCLRaw.bundle_e_sqlite3": "2.1.11",
+          "SQLitePCLRaw.core": "2.1.11"
+        }
+      },
+      "Microsoft.Data.Sqlite.Core": {
+        "type": "Transitive",
+        "resolved": "10.0.8",
+        "contentHash": "26t7WDiEjjAls/sFpWvVEFDxt+7Q5VPt6+blU2Lafuj9L8PzAv/GtGV4cqVPtrhWbfD2BX/z2v8hD1qXYtK6Aw==",
+        "dependencies": {
+          "SQLitePCLRaw.core": "2.1.11"
+        }
+      },
+      "Microsoft.Extensions.AmbientMetadata.Application": {
+        "type": "Transitive",
+        "resolved": "10.6.0",
+        "contentHash": "MPAI1c5QqkDgEyEvsSj7KPPWHlTCqvXxtfp7JISul4P54GfDkSs+S7Vyq7tmS7MzpEjuH/6xrsFlUqAPlLyTUA=="
+      },
+      "Microsoft.Extensions.Compliance.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.6.0",
+        "contentHash": "L8zTKn8e2LCQbsDFLWFm6fZQ54F/1FisLx43nkEof4HmmsO2HaZHshV85+qF8HXO48MlGJdrWUg+uVBj/WDmmw=="
+      },
+      "Microsoft.Extensions.DependencyInjection.AutoActivation": {
+        "type": "Transitive",
+        "resolved": "10.6.0",
+        "contentHash": "FoX/prFoqjogPV1DleOnakFM9yzu8m4dK8Z0d9f8pPTf00PkEvd2Vulncijd/rykUX3aXERMMxsX6c/9QSAOaA=="
+      },
+      "Microsoft.Extensions.DependencyModel": {
+        "type": "Transitive",
+        "resolved": "10.0.8",
+        "contentHash": "vLyZVpxmduO2jx+76ggqnsA3m81kwMY3NkWciNTj5E+Nvqb0VihqCvQP89QsGONWp0AJwMZG+u9GzaCjDdFGNw=="
+      },
+      "Microsoft.Extensions.Diagnostics.ExceptionSummarization": {
+        "type": "Transitive",
+        "resolved": "10.6.0",
+        "contentHash": "dpkWVFSg8JT1BBL33+lF3pY52En3y8qoHvtc5esMx8TVrxRXuzqIjca6MqyODpGfg5/NK4bpOYZDYBOAr8PSrA=="
+      },
+      "Microsoft.Extensions.Http.Diagnostics": {
+        "type": "Transitive",
+        "resolved": "10.6.0",
+        "contentHash": "p7nJYUYk5M0k1bWeRYQr/6k5KO2XpmUIIHgmlFZGirZJxXEShSz66Q5OX2Y8Yfaz9bIhSNqAbnn5B3zhNR2Sxg==",
+        "dependencies": {
+          "Microsoft.Extensions.Telemetry": "10.6.0"
+        }
+      },
+      "Microsoft.Extensions.Http.Resilience": {
+        "type": "Transitive",
+        "resolved": "10.6.0",
+        "contentHash": "Diw9HdFABHx0EQTjfanXKuV6zSEyHEEH11ZGdsNxNf/3gsLEiBPXUximDG0EwYt1iIalH0JFlI1DXqpE4VjDpQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Http.Diagnostics": "10.6.0",
+          "Microsoft.Extensions.Resilience": "10.6.0"
+        }
+      },
+      "Microsoft.Extensions.Resilience": {
+        "type": "Transitive",
+        "resolved": "10.6.0",
+        "contentHash": "n3ARODKBYCZAJEaDiWqXQnrjh9FXBs1yTwmWUUNgvLdJmLo/MTtz60M2t1By1jIt+I3u82/W4L5xJy8abzPUyw==",
+        "dependencies": {
+          "Microsoft.Extensions.Diagnostics.ExceptionSummarization": "10.6.0",
+          "Microsoft.Extensions.Telemetry.Abstractions": "10.6.0",
+          "Polly.Extensions": "8.4.2",
+          "Polly.RateLimiting": "8.4.2"
+        }
+      },
+      "Microsoft.Extensions.Telemetry": {
+        "type": "Transitive",
+        "resolved": "10.6.0",
+        "contentHash": "wbcC4zPaEGG53znXd4VDw3ZGITX352q80oW1iyK8rOGaJNof1zimVfZjn6E/Glw0ttZoiyHN0wf8b4KRk/rMAw==",
+        "dependencies": {
+          "Microsoft.Extensions.AmbientMetadata.Application": "10.6.0",
+          "Microsoft.Extensions.DependencyInjection.AutoActivation": "10.6.0",
+          "Microsoft.Extensions.Telemetry.Abstractions": "10.6.0"
+        }
+      },
+      "Microsoft.Extensions.Telemetry.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.6.0",
+        "contentHash": "aNQEJu5DD2YVQEWWmC/ALEiV1Qt400BaDO+SExtfAaGqYaNu/r2sW9xGLuc71fcjbrmzqX8LzNgK5mzjjMW9RQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Compliance.Abstractions": "10.6.0"
+        }
+      },
+      "Microsoft.Identity.Client": {
+        "type": "Transitive",
+        "resolved": "4.83.1",
+        "contentHash": "jOLIrZ3cynoqHLLO1cXplFFabrhrMEYs/EuKHvmCyrOm1axqiVFT6nCSnHxk7w5+d2BeQfCdM12Yf/0X7OeS1g==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Abstractions": "8.14.0"
+        }
+      },
+      "Microsoft.Identity.Client.Extensions.Msal": {
+        "type": "Transitive",
+        "resolved": "4.83.1",
+        "contentHash": "I3k4J4Hj4KbLEFanjeUzzDOVecukETaTgEkJ7h2pP/Yazs6SLp6TVUTo/Eo+ptPXMwvc+iX7rBFtMSUrA7R+Mg==",
+        "dependencies": {
+          "Microsoft.Identity.Client": "4.83.1",
+          "System.Security.Cryptography.ProtectedData": "4.5.0"
+        }
+      },
+      "Microsoft.IdentityModel.Abstractions": {
+        "type": "Transitive",
+        "resolved": "8.18.0",
+        "contentHash": "8VUcDy66uw1GUC/ytyRJAUgGxydPu2rLtUbUAiniCHd5SMB/01Q28XgqFyxIqb3srz6HWTgSsZdDbkdVJr3LXQ=="
+      },
+      "Microsoft.IdentityModel.JsonWebTokens": {
+        "type": "Transitive",
+        "resolved": "8.18.0",
+        "contentHash": "ZUMJt3r1zOi67AVSfnh3u9hg9KCq06roOIX5gs7FqsucSZ/VTsI89DI9h2gHyU0xOtj/qVZV2ugWS6JlLMTwHQ==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Tokens": "8.18.0"
+        }
+      },
+      "Microsoft.IdentityModel.Logging": {
+        "type": "Transitive",
+        "resolved": "8.18.0",
+        "contentHash": "c2l/VEtW1XI/ifcu49xzDwgrZZ0a0aX/TwCPC7mEHFQk/KixDgtSdjB5eDhYyCO38GJiRUjeRTz9aWCy1t55ww==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Abstractions": "8.18.0"
+        }
+      },
+      "Microsoft.IdentityModel.Protocols": {
+        "type": "Transitive",
+        "resolved": "8.18.0",
+        "contentHash": "kKimlJy4j5m9ZkX/RTp12+gvxzM+QU5H3h7zzdroTt0v10/7AQsHG4tqi3ixvNjx5PPY0JnbpBsNXC/Xb1+sgQ==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Tokens": "8.18.0"
+        }
+      },
+      "Microsoft.IdentityModel.Protocols.OpenIdConnect": {
+        "type": "Transitive",
+        "resolved": "8.18.0",
+        "contentHash": "suO9qM+gTjIMmHiEwZFitx1Z0BROQwTT3BYJJCDM/+djBAolhXHVpZzTzIFAxkjgakJRNCRlZi9ecZ2g68Pn5w==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Protocols": "8.18.0",
+          "System.IdentityModel.Tokens.Jwt": "8.18.0"
+        }
+      },
+      "Microsoft.IdentityModel.Tokens": {
+        "type": "Transitive",
+        "resolved": "8.18.0",
+        "contentHash": "c6ksXXFj5oPPsl8pfsui5zv8Gs7uxrGetXCTc1p7k7Nue/C8iBMtAVgtRrH7Esqe596QWD7KS3exKYY1FJG2iw==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Logging": "8.18.0"
+        }
+      },
+      "Microsoft.IO.RecyclableMemoryStream": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "s/s20YTVY9r9TPfTrN5g8zPF1YhwxyqO6PxUkrYTGI2B+OGPe9AdajWZrLhFqXIvqIW23fnUE4+ztrUWNU1+9g=="
+      },
+      "Microsoft.SqlServer.Server": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "N4KeF3cpcm1PUHym1RmakkzfkEv3GRMyofVv40uXsQhCQeglr2OHNcUk2WOG51AKpGO8ynGpo9M/kFXSzghwug=="
+      },
+      "MimeKit": {
+        "type": "Transitive",
+        "resolved": "4.17.0",
+        "contentHash": "h/KXsCreJf8RpR/PSAtlbvYtZFndp9N8Wn1Bs248AL7ITyhn+AiIY5bLTvt60tbN2mu6g8KadtBNWygTji2lqg==",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "2.6.2",
+          "System.Security.Cryptography.Pkcs": "10.0.0"
+        }
+      },
+      "MySqlConnector": {
+        "type": "Transitive",
+        "resolved": "2.4.0",
+        "contentHash": "78M+gVOjbdZEDIyXQqcA7EYlCGS3tpbUELHvn6638A2w0pkPI625ixnzsa5staAd3N9/xFmPJtkKDYwsXpFi/w=="
+      },
+      "Namotion.Reflection": {
+        "type": "Transitive",
+        "resolved": "3.5.0",
+        "contentHash": "FnASiAaTGSmB4SaSroIwnK4ph9noFIXZpPOMezDqWw5S/TNakzSnawPeM7u0Auq1/EqJXeqG4s6UjfrGBH33Ow=="
+      },
+      "NCrontab": {
+        "type": "Transitive",
+        "resolved": "3.4.0",
+        "contentHash": "t3okCB6odi64mZvhetBPSR/ejKib3uSnmyCqj8M0mf2S3yFxbDFZLjxfWqcwvmS3zzgXR6LAIi0XlBU4oqxTlg=="
+      },
+      "Newtonsoft.Json": {
+        "type": "Transitive",
+        "resolved": "13.0.3",
+        "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
+      },
+      "NJsonSchema": {
+        "type": "Transitive",
+        "resolved": "11.6.1",
+        "contentHash": "miqvNY4OSXCWVqaMqt0A8VUkij0UH1oPosHMLP+t6/nWNSSzWDPmm7G2DjVW7M9evy0x5DE2pS/DDTtKCpbzSQ==",
+        "dependencies": {
+          "NJsonSchema.Annotations": "11.6.1",
+          "Namotion.Reflection": "3.5.0",
+          "Newtonsoft.Json": "13.0.3"
+        }
+      },
+      "NJsonSchema.Annotations": {
+        "type": "Transitive",
+        "resolved": "11.6.1",
+        "contentHash": "WA4z8iK+0SOh2/qoo7rtEanj/LjJZ8oWWoXI8u1xcYMk6VzHONqpabJBYGrzqDO41ld+VQHOFL+B8MXncIVSSA=="
+      },
+      "NodaTime": {
+        "type": "Transitive",
+        "resolved": "3.3.2",
+        "contentHash": "8hI5b1ENTKQCaPyU6YHpYiMwj5aJKZ4Mnv0bLbhk65Dd44gQsXenUohMzyiIphANa8LdW6vcOvpY/l1urvx4dw=="
+      },
+      "Npgsql": {
+        "type": "Transitive",
+        "resolved": "9.0.3",
+        "contentHash": "tPvY61CxOAWxNsKLEBg+oR646X4Bc8UmyQ/tJszL/7mEmIXQnnBhVJZrZEEUv0Bstu0mEsHZD5At3EO8zQRAYw=="
+      },
+      "OrchardCore": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "6uXkUlp5f8/Cz2mRwewPzcU7oclrvB1Bb/isZynq8ZqwDRkeCDmtZm+Hqi2BNj5c6evk2kDtNBVDSvtKrG99rA==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "NodaTime": "3.3.2",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Localization.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0",
+          "ncrontab": "3.4.0"
+        }
+      },
+      "OrchardCore.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "jhUkcGjMh2RkP2O4IDasGOljGaim42AdGhBhzhePJvsE78Pq1da3QJ5P+eCzKUM6ti1ltbIPsvK9n9DcSw1fPg==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Admin.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "krdBOT7B7Ys1UnopfUwKQ+/Td3oHFDS7CNtDbSUetGrB+ZR7hByuavvV3ux/sB2bfDqBWjj56tgK/zNf6DH1Lw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.AdminMenu": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "d+xLs/ZgrKD5ZrzzRE/Ogy9Wgh8VfLfcLXcSVw0eQcrDqIirA2Axbji6CsvigjCJRR/Emn81d0sITyUPI9j9Cw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.AdminMenu.Abstractions": "3.0.1",
+          "OrchardCore.ContentManagement": "3.0.1",
+          "OrchardCore.ContentManagement.Display": "3.0.1",
+          "OrchardCore.ContentTypes.Abstractions": "3.0.1",
+          "OrchardCore.Deployment.Abstractions": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "OrchardCore.ResourceManagement": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.AdminMenu.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "60Lm89t6eXkNhrZkSAmYg6H7tz5d6h3Oc8nitjGbuWSzPo23RXusvX1NdNJ+3aX+6pa4nSkgHwe08QXC2u2Tlw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Apis.GraphQL.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "Xztwgc+E8XhCUwV6Nn7lPUsp9Jh5Y9QDLrb3TkdiYfcMEaVrh7MCH9DzVhPKs+rEerkF6/SFRY8Ir9BTFYmDvw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "GraphQL": "8.8.4",
+          "GraphQL.DataLoader": "8.8.4",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.DisplayManagement.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Application.Targets": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "b8Fyp65msr8ETjw09E5djLjKQI5S84DjfNXAp8EDBPwE9B/nWIYkn8OCrCnzdvepWwISBjiR5kfvteXyFzDYpw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "NodaTime": "3.3.2",
+          "OrchardCore": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0",
+          "ncrontab": "3.4.0"
+        }
+      },
+      "OrchardCore.AuditTrail.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "Dy123fmoV1VA3jW6XdJtIU944TKZ5O422BNr+NZQ/P7jnsLmuwm2s9dL49hxtZ9yFzcIC9SSMLJd2cYXm3Crig==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.ContentManagement.Display": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Filters.Abstractions": "5.4.7",
+          "YesSql.Filters.Query": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.ContentFields.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "3qT9Tbv3HeR3QZJMHoMcrAS6xlR9y0r7jZZ09Pcg9QCn6mIXYkBZAegb9l9RV1mZNdYd1LwGDbB+DmO0Ckjzkg==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.ContentLocalization.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "R7LJhaBxw/cCUKVvtI4s+nLG9ondS2flI2iCQBSwOZx6+h6ihRAijqq+An0ZvwkEKx6PtJtHMFcjPZxH+rZhrw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.ContentManagement": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "dR16eD/cPcIr2mGmAf8dv1TCaX0VBAHy4Lhw0lFhBPkyp18AjVItJCGJ8rsLAlWGfrIgnUDlPLJrez/yRMGTtA==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.ContentTypes.Abstractions": "3.0.1",
+          "OrchardCore.Data.YesSql": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.ContentManagement.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "ukjxp059EHqTx/1mrQxtX0NF2KEAULuT4M4pMoW1L7V+xijAyncQnZQeBocmfaURJMJ8KjmdLLvKvrVqRvrRxQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Data.YesSql.Abstractions": "3.0.1",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.ContentManagement.Display": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "d0CxfeW0YPl7X09mrknvytj2vCybCl+UIGPg10eBsbx3bVwZmBGztDvguSXyFFDsqSCI9KqX2NX6tjaze51wMA==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.ContentManagement.GraphQL": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "zFVoy6ZDtRlNKOf45G+KtBxRD+Nv+gmcC0Jt/e4G7jtCoglBbH3Dc9peTcESQLOwyBo1kdsX4lEt0sOq0jQySw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "GraphQL": "8.8.4",
+          "GraphQL.DataLoader": "8.8.4",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.Apis.GraphQL.Abstractions": "3.0.1",
+          "OrchardCore.ContentManagement": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.ContentManagement.Display": "3.0.1",
+          "OrchardCore.ContentTypes.Abstractions": "3.0.1",
+          "OrchardCore.Contents.Core": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "YesSql.Filters.Abstractions": "5.4.7",
+          "YesSql.Filters.Query": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Contents": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "LfhmlJro/yKLvAxW1tLS+6pqywk8hDcc/spF6i8gz0sxO4kHLbX5aZDlp72cAQI6P/twOA7sIcgE1XP/0psC1Q==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "GraphQL": "8.8.4",
+          "GraphQL.DataLoader": "8.8.4",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.AdminMenu.Abstractions": "3.0.1",
+          "OrchardCore.AuditTrail.Abstractions": "3.0.1",
+          "OrchardCore.ContentFields.Core": "3.0.1",
+          "OrchardCore.ContentManagement": "3.0.1",
+          "OrchardCore.ContentManagement.Display": "3.0.1",
+          "OrchardCore.ContentManagement.GraphQL": "3.0.1",
+          "OrchardCore.ContentTypes.Abstractions": "3.0.1",
+          "OrchardCore.Contents.Core": "3.0.1",
+          "OrchardCore.Contents.TagHelpers": "3.0.1",
+          "OrchardCore.Deployment.Abstractions": "3.0.1",
+          "OrchardCore.Deployment.Core": "3.0.1",
+          "OrchardCore.DisplayManagement.Liquid": "3.0.1",
+          "OrchardCore.Feeds.Abstractions": "3.0.1",
+          "OrchardCore.Indexing.Abstractions": "3.0.1",
+          "OrchardCore.Liquid.Abstractions": "3.0.1",
+          "OrchardCore.Localization.Abstractions": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.Navigation.Core": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "OrchardCore.ResourceManagement": "3.0.1",
+          "OrchardCore.Settings.Core": "3.0.1",
+          "OrchardCore.Sitemaps.Abstractions": "3.0.1",
+          "OrchardCore.Users.Abstractions": "3.0.1",
+          "OrchardCore.Workflows.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "YesSql.Filters.Abstractions": "5.4.7",
+          "YesSql.Filters.Query": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Contents.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "uGj8AjDXSrAyB2rEs4x1Xh2y+j3u4zbG64YZBidkQEGc2MncslG12/2CvrTMlO/XSP+z8UXy4YQdILfz9poSKg==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.ContentManagement": "3.0.1",
+          "OrchardCore.DisplayManagement.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "YesSql.Filters.Abstractions": "5.4.7",
+          "YesSql.Filters.Query": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Contents.TagHelpers": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "nMmoB9nABxnft/zDbj+ZpUnvWPWb0iPJpjz3Fx4a+Y5JTrsj+JvceaMXe1A51tB21b3zoKCQmf2tedze5FG/Xg==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.DisplayManagement.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.ContentTypes.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "4BxKwNy/7OBQirTJiCHuXv7DjM2srTStekHb5wT5tMAA3UDaDEyZRzdk8oaTp91HBPXEmKXYl+Ubr8Q8nRt1aQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.ContentManagement.Display": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Data": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "QxCE+yNp5/E+bIzebHEIZxgUmywCuNVhNZCHfTULvCaptkDqtTMvEAwFVZ+LKF0lIqNar9fOiIBqTll/I7Jykw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Data.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Data.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "wfOXC4TZKNYnknzj/P4oGw+SDlCcStaIrwx9Gn0xWuv13jyOXV9BEeJF63EtcNN1fVjm+BhAA2qeJlSa6hfpqQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Data.YesSql": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "/RYUk2aQYGTY0dO/oz0b8JTdVC1xCrbeDYD1dlKykM5gMZ1E9u8/dIWCe7kRhzu7vGGH359vvVRGm8dof2hREQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Data": "3.0.1",
+          "OrchardCore.Data.YesSql.Abstractions": "3.0.1",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Data.YesSql.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "OIhNzzdfD512ObRwAhYEdJRje3OmqCWZyG5xtLW9wdzAHgHJzby9WsOiQ5aB44+fcEeysxHwBJoBB+4C5sVNfQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Data.Abstractions": "3.0.1",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Deployment.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "IdiOhwrJ5e52GgnCiZPg7xrfagxVEP7OyRgRyeV+u/Nzfpv2W9AIy05zB3+gURhKTsTNsuZwDFozTpkTPKvSTw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Deployment.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "6sgIpGlBaphUBf3LEKTjobuIAaWHg9orbADYFG2OcNuxmdHsZ4PcyNpRdRCZsgFnnRvLi9c/+MKyvH5UqqtQbQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Deployment.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.DisplayManagement": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "6CsvMUmj2vzO9b57dHtLokz2fcboIEXQHDUNOGt6CITz8a3JK0mzWiedkR1LDVrr1rF/gJ/CWwz3mYcMz5+GRA==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.DisplayManagement.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Liquid.Abstractions": "3.0.1",
+          "OrchardCore.Localization.Abstractions": "3.0.1",
+          "OrchardCore.Mvc.Core": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.DisplayManagement.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "bwOYs6xRMKxRClBo9nEXd/NiFswM5HkXcNcgxhsE9jl/Iv9y/fNGKHmC72uWgpHN06cPEzgwuE4CpysM4XT8GA=="
+      },
+      "OrchardCore.DisplayManagement.Liquid": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "7mPSc8f8j3Nj2HQ2/AFUqxke+Frma5ctAbG1FACtaTf9gEfxhs0Qszjzrbt+82gq9mE59DaGe9O8p0EeJ/pG2Q==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.DynamicCache.Abstractions": "3.0.1",
+          "OrchardCore.Liquid.Abstractions": "3.0.1",
+          "OrchardCore.ResourceManagement.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.DynamicCache.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "IUZC8jvjXMIDSaBWDJMQvymeO7ilhw6SUZOi/Az8AveGacuGH9aU57cgvHVqDIN3GGet9o2QKlk8ajodyXyyvQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Email.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "FZZ88mA5Wq8i0xBEx67SDHLsrIA3GoKjYoxv9PG2V+7zFW7XFzvHG6Mp40eh4lM32VLfzEhg1jy6LqhxoVcmhw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Features.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "KYDl6tF0oQDWRFsbECzGs2G3Yotak8lmtG9x11R9M5Bnl6KLeOR9gxzihsc0+lWRjqJvNQXN/NOy9UlCX7Q/jg==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Feeds.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "CDOS1C3ZRTA+TmfSbt8zjOqsp0EKgONoan1os51DVpMWTErj4pGlCG7bBfGMt3NEeNruPQ51MyLG4I39+9vh1w==",
+        "dependencies": {
+          "OrchardCore.DisplayManagement.Abstractions": "3.0.1"
+        }
+      },
+      "OrchardCore.FileStorage.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "4GQOQR+nSrJ1M8V9CQc+m6o/UEBaC1rV8UQ7L3VzucJ1+Mg12qmalA+Vq72rd6ozyoaIq/cc++rasUnU01DHWg=="
+      },
+      "OrchardCore.Indexing.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "U7EaHQ/WwyMhCuKTVcrpfBNxY2QMydOvhOfqtugYSDI6ZMYDIcBnx3H332Cod/NpnCO+ZuoC7Z1lrj9fbSyL1Q==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Infrastructure.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "q96LdOm6tqtZQFSyVLarZ5LkVxgVfrcIpb/mq+L2UOhielMT1lDIKLhJdex/uMAcvDNECO6et9Q7qcTGHca/EA==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Data.Abstractions": "3.0.1",
+          "OrchardCore.ResourceManagement.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Liquid.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "J3tjK2Vnu2B+P0uczjlJT2LZJMB9kVwciorAhoNwzT2eeSK5LjP/pbYr2pgzAVVdGJaZh8IoLyLvozNrs5rWmw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Lists": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "FPjP60YEwqU0zuKdQxhjFle/4m7lgB9BFi9izfoKlgJfqA4522t5jZj9qXZ7BJgsu6d1YqVoLFr00zXHm0qV2g==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "GraphQL": "8.8.4",
+          "GraphQL.DataLoader": "8.8.4",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.AdminMenu.Abstractions": "3.0.1",
+          "OrchardCore.Apis.GraphQL.Abstractions": "3.0.1",
+          "OrchardCore.ContentLocalization.Abstractions": "3.0.1",
+          "OrchardCore.ContentManagement": "3.0.1",
+          "OrchardCore.ContentManagement.Display": "3.0.1",
+          "OrchardCore.ContentManagement.GraphQL": "3.0.1",
+          "OrchardCore.ContentTypes.Abstractions": "3.0.1",
+          "OrchardCore.Contents.Core": "3.0.1",
+          "OrchardCore.Contents.TagHelpers": "3.0.1",
+          "OrchardCore.Data.YesSql.Abstractions": "3.0.1",
+          "OrchardCore.Feeds.Abstractions": "3.0.1",
+          "OrchardCore.Indexing.Abstractions": "3.0.1",
+          "OrchardCore.Media.Abstractions": "3.0.1",
+          "OrchardCore.MetaWeblog.Abstractions": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "OrchardCore.ResourceManagement": "3.0.1",
+          "OrchardCore.Users.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "YesSql.Filters.Abstractions": "5.4.7",
+          "YesSql.Filters.Query": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Localization.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "IBIf1bpxgtIq0KZ9H6zoRo7XUx96ZtPWTqmxH4iV+K639I+ptUtKA+AEQ1qWzmAJTjoJzM7pYyVnfIQQ9Kp7rw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Localization.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "dVOMl7HeHi+jgV5Bxp6dJbCG1I7EZ18Y2s2GkKasRt7Q3oO+4OrQkFnFqMFmjkXh/ASfU03NWsgQ83cXCCFSmA==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Localization.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Media.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "0uVdXpV7hq/kLavEAMwMg+N6kBDdJX5CyrQpzpTtYCB1Y03JXxNBDr7pp/PmJy6Kg1q6J6DZGffxtVEdo90e3g==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.FileStorage.Abstractions": "3.0.1",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.MetaWeblog.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "uBILjOi0anZPF+ZWJIRn8oCzYiDhy6FfOVwr+s5yI9tM+KVxCHTV7x27Iwwyc3cTKaiEhCRLdbfnJJw8sLqBKQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.XmlRpc.Abstractions": "3.0.1",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Module.Targets": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "9YrrEhb0SSLZS7h+3QhQUYKtAlyXG+cDsIs3zMCPefDhmDwiF7q1N1FWVuP4rx7kWYyU0NFUkpC6L9bUpErDEg==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Mvc.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "eJaxLXo0nWJbXBW39e0Gv0RjhxYz2rGEF+c0V3D7AbWi7CBAPB24QSijuK+hBUdswbVMFWhsds9Ms+lvYQ1lcA==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Navigation.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "rDVebpzBkVcE9c2ASeR/BDH4nCHZ+J/RXbXtCyRYvBhzL48PJ/WnlNY9wzLtRIDcBaMXqHCFg/QYOxvza4sWJw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Admin.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Notifications.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "64b5sCbNCQ3tLratG4vdG14fh0uj/NPRf/Cas1Bq7MxwYGs8SsMLg4j8CUydpbraGHsRL7sEKTDtx7To4jL1sQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Recipes.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "sTyPxmg9d3NXCVLXXQdF3JiDURIUqWH2Rakqk27lnFjUzefgqgkRrdi8REuiYaXZmPHlVDfR985NSSfavrdUXQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Data.YesSql.Abstractions": "3.0.1",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Recipes.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "dDdwkiVjAfXzCldNIqyWG4pXaTAMGAbQdpaTULfoY0c0G2scWlggtDf2M0jt9v5SHXztPq+dxicfRVVRE6HIxQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Data.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.ResourceManagement": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "vfhtmzYfj6qOzYhE9y3mKSfDEpjnsX7WwXSURjA4vyvIAfWnqv8GYLjojBe2kSIygALjVslWAPbhdbllP9BWlQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.ResourceManagement.Core": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.ResourceManagement.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "nyfc1zwspzF5pMIZT+fmBJJIqRy7u1YVp25mZxzzv738YtzoZJUN9tBGQA8uCSdv2CXyyLDhhnTwVpaaZRmtbg=="
+      },
+      "OrchardCore.ResourceManagement.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "m+SDv3PZYRACYmT1/GB1/aV6NU2UMOU04ycFAANlfaHZOSejsRYBwCpJltqqOb+3rJLCHYfOCrgwZNqoHhx8pw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.ResourceManagement.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Roles.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "yKw3oBu3l7hdldrDPrAf32jw76YqgajuOOMrAm2H9Liqbwp7frI/1A7ftUOxx55XEVlWARuPweUQqHeg0SH+aw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Roles.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "kMoHxMUoyUWJtKNjfm92AvJESaBU1HPfbeo6CrCCLB1glPxKsDXxXvyynN7gUJOz3zssp4SuJpmHeNV/DcgL1Q==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Roles.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Settings.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "nZ9G55Ongf4oXJWAPV4uf6I69+pWaea7tqbScwoUMY3APLFPOVWI0Uv/wPsR1zFJeibEz8alt235Q53qVXSX4A==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Deployment.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Setup.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "XNOpb4oOFmw3HCFoj5PVe8HaWppLAMAmPictYWZaN+v1u0s/dQD+ysD6MQh4Pu/RQq0m0qQQd6wq9nzJ20IjGA==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Setup.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "FLoVSwDsfKzjpjUhlo1QJYSQSDnRg4cMzrOPsAMVnCok6tOoOSiHDoyxWH8CnLhZ8zXRgi+FBdqpdHlXkAFk5Q==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Recipes.Abstractions": "3.0.1",
+          "OrchardCore.Setup.Abstractions": "3.0.1",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Sitemaps.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "ai/UobteqIohCl09C2ZAoqko2MhuvD+tCToByEeTvgmg47v71RX/kZ5rXphJU6N5LqYTEhdrKbbpUMbOctD71A==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.ContentManagement.Abstractions": "3.0.1",
+          "OrchardCore.DisplayManagement.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "YesSql.Abstractions": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Sms.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "SPPZYl4lzRzTXpXL9Ih72/ND1IkWYc+h29aCDrmsJ+LQ/ZlZ4rB2xHZrFTEp728Ewa7QFbeyAHF2JOl/iYTG9Q==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Sms.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "tOyHeRYi3XRBfRZigTrEzWW1agoL/E64S5FKCzmyGzJZPeMW+1/jxf/44mCgJMzHYbuTTxQA31/YT3pRrcRVvQ==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "GraphQL": "8.8.4",
+          "GraphQL.DataLoader": "8.8.4",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.Extensions.Http.Resilience": "10.6.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Notifications.Abstractions": "3.0.1",
+          "OrchardCore.Sms.Abstractions": "3.0.1",
+          "OrchardCore.Users.Core": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "YesSql.Filters.Abstractions": "5.4.7",
+          "YesSql.Filters.Query": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Theme.Targets": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "QDzVW/IwvWSJqIrLzsU25VdnGnJQodR7jFKYYk/+3lbe2Dsx5/pA0HYGW+lLkBDI9W4Dl9F/j3N7iHjkwjV1zw==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Module.Targets": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Users.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "iNVbUp5ewtu7LPjO1YGqTFrMqJcezSuGJSGnN4vBtpVV0HqM7KILrV0pBaszGL762JXJpWHCr3jc0Cq7D+IK3w==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Users.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "BzkgzejGh2gNvhXZh+YJ5p6MnBHaEZXwwi0D+CTZ7qmfw88bwj+0xLZw1SxEbrRWDoz8X4VSpVP7SLWB+tx2pA==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Azure.Identity": "1.21.0",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "GraphQL": "8.8.4",
+          "GraphQL.DataLoader": "8.8.4",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.Data.Sqlite": "10.0.8",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "8.18.0",
+          "OrchardCore.ContentManagement.GraphQL": "3.0.1",
+          "OrchardCore.Data.YesSql": "3.0.1",
+          "OrchardCore.DisplayManagement.Abstractions": "3.0.1",
+          "OrchardCore.Infrastructure.Abstractions": "3.0.1",
+          "OrchardCore.Roles.Core": "3.0.1",
+          "OrchardCore.Users.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "SQLitePCLRaw.lib.e_sqlite3": "3.50.3",
+          "YesSql": "5.4.7",
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "YesSql.Filters.Abstractions": "5.4.7",
+          "YesSql.Filters.Query": "5.4.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.Workflows.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "yO2/D7FQRYOXwFRBxj4EPSLNRaEN/laNq8ABZhPyiwouNbPFUkBxeAaw36CmwRiZIw6Lg1w3A5evqFe9nUA68Q==",
+        "dependencies": {
+          "AnyAscii": "0.3.3",
+          "Castle.Core": "5.2.1",
+          "Fluid.Core": "2.31.0",
+          "JsonPath.Net": "2.2.0",
+          "Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation": "10.0.8",
+          "Microsoft.CodeAnalysis.Analyzers": "5.3.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.3.0",
+          "Microsoft.IO.RecyclableMemoryStream": "3.0.1",
+          "OrchardCore.DisplayManagement": "3.0.1",
+          "OrchardCore.Liquid.Abstractions": "3.0.1",
+          "Parlot": "1.5.7",
+          "ZString": "2.6.0"
+        }
+      },
+      "OrchardCore.XmlRpc.Abstractions": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "cPsO7XC2wpqZpAQvJsVLby9M+RbRkO+hedgeVRDlY1FTpIeFYGia3M1CZ9zRaKoa7ni6scukZGwt2ai4F08e6A=="
+      },
+      "Parlot": {
+        "type": "Transitive",
+        "resolved": "1.5.7",
+        "contentHash": "D0PhSypMx1JJVTQUqB8ebwcJxH4NAvdn1d8eKi9lLoNz8c1+8qHw+/Sq5/6HaJFgOaqy1VJBpvYFCIC4I2uvqQ=="
+      },
+      "Polly.Core": {
+        "type": "Transitive",
+        "resolved": "8.4.2",
+        "contentHash": "BpE2I6HBYYA5tF0Vn4eoQOGYTYIK1BlF5EXVgkWGn3mqUUjbXAr13J6fZVbp7Q3epRR8yshacBMlsHMhpOiV3g=="
+      },
+      "Polly.Extensions": {
+        "type": "Transitive",
+        "resolved": "8.4.2",
+        "contentHash": "GZ9vRVmR0jV2JtZavt+pGUsQ1O1cuRKG7R7VOZI6ZDy9y6RNPvRvXK1tuS4ffUrv8L0FTea59oEuQzgS0R7zSA==",
+        "dependencies": {
+          "Polly.Core": "8.4.2"
+        }
+      },
+      "Polly.RateLimiting": {
+        "type": "Transitive",
+        "resolved": "8.4.2",
+        "contentHash": "ehTImQ/eUyO07VYW2WvwSmU9rRH200SKJ/3jku9rOkyWE0A2JxNFmAVms8dSn49QLSjmjFRRSgfNyOgr/2PSmA==",
+        "dependencies": {
+          "Polly.Core": "8.4.2"
+        }
+      },
+      "SQLitePCLRaw.bundle_e_sqlite3": {
+        "type": "Transitive",
+        "resolved": "2.1.11",
+        "contentHash": "DC4nA7yWnf4UZdgJDF+9Mus4/cb0Y3Sfgi3gDnAoKNAIBwzkskNAbNbyu+u4atT0ruVlZNJfwZmwiEwE5oz9LQ==",
+        "dependencies": {
+          "SQLitePCLRaw.lib.e_sqlite3": "2.1.11",
+          "SQLitePCLRaw.provider.e_sqlite3": "2.1.11"
+        }
+      },
+      "SQLitePCLRaw.core": {
+        "type": "Transitive",
+        "resolved": "2.1.11",
+        "contentHash": "PK0GLFkfhZzLQeR3PJf71FmhtHox+U3vcY6ZtswoMjrefkB9k6ErNJEnwXqc5KgXDSjige2XXrezqS39gkpQKA=="
+      },
+      "SQLitePCLRaw.lib.e_sqlite3": {
+        "type": "Transitive",
+        "resolved": "3.50.3",
+        "contentHash": "tVyhqQ8wxgedWiiPFChyZhE8I3PkOM/AE1azsj1qsdYUws13ONBFyi3aDxju4tD2kzedB2q5+50WrTyY0h2gMQ=="
+      },
+      "SQLitePCLRaw.provider.e_sqlite3": {
+        "type": "Transitive",
+        "resolved": "2.1.11",
+        "contentHash": "Y/0ZkR+r0Cg3DQFuCl1RBnv/tmxpIZRU3HUvelPw6MVaKHwYYR8YNvgs0vuNuXCMvlyJ+Fh88U1D4tah1tt6qw==",
+        "dependencies": {
+          "SQLitePCLRaw.core": "2.1.11"
+        }
+      },
+      "System.ClientModel": {
+        "type": "Transitive",
+        "resolved": "1.10.0",
+        "contentHash": "lBEWs54F5Y5pZ9hC+8z4S/X76957ex+DPk7WecRHlbIHtrPfbRMMlOgI3iDn4Jpb3bSxvBnKaaHoD59auFjlBA==",
+        "dependencies": {
+          "System.Memory.Data": "10.0.3"
+        }
+      },
+      "System.Configuration.ConfigurationManager": {
+        "type": "Transitive",
+        "resolved": "9.0.4",
+        "contentHash": "dvjqKp+2LpGid6phzrdrS/2mmEPxFl3jE1+L7614q4ZChKbLJCpHXg6sBILlCCED1t//EE+un/UdAetzIMpqnw==",
+        "dependencies": {
+          "System.Security.Cryptography.ProtectedData": "9.0.4"
+        }
+      },
+      "System.IdentityModel.Tokens.Jwt": {
+        "type": "Transitive",
+        "resolved": "8.18.0",
+        "contentHash": "JxKlBca3/eXeH4koAGjEXOwrBdtwyDXwHXdYT5TQunp64TcVBl4wBCfmlGwhSG017Q/Qrz24leLxV6v2eknnJg==",
+        "dependencies": {
+          "Microsoft.IdentityModel.JsonWebTokens": "8.18.0",
+          "Microsoft.IdentityModel.Tokens": "8.18.0"
+        }
+      },
+      "System.Memory.Data": {
+        "type": "Transitive",
+        "resolved": "10.0.3",
+        "contentHash": "MaGhRfGunmrj/nHjtsi9XkhlYJ/ERGWrbA+BiSKNtGnAjc9XlG5EhAvak6VRcX5LYzPF6pBO8nJ613dTgzabig=="
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "UPWqLSygJlFerRi9XNIuM0a1VC8gHUIufyP24xQ0sc+XimqUAEcjpOz9DhKpyDjH+5B/wO3RpC0KpkEeDj/ddg=="
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "Transitive",
+        "resolved": "9.0.4",
+        "contentHash": "o94k2RKuAce3GeDMlUvIXlhVa1kWpJw95E6C9LwW0KlG0nj5+SgCiIxJ2Eroqb9sLtG1mEMbFttZIBZ13EJPvQ=="
+      },
+      "TimeZoneConverter": {
+        "type": "Transitive",
+        "resolved": "7.2.0",
+        "contentHash": "4Poqu79dTmacVETqUJ53g3x4U21V/cmWPSlehdsVE4Q00akavvlRq+SRjcg/CmfO9ibOCjRl6TeUV7hkC5RC4w=="
+      },
+      "YesSql": {
+        "type": "Transitive",
+        "resolved": "5.4.7",
+        "contentHash": "ZzsGodPiNlUEjbLM4WmTVv7eNjBa+lprIG1Gh9os8Ie2cZAwVHcl1NJa0UG/oW2Q+VhTJ1RmewMCCs1bIJ7KIA==",
+        "dependencies": {
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Core": "5.4.7",
+          "YesSql.Provider.MySql": "5.4.7",
+          "YesSql.Provider.PostgreSql": "5.4.7",
+          "YesSql.Provider.SqlServer": "5.4.7",
+          "YesSql.Provider.Sqlite": "5.4.7"
+        }
+      },
+      "YesSql.Abstractions": {
+        "type": "Transitive",
+        "resolved": "5.4.7",
+        "contentHash": "uQL0Cw2gzUJW7rdFF1TNLOIEaYyAP/py0x+3Kos5Uv7UDRRbq5UnofJaWehxv6fIVXB/ZSMM93TsJB3CzVICcg=="
+      },
+      "YesSql.Core": {
+        "type": "Transitive",
+        "resolved": "5.4.7",
+        "contentHash": "xirUJXlJ32WEflgulNAYRD+eDFXMXtgtLKFf3fwYTnDXGs9w0C1nFXhzYdEYdximkeQbPZDBWI8Ih7yBxoYiPQ==",
+        "dependencies": {
+          "Dapper.StrongName": "2.1.66",
+          "YesSql.Abstractions": "5.4.7"
+        }
+      },
+      "YesSql.Filters.Abstractions": {
+        "type": "Transitive",
+        "resolved": "5.4.7",
+        "contentHash": "UKCpVz2t1W539uQ+BePuJcM6T1JW4QhDsiOVdJkKIyd43epZ+yL3zsQp8rTdvdc0kEgQAjDL3IElDsUHzrYaOg==",
+        "dependencies": {
+          "Parlot": "1.4.0"
+        }
+      },
+      "YesSql.Filters.Query": {
+        "type": "Transitive",
+        "resolved": "5.4.7",
+        "contentHash": "aWcfCgasdJ+/lEFUvYsZWLiA4wZ/kTNF8+h8wa8k9Am2l6j+MZHJiUKCwPlVHXPZ+5GI1LP4Lwf9ShucrmcO0g==",
+        "dependencies": {
+          "YesSql.Abstractions": "5.4.7",
+          "YesSql.Filters.Abstractions": "5.4.7"
+        }
+      },
+      "YesSql.Provider.MySql": {
+        "type": "Transitive",
+        "resolved": "5.4.7",
+        "contentHash": "GnJwvEj41QXY7pHWK+sokI9q9jxsF/2D62DlpognQPEsW0uyC10CKJNPE0ON+OyTVXZE2iryEDHds6pDa/M9cQ==",
+        "dependencies": {
+          "MySqlConnector": "2.4.0",
+          "YesSql.Core": "5.4.7"
+        }
+      },
+      "YesSql.Provider.PostgreSql": {
+        "type": "Transitive",
+        "resolved": "5.4.7",
+        "contentHash": "t+IEaRpZCSr+aX/OboI7N6xYHirldchL/EdDiij89v5kh7JrMCrOXXmvjLtJLt5WJqN2K18NZ2utb3WCsMlreg==",
+        "dependencies": {
+          "Npgsql": "9.0.3",
+          "YesSql.Core": "5.4.7"
+        }
+      },
+      "YesSql.Provider.Sqlite": {
+        "type": "Transitive",
+        "resolved": "5.4.7",
+        "contentHash": "elmwziz3Rqxw2zlY+MBAUohHg62Vtvk+SpTlY2nkZY+mBj1Pv31FxeljZMPnBT3FZIlc6vYNjDNmqCXNyEmg/w==",
+        "dependencies": {
+          "Microsoft.Data.Sqlite": "9.0.7",
+          "YesSql.Core": "5.4.7"
+        }
+      },
+      "YesSql.Provider.SqlServer": {
+        "type": "Transitive",
+        "resolved": "5.4.7",
+        "contentHash": "HSnkCCILtDNILhwsnLiSs3sdnQqan+S6L0E2Ufa4K4C82/41GyNpNUD0JaDV1o5Q6eQHzsux4BZ+rEGYSa8mFg==",
+        "dependencies": {
+          "Microsoft.Data.SqlClient": "6.1.0",
+          "YesSql.Core": "5.4.7"
+        }
+      },
+      "ZString": {
+        "type": "Transitive",
+        "resolved": "2.6.0",
+        "contentHash": "XE8a+11nZg0LRaf+RGABEWaHIf8yGd5w8v/Ra1iWxMBmAVzwuKbW7G21mS0U7w7sh1lYcgckInWGgnz4qyET8A=="
+      },
+      "module1": {
+        "type": "Project",
+        "dependencies": {
+          "OrchardCore.Application.Mvc.Targets": "[3.0.1, )",
+          "OrchardCore.Module.Targets": "[3.0.1, )"
+        }
+      },
+      "module2": {
+        "type": "Project",
+        "dependencies": {
+          "OrchardCore.Module.Targets": "[3.0.1, )"
+        }
+      }
+    }
+  }
+}

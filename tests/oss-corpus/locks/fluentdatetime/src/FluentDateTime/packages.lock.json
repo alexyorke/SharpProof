@@ -1,0 +1,75 @@
+{
+  "version": 2,
+  "dependencies": {
+    ".NETStandard,Version=v2.0": {
+      "NETStandard.Library": {
+        "type": "Direct",
+        "requested": "[2.0.3, )",
+        "resolved": "2.0.3",
+        "contentHash": "st47PosZSHrjECdjeIzZQbzivYBJFv6P2nv4cj2ypdI204DO+vZ7l5raGMiX4eXMJ53RfOIg+/s4DHVZ54Nu2A==",
+        "dependencies": {
+          "Microsoft.NETCore.Platforms": "1.1.0"
+        }
+      },
+      "ProjectDefaults": {
+        "type": "Direct",
+        "requested": "[1.0.195, )",
+        "resolved": "1.0.195",
+        "contentHash": "QUNEx3UktHA4kWNiRBW0oc/duEC7Rxhk/Qr8z5riBXIMMvQ7fQjwVgb2i9LgAO1+zv5Y2cdPGViRdJVoWb6+UQ=="
+      },
+      "Sbom": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "cLksebs1m+QE4DNhe2Mk/prvPkaWW4Eu2DFG59LehJMEG2PJj3gd6ic97MvBpM5ytQPSOKn0sTyhPVKKfEc3cQ=="
+      },
+      "Microsoft.NETCore.Platforms": {
+        "type": "Transitive",
+        "resolved": "1.1.0",
+        "contentHash": "kz0PEW2lhqygehI/d6XsPCQzD7ff7gUJaVGPVETX611eadGsA3A877GdSlU0LRVMCTH/+P3o2iDTak+S08V2+A=="
+      }
+    },
+    "net6.0": {
+      "ProjectDefaults": {
+        "type": "Direct",
+        "requested": "[1.0.195, )",
+        "resolved": "1.0.195",
+        "contentHash": "QUNEx3UktHA4kWNiRBW0oc/duEC7Rxhk/Qr8z5riBXIMMvQ7fQjwVgb2i9LgAO1+zv5Y2cdPGViRdJVoWb6+UQ=="
+      },
+      "Sbom": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "cLksebs1m+QE4DNhe2Mk/prvPkaWW4Eu2DFG59LehJMEG2PJj3gd6ic97MvBpM5ytQPSOKn0sTyhPVKKfEc3cQ=="
+      }
+    },
+    "net7.0": {
+      "ProjectDefaults": {
+        "type": "Direct",
+        "requested": "[1.0.195, )",
+        "resolved": "1.0.195",
+        "contentHash": "QUNEx3UktHA4kWNiRBW0oc/duEC7Rxhk/Qr8z5riBXIMMvQ7fQjwVgb2i9LgAO1+zv5Y2cdPGViRdJVoWb6+UQ=="
+      },
+      "Sbom": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "cLksebs1m+QE4DNhe2Mk/prvPkaWW4Eu2DFG59LehJMEG2PJj3gd6ic97MvBpM5ytQPSOKn0sTyhPVKKfEc3cQ=="
+      }
+    },
+    "net8.0": {
+      "ProjectDefaults": {
+        "type": "Direct",
+        "requested": "[1.0.195, )",
+        "resolved": "1.0.195",
+        "contentHash": "QUNEx3UktHA4kWNiRBW0oc/duEC7Rxhk/Qr8z5riBXIMMvQ7fQjwVgb2i9LgAO1+zv5Y2cdPGViRdJVoWb6+UQ=="
+      },
+      "Sbom": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "cLksebs1m+QE4DNhe2Mk/prvPkaWW4Eu2DFG59LehJMEG2PJj3gd6ic97MvBpM5ytQPSOKn0sTyhPVKKfEc3cQ=="
+      }
+    }
+  }
+}

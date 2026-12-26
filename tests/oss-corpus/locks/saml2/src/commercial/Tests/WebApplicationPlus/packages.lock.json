@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "PolySharp": {
+        "type": "Direct",
+        "requested": "[1.17.1, )",
+        "resolved": "1.17.1",
+        "contentHash": "Fv7mkMwEqA3vR03wey85rWT7UdJqC5jN2GrkzRondHpAfVTYoKtlh2Aun0ZVMijAo4Ijhi3PT2yWYgg9VC2f9A=="
+      },
+      "sustainsys.saml2": {
+        "type": "Project",
+        "dependencies": {
+          "PolySharp": "[1.17.1, )"
+        }
+      },
+      "sustainsys.saml2.plus": {
+        "type": "Project",
+        "dependencies": {
+          "PolySharp": "[1.17.1, )",
+          "Sustainsys.Saml2": "[1.0.0, )"
+        }
+      }
+    },
+    "net11.0": {
+      "sustainsys.saml2": {
+        "type": "Project"
+      },
+      "sustainsys.saml2.plus": {
+        "type": "Project",
+        "dependencies": {
+          "Sustainsys.Saml2": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

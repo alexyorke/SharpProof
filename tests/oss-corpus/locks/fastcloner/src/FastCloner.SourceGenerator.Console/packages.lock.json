@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "fastcloner.sourcegenerator": {
+        "type": "Project"
+      },
+      "fastcloner.sourcegenerator.shared": {
+        "type": "Project"
+      }
+    }
+  }
+}

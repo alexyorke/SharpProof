@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "CommandLineParser": {
+        "type": "Direct",
+        "requested": "[2.9.1, )",
+        "resolved": "2.9.1",
+        "contentHash": "OE0sl1/sQ37bjVsPKKtwQlWDgqaxWgtme3xZz7JssWUzg5JpMIyHgCTY9MVMxOg48fJ1AgGT3tgdH5m/kQ5xhA=="
+      },
+      "DnsClient": {
+        "type": "Direct",
+        "requested": "[1.8.0, )",
+        "resolved": "1.8.0",
+        "contentHash": "RRwtaCXkXWsx0mmsReGDqCbRLtItfUbkRJlet1FpdciVhyMGKcPd57T1+8Jki9ojHlq9fntVhXQroOOgRak8DQ=="
+      },
+      "Microsoft.Extensions.DependencyInjection": {
+        "type": "Direct",
+        "requested": "[7.0.0, )",
+        "resolved": "7.0.0",
+        "contentHash": "elNeOmkeX3eDVG6pYVeV82p29hr+UKDaBhrZyWvWLw/EVZSYEkZlQdkp0V39k/Xehs2Qa0mvoCvkVj3eQxNQ1Q==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "7.0.0"
+        }
+      },
+      "Packaging.Targets": {
+        "type": "Direct",
+        "requested": "[0.1.189-*, )",
+        "resolved": "0.1.189",
+        "contentHash": "UgeC41VxWHqMdcQVh3DlPHMzujt1041rh9bQ1yFi+3POtbik5+63E59ZunEH7Di5vaU91UBYGHtN8+k9liOH6Q=="
+      },
+      "Spectre.Console": {
+        "type": "Direct",
+        "requested": "[0.45.0, )",
+        "resolved": "0.45.0",
+        "contentHash": "e//13o8/BCrWmwN26eJ4zCzD2iq7iUlqQd+nDI9nJUdnJ/rYAanYiNFZZ7YHwlv48IKuKtRYYP6/wPt1DG67ww=="
+      },
+      "TinyCsvParser": {
+        "type": "Direct",
+        "requested": "[2.7.1, )",
+        "resolved": "2.7.1",
+        "contentHash": "6yc3ocu2uRJy1+B4WG7OX4LDhcGtxRCcNT/AW2Z+p0al59C+6JhdURYcmiIrRINWVTSl8x8dQtAC93c0opxFwg=="
+      },
+      "Microsoft.Extensions.DependencyInjection.Abstractions": {
+        "type": "Transitive",
+        "resolved": "7.0.0",
+        "contentHash": "h3j/QfmFN4S0w4C2A6X7arXij/M/OVw3uQHSOFxnND4DyAzO1F9eMX7Eti7lU/OkSthEE0WzRsfT/Dmx86jzCw=="
+      }
+    },
+    "net10.0/linux-arm64": {
+      "Packaging.Targets": {
+        "type": "Direct",
+        "requested": "[0.1.189-*, )",
+        "resolved": "0.1.189",
+        "contentHash": "UgeC41VxWHqMdcQVh3DlPHMzujt1041rh9bQ1yFi+3POtbik5+63E59ZunEH7Di5vaU91UBYGHtN8+k9liOH6Q=="
+      }
+    },
+    "net10.0/linux-x64": {
+      "Packaging.Targets": {
+        "type": "Direct",
+        "requested": "[0.1.189-*, )",
+        "resolved": "0.1.189",
+        "contentHash": "UgeC41VxWHqMdcQVh3DlPHMzujt1041rh9bQ1yFi+3POtbik5+63E59ZunEH7Di5vaU91UBYGHtN8+k9liOH6Q=="
+      }
+    },
+    "net10.0/osx-x64": {
+      "Packaging.Targets": {
+        "type": "Direct",
+        "requested": "[0.1.189-*, )",
+        "resolved": "0.1.189",
+        "contentHash": "UgeC41VxWHqMdcQVh3DlPHMzujt1041rh9bQ1yFi+3POtbik5+63E59ZunEH7Di5vaU91UBYGHtN8+k9liOH6Q=="
+      }
+    }
+  }
+}

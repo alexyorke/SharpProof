@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net6.0": {
+      "Inkle.Ink.Compiler": {
+        "type": "Project",
+        "dependencies": {
+          "Inkle.Ink.Engine": "[1.2.1, )"
+        }
+      },
+      "Inkle.Ink.Engine": {
+        "type": "Project"
+      }
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "LigerShark.WebOptimizer.Analyzers": {
+        "type": "Direct",
+        "requested": "[3.0.2, )",
+        "resolved": "3.0.2",
+        "contentHash": "WMOGJoJMGDImwmX9yAOqbS46iIbRx/FSVOBTTC6Uce/O4DxZrAKvNE8xhoPSTDX4F6X9jDr3+tC8Vou/fI7Jyw=="
+      },
+      "SharpScss": {
+        "type": "Direct",
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "+5jnxm6neBhRcNaQB5S4mqlo4iB4Bvmho2UVTKEKp3uBuouJTq9WfAQor0UmIDaVIVBhXbBFey55Kk4izQ5RBQ=="
+      },
+      "NUglify": {
+        "type": "Transitive",
+        "resolved": "1.21.15",
+        "contentHash": "Vxwg0EjbM/gmILPtzfmzlf0MDu9a17OQb8b57oTgoHoRsZNHWIFQFa00Izcvuam3Hbw2eH272TfczDRHSXgSlA=="
+      },
+      "LigerShark.WebOptimizer.Core": {
+        "type": "Project",
+        "dependencies": {
+          "NUglify": "[1.21.15, )"
+        }
+      }
+    }
+  }
+}
