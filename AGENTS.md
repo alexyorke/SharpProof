@@ -1,9 +1,10 @@
 # SharpProof Agent Notes
 
 - Run repository .NET, PowerShell, packaging, and acceptance commands in the canonical Linux amd64 container.
-- Preferred entrypoint: `docker compose run --rm tooling <command>`.
+- Preferred entrypoint: `docker compose run --rm tooling <command>` (or `./ci.sh` / `.\ci.ps1` / `eng/scripts/Invoke-SharpProof.ps1` for Git worktrees and CI parity).
 - Use `tooling test -Target <project> -TestFilter <filter>` for isolated targeted tests; task commands copy the worktree into a private container workspace.
 - While iterating on a filtered run, add `-Fast` to skip build analyzers; they still run without it and in CI.
+- Run `./ci.sh preflight` (or `.\ci.ps1 preflight` on Windows PowerShell 5.1+/7+) before pushing: it checks tooling image freshness, stale-base/corpus drift vs `origin/master`, full analyzer builds, `coverage-changed`, and impacted cross-project gates (`--full` mirrors all CI lanes; `--ci-parity` / `--clean-cache` mirror CI's 4 CPU / 12g RAM / 4g tmpfs limits, `GITHUB_ACTIONS=true`, and throwaway NuGet/`.dotnet` volumes). Run `./ci.sh doctor` / `.\ci.ps1 doctor` to verify local image parity against `eng/container/toolchain.json` and `Dockerfile`.
 - Run `docker compose run --rm tooling coverage-changed` before pushing a change under `src/`: it runs the test project named after each changed project and fails on a changed line they did not run. Name other tests with `-Target <project> -TestFilter <filter>`. CI's merged 100% line coverage remains the gate.
 - Compose normally isolates worktrees by directory name. Set a distinct `COMPOSE_PROJECT_NAME` when directory basenames collide. Never run concurrent builds against one worktree's bind-mounted `bin`, `obj`, or `artifacts` directories.
 - Docker owns CPU and memory isolation. Do not add host Job Objects, cgroup readers, RSS monitors, or process-memory command-line budgets.

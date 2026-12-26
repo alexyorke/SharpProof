@@ -161,6 +161,11 @@ COPY --chmod=0755 eng/container/dev-command.sh /usr/local/bin/sp
 COPY --chmod=0755 eng/container/dev-init.sh /usr/local/bin/sharpproof-dev-init
 COPY --chmod=0755 eng/container/loop-command.sh /usr/local/bin/sharpproof-loop
 
+COPY eng/container/Dockerfile /opt/sharpproof/Dockerfile
+COPY eng/container/New-ToolingFingerprint.ps1 /opt/sharpproof/New-ToolingFingerprint.ps1
+RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/New-ToolingFingerprint.ps1 \
+        -OutputPath /opt/sharpproof/tooling-fingerprint.json
+
 ENV HOME=/home/sharpproof \
     DOTNET_CLI_HOME=/home/sharpproof/.dotnet \
     NUGET_PACKAGES=/home/sharpproof/.nuget/packages
