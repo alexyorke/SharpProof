@@ -223,6 +223,29 @@ public sealed class AnonymousFunctionCreationTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [Test]
+    public async Task LaterFilterCanExposeADelegateBeforeItsFirstTextualUse()
+    {
+        const string source = """
+            public static class C {
+                public static int M(System.Func<System.Func<string>, bool> run) {
+                    Contract.Ensures(Contract.Result<int>() == 1);
+                    if (run == null) return 1;
+                    string s = "x";
+                    System.Func<string> read = () => s;
+                    int n = 1;
+                    try {
+                        try { throw null; }
+                        finally { n = s == null ? 0 : 1; _ = read; }
+                    }
+                    catch (System.NullReferenceException) when (run(read)) { return n; }
+                }
+            }
+            """;
+        var result = await ResultAsync(source);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     private static async Task<WorkerClaimResult> ResultAsync(string source)
     {
         System.ArgumentNullException.ThrowIfNull(source);
