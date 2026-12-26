@@ -103,6 +103,13 @@ freebsd_image_key() {
   } | sha256sum | cut -c1-64 | sed 's/^/sharpproof-freebsd-native-/'
 }
 
+lint_image_key() {
+  {
+    grep '^ARG DOTNET_SDK_IMAGE=' eng/container/Dockerfile
+    git ls-files --stage eng/lint
+  } | sha256sum | cut -c1-64 | sed 's/^/sharpproof-lint-tools-/'
+}
+
 # Compiling Z3 for Windows, musl Linux, or FreeBSD is the bulk of an uncached build.
 # With SHARPPROOF_WINDOWS_NATIVE_CACHE / SHARPPROOF_MUSL_NATIVE_CACHE /
 # SHARPPROOF_FREEBSD_NATIVE_CACHE set to a directory, reuse its payload or save
@@ -147,10 +154,6 @@ tooling_tag() {
   git ls-files --stage eng/container | sha256sum | cut -c1-64
 }
 
-lint_tag() {
-  printf 'lint-%s\n' "$(git ls-files --stage eng/container eng/lint | sha256sum | cut -c1-64)"
-}
-
 verify_and_pull_image() {
   local registry="$1" tag="$2" destination="$3" remote digest version
   [[ -n "$registry" ]] || return 1
@@ -189,32 +192,23 @@ pull_or_build_image() {
   fi
 }
 
+# Pulling lint base images and running npm ci / dotnet tool install dominates
+# lint image builds. With SHARPPROOF_LINT_CACHE set to a directory, reuse its
+# lint-payload context or export the freshly built payload there for CI cache.
 build_lint_image() {
-  docker buildx build --platform linux/amd64 --file eng/lint/Dockerfile --load \
+  local lint_cache="${SHARPPROOF_LINT_CACHE:-}" lint_context=()
+  if [[ -n "$lint_cache" && -f "$lint_cache/payload/lint-payload.tar" ]]; then
+    lint_context=(--build-context "lint-payload=$lint_cache")
+  elif [[ -n "$lint_cache" ]]; then
+    rm -rf "$lint_cache" && mkdir -p "$lint_cache"
+    docker buildx build --platform linux/amd64 --file eng/lint/Dockerfile --target lint-payload \
+      --output "type=local,dest=$lint_cache" --build-context "canonical_tooling=docker-image://$image" \
+      --progress plain .
+    lint_context=(--build-context "lint-payload=$lint_cache")
+  fi
+  docker buildx build --platform linux/amd64 --file eng/lint/Dockerfile --target lint --load \
     --tag "${project}-lint:local" --build-context "canonical_tooling=docker-image://$image" \
-    --progress plain .
-}
-
-pull_lint_image() {
-  verify_and_pull_image "${SHARPPROOF_LINT_IMAGE_REGISTRY:-}" "$(lint_tag)" "${project}-lint:local"
-}
-
-# SHARPPROOF_LINT_IMAGE_PUSH=1 always builds a fresh lint image for attestation.
-pull_or_build_lint_image() {
-  local registry="${SHARPPROOF_LINT_IMAGE_REGISTRY:-}" remote digest
-  if [[ -n "$registry" && "${SHARPPROOF_LINT_IMAGE_PUSH:-}" != 1 ]]; then
-    if pull_lint_image; then return; fi
-    echo "::notice::No verified lint image cache available. Building from tooling image."
-  fi
-  build_lint_image
-  if [[ -n "$registry" && "${SHARPPROOF_LINT_IMAGE_PUSH:-}" == 1 ]]; then
-    remote="$registry:$(lint_tag)"
-    docker tag "${project}-lint:local" "$remote"
-    docker push --quiet "$remote"
-    digest="$(docker buildx imagetools inspect "$remote" --format '{{.Manifest.Digest}}')"
-    [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-    printf 'lint-image-name=%s\nlint-image-digest=%s\n' "$registry" "$digest" >> "$GITHUB_OUTPUT"
-  fi
+    "${lint_context[@]}" --progress plain .
 }
 
 # Lint runs on the prepared tooling image; `docker compose build lint` would
@@ -222,7 +216,7 @@ pull_or_build_lint_image() {
 # too, so the run uses an override that drops the lint service's build.
 lint() {
   local compose_files=(-f compose.yaml -f eng/ci/compose.prebuilt-lint.yaml)
-  pull_or_build_lint_image &&
+  build_lint_image &&
     compose_run -e GITHUB_TOKEN lint
 }
 
@@ -447,15 +441,15 @@ run_lane() {
     consumer-image) consumer_image ;;
     image) pull_or_build_image ;;
     image-pull) pull_image ;;
-    lint-image) pull_or_build_lint_image ;;
-    lint-image-pull) pull_lint_image ;;
+    lint-image) build_lint_image ;;
     image-key) image_key ;;
     musl-image-key) musl_image_key ;;
     freebsd-image-key) freebsd_image_key ;;
+    lint-image-key) lint_image_key ;;
     # The floor applies to the merged total only; a single shard never sees it.
     coverage) pwsh -NoLogo -NoProfile -File eng/scripts/Invoke-SharpProofCoverage.ps1 -Part Merge -MinimumLinePercent 100 ;;
     *)
-      echo "Unknown lane '$1'. Lanes: ${lanes[*]} coverage nightly oss-census oss-audit fuzz-<n> release-packages consumer-image image image-pull lint-image lint-image-pull image-key" >&2
+      echo "Unknown lane '$1'. Lanes: ${lanes[*]} coverage nightly oss-census oss-audit fuzz-<n> release-packages consumer-image image image-pull lint-image image-key lint-image-key" >&2
       return 2
       ;;
   esac
