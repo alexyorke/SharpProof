@@ -5,6 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- CompilerNativeReferenceBoundaryTests reads the native PE directly from the package cache. -->
+    <PackageReference Include="Microsoft.Z3" PrivateAssets="all" ExcludeAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\DefensiveCodingAnalyzer\DefensiveCodingAnalyzer.csproj"
