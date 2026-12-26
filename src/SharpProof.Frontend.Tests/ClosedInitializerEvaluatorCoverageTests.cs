@@ -44,6 +44,9 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
 
     private static IEnumerable<(string Name, string Members)> Snippets()
     {
+        const string trace = "static void Trace(int n) { } static readonly int R; static C() { int x = 0; Trace(++x > 0 ? 1 : 2); R = 1 / x; }";
+        yield return ("conditional-call-omitted", "[System.Diagnostics.Conditional(\"NEVER\")] " + trace);
+        yield return ("conditional-call-present", trace);
         foreach (var item in MoreSnippets())
         {
             yield return item;
@@ -191,6 +194,8 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
 
     private static readonly Dictionary<string, InitializationEffect> Expected = new()
     {
+        ["conditional-call-omitted"] = InitializationEffect.Effectful,
+        ["conditional-call-present"] = InitializationEffect.None,
         ["api-statics"] = InitializationEffect.FreshValues,
         ["array-bad-index"] = InitializationEffect.Effectful,
         ["array-budget"] = InitializationEffect.FreshValues,
