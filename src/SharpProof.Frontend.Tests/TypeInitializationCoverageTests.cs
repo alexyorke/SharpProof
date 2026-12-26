@@ -75,6 +75,15 @@ internal sealed class TypeInitializationCoverageTests
         Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.False);
     }
 
+    [Test]
+    public void ARecordConstructionDoesNotClaimAnImmutableStatic()
+    {
+        var (compilation, type) = Compile("private static readonly Tag R = new Tag(1);", "sealed record Tag { private readonly int _v; public Tag(int v) { _v = v; } }");
+        var field = type.GetMembers("R").OfType<IFieldSymbol>().Single();
+
+        Assert.That(TypeInitialization.HoldsImmutableValue(compilation, field, TestContext.CurrentContext.CancellationToken), Is.False);
+    }
+
     [TestCase("[System.ThreadStatic] static int P { get; set; } static readonly int R; static C() { P = 1; R = 2; }")]
     [TestCase("struct A { public B Other; } struct B { public A Other; } static readonly System.Type R = typeof(A);")]
     [TestCase("class Offsets { [System.Runtime.InteropServices.FieldOffset(0)] public int V; } static readonly System.Type R = typeof(Offsets);")]

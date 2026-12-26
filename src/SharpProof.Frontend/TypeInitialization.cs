@@ -542,6 +542,11 @@ internal static class TypeInitialization
                     return InitializationEffect.None;
                 case IArrayCreationOperation array when !immutableValues:
                     return Array(array, owner, constructor);
+                case ITupleOperation { Type: INamedTypeSymbol { IsTupleType: true } } tuple when !immutableValues:
+                    return Tuple(tuple, owner, constructor);
+                case ICollectionExpressionOperation collection when !immutableValues &&
+                    CSharpOperationSemantics.IsCallbackFreeEmptyCollectionExpression(collection):
+                    return InitializationEffect.FreshValues;
                 case ICollectionExpressionOperation collection when !immutableValues &&
                     CSharpOperationSemantics.IsCallbackFreeStringSetExpression(collection):
                     return Elements(collection.Elements, owner, constructor);
@@ -575,12 +580,23 @@ internal static class TypeInitialization
                     Type: IArrayTypeSymbol emptyArray
                 } when !immutableValues && CanCreateArray(emptyArray, owner, constructor):
                     return InitializationEffect.FreshValues;
+                case IInvocationOperation invocation when !immutableValues &&
+                    CSharpOperationSemantics.IsUninitializedArrayAllocation(invocation, out var elementType) &&
+                    IsLoadedType(elementType!):
+                    return InitializationEffect.FreshValues;
+                case IInvocationOperation invocation when !immutableValues &&
+                    CSharpOperationSemantics.IsCallbackFreeImmutableStringSetCreation(invocation):
+                    return InitializationEffect.FreshValues;
                 case IDelegateCreationOperation creation when constructor == null:
                     return creation.Target is IAnonymousFunctionOperation or IMethodReferenceOperation
                     {
                         Instance: null, Method: { IsStatic: true, IsAbstract: false, IsVirtual: false, MethodKind: MethodKind.Ordinary }
                     } ? InitializationEffect.FreshValues : InitializationEffect.Effectful;
-                case IFieldReferenceOperation { Field.IsStatic: true, Instance: null } field when constructor == null && !immutableValues:
+                case IFieldReferenceOperation { Field.IsStatic: true, Instance: null } field when !immutableValues &&
+                    CSharpOperationSemantics.IsImmutableEmptyCollection(field, out var immutableType):
+                    return immutableType!.TypeArguments.All(argument => IsLoadedType(argument))
+                        ? InitializationEffect.FreshValues : InitializationEffect.Effectful;
+                case IFieldReferenceOperation { Field.IsStatic: true, Instance: null } field when !immutableValues:
                     // Only a readonly, non-volatile, process-wide static holds
                     // nothing but what its initializer stored; reading any
                     // other static is an ambient read. Reading a static of the
@@ -592,9 +608,9 @@ internal static class TypeInitialization
                 // A get-only static auto-property's getter only reads its
                 // readonly backing field, so the read is that field's.
                 case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, SetMethod: null } property }
-                    when constructor == null && !immutableValues && AutoPropertyBackingField(property) is { } backing:
+                    when !immutableValues && AutoPropertyBackingField(property) is { } backing:
                     return !IsInitializedOnly(backing) ? InitializationEffect.Effectful
-                        : SymbolEqualityComparer.Default.Equals(property.ContainingType.OriginalDefinition, owner)
+                        : SymbolEqualityComparer.Default.Equals(property.ContainingType, owner)
                         ? InitializationEffect.None : Classify(property.ContainingType);
                 default:
                     return InitializationEffect.Effectful;
@@ -794,6 +810,18 @@ internal static class TypeInitialization
                 : Elements(array.Initializer.ElementValues, owner, constructor);
         }
 
+        private InitializationEffect Tuple(ITupleOperation tuple, INamedTypeSymbol owner, IMethodSymbol? constructor)
+        {
+            var effect = InitializationEffect.None;
+            foreach (var element in tuple.Elements)
+            {
+                effect = Max(effect, Value(element, owner, constructor));
+                if (effect == InitializationEffect.Effectful)
+                { break; }
+            }
+            return effect;
+        }
+
         private InitializationEffect Elements(ImmutableArray<IOperation> elements, INamedTypeSymbol owner, IMethodSymbol? constructor)
         {
             RepositoryParameterGuard.ThrowIfInvalid(elements.IsDefault, nameof(elements));
@@ -957,7 +985,7 @@ internal static class TypeInitialization
             // object first. The immutable-value pass checks only the created
             // type's own fields, so it admits no inherited ones.
             var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
-            if (!IsSource(type) || type.IsAbstract && !asBase || type.IsStatic || type.IsRecord ||
+            if (!IsSource(type) || type.IsAbstract && !asBase || type.IsStatic || type.IsRecord && immutableValues ||
                 type.TypeKind is not (TypeKind.Class or TypeKind.Struct) ||
                 sourceBase && (immutableValues || !CSharpOperationSemantics.HasSourceBaseChain(type, cancellationToken)) ||
                 // The finalizer of every constructed instance runs later.
@@ -973,13 +1001,23 @@ internal static class TypeInitialization
                 { return effect; }
                 if (constructor.IsImplicitlyDeclared)
                 {
-                    return !sourceBase ? effect
+                    return !constructor.Parameters.IsEmpty ? InitializationEffect.Effectful
+                        : !sourceBase ? effect
                         : CSharpOperationSemantics.TryImplicitBaseConstructor(type, cancellationToken, out var implicitBase) && implicitBase != null
                         ? Max(effect, BaseConstructor(implicitBase, type, owner, [], constructor))
                         : InitializationEffect.Effectful;
                 }
-                if (constructor.DeclaringSyntaxReferences.Length != 1 ||
-                    constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not ConstructorDeclarationSyntax declaration ||
+                var syntax = constructor.DeclaringSyntaxReferences.Length == 1
+                    ? constructor.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) : null;
+                if (syntax is TypeDeclarationSyntax { ParameterList: not null } primary)
+                {
+                    return !sourceBase ? effect
+                        : primary.BaseList?.Types.OfType<PrimaryConstructorBaseTypeSyntax>().Any() != true &&
+                            CSharpOperationSemantics.TryImplicitBaseConstructor(type, cancellationToken, out var primaryBase) && primaryBase != null
+                        ? Max(effect, BaseConstructor(primaryBase, type, owner, [], constructor))
+                        : InitializationEffect.Effectful;
+                }
+                if (syntax is not ConstructorDeclarationSyntax declaration ||
                     declaration.Initializer is { } chained && (!chained.IsKind(SyntaxKind.BaseConstructorInitializer) ||
                         !sourceBase && chained.ArgumentList.Arguments.Count != 0) ||
                     Body(constructor) is not { } body)
