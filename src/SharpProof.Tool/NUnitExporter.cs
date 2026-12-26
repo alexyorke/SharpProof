@@ -201,10 +201,25 @@ internal static class NUnitExporter
         }
 
         var call = ContainingTypeName(symbol.ContainingType) + ".@" + symbol.Name + "(" + string.Join(", ", Enumerable.Range(0, symbol.Parameters.Length).Select(static index => "_argument" + index.ToString(CultureInfo.InvariantCulture))) + ")";
+        // Bind the replay in a separate consumer, where overload priority and
+        // call-site restrictions can change the outcome even for exact inputs.
+        var probe = CSharpSyntaxTree.ParseText("sealed class SharpProofRegression { void Replay() {\n" +
+            string.Join("\n", variables) + "\nvar result = " + call + ";\n} }", cancellationToken: cancellationToken);
+        var consumer = CSharpCompilation.Create("SharpProof.Regression", [probe],
+            compilation.References.Append(compilation.ToMetadataReference()),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var probeRoot = await probe.GetRootAsync(cancellationToken).ConfigureAwait(false);
+        var replay = probeRoot.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+        if (consumer.GetDiagnostics(cancellationToken).Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) ||
+            !SymbolEqualityComparer.Default.Equals(SharpProof.Frontend.Host.CompilationModelProvider.GetRootSemanticModel(consumer, probe).GetSymbolInfo(replay, cancellationToken).Symbol, symbol))
+        {
+            throw new InvalidOperationException("The public nongeneric synchronous static method cannot be called unambiguously from the regression project.");
+        }
+
         var checkedKeyword = snapshot.Options.CheckOverflow ? "checked" : "unchecked";
         var source = RenderRegressionSource(claimId, variables, call, checkedKeyword, assertion, framework);
         var testFramework = ResolveTestHostTargetFramework(snapshot.TargetFramework);
-        var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"), new XElement("PropertyGroup", new XElement("TargetFramework", testFramework), new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"), new XElement("ManagePackageVersionsCentrally", "false")), new XElement("ItemGroup", [new XElement("ProjectReference", new XAttribute("Include", EscapeMsBuildPath(projectReference)), new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))), Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), .. FrameworkPackages(framework)])));
+        var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"), new XElement("PropertyGroup", new XElement("TargetFramework", testFramework), new XElement("LangVersion", LanguageVersionFacts.ToDisplayString(Enum.Parse<LanguageVersion>(snapshot.SyntaxTrees[0].LanguageVersion))), new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"), new XElement("ManagePackageVersionsCentrally", "false")), new XElement("ItemGroup", [new XElement("ProjectReference", new XAttribute("Include", EscapeMsBuildPath(projectReference)), new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))), Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), .. FrameworkPackages(framework)])));
         var parent = Path.GetDirectoryName(outputDirectory)!;
         if (!Directory.Exists(parent))
         {
@@ -247,9 +262,9 @@ internal static class NUnitExporter
         var body = string.Join("\n", variables) + "\n        var _sharpProofResult = " + call + ";\n";
         return framework switch
         {
-            RegressionTestFramework.XUnit => header + "using Xunit;\n\npublic sealed class SharpProofRegression\n{\n    [Fact]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        Assert.True(" + checkedKeyword + "(" + assertion + "), \"The original postcondition must hold.\");\n    }\n}\n",
-            RegressionTestFramework.MSTest => header + "using Microsoft.VisualStudio.TestTools.UnitTesting;\n\n[TestClass]\npublic sealed class SharpProofRegression\n{\n    [TestMethod]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        Assert.IsTrue(" + checkedKeyword + "(" + assertion + "), \"The original postcondition must hold.\");\n    }\n}\n",
-            _ => header + "using NUnit.Framework;\n\n[TestFixture]\npublic sealed class SharpProofRegression\n{\n    [Test]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        Assert.That(" + checkedKeyword + "(" + assertion + "), Is.True, \"The original postcondition must hold.\");\n    }\n}\n"
+            RegressionTestFramework.XUnit => header + "public sealed class SharpProofRegression\n{\n    [global::Xunit.Fact]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        global::Xunit.Assert.True(" + checkedKeyword + "(" + assertion + "), \"The original postcondition must hold.\");\n    }\n}\n",
+            RegressionTestFramework.MSTest => header + "[global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]\npublic sealed class SharpProofRegression\n{\n    [global::Microsoft.VisualStudio.TestTools.UnitTesting.TestMethod]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        global::Microsoft.VisualStudio.TestTools.UnitTesting.Assert.IsTrue(" + checkedKeyword + "(" + assertion + "), \"The original postcondition must hold.\");\n    }\n}\n",
+            _ => header + "[global::NUnit.Framework.TestFixture]\npublic sealed class SharpProofRegression\n{\n    [global::NUnit.Framework.Test]\n    public void ReplayedInputSatisfiesPostcondition()\n    {\n" + body + "        global::NUnit.Framework.Assert.That(" + checkedKeyword + "(" + assertion + "), global::NUnit.Framework.Is.True, \"The original postcondition must hold.\");\n    }\n}\n"
         };
     }
 
