@@ -629,14 +629,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (CSharpOperationSemantics.DefaultComparerElement(opaqueProperty) is { } comparerElement &&
                 CSharpOperationSemantics.IsDefaultComparerValueDeclaration(getter))
             {
-                var type = _context.Type(opaqueProperty.Type);
-                var actual = _context.SpecializeSourceType(opaqueProperty.Type)!;
+                var actual = _context.RuntimeType(opaqueProperty.Type!);
+                var type = _context.Type(actual);
                 var primitive = _context.KnownScalarType(comparerElement);
                 var name = IrOpaqueCallSite.DefaultComparerValuePrefix +
                     (CSharpOperationSemantics.IsComparisonIntegerType(primitive) ? primitive!.SpecialType.ToString() : "symbolic");
                 var member = _factory.GetOrCreateMember(CompilerIdentityBridge.InternType(_factory, actual), type, name, type, true, []);
                 var value = _factory.PureOpaque(member, null);
-                return new(value, read.Continuation, read.Classification);
+                return new(_factory.Cast(_context.Type(opaqueProperty.Type), value), read.Continuation, read.Classification);
             }
             return read;
         }

@@ -394,7 +394,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal bool PrepareMetadata(TotalLoweringContext frame, TotalIlBody body)
     { body = RepositoryParameterGuard.NotNull(body, nameof(body)); frame = RepositoryParameterGuard.NotNull(frame, nameof(frame)); return prepareMetadata?.Invoke(frame, body) ?? true; }
 
-    internal TotalScalarCallModel? PrepareScalarCall(IInvocationOperation invocation)
+    internal TotalScalarCallModel? PrepareScalarCall(IInvocationOperation invocation, TotalLoweringContext? caller = null)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         var method = invocation.TargetMethod;
@@ -410,6 +410,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 !ordinals.Add(parameter.Ordinal) || argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue))
             { return null; }
         }
+        if (caller != null && method is { Name: "Empty", ContainingType.SpecialType: SpecialType.System_Array, TypeArguments.Length: 1 })
+        { method = method.ConstructedFrom.Construct(caller.RuntimeType(method.TypeArguments[0])); }
         var model = resolveScalarModel?.Invoke(method);
         return model != null && model.ParameterCount == method.Parameters.Length && Spend(method.Parameters.Length + 1)
             ? model : null;
@@ -585,11 +587,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: 0 };
     }
 
-    internal (IMethodSymbol Method, TotalScalarCallModel Model)? PrepareEmptyParamsArray(IArgumentOperation argument)
+    internal (IMethodSymbol Method, TotalScalarCallModel Model)? PrepareEmptyParamsArray(IArgumentOperation argument,
+        TotalLoweringContext? caller = null)
     {
         if (!IsEmptyParamsArray(argument) || !Spend() || argument.Value.Type is not IArrayTypeSymbol array)
         { return null; }
-        return EmptyArrayModel(array);
+        return EmptyArrayModel((IArrayTypeSymbol)(caller?.RuntimeType(array) ?? array));
     }
 
     // The same for an empty `[]` that is an array of the element type or one of the interfaces the compiler fills with one.
@@ -979,6 +982,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { frame = null; return false; }
         for (var ordinal = 0; ordinal < method.TypeArguments.Length; ordinal++)
         {
+            frame.BindRuntimeTypeArgument(method.OriginalDefinition.TypeParameters[ordinal], caller.RuntimeType(method.TypeArguments[ordinal]));
             if (KnownSourceValue(method.TypeArguments[ordinal]) is { } scalar)
             { frame.SpecializeTypeParameter(method.OriginalDefinition.TypeParameters[ordinal], scalar); }
         }
@@ -989,9 +993,17 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             { frame = null; return false; }
             for (var ordinal = 0; ordinal < owner.TypeArguments.Length; ordinal++)
             {
+                frame.BindRuntimeTypeArgument(owner.OriginalDefinition.TypeParameters[ordinal], caller.RuntimeType(owner.TypeArguments[ordinal]));
                 if (KnownSourceValue(owner.TypeArguments[ordinal]) is { } scalar)
                 { frame.SpecializeTypeParameter(owner.OriginalDefinition.TypeParameters[ordinal], scalar); }
             }
+        }
+        // An omitted params array carries the identity of the closed cache.
+        // Its parameter storage must use the same sequence type as that value.
+        foreach (var argument in arguments)
+        {
+            if (IsEmptyParamsArray(argument) && argument.Value.Type is IArrayTypeSymbol empty)
+            { frame.SpecializeSourceReferenceType(method.OriginalDefinition.Parameters[argument.Parameter!.Ordinal].Type, caller.RuntimeType(empty)); }
         }
         // Value and array parameters keep their representation through rebinding. Interface
         // provenance requires immutable storage without captures or ref escapes.
