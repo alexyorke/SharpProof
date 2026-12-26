@@ -143,6 +143,38 @@ public sealed class VerifyCommandTests
     }
 
     [Test]
+    public async Task ExplicitFrameworkStillInjectsDuringSingleTargetRestore()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-single-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            await File.WriteAllTextAsync(project, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                </Project>
+                """, ct);
+            var result = await VerifyCommand.RunAsync(project, null, "net10.0", null, null, false, "1.2.3",
+                async (command, directory, timeout, token, args) =>
+                {
+                    if (args[0] == "msbuild")
+                    { return await ToolProcess.RunAsync(command, directory, timeout, token, args); }
+                    var injection = args.Single(static arg => arg.StartsWith("-p:CustomBeforeMicrosoftCommonProps=", StringComparison.Ordinal));
+                    var query = await ToolProcess.RunAsync(command, directory, timeout, token,
+                        "msbuild", project, "-nologo", injection, "-getItem:PackageReference");
+                    Assert.That(query.ExitCode, Is.Zero, query.Output);
+                    using var json = System.Text.Json.JsonDocument.Parse(query.Output);
+                    var items = json.RootElement.GetProperty("Items").GetProperty("PackageReference").EnumerateArray();
+                    Assert.That(items.Count(static item => item.GetProperty("Identity").GetString() == "SharpProof"), Is.EqualTo(1));
+                    return (0, "Build succeeded.");
+                }, ct);
+            Assert.That(result.ExitCode, Is.Zero, result.Message);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
     public async Task EvaluationErrorsStopBeforeBuilding()
     {
         var ct = TestContext.CurrentContext.CancellationToken;
