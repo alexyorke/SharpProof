@@ -114,7 +114,9 @@ class ToolingTests(unittest.TestCase):
         self.env = os.environ.copy()
         for key in ("SHARPPROOF_TOOLING_IMAGE", "SHARPPROOF_WINDOWS_NATIVE_CACHE",
                     "SHARPPROOF_MUSL_NATIVE_CACHE", "SHARPPROOF_FREEBSD_NATIVE_CACHE",
-                    "SHARPPROOF_IMAGE_REGISTRY", "SHARPPROOF_IMAGE_PUSH", "GITHUB_STEP_SUMMARY"):
+                    "SHARPPROOF_IMAGE_REGISTRY", "SHARPPROOF_IMAGE_PUSH",
+                    "SHARPPROOF_LINT_IMAGE_REGISTRY", "SHARPPROOF_LINT_IMAGE_PUSH",
+                    "GITHUB_STEP_SUMMARY"):
             self.env.pop(key, None)
         # PowerShell initializes profile/cache directories before loading a script.
         # Keep those writes private to each fixture on the container's /tmp mount.
@@ -298,6 +300,45 @@ class ToolingTests(unittest.TestCase):
         result = self.ci("projects", env=dict(self.env, MOCK_PROJECTS_STATUS="1"))
         self.assertNotEqual(0, result.returncode)
 
+    def test_lint_image_cache_verifies_attestation_and_publisher_reports_digest(self):
+        self.initialize_git()
+        registry = "ghcr.io/alexyorke/sharpproof-lint"
+        self.command("gh", '''
+            import os, sys
+            if sys.argv[1] == "--version":
+                print("gh version " + os.environ["MOCK_GH_VERSION"])
+            else:
+                sys.exit(int(os.environ["MOCK_ATTESTATION_STATUS"]))
+        ''')
+        # Verified pull skips docker buildx build.
+        env = dict(self.env, SHARPPROOF_LINT_IMAGE_REGISTRY=registry,
+                   MOCK_GH_VERSION="2.104.0", MOCK_ATTESTATION_STATUS="0", MOCK_PULL_STATUS="0")
+        result = self.ci("lint-image", env=env)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        calls = [call["args"] for call in self.calls()]
+        self.assertTrue(any(a[0] == "pull" and a[-1] == registry + "@sha256:" + "a" * 64 for a in calls))
+        self.assertFalse(any(a[:2] == ["buildx", "build"] for a in calls))
+
+        # Failed attestation falls back to local build.
+        self.log.unlink()
+        fallback = self.ci("lint-image", env=dict(env, MOCK_ATTESTATION_STATUS="1"))
+        self.assertEqual(0, fallback.returncode, fallback.stdout + fallback.stderr)
+        calls = [call["args"] for call in self.calls()]
+        self.assertFalse(any(a[0] == "pull" for a in calls))
+        self.assertTrue(any(a[:2] == ["buildx", "build"] for a in calls))
+
+        # Publisher always builds fresh, pushes, and writes lint-image outputs.
+        self.log.unlink()
+        output = self.root / "lint-outputs"
+        publish_env = dict(self.env, SHARPPROOF_LINT_IMAGE_REGISTRY=registry,
+                           SHARPPROOF_LINT_IMAGE_PUSH="1", GITHUB_OUTPUT=str(output))
+        published = self.ci("lint-image", env=publish_env)
+        self.assertEqual(0, published.returncode, published.stdout + published.stderr)
+        calls = [call["args"] for call in self.calls()]
+        self.assertEqual(["buildx", "tag", "push", "buildx"], [args[0] for args in calls])
+        self.assertEqual(["lint-image-name=" + registry, "lint-image-digest=sha256:" + "a" * 64],
+                         output.read_text().splitlines())
+
     def test_linked_worktree_mounts_metadata_for_all_compose_lanes(self):
         self.initialize_git()
         common = self.repo / ".git"
@@ -316,7 +357,7 @@ class ToolingTests(unittest.TestCase):
                     if "tooling" in call["args"] else [call["args"][-1]] for call in calls]
         self.assertEqual({"security", "format-check", "lint", "docs", "layout", "test", "coverage", "self-apply"},
                          {command[0] for command in commands})
-        self.assertIn(["coverage", "-CoveragePart", "Isolated"], commands)
+        self.assertIn(["security", "-Configuration", "Release", "-IncludeIsolatedCoverage"], commands)
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "Projects"], commands)
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "WorkerB"], commands)
         self.assertEqual(["TestCategory=LongFuzz"],
@@ -555,6 +596,81 @@ class ToolingTests(unittest.TestCase):
         # Six serial consumer builds should precede a 30-second worker shard.
         for part in parts:
             self.assertGreater(part["seconds"], 30)
+
+    def test_package_discovery_splits_safe_parameterized_methods_and_prefers_case_weights(self):
+        self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
+        self.write("discovery.xml", '''
+            <test-run>
+              <test-case classname="SharpProof.Package.Test.SampleTests" methodname="MultiSafe" fullname="SharpProof.Package.Test.SampleTests.MultiSafe(0)" />
+              <test-case classname="SharpProof.Package.Test.SampleTests" methodname="MultiSafe" fullname="SharpProof.Package.Test.SampleTests.MultiSafe(1)" />
+              <test-case classname="SharpProof.Package.Test.SampleTests" methodname="MultiQuoted" fullname="SharpProof.Package.Test.SampleTests.MultiQuoted(&quot;a&quot;)" />
+              <test-case classname="SharpProof.Package.Test.SampleTests" methodname="MultiQuoted" fullname="SharpProof.Package.Test.SampleTests.MultiQuoted(&quot;b&quot;)" />
+              <test-case classname="SharpProof.Package.Test.SampleTests" methodname="RenamedMethod" fullname="SharpProof.Package.Test.SampleTests.CustomCaseName" />
+            </test-run>
+        ''')
+        self.write("eng/scripts/check_discovery.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.PackagePartitions.ps1"
+            $cases = @(Read-SharpProofPackageDiscovery -Dump "$PSScriptRoot/../../discovery.xml")
+            $weights = @{
+                'SharpProof.Package.Test.SampleTests.RenamedMethod' = 5
+                'SharpProof.Package.Test.SampleTests.CustomCaseName' = 25
+            }
+            $lookup = Get-SharpProofPackageCaseSeconds $weights 'SharpProof.Package.Test.SampleTests.RenamedMethod' 'SharpProof.Package.Test.SampleTests.CustomCaseName'
+            [pscustomobject]@{
+                filters = @($cases | ForEach-Object { $_.filter })
+                lookup = $lookup
+            } | ConvertTo-Json -Compress
+        ''')
+        result = self.pwsh("check_discovery.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertIn(r"FullyQualifiedName=SharpProof.Package.Test.SampleTests.MultiSafe\(0\)", data["filters"])
+        self.assertIn(r"FullyQualifiedName=SharpProof.Package.Test.SampleTests.MultiSafe\(1\)", data["filters"])
+        self.assertEqual(2, data["filters"].count("FullyQualifiedName~SharpProof.Package.Test.SampleTests.MultiQuoted"))
+        self.assertEqual(25, data["lookup"])
+
+    def test_links_script_retries_only_transient_http_errors_even_with_unsupported_links(self):
+        self.copy("eng/scripts/Test-SharpProofLinks.sh")
+        self.write("lychee.toml", "")
+        calls_file = self.root / "lychee-calls.jsonl"
+        self.env["MOCK_LYCHEE_CALLS"] = str(calls_file)
+        self.command("sleep", "import sys; sys.exit(0)")
+        self.command("lychee", r'''
+            import json, os, pathlib, sys
+            args = sys.argv[1:]
+            calls_path = pathlib.Path(os.environ["MOCK_LYCHEE_CALLS"])
+            prior = len(calls_path.read_text().splitlines()) if calls_path.exists() else 0
+            with calls_path.open("a") as f:
+                f.write(json.dumps(args) + "\n")
+            if "--dump" in args:
+                print("https://raw.githubusercontent.com/example/project/0123456789012345678901234567890123456789/missing.cs")
+                print("https://api.github.com/repos/example/project/contents/missing?ref=0123456789012345678901234567890123456789")
+                sys.exit(0)
+            if "--offline" in args:
+                sys.exit(2 if args[-1].endswith("broken.md") else 0)
+            out = pathlib.Path(args[args.index("--output") + 1])
+            if prior == 0:
+                out.write_text(
+                    "# Summary\n| Total | 10 |\n| Errors | 1 |\n| Unsupported | 1 |\n| Timeouts | 0 |\n| Unknown | 0 |\n"
+                    "## Errors\n* [503] <https://raw.githubusercontent.com/example/a.cs> | 503\n",
+                    encoding="utf-8",
+                )
+                sys.exit(2)
+            # Second call must retry only the failed transient URL file, not '.'
+            retried = pathlib.Path(args[-1]).read_text(encoding="utf-8").strip().splitlines()
+            assert retried == ["https://raw.githubusercontent.com/example/a.cs"], retried
+            out.write_text("# Summary\n| Total | 1 |\n| Errors | 0 |\n", encoding="utf-8")
+            sys.exit(0)
+        ''')
+        report = self.repo / "artifacts/lint/links.md"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(["sh", str(self.repo / "eng/scripts/Test-SharpProofLinks.sh"), str(report)],
+                                cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        calls = [json.loads(line) for line in calls_file.read_text().splitlines()]
+        self.assertEqual(".", calls[0][-1])
+        self.assertNotEqual(".", calls[1][-1])
 
     def test_package_coverage_forwards_the_requested_filter(self):
         self.powershell_fixture()

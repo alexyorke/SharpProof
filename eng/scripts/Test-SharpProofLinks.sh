@@ -4,37 +4,85 @@ set -eu
 report_path="${1:-/reports/report.md}"
 repository_root=$(pwd)
 # lychee 0.24.2 does not retry HTTP 503 responses via max_retries.
-# Retry the full audit only when every reported error is transient HTTP.
+# Retry only when every reported error is transient HTTP (408/429/5xx),
+# re-checking only the failed URLs with exponential backoff instead of
+# re-fetching the entire repository's links and re-triggering CDN 503s.
 # Require matching summary/detail counts so unrecognized failures fail closed.
-attempt=1
-while :; do
-  rm -f "$report_path"
-  if lychee --config lychee.toml --root-dir "$repository_root" --no-progress \
-    --format markdown --output "$report_path" .; then
-    break
-  else
-    audit_exit=$?
-  fi
-  if [ "$audit_exit" -ne 2 ] || [ ! -s "$report_path" ] || [ "$attempt" -ge 3 ]; then
-    exit "$audit_exit"
-  fi
-  if ! awk '
+extract_transient_urls() {
+  awk '
     /Errors[[:space:]]*\|/ { split($0, fields, "|"); errors = fields[3] + 0 }
-    /\* \[/ { details++ }
-    /^\* \[(408|429|5[0-9][0-9])\] / { transient++ }
-    /(Timeouts|Unknown|Unsupported)[[:space:]]*\|/ {
+    /(Timeouts|Unknown)[[:space:]]*\|/ {
       split($0, fields, "|"); other += fields[3] + 0
     }
-    END { exit !(errors > 0 && errors == details && errors == transient && other == 0) }
-  ' "$report_path"; then
+    /\* \[/ { details++ }
+    /^\* \[(408|429|5[0-9][0-9])\] <[^>]+>/ {
+      transient++
+      url = $0
+      sub(/^[^<]*</, "", url)
+      sub(/>.*$/, "", url)
+      urls[url] = 1
+    }
+    END {
+      if (!(errors > 0 && errors == details && errors == transient && other == 0)) {
+        exit 1
+      }
+      for (u in urls) {
+        print u
+      }
+    }
+  ' "$1"
+}
+
+rm -f "$report_path"
+if lychee --config lychee.toml --root-dir "$repository_root" --no-progress \
+  --format markdown --output "$report_path" .; then
+  audit_exit=0
+else
+  audit_exit=$?
+fi
+
+if [ "$audit_exit" -ne 0 ]; then
+  if [ "$audit_exit" -ne 2 ] || [ ! -s "$report_path" ]; then
     exit "$audit_exit"
   fi
-  cp "$report_path" "$report_path.attempt-$attempt.md"
-  delay=$((attempt * 5))
-  echo "Transient HTTP link failures; retrying the audit in $delay seconds (attempt $((attempt + 1))/3)." >&2
-  sleep "$delay"
-  attempt=$((attempt + 1))
-done
+  retry_root=$(mktemp -d)
+  trap 'rm -rf "$retry_root"' EXIT
+  retry_input="$retry_root/retry-urls.txt"
+  retry_report="$retry_root/retry-report.md"
+  if ! extract_transient_urls "$report_path" > "$retry_input" || [ ! -s "$retry_input" ]; then
+    exit "$audit_exit"
+  fi
+  cp "$report_path" "$report_path.attempt-1.md"
+  attempt=2
+  delay=5
+  while [ "$attempt" -le 4 ]; do
+    echo "Transient HTTP link failures; retrying $(wc -l < "$retry_input") URL(s) in $delay seconds (attempt $attempt/4)." >&2
+    sleep "$delay"
+    rm -f "$retry_report"
+    if lychee --config lychee.toml --no-progress \
+      --format markdown --output "$retry_report" "$retry_input"; then
+      audit_exit=0
+      cp "$retry_report" "$report_path.attempt-$attempt.md"
+      break
+    else
+      audit_exit=$?
+    fi
+    if [ "$audit_exit" -ne 2 ] || [ ! -s "$retry_report" ]; then
+      exit "$audit_exit"
+    fi
+    cp "$retry_report" "$report_path.attempt-$attempt.md"
+    next_input="$retry_root/retry-urls-$attempt.txt"
+    if ! extract_transient_urls "$retry_report" > "$next_input" || [ ! -s "$next_input" ]; then
+      exit "$audit_exit"
+    fi
+    mv "$next_input" "$retry_input"
+    delay=$((delay * 2))
+    attempt=$((attempt + 1))
+  done
+  if [ "$audit_exit" -ne 0 ]; then
+    exit "$audit_exit"
+  fi
+fi
 test -s "$report_path"
 if grep -Eq 'Total[[:space:]]*\|[[:space:]]*0[[:space:]]*\|' "$report_path"; then
   echo 'No links were checked; refusing an empty successful audit.' >&2
