@@ -126,6 +126,20 @@ public sealed class ContractPrologueRefactoringProvider : CodeRefactoringProvide
                 SyntaxFactory.IdentifierName("Attributes")))
             .WithTrailingTrivia(SyntaxFactory.LineFeed)
             .WithAdditionalAnnotations(Formatter.Annotation);
+        // A file may define symbols only before its first token. Keep that
+        // prefix above the new import and leave documentation on the type.
+        if (root.Usings.Count == 0 && root.Externs.Count == 0)
+        {
+            var leading = root.GetLeadingTrivia();
+            var lastSymbol = leading.LastOrDefault(static trivia =>
+                trivia.IsKind(SyntaxKind.DefineDirectiveTrivia) || trivia.IsKind(SyntaxKind.UndefDirectiveTrivia));
+            if (lastSymbol != default)
+            {
+                var split = leading.IndexOf(lastSymbol) + 1;
+                usingDirective = usingDirective.WithLeadingTrivia(leading.Take(split));
+                root = root.WithLeadingTrivia(leading.Skip(split));
+            }
+        }
         return root.AddUsings(usingDirective);
     }
 
