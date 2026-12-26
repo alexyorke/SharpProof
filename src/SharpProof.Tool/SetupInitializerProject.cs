@@ -175,6 +175,9 @@ internal static class SetupInitializerProject
     private static bool NamesPackage(string? identity, string package)
     {
         ArgumentException.ThrowIfNullOrEmpty(package);
+        if (identity != null && (identity.Contains("$(", StringComparison.Ordinal) ||
+            identity.Contains("@(", StringComparison.Ordinal) || identity.Contains("%(", StringComparison.Ordinal)))
+        { throw new InvalidOperationException("Existing SharpProof package versions conflict with automatic initialization. Resolve package ID expressions first."); }
         // MSBuild expands item lists. Changing shared metadata could overwrite
         // a version or asset policy on an unrelated package in that list.
         if (identity?.Contains(';', StringComparison.Ordinal) == true &&

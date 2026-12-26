@@ -71,6 +71,9 @@ internal static class BaselineRatchet
     {
         ArgumentNullException.ThrowIfNull(response);
 
+        if (response.RunStatus != WorkerRunStatus.Complete)
+        { throw new InvalidOperationException("Cannot write a baseline from an incomplete verification run."); }
+
         var refuted = response.ClaimResults.Where(static item =>
         {
             global::SharpProof.Internal.InputValidation.Require(item, nameof(item));
