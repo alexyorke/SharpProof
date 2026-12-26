@@ -26,10 +26,18 @@ public sealed class CorpusObservationCacheTests
         }, token), token);
         try
         {
-            await entered.Task.WaitAsync(token);
-            var second = Task.Run(() => CorpusObservationCache.GetOrComputeSyntheticAsync(item,
-                () => throw new InvalidOperationException(), waiter.Token), token);
-            waiter.CancelAfter(TimeSpan.FromMilliseconds(100));
+            var timeout = TimeSpan.FromSeconds(5);
+            Assert.That(await Task.WhenAny(entered.Task, first).WaitAsync(timeout, token), Is.SameAs(entered.Task));
+            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var second = Task.Run(() =>
+            {
+                var result = CorpusObservationCache.GetOrComputeSyntheticAsync(item,
+                    () => throw new InvalidOperationException(), waiter.Token);
+                waiting.SetResult();
+                return result;
+            }, token);
+            await waiting.Task.WaitAsync(timeout, token);
+            await waiter.CancelAsync();
             await Assert.ThatAsync(() => second.WaitAsync(TimeSpan.FromSeconds(5), token),
                 Throws.InstanceOf<OperationCanceledException>());
         }

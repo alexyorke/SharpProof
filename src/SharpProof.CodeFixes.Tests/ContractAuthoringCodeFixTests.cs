@@ -495,6 +495,29 @@ public sealed class ContractAuthoringCodeFixTests
         Assert.That((await changed.GetTextAsync(token)).ToString(), Does.Contain("Contract.Requires((object)t != null);"));
     }
 
+    [Test]
+    public async Task PartialImplementationRequirementsPrecludeUnrelatedAttributePropagation()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, """
+            using SharpProof.Attributes;
+            public static partial class C {
+                private static partial int F([Positive] int n);
+                private static partial int F(int n) { Contract.Requires(false); return n; }
+                public static int M(int x) { return F(x); }
+            }
+            """);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var root = (await document.GetSyntaxRootAsync(token))!;
+        var call = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .Single(static invocation => invocation.Expression.ToString() == "F");
+        var descriptor = new DiagnosticDescriptor("SP0051", "Precondition", "Violated", "Contracts", DiagnosticSeverity.Error, true);
+        var fixes = new List<CodeAction>();
+        await new PropagateCalleePreconditionCodeFixProvider().RegisterCodeFixesAsync(
+            new CodeFixContext(document, Diagnostic.Create(descriptor, call.GetLocation()), (action, _) => fixes.Add(action), token));
+        Assert.That(fixes, Is.Empty);
+    }
+
     [TestCase("static int F([Positive] int a, [Positive] int b) => a;", "F(-1, x)")]
     [TestCase("static int F([Positive] int a, int b) { Contract.Requires(b > 0); return a; }", "F(x, -1)")]
     [TestCase("static int F([Positive] int a) { Contract.Requires(false); return a; }", "F(x)")]
