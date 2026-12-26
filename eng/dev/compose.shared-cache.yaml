@@ -1,0 +1,24 @@
+# Opt-in shared NuGet package cache across concurrent worktrees. Prevents each
+# worktree from downloading a separate ~1.2 GiB package store while keeping
+# cross-container NuGet extraction locks synchronized on the shared volume
+# (NUGET_SCRATCH) and isolating per-container HTTP/plugin/.dotnet state in /tmp.
+x-shared-cache-env: &shared-cache-env
+  NUGET_SCRATCH: /home/sharpproof/.nuget/packages/.scratch
+  NUGET_HTTP_CACHE_PATH: /tmp/nuget-http
+  NUGET_PLUGINS_CACHE_PATH: /tmp/nuget-plugins
+  DOTNET_CLI_HOME: /tmp/dotnet-home
+
+services:
+  tooling:
+    environment:
+      <<: *shared-cache-env
+  dev:
+    environment:
+      <<: *shared-cache-env
+  loop:
+    environment:
+      <<: *shared-cache-env
+
+volumes:
+  sharpproof-nuget:
+    name: ${SHARPPROOF_SHARED_NUGET_VOLUME:-sharpproof-shared-nuget}

@@ -171,8 +171,9 @@ function Invoke-SharpProofRequiredDotnet {
     )
 
     if ($TimeoutSeconds -eq 0 -and -not $Quiet) {
-        Invoke-SharpProofCheckedCommand -Command 'dotnet' -Arguments (
+        $effectiveArguments = Add-SharpProofMsbuildParallelismArgument -Arguments (
             Add-SharpProofStaticGraphArgument -Arguments $Arguments)
+        Invoke-SharpProofCheckedCommand -Command 'dotnet' -Arguments $effectiveArguments
         return
     }
 
@@ -470,6 +471,195 @@ function Add-SharpProofStaticGraphArgument {
         $argumentBuilder.Add('-graphBuild')
     }
     return , $argumentBuilder.ToImmutable()
+}
+
+function Add-SharpProofMsbuildParallelismArgument {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string[]]$Arguments
+    )
+
+    $argumentBuilder = [Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
+    foreach ($argument in $Arguments) { $argumentBuilder.Add($argument) }
+    $rawMaxCpu = [Environment]::GetEnvironmentVariable(
+        'SHARPPROOF_MSBUILD_MAX_CPU_COUNT',
+        [EnvironmentVariableTarget]::Process)
+    if ([string]::IsNullOrWhiteSpace($rawMaxCpu) -or $rawMaxCpu.Trim() -ceq '0') {
+        return , $argumentBuilder.ToImmutable()
+    }
+    $visibleProcessors = [Environment]::ProcessorCount
+    $maxCpu = Get-SharpProofParallelismOverride `
+        $rawMaxCpu $visibleProcessors 'SHARPPROOF_MSBUILD_MAX_CPU_COUNT'
+    $commands = [Collections.Immutable.ImmutableArray]::Create[string]('build', 'restore', 'pack')
+    $hasMaxCpu = $false
+    foreach ($argument in $Arguments) {
+        if ($argument -match '^[-/]m(axcpucount)?(:|$)') {
+            $hasMaxCpu = $true
+            break
+        }
+    }
+    if ($argumentBuilder.Count -ge 1 -and
+        $argumentBuilder[0] -in $commands -and
+        -not $hasMaxCpu) {
+        $argumentBuilder.Add("-m:$maxCpu")
+    }
+    return , $argumentBuilder.ToImmutable()
+}
+
+function Get-SharpProofRestoreInputFingerprint {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RepositoryRoot,
+
+        [string[]]$AdditionalPaths = @()
+    )
+
+    $resolvedRoot = [IO.Path]::GetFullPath($RepositoryRoot)
+    $candidates = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($rootFile in @(
+            'global.json', 'NuGet.config', 'Directory.Build.props',
+            'Directory.Build.targets', 'Directory.Packages.props',
+            'SharpProof.slnx',
+            'eng/Versions.props', 'eng/Build.props', 'eng/arcade-source.json')) {
+        $fullPath = Join-Path $resolvedRoot $rootFile
+        if ([IO.File]::Exists($fullPath)) {
+            [void]$candidates.Add($fullPath)
+        }
+    }
+    # Walk only projects declared in SharpProof.slnx (plus their directory-level
+    # lock/props/targets files) so we never scan massive third-party corpus trees.
+    $slnxPath = Join-Path $resolvedRoot 'SharpProof.slnx'
+    if ([IO.File]::Exists($slnxPath)) {
+        [xml]$solutionDoc = Get-Content -LiteralPath $slnxPath -Raw
+        foreach ($node in $solutionDoc.SelectNodes('//Project')) {
+            $relProject = [string]$node.GetAttribute('Path')
+            if ([string]::IsNullOrWhiteSpace($relProject)) { continue }
+            $fullProject = [IO.Path]::GetFullPath((Join-Path $resolvedRoot $relProject.Replace('\', '/')))
+            if (-not [IO.File]::Exists($fullProject)) { continue }
+            [void]$candidates.Add($fullProject)
+            $projectDir = Split-Path -Parent $fullProject
+            foreach ($companion in @('packages.lock.json', 'Directory.Build.props', 'Directory.Build.targets')) {
+                $companionPath = Join-Path $projectDir $companion
+                if ([IO.File]::Exists($companionPath)) {
+                    [void]$candidates.Add($companionPath)
+                }
+            }
+        }
+    }
+    else {
+        foreach ($subRoot in @('src', 'tests')) {
+            $dir = Join-Path $resolvedRoot $subRoot
+            if (-not [IO.Directory]::Exists($dir)) { continue }
+            foreach ($pattern in @('*.csproj', '*.props', '*.targets', 'packages.lock.json')) {
+                foreach ($file in [IO.Directory]::EnumerateFiles($dir, $pattern, [IO.SearchOption]::AllDirectories)) {
+                    [void]$candidates.Add($file)
+                }
+            }
+        }
+    }
+    foreach ($extra in $AdditionalPaths) {
+        if ([string]::IsNullOrWhiteSpace($extra)) { continue }
+        $fullExtra = if ([IO.Path]::IsPathRooted($extra)) {
+            [IO.Path]::GetFullPath($extra)
+        }
+        else {
+            [IO.Path]::GetFullPath((Join-Path $resolvedRoot $extra))
+        }
+        if ([IO.File]::Exists($fullExtra)) {
+            [void]$candidates.Add($fullExtra)
+        }
+        elseif ([IO.Directory]::Exists($fullExtra)) {
+            foreach ($file in [IO.Directory]::EnumerateFiles($fullExtra, '*', [IO.SearchOption]::AllDirectories)) {
+                [void]$candidates.Add($file)
+            }
+        }
+    }
+
+    $hasher = [Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+    try {
+        foreach ($file in $candidates) {
+            $relative = [IO.Path]::GetRelativePath($resolvedRoot, $file).Replace('\', '/')
+            $header = [Text.Encoding]::UTF8.GetBytes($relative + "`0")
+            $hasher.AppendData($header)
+            $bytes = [IO.File]::ReadAllBytes($file)
+            $hasher.AppendData($bytes)
+            $hasher.AppendData([byte[]]@(0))
+        }
+        return [Convert]::ToHexString($hasher.GetHashAndReset()).ToLowerInvariant()
+    }
+    finally {
+        $hasher.Dispose()
+    }
+}
+
+function Get-SharpProofStampPath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RepositoryRoot,
+
+        [Parameter(Mandatory = $true)]
+        [string]$StampKey
+    )
+
+    $keyHash = [Convert]::ToHexString(
+        [Security.Cryptography.SHA256]::HashData(
+            [Text.Encoding]::UTF8.GetBytes($StampKey))).ToLowerInvariant()
+    return Join-Path $RepositoryRoot ("artifacts/obj/.sharpproof-stamps/$keyHash.stamp")
+}
+
+function Test-SharpProofIncrementalStampUpToDate {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RepositoryRoot,
+
+        [Parameter(Mandatory = $true)]
+        [string]$StampKey,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Fingerprint,
+
+        [string[]]$RequiredOutputs = @()
+    )
+
+    if ($env:SHARPPROOF_INCREMENTAL_RESTORE -cne '1') {
+        return $false
+    }
+    $stampPath = Get-SharpProofStampPath -RepositoryRoot $RepositoryRoot -StampKey $StampKey
+    if (-not [IO.File]::Exists($stampPath)) {
+        return $false
+    }
+    foreach ($output in $RequiredOutputs) {
+        if ([string]::IsNullOrWhiteSpace($output) -or -not [IO.File]::Exists($output)) {
+            return $false
+        }
+    }
+    $recorded = ([IO.File]::ReadAllText($stampPath)).Trim()
+    return $recorded -ceq $Fingerprint
+}
+
+function Save-SharpProofIncrementalStamp {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RepositoryRoot,
+
+        [Parameter(Mandatory = $true)]
+        [string]$StampKey,
+
+        [Parameter(Mandatory = $true)]
+        [string]$Fingerprint
+    )
+
+    if ($env:SHARPPROOF_INCREMENTAL_RESTORE -cne '1') {
+        return
+    }
+    $stampPath = Get-SharpProofStampPath -RepositoryRoot $RepositoryRoot -StampKey $StampKey
+    $stampDirectory = Split-Path -Parent $stampPath
+    [IO.Directory]::CreateDirectory($stampDirectory) | Out-Null
+    [IO.File]::WriteAllText($stampPath, $Fingerprint + "`n", [Text.UTF8Encoding]::new($false))
 }
 
 function Get-SharpProofParallelismOverride {
@@ -1530,6 +1720,10 @@ Export-ModuleMember -Function @(
     'Assert-SharpProofContainer',
     'Assert-SharpProofTestSwitches',
     'Add-SharpProofStaticGraphArgument',
+    'Add-SharpProofMsbuildParallelismArgument',
+    'Get-SharpProofRestoreInputFingerprint',
+    'Test-SharpProofIncrementalStampUpToDate',
+    'Save-SharpProofIncrementalStamp',
     'Get-SharpProofBuildParallelism',
     'Get-SharpProofPackageTestParallelism',
     'Get-SharpProofSemanticTestParallelism',

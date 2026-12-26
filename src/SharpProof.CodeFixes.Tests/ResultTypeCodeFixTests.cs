@@ -142,9 +142,39 @@ public sealed class ResultTypeCodeFixTests
     }
 
     [Test]
-    public void UsesRoslynBatchFixer()
+    public void SupportsRoslynBatchFixScopes()
     {
-        Assert.That(new ResultTypeCodeFixProvider().GetFixAllProvider(), Is.SameAs(WellKnownFixAllProviders.BatchFixer));
+        Assert.That(new ResultTypeCodeFixProvider().GetFixAllProvider().GetSupportedFixAllScopes(),
+            Is.EquivalentTo(WellKnownFixAllProviders.BatchFixer.GetSupportedFixAllScopes()));
+    }
+
+    [Test]
+    public async Task FixAllSkipsAResultWithNoApplicableCorrection()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "Contract.Result<string>() == \"\"");
+        var diagnostics = await AnalyzeAsync(document);
+        Assert.That(diagnostics, Has.Length.EqualTo(1));
+        var provider = new ResultTypeCodeFixProvider();
+        var action = await provider.GetFixAllProvider().GetFixAsync(new FixAllContext(
+            document, provider, FixAllScope.Document, "SharpProof.ResultReturnType", provider.FixableDiagnosticIds,
+            new DocumentDiagnostics(document.Id, diagnostics), TestContext.CurrentContext.CancellationToken));
+        Assert.That(action, Is.Null);
+    }
+
+    [Test]
+    public async Task FixAllDoesNotCombineIndividuallyValidReplacementsIntoInvalidCode()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "Contract.Result<string>() + Contract.Result<string>() == \"\"");
+        var diagnostics = await AnalyzeAsync(document);
+        Assert.That(diagnostics, Has.Length.EqualTo(2));
+        var provider = new ResultTypeCodeFixProvider();
+        var token = TestContext.CurrentContext.CancellationToken;
+        var action = await provider.GetFixAllProvider().GetFixAsync(new FixAllContext(
+            document, provider, FixAllScope.Document, "SharpProof.ResultReturnType", provider.FixableDiagnosticIds,
+            new DocumentDiagnostics(document.Id, diagnostics), token));
+        Assert.That(action, Is.Null);
     }
 
     [Test]

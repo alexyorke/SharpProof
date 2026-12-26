@@ -12,6 +12,29 @@ namespace SharpProof.Worker.Test;
 public sealed class ActualNativeProjectionAdmissionTests
 {
     [Test]
+    public async Task ReceiverFieldWriteKeepsItsEffectWhenOnlyTheWriteSiteIsAvailable()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public sealed class Subject {
+                private int number;
+                [EnforcePure] public int Target(int value) { number = value; return number; }
+            }
+            """;
+        using var project = CreateProject(source, "ReceiverFieldProjection");
+        var target = project.Snapshot.Callables.Single();
+        var claim = target.EffectClaims.Single();
+        var actual = await NativeEffectSiteVerifier.VerifyPurityAsync(target, project.Request.Budgets, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(actual.Outcome, Is.TypeOf<RefutedOutcome>());
+        Assert.That(actual.WriteWitness, Is.Not.Null);
+        var siteOnly = actual with { WriteWitnessRegion = null, ReceiverWriteWitness = false };
+        var result = NativeEffectClaims.Project(target, claim.ClaimId, siteOnly);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(result.EffectWitness!.Effects, Is.EqualTo(WorkerEffectSet.WritesReceiverState));
+        ValidateRoundTrip(project, result);
+    }
+
+    [Test]
     public async Task EffectProjectionRejectsRealEntryRefutationWithoutEffectWitness()
     {
         const string source = """

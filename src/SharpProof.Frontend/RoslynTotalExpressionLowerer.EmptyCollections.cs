@@ -20,7 +20,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (widened && (!(AllowObjectWidening || AllowOpaqueCalls) || !AdmitsArrayWidening ||
             RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true))
         { return null; }
-        if (PrepareEmptyArray?.Invoke(element) is not { } prepared || prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)
+        if (PrepareEmptyArray?.Invoke(_context.RuntimeType(element)) is not { } prepared || prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)
         { return null; }
         RecordScalarEffects(collection, prepared.Method, prepared.Model, [], block);
         if (!widened)

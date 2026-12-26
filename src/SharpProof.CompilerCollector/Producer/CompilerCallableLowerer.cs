@@ -110,6 +110,9 @@ internal sealed class CompilerCallableLowerer
         }
         if (forkJoin is { ConfiguredAwait: true })
         { reason = WorkerClaimReason.None; }
+        var parameters = target.Method.Parameters;
+        if (TotalLoweringContext.ExtensionReceiver(target.Method) is { } receiver)
+        { parameters = parameters.Add(receiver); }
         return new(target.Entry, reason)
         {
             Total = total,
@@ -121,7 +124,7 @@ internal sealed class CompilerCallableLowerer
             Presentation = new WorkerCallablePresentation
             {
                 Name = target.Method.ContainingType.Name + "." + target.Method.Name,
-                ParameterNames = [.. target.Method.Parameters.Select(static parameter =>
+                ParameterNames = [.. parameters.Select(static parameter =>
                     (parameter ?? throw new ArgumentNullException(nameof(parameter))).Name)]
             }
         };

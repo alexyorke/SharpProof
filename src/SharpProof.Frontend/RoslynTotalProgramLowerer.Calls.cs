@@ -88,7 +88,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (CSharpOperationSemantics.IsChainedConstructorCall(invocation, _context.Target))
         { return InlineChainedConstruction(invocation, block, depth); }
-        if (_calls?.PrepareScalarCall(invocation) is { } model)
+        if (_calls?.PrepareScalarCall(invocation, _context) is { } model)
         { return _expressions.LowerScalarCall(invocation, model, block, depth); }
         if (_preserveSourceCall != null)
         { return PreserveSourceCall(invocation, block, depth); }
@@ -1085,7 +1085,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             if (TotalSourceCallSession.IsEmptyParamsArray(argument))
             {
-                if (_calls.PrepareEmptyParamsArray(argument) is not { } prepared ||
+                if (_calls.PrepareEmptyParamsArray(argument, _context) is not { } prepared ||
                     prepared.Model.Apply([]) is not { Classification.IsExact: true, Throws.IsEmpty: true } empty)
                 { return new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape)); }
                 _expressions.RecordScalarEffects(argument, prepared.Method, prepared.Model, [], block);

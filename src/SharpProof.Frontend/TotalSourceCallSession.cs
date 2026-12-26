@@ -462,7 +462,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal bool PrepareMetadata(TotalLoweringContext frame, TotalIlBody body)
     { body = RepositoryParameterGuard.NotNull(body, nameof(body)); frame = RepositoryParameterGuard.NotNull(frame, nameof(frame)); return prepareMetadata?.Invoke(frame, body) ?? true; }
 
-    internal TotalScalarCallModel? PrepareScalarCall(IInvocationOperation invocation)
+    internal TotalScalarCallModel? PrepareScalarCall(IInvocationOperation invocation, TotalLoweringContext? caller = null)
     {
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         var method = invocation.TargetMethod;
@@ -478,6 +478,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 !ordinals.Add(parameter.Ordinal) || argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue))
             { return null; }
         }
+        if (caller != null && method is { Name: "Empty", ContainingType.SpecialType: SpecialType.System_Array, TypeArguments.Length: 1 })
+        { method = method.ConstructedFrom.Construct(caller.RuntimeType(method.TypeArguments[0])); }
         var model = resolveScalarModel?.Invoke(method);
         return model != null && model.ParameterCount == method.Parameters.Length && Spend(method.Parameters.Length + 1)
             ? model : null;
@@ -653,11 +655,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             creation.DimensionSizes[0].ConstantValue is { HasValue: true, Value: 0 };
     }
 
-    internal (IMethodSymbol Method, TotalScalarCallModel Model)? PrepareEmptyParamsArray(IArgumentOperation argument)
+    internal (IMethodSymbol Method, TotalScalarCallModel Model)? PrepareEmptyParamsArray(IArgumentOperation argument,
+        TotalLoweringContext? caller = null)
     {
         if (!IsEmptyParamsArray(argument) || !Spend() || argument.Value.Type is not IArrayTypeSymbol array)
         { return null; }
-        return EmptyArrayModel(array);
+        return EmptyArrayModel((IArrayTypeSymbol)(caller?.RuntimeType(array) ?? array));
     }
 
     // The same for an empty `[]` that is an array of the element type or one of the interfaces the compiler fills with one.
@@ -919,6 +922,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             // hold only as an omitted null. The unknown call is handed a null.
             if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) && parameter.Type is IArrayTypeSymbol)
             { useCallSiteArguments = true; }
+            // A by-value empty array has an exact runtime element type, even
+            // when the scalar array tracker cannot represent its elements.
+            // A local function inherits that closed type from its caller.
+            if (method.MethodKind == MethodKind.LocalFunction && parameter.RefKind == RefKind.None &&
+                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
+                SymbolEqualityComparer.Default.Equals(argument.Value.Type, parameter.Type) &&
+                (argument.Value is IInvocationOperation { TargetMethod: { Name: "Empty", ContainingType.SpecialType: SpecialType.System_Array }, Arguments.IsEmpty: true } ||
+                    CSharpOperationSemantics.EmptyCollectionElement(argument.Value) != null))
+            { continue; }
             if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
                 (parameter.Type is not IArrayTypeSymbol { IsSZArray: true } constructed ||
                  caller.ConcreteArray(argument.Value) is not { } array || caller.Type(constructed.ElementType) != caller.Type(array.ElementType)))
@@ -1065,19 +1077,41 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         { frame = null; return false; }
         for (var ordinal = 0; ordinal < method.TypeArguments.Length; ordinal++)
         {
+            frame.BindRuntimeTypeArgument(method.OriginalDefinition.TypeParameters[ordinal], caller.RuntimeType(method.TypeArguments[ordinal]));
             if (KnownSourceValue(method.TypeArguments[ordinal]) is { } scalar)
             { frame.SpecializeTypeParameter(method.OriginalDefinition.TypeParameters[ordinal], scalar); }
         }
         for (var owner = method.ContainingType; owner != null; owner = owner.ContainingType)
         {
-            frame.SpecializeSourceReferenceType(owner.OriginalDefinition, caller.SpecializeSourceType(owner)!);
+            // An instance call must preserve the constructed receiver type
+            // through nested calls, including calls on a generic field.
+            // Constructor storage and static calls have no incoming receiver.
+            frame.SpecializeSourceReferenceType(owner.OriginalDefinition, instance != null && !extension
+                ? caller.RuntimeType(owner) : caller.SpecializeSourceType(owner)!);
             if (!Spend(owner.TypeArguments.Length + 1))
             { frame = null; return false; }
             for (var ordinal = 0; ordinal < owner.TypeArguments.Length; ordinal++)
             {
+                frame.BindRuntimeTypeArgument(owner.OriginalDefinition.TypeParameters[ordinal], caller.RuntimeType(owner.TypeArguments[ordinal]));
                 if (KnownSourceValue(owner.TypeArguments[ordinal]) is { } scalar)
                 { frame.SpecializeTypeParameter(owner.OriginalDefinition.TypeParameters[ordinal], scalar); }
             }
+        }
+        // An omitted params array carries the identity of the closed cache.
+        // Its parameter storage must use the same sequence type as that value.
+        foreach (var argument in arguments)
+        {
+            if (IsEmptyParamsArray(argument) && argument.Value.Type is IArrayTypeSymbol empty)
+            { frame.SpecializeSourceReferenceType(method.OriginalDefinition.Parameters[argument.Parameter!.Ordinal].Type, caller.RuntimeType(empty)); }
+            // A by-value parameter of a constructed source class uses the
+            // caller's closed type. A cast to the open class can otherwise
+            // lose the correspondence between the receiver and its fields.
+            if (argument.Parameter is { RefKind: RefKind.None, Type: INamedTypeSymbol { TypeKind: TypeKind.Class, IsGenericType: true } actual } classParameter &&
+                method.OriginalDefinition.Parameters[classParameter.Ordinal].Type is INamedTypeSymbol { TypeKind: TypeKind.Class } declared &&
+                SymbolEqualityComparer.Default.Equals(declared.OriginalDefinition, actual.OriginalDefinition) &&
+                SymbolEqualityComparer.Default.Equals(actual.ContainingAssembly, method.ContainingAssembly) &&
+                !SymbolEqualityComparer.Default.Equals(declared, actual))
+            { frame.SpecializeSourceReferenceType(declared, caller.RuntimeType(actual)); }
         }
         // Value and array parameters keep their representation through rebinding. Interface
         // provenance requires immutable storage without captures or ref escapes.

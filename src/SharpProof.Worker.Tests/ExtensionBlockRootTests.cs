@@ -66,11 +66,20 @@ public sealed class ExtensionBlockRootTests
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), claim.Reason.ToString());
     }
 
+    [Test]
+    public async Task CounterexampleNamesIncludeTheReceiverAfterExplicitParameters()
+    {
+        var claim = await VerifyAsync("int value", "public int Get(int other) { Contract.Ensures(Contract.Result<int>() == other); return value; }");
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+        Assert.That(claim.Presentation!.ParameterNames, Is.EqualTo(System.Collections.Immutable.ImmutableArray.Create("other", "value")));
+    }
+
     // A static member of the block takes no receiver.
     [Test]
     public async Task AStaticMemberOfAnExtensionBlockIsVerifiedWithoutAReceiver()
     {
         var claim = await VerifyAsync("Box b", "public static int Id(int x) { Contract.Ensures(Contract.Result<int>() == x); return x; }");
+        Assert.That(claim.Presentation!.ParameterNames, Is.EqualTo(System.Collections.Immutable.ImmutableArray.Create("x")));
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 

@@ -7,6 +7,21 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class EmptyCollectionRuntimeTests
 {
+    [Test]
+    public void TwoSpreadsOfAnEmptyEnumerableCanShareAnArray()
+    {
+        using var subject = TypedProgramSubject.Create("""
+            bool Target(int x)
+            {
+                System.Collections.Generic.IEnumerable<int> s = System.Array.Empty<int>();
+                int[] first = [.. s];
+                int[] second = [.. s];
+                return first == second;
+            }
+            """);
+        Assert.That(subject.Invoke([0]), Is.True);
+    }
+
     [TestCase("int[]")]
     [TestCase("string[]")]
     [TestCase("System.Collections.Generic.IEnumerable<int>")]

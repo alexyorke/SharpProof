@@ -231,10 +231,16 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                     var left = LowerClause(concatenation.LeftOperand, state, depth + 1);
                     var right = LowerClause(concatenation.RightOperand, state, depth + 1);
                     var classification = First([left.Classification, right.Classification]);
-                    return classification.IsExact
-                        ? new(CSharpOperationSemantics.StringConcat(_factory, left.Value, right.Value).Value,
-                            And(left.SafeCondition, right.SafeCondition), classification)
-                        : Failed(operation, classification.Abstention);
+                    if (!classification.IsExact)
+                    { return Failed(operation, classification.Abstention); }
+                    // Like an emitted concatenation, dropping a constant empty
+                    // operand keeps the other reference when it is non-null.
+                    var concatenated = concatenation.LeftOperand.ConstantValue is { HasValue: true, Value: null or "" }
+                        ? CoalesceEmptyString(right.Value)
+                        : concatenation.RightOperand.ConstantValue is { HasValue: true, Value: null or "" }
+                            ? CoalesceEmptyString(left.Value)
+                            : CSharpOperationSemantics.StringConcat(_factory, left.Value, right.Value).Value;
+                    return new(concatenated, And(left.SafeCondition, right.SafeCondition), classification);
                 }
             case IBinaryOperation binary:
                 {
@@ -647,14 +653,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (CSharpOperationSemantics.DefaultComparerElement(opaqueProperty) is { } comparerElement &&
                 CSharpOperationSemantics.IsDefaultComparerValueDeclaration(getter))
             {
-                var type = _context.Type(opaqueProperty.Type);
-                var actual = _context.SpecializeSourceType(opaqueProperty.Type)!;
-                var primitive = _context.KnownScalarType(comparerElement);
+                var actual = _context.RuntimeType(opaqueProperty.Type!);
+                var type = _context.Type(actual);
+                var primitive = _context.RuntimeType(comparerElement);
                 var name = IrOpaqueCallSite.DefaultComparerValuePrefix +
                     (CSharpOperationSemantics.IsComparisonIntegerType(primitive) ? primitive!.SpecialType.ToString() : "symbolic");
                 var member = _factory.GetOrCreateMember(CompilerIdentityBridge.InternType(_factory, actual), type, name, type, true, []);
                 var value = _factory.PureOpaque(member, null);
-                return new(value, read.Continuation, read.Classification);
+                return new(_factory.Cast(_context.Type(opaqueProperty.Type), value), read.Continuation, read.Classification);
             }
             return read;
         }
@@ -1095,6 +1101,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(leaves.IsDefault, nameof(leaves), "Array must be initialized.");
+        if (handled && HasSourceHandler(_context.Compilation ?? operation.SemanticModel?.Compilation))
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedInvocationShape); }
+        // A handler can fail while appending a prefix, before a later hole
+        // with control flow that the CFG has already evaluated into a capture.
+        if (handled && leaves.Skip(2).Any(HasHoistedValue))
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedControlFlow); }
         var operands = ImmutableArray.CreateBuilder<IrTerm>();
         var constant = ImmutableArray.CreateBuilder<string>();
         if (prefix != null)
@@ -1102,6 +1114,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         for (var index = 0; index < leaves.Length; index++)
         {
             var leaf = leaves[index];
+            // An effectful hole runs only after the handler has appended all
+            // earlier strings. A fault here must precede a fault in the hole.
+            if (handled && index >= 2 && !leaf.ConstantValue.HasValue &&
+                leaf is not (IParameterReferenceOperation or ILocalReferenceOperation))
+            {
+                FlushConstant();
+                block = ExceedsMaximumStringLength(leaf, operands.ToImmutable(), block, label: "interpolation:prefix");
+            }
             var value = ConcatenationOperand(leaves, index, block, depth, deferred);
             if (!value.Classification.IsExact)
             { return value; }
@@ -1143,10 +1163,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // as String.Concat: a distinct empty operand keeps its own reference.
         if (operands.Count == 1 && !deferred)
         {
-            var operand = operands[0];
-            return Capture(operation, new(_factory.Conditional(
-                _factory.Binary(IrBinaryOperator.Equal, operand, _factory.Null(operand.Type)), _factory.String(""), operand),
-                block, FrontendSubsetClassification.Exact));
+            return Capture(operation, new(CoalesceEmptyString(operands[0]), block, FrontendSubsetClassification.Exact));
         }
         if (operands.Count == 1)
         { operands.Insert(0, _factory.String("")); }
@@ -1161,6 +1178,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             }
             constant.Clear();
         }
+    }
+
+    private IrTerm CoalesceEmptyString(IrTerm operand)
+    {
+        return _factory.Conditional(_factory.Binary(IrBinaryOperator.Equal, operand, _factory.Null(operand.Type)),
+            _factory.String(""), operand);
     }
 
     private TotalBodyValue CaptureStringConcatenation(IOperation operation, ImmutableArray<IrTerm> operands, IrBlockId block,
@@ -1271,8 +1294,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             block = instance.Continuation;
         }
         var result = ApplyRule(operation, CSharpOperationSemantics.FieldWrite(_factory, _factory.Integer(0), receiver), block);
-        var region = field.Instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
-        _builder!.Write(result.Continuation, ReceiverWriteSite(operation, field.Instance), region);
+        WriteFieldEffect(result.Continuation, ReceiverWriteSite(operation, field.Instance), receiver ?? ImplicitReceiver(field.Instance));
         return result;
     }
     // A metadata call, or a dispatched source call, that is neither inlined nor
@@ -1738,7 +1760,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var resultType = method.ReturnsVoid ? _factory.BooleanType : _context.Type(method.ReturnType);
         // Framework-only primitive Default getters can supply an observed replay
         // value. Their symbolic exception, allocation and heap effects stay opaque.
-        var primitive = _context.KnownScalarType(CSharpOperationSemantics.DefaultComparerElement(operation));
+        var primitive = CSharpOperationSemantics.DefaultComparerElement(operation) is { } element ? _context.RuntimeType(element) : null;
         if (CSharpOperationSemantics.IsComparisonIntegerType(primitive))
         { site = _factory.CreateOperation(IrOpaqueCallSite.DefaultComparerReplay(primitive!.SpecialType.ToString()), _factory.GetOperationInfo(site).SourceSpan); }
         var member = OpaqueCallMember(method, values, resultType, out var display);
@@ -2301,12 +2323,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     private IFieldSymbol BoundField(IFieldSymbol field)
     {
-        // Only concrete scalar substitutions add storage support here. Open and
-        // reference-dependent fields retain their existing identity/replay boundary.
-        if (_context.KnownScalarType(field.Type) != null && _context.SpecializeSourceType(field.ContainingType) is INamedTypeSymbol owner &&
-            !SymbolEqualityComparer.Default.Equals(owner, field.ContainingType))
+        // A field declared as T[] or C<T> is a slot on the closed owner.
+        // Only bind a plain T when its value representation is known.
+        if (field.ContainingType is { IsReferenceType: true, IsGenericType: true } &&
+            (CSharpOperationSemantics.IsReferenceDomain(field.Type) || _context.KnownScalarType(field.Type) != null) &&
+            _context.RuntimeType(field.ContainingType) is INamedTypeSymbol constructed &&
+            !SymbolEqualityComparer.Default.Equals(constructed, field.ContainingType))
         {
-            return owner.GetMembers(field.Name).OfType<IFieldSymbol>().Single(candidate => SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, field.OriginalDefinition));
+            return constructed.GetMembers(field.Name).OfType<IFieldSymbol>().Single(candidate => SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, field.OriginalDefinition));
         }
         return field;
     }
@@ -2325,13 +2349,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         field = BoundField(field);
         if (!CanStoreInitializer(field))
         { return null; }
-        // Inlined source bodies bind declaration symbols. A field whose type
-        // does not change under substitution must name the same slot there
-        // and at a constructed caller. Generic-dependent storage stays distinct.
+        // The factory already includes the represented value type in its
+        // member key. Use the declaration for the rest: renamed tuples,
+        // dynamic/object and two open owners can denote the same slot.
         var definition = field.OriginalDefinition;
-        var identity = SymbolEqualityComparer.Default.Equals(field.Type, definition.Type) ? definition : field;
-        return _factory.GetOrCreateMember(CompilerIdentityBridge.InternSymbol(_factory, identity), _factory.ObjectType,
-            s_fieldSiteNames.GetValue(identity, static read => IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(read)),
+        return _factory.GetOrCreateMember(CompilerIdentityBridge.InternSymbol(_factory, definition), _factory.ObjectType,
+            s_fieldSiteNames.GetValue(definition, static read => IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(read)),
             _context.Type(field.Type), false);
     }
 
@@ -2474,11 +2497,35 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        if (receiver != null && region is IrWriteRegion.Field or IrWriteRegion.Parameter && FieldMember(field) is { } member &&
-            _factory.GetMemberInfo(member).ReturnType == value.Type)
-        { _builder!.FieldStore(block, site, region, AsObject(receiver), member, value); }
+        if (receiver != null && region is IrWriteRegion.Field or IrWriteRegion.Parameter && FieldMember(field) is { } member)
+        {
+            var storedType = _factory.GetMemberInfo(member).ReturnType;
+            // The null conversion was bound against the generic declaration.
+            // A null value can be stored directly in the closed reference slot.
+            if (storedType != value.Type && value is IrNullTerm && CSharpOperationSemantics.IsReferenceDomain(field.Type))
+            { value = _factory.Null(storedType); }
+            if (storedType == value.Type)
+            {
+                _builder!.FieldStore(block, site, region, AsObject(receiver), member, value);
+                return;
+            }
+        }
+        if (field.IsStatic)
+        { _builder!.Write(block, site, IrWriteRegion.Static); }
         else
-        { _builder!.Write(block, site, region); }
+        { WriteFieldEffect(block, site, receiver); }
+    }
+
+    // Even when the value is outside the heap model, preserve the receiver.
+    // A parameter may have been reassigned or bound to the caller's own this.
+    private void WriteFieldEffect(IrBlockId block, OperationId site, IrTerm? receiver)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
+        if (receiver != null && _factory.GetTypeInfo(receiver.Type).Kind == IrTypeKind.Reference)
+        { _builder!.Write(block, site, IrWriteRegion.Field, receiver); }
+        else
+        { _builder!.Write(block, site, IrWriteRegion.Field); }
     }
 
     private OperationId ReceiverWriteSite(IOperation operation, IOperation? instance)
