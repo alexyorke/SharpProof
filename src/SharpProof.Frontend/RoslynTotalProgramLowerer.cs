@@ -146,6 +146,16 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             foreach (var operation in block.Operations)
             {
+                // In Items = { ... }, Roslyn can spill the Items getter before
+                // branching on an Add argument. The same receiver syntax may
+                // serve emitted and omitted elements, so it cannot identify
+                // which getter evaluations to skip.
+                var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
+                if (expression is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "Add" } add &&
+                    add.Syntax.Parent?.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax &&
+                    _emission?.IsInvocationElided(add) == true)
+                { throw new RegionIncompleteException(); }
+
                 if (operation is not IFlowCaptureOperation capture)
                 { continue; }
                 ISymbol? symbol = capture.Value switch
