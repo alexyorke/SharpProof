@@ -145,6 +145,54 @@ internal sealed class EffectAliasSoundnessAuditTests
         Assert.That(claim.EffectWitness?.Effects ?? WorkerEffectSet.None, Is.EqualTo(violation));
     }
 
+    [Test]
+    public async Task InlinedNullableStoreToThisIsNotAnArgumentWrite()
+    {
+        const string source = "using SharpProof.Attributes; public sealed class C { public int? Stored; " +
+            "static void Set(C x, int value) { x.Stored = value; } " +
+            "[EffectContract(SharpProofEffect.WritesArgumentState)] " +
+            "public int Target(int value) { Set(this, value); return value; } }";
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
+            preparations.Single(item => item.EffectClaims.Length != 0), new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedContract));
+        Assert.That(result.Outcome, Is.Not.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+    }
+
+    [TestCase("int?", "Set(this);")]
+    [TestCase("int", "var n = Next; if (n != null) Set(n);")]
+    public async Task HelperParameterIsNotNecessarilyARootArgument(string fieldType, string body)
+    {
+        ArgumentNullException.ThrowIfNull(fieldType);
+        ArgumentNullException.ThrowIfNull(body);
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class C {
+                public C Next;
+                public {{fieldType}} Stored;
+                static void Set(C x) { x.Stored = 5; }
+                [EffectContract(SharpProofEffect.WritesArgumentState | SharpProofEffect.ReadsReceiverState |
+                    SharpProofEffect.ReadsArgumentState | SharpProofEffect.ReadsCapturedState |
+                    SharpProofEffect.ReadsStaticState | SharpProofEffect.ReadsAmbientState)]
+                public int Target(int value) { {{body}} return value; }
+            }
+            """;
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var claim = (await NativeEffectClaims.VerifyAsync(preparations.Single(item => item.EffectClaims.Length != 0),
+            CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        Assert.That(claim.Reason, Is.Not.EqualTo(WorkerClaimReason.UnsupportedContract));
+        Assert.That(claim.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
+        if (claim.Outcome == WorkerClaimOutcome.Refuted)
+        { Assert.That(claim.EffectWitness!.Effects, Is.EqualTo(WorkerEffectSet.WritesReceiverState)); }
+    }
+
     [TestCase("this", true)]
     [TestCase("other", false)]
     public async Task NonNullAsCastPreservesWriteOwnership(string input, bool writesReceiver)

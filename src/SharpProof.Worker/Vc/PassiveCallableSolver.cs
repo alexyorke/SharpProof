@@ -166,6 +166,10 @@ internal sealed class PassiveCallableSolver : IDisposable
             {
                 System.ArgumentNullException.ThrowIfNull(instruction);
                 var receiver = instruction.Field == null ? null : FromReceiver(instruction.Target);
+                // An uncertain owner blocks a proof, but cannot establish a
+                // specific receiver or argument write in a replayed witness.
+                if (instruction.Field != null && receiver == null)
+                { return; }
                 var region = receiver == false && instruction.Region == IrWriteRegion.Field
                     ? IrWriteRegion.Parameter : instruction.Region;
                 if (!approximation && write == null && IrWriteSites.IsObservable(_plan.Factory, instruction) &&

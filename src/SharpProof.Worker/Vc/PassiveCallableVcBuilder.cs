@@ -492,10 +492,11 @@ internal sealed class PassiveCallableVcBuilder
                             {
                                 var owner = Origin(storedTarget);
                                 receiverWrite = owner.ReceiverPath;
-                                // A field store through a temporary can select from
-                                // several inputs. Only refine a known set of owners.
-                                if (owner.OnlyInputs && receiverWrite is not IrBooleanTerm { Value: true })
-                                { region = IrWriteRegion.Parameter; }
+                                // A callee parameter may hold a field read from
+                                // the caller. Its region alone cannot establish
+                                // that the object came from an entry argument.
+                                region = owner.OnlyInputs && receiverWrite is not IrBooleanTerm { Value: true }
+                                    ? IrWriteRegion.Parameter : IrWriteRegion.Field;
                             }
                             Spend(_heap.Stores.Length);
                             _heap = _heap with { Stores = _heap.Stores.Add((reach, storedTarget, storedPosition, write.Field, storedElement, false, blockId, storedLength)) };
