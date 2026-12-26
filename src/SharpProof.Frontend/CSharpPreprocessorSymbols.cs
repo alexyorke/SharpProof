@@ -108,6 +108,12 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         if (requireOwningInvocation && (sourceSyntax.SyntaxTree != invocation.Syntax.SyntaxTree ||
             sourceSyntax.Span != invocation.Syntax.Span))
         { return false; }
+        return IsInvocationElided(invocation);
+    }
+
+    internal bool IsInvocationElided(IInvocationOperation invocation)
+    {
+        invocation = ArgumentNullGuard.NotNull(invocation, nameof(invocation));
         var target = invocation.TargetMethod.ReducedFrom ??
             invocation.TargetMethod;
         var isUnimplementedPartial = GetOrAdd(

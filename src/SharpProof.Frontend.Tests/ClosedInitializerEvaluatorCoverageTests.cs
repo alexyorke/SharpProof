@@ -49,6 +49,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("conditional-call-present", trace);
         const string bag = "sealed class Bag : System.Collections.IEnumerable { ATTR public void Add(int x) { } public System.Collections.IEnumerator GetEnumerator() => null; } static readonly int R; static C() { int x = 0; var b = new Bag { ++x > 0 ? 1 : 2 }; R = 1 / x; }";
         yield return ("conditional-add-omitted", bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"NEVER\")]", StringComparison.Ordinal));
+        yield return ("conditional-add-defined", bag.Replace("ATTR", "[System.Diagnostics.Conditional(\"LIVE\")]", StringComparison.Ordinal));
         yield return ("conditional-add-present", bag.Replace("ATTR", "", StringComparison.Ordinal));
         foreach (var item in MoreSnippets())
         {
@@ -201,6 +202,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["conditional-call-omitted"] = InitializationEffect.Effectful,
         ["conditional-call-present"] = InitializationEffect.None,
         ["conditional-add-omitted"] = InitializationEffect.Effectful,
+        ["conditional-add-defined"] = InitializationEffect.FreshValues,
         ["conditional-add-present"] = InitializationEffect.FreshValues,
         ["api-statics"] = InitializationEffect.FreshValues,
         ["array-bad-index"] = InitializationEffect.Effectful,
@@ -585,7 +587,8 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
     private static (CSharpCompilation Compilation, INamedTypeSymbol Type) Compile(string members)
     {
         var token = TestContext.CurrentContext.CancellationToken;
-        var tree = CSharpSyntaxTree.ParseText(Shared + "\npublic static class C { " + members + " }", new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: token);
+        var tree = CSharpSyntaxTree.ParseText(Shared + "\npublic static class C { " + members + " }",
+            new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: ["LIVE"]), cancellationToken: token);
         var compilation = CSharpCompilation.Create("ClosedInitializer", [tree], TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         return (compilation, compilation.GetTypeByMetadataName("C")!);
     }
