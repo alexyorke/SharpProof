@@ -22,13 +22,12 @@ internal static class AdvisoryRequiresDiagnostics
         { return AnalyzerSemanticOutcome.NotApplicable; }
         if (lowered == null && !session.MayReachCallPrecondition(method, declaration, cancellationToken, operationBlocks))
         { return AnalyzerSemanticOutcome.NotApplicable; }
-        var reported = ImmutableHashSet.CreateBuilder<(Location Location, string Message)>();
+        // Multiple roots may inline this call site, including on different threads.
         var report = reportDiagnostic;
         reportDiagnostic = diagnostic =>
         {
             diagnostic = RepositoryParameterGuard.NotNull(diagnostic, nameof(diagnostic));
-            var identity = (diagnostic.Location, diagnostic.GetMessage(CultureInfo.InvariantCulture));
-            if (reported.Add(identity))
+            if (session.TryReportCallDiagnostic(diagnostic))
             {
                 report(diagnostic);
             }

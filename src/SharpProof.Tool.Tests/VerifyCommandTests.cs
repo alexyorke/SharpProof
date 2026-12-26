@@ -6,6 +6,165 @@ namespace SharpProof.Tool.Tests;
 [TestFixture]
 public sealed class VerifyCommandTests
 {
+    [Test]
+    public async Task RemovedInjectedReferenceCannotReportSuccess()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-remove-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            await File.WriteAllTextAsync(project, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework><NuGetAudit>false</NuGetAudit></PropertyGroup>
+                  <ItemGroup><PackageReference Remove="SharpProof" /></ItemGroup>
+                </Project>
+                """, ct);
+            var result = await VerifyCommand.RunAsync(project, null, null, null, null, false, null, ct);
+            Assert.That(result.ExitCode, Is.EqualTo(1), result.Message);
+            Assert.That(result.Message, Does.Contain("verification did not run"));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task CentralVersionPolicyRespectsTheRequestedVersion(bool hasConflictingPin)
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-pins-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            await File.WriteAllTextAsync(project, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                </Project>
+                """, ct);
+            await File.WriteAllTextAsync(Path.Combine(root.FullName, "Directory.Packages.props"),
+                "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>" +
+                "<CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled></PropertyGroup>" +
+                (hasConflictingPin ? "<ItemGroup><PackageVersion Include=\"SharpProof\" Version=\"2.0.0\" /></ItemGroup>" : "") +
+                "</Project>", ct);
+            var result = await VerifyCommand.RunAsync(project, null, null, null, null, false, "1.2.3",
+                async (command, directory, timeout, token, args) =>
+                {
+                    if (args[0] == "msbuild")
+                    { return await ToolProcess.RunAsync(command, directory, timeout, token, args); }
+                    var injection = args.Single(static arg => arg.StartsWith("-p:CustomBeforeMicrosoftCommonProps=", StringComparison.Ordinal));
+                    var query = await ToolProcess.RunAsync(command, directory, timeout, token,
+                        "msbuild", project, "-nologo", injection, "-getItem:PackageVersion");
+                    using var json = System.Text.Json.JsonDocument.Parse(query.Output);
+                    var versions = json.RootElement.GetProperty("Items").GetProperty("PackageVersion").EnumerateArray();
+                    Assert.That(versions.Single(static item => item.GetProperty("Identity").GetString() == "SharpProof")
+                        .GetProperty("Version").GetString(), Is.EqualTo("1.2.3"));
+                    return (0, "Build succeeded.");
+                }, ct);
+            Assert.That(result.ExitCode, Is.EqualTo(hasConflictingPin ? 1 : 0), result.Message);
+            if (hasConflictingPin)
+            { Assert.That(result.Message, Does.Contain("2.0.0")); }
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [TestCase("build", "excludeassets")]
+    [TestCase("All", "ExcludeAssets")]
+    public async Task ExcludedVerifierAssetsCannotReportSuccess(string excluded, string metadata)
+    {
+        ArgumentNullException.ThrowIfNull(excluded);
+        ArgumentNullException.ThrowIfNull(metadata);
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-excluded-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            await File.WriteAllTextAsync(project, $"""
+                <Project>
+                  <ItemGroup><PackageReference Include="SharpProof.Verifier" {metadata}="{excluded}" /></ItemGroup>
+                </Project>
+                """, ct);
+            var result = await VerifyCommand.RunAsync(project, null, null, null, null, false, null,
+                (command, directory, timeout, token, args) => args[0] == "build"
+                    ? Task.FromResult((0, "Build succeeded."))
+                    : ToolProcess.RunAsync(command, directory, timeout, token, args), ct);
+            Assert.That(result.ExitCode, Is.EqualTo(1), result.Message);
+            Assert.That(result.Message, Does.Contain("build"));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
+    public async Task NoRestoreCannotVerifyWithMissingVerifierAssets()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-missing-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            await File.WriteAllTextAsync(project, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework><NuGetAudit>false</NuGetAudit></PropertyGroup>
+                </Project>
+                """, ct);
+            var restore = await ToolProcess.RunAsync("dotnet", root.FullName, TimeSpan.FromMinutes(1), ct, "restore", project);
+            Assert.That(restore.ExitCode, Is.Zero, restore.Output);
+            var result = await VerifyCommand.RunAsync(project, null, null, null, null, true, null, ct);
+            Assert.That(result.ExitCode, Is.EqualTo(1), result.Message);
+            Assert.That(result.Message, Does.Contain("--no-restore"));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [TestCase("<SharpProofVerify>false</SharpProofVerify>")]
+    [TestCase("<DesignTimeBuild>true</DesignTimeBuild>")]
+    public async Task LocalVerificationOverrideCannotReportSuccess(string setting)
+    {
+        ArgumentNullException.ThrowIfNull(setting);
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-overridden-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            await File.WriteAllTextAsync(project, $"""
+                <Project TreatAsLocalProperty="SharpProofVerify">
+                  <PropertyGroup>{setting}</PropertyGroup>
+                  <ItemGroup><PackageReference Include="SharpProof" /></ItemGroup>
+                </Project>
+                """, ct);
+            var result = await VerifyCommand.RunAsync(project, null, null, null, null, false, null,
+                (command, directory, timeout, token, args) => args[0] == "build"
+                    ? Task.FromResult((0, "Build succeeded."))
+                    : ToolProcess.RunAsync(command, directory, timeout, token, args), ct);
+            Assert.That(result.ExitCode, Is.EqualTo(1), result.Message);
+            Assert.That(result.Message, Does.Contain("SharpProofVerify"));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
+    public async Task DisabledProfileCannotReportVerificationSuccess()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-disabled-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            await File.WriteAllTextAsync(project, """
+                <Project>
+                  <PropertyGroup><SharpProofProfile>Off</SharpProofProfile></PropertyGroup>
+                  <ItemGroup><PackageReference Include="SharpProof" /></ItemGroup>
+                </Project>
+                """, ct);
+            var result = await VerifyCommand.RunAsync(project, null, null, null, null, false, null,
+                (command, directory, timeout, token, args) => args[0] == "build"
+                    ? Task.FromResult((0, "Build succeeded."))
+                    : ToolProcess.RunAsync(command, directory, timeout, token, args), ct);
+            Assert.That(result.ExitCode, Is.EqualTo(1), result.Message);
+            Assert.That(result.Message, Does.Contain("SharpProofProfile"));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     [TestCase("<!-- <PackageReference Include=\"SharpProof\" /> -->", false)]
     [TestCase("<None Include=\"SharpProof\" />", false)]
     [TestCase("<PackageReference Include = 'SharpProof.Verifier' Version='1.0.0' />", true)]
@@ -142,13 +301,22 @@ public sealed class VerifyCommandTests
         finally { root.Delete(recursive: true); }
     }
 
-    [Test]
-    public async Task ExplicitFrameworkStillInjectsDuringSingleTargetRestore()
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public async Task ExplicitFrameworkStillInjectsDuringSingleTargetRestore(bool central, bool pinned)
     {
         var ct = TestContext.CurrentContext.CancellationToken;
         var root = Directory.CreateTempSubdirectory("sharpproof-single-");
         try
         {
+            if (central)
+            {
+                await File.WriteAllTextAsync(Path.Combine(root.FullName, "Directory.Packages.props"),
+                    "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>" +
+                    (pinned ? "<PropertyGroup><CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled></PropertyGroup>" +
+                        "<ItemGroup><PackageVersion Include=\"SharpProof\" version=\"1.2.3\" /></ItemGroup>" : "") + "</Project>", ct);
+            }
             var project = Path.Combine(root.FullName, "App.csproj");
             await File.WriteAllTextAsync(project, """
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -167,6 +335,12 @@ public sealed class VerifyCommandTests
                     using var json = System.Text.Json.JsonDocument.Parse(query.Output);
                     var items = json.RootElement.GetProperty("Items").GetProperty("PackageReference").EnumerateArray();
                     Assert.That(items.Count(static item => item.GetProperty("Identity").GetString() == "SharpProof"), Is.EqualTo(1));
+                    var package = items.Single(static item => item.GetProperty("Identity").GetString() == "SharpProof");
+                    Assert.That(package.TryGetProperty("Version", out _), Is.EqualTo(!central));
+                    if (pinned)
+                    { Assert.That(package.TryGetProperty("VersionOverride", out _), Is.False); }
+                    else
+                    { Assert.That(package.GetProperty(central ? "VersionOverride" : "Version").GetString(), Is.EqualTo("1.2.3")); }
                     return (0, "Build succeeded.");
                 }, ct);
             Assert.That(result.ExitCode, Is.Zero, result.Message);
@@ -227,7 +401,7 @@ public sealed class VerifyCommandTests
                     if (args[0] == "msbuild")
                     {
                         Assert.That(args, Does.Contain("-p:Configuration=Release").And.Contain("-p:TargetFramework=net8.0"));
-                        return (0, """{"Items":{"PackageReference":[]}}""");
+                        return (0, """{"Properties":{"TargetFrameworks":"","_SharpProofToolsDirectory":"/restored/tools"},"Items":{"PackageReference":[]}}""");
                     }
                     capturedArgs = args;
                     var injectArg = args.Single(a => a.StartsWith("-p:CustomBeforeMicrosoftCommonProps=", StringComparison.Ordinal));

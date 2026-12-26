@@ -978,9 +978,10 @@ class ToolingTests(unittest.TestCase):
                 $directory = $args[[Array]::IndexOf($args, '--results-directory') + 1]
                 [void][IO.Directory]::CreateDirectory($directory)
                 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+                $other = [IO.Path]::GetFileName($directory) -eq 'Integration.Tests'
                 '<coverage><sources><source>' + $root + '</source></sources><packages><package><classes>' +
                     '<class filename="src/Subject/Subject.cs"><lines><line number="2" hits="1"/>' +
-                    '<line number="3" hits="0"/></lines></class></classes></package></packages></coverage>' |
+                    '<line number="3" hits="' + [int]$other + '"/></lines></class></classes></package></packages></coverage>' |
                     Set-Content (Join-Path $directory 'mock.cobertura.xml')
             }
             $global:LASTEXITCODE = 0
@@ -988,6 +989,11 @@ class ToolingTests(unittest.TestCase):
         module = self.repo / "eng/scripts/SharpProof.ContainerExecution.psm1"
         module.write_text(module.read_text().replace("'/unused'", "(Join-Path $PSScriptRoot 'dotnet.ps1')"))
         self.write("src/Subject.Tests/Subject.Tests.csproj", "<Project />")
+        self.write("src/Integration/Integration.csproj", "<Project />")
+        self.write("src/Integration.Tests/Integration.Tests.csproj", """
+            <Project><ItemGroup><ProjectReference Include="../Subject/Subject.csproj" /></ItemGroup></Project>
+        """)
+        cross_test = self.write("src/Integration.Tests/Cross.cs", "class Cross {}")
         source = self.write("src/Subject/Subject.cs", "1\n2\n3\n4\n")
         self.initialize_git()
 
@@ -1002,6 +1008,16 @@ class ToolingTests(unittest.TestCase):
         result = check()
         self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("Not run: src/Subject/Subject.cs:3", result.stdout)
+        # The additional coverage is available only after the cross-project
+        # regression itself changes. Preflight cannot pass a manual -Target.
+        cross_test.write_text("class Cross { void Regression() {} }")
+        result = check()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Every measured changed line was run.", result.stdout)
+        cross_test.write_text("class Cross {}")
+        self.git("mv", "src/Integration.Tests/Cross.cs", "src/Integration.Tests/Renamed.cs")
+        result = check()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def changed_fixture(self):
         self.powershell_fixture()
@@ -1060,6 +1076,16 @@ class ToolingTests(unittest.TestCase):
                            "-NoFetch", "-Format", "Json", *args)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         return json.loads(result.stdout)
+
+    def test_preflight_includes_edited_consumer_when_subject_has_no_matching_suite(self):
+        self.preflight_fixture()
+        self.write("src/SharpProof.CompilerCollector/Collector.cs", "class Collector {}")
+        self.write("src/SharpProof.Worker.Tests/Worker.cs", "class Regression {}")
+        self.write("src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj", """
+            <Project><ItemGroup><ProjectReference Include="../SharpProof.CompilerCollector/SharpProof.CompilerCollector.csproj" /></ItemGroup></Project>
+        """)
+        self.git("add", ".")
+        self.assertIn("coverage-changed", [gate["id"] for gate in self.preflight_plan()["gates"]])
 
     def test_preflight_plan_selects_impacted_gates_by_change_area(self):
         self.preflight_fixture()

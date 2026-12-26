@@ -172,6 +172,51 @@ public sealed class SarifAndBaselineTests
     }
 
     [Test]
+    public async Task BaselineRequiresTheSelectedFrameworksEvidence()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-cli-multitarget-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            var baseline = Path.Combine(root.FullName, "baseline.json");
+            await File.WriteAllTextAsync(project, "<Project />", ct);
+            var produceResult = true;
+            var outcome = WorkerClaimOutcome.Proven;
+            async Task<(int, string)> Run(string command, string directory, TimeSpan timeout, CancellationToken token, string[] args)
+            {
+                ArgumentNullException.ThrowIfNull(args);
+                if (args[0] == "msbuild")
+                {
+                    return (0, """{"Properties":{"TargetFrameworks":"net8.0;net10.0"},"Items":{"PackageReference":[{"Identity":"SharpProof"}]}}""");
+                }
+                if (produceResult)
+                {
+                    const string prefix = "-p:SharpProofVerifyResultFile=";
+                    var path = args.Single(static arg => arg.StartsWith(prefix, StringComparison.Ordinal))[prefix.Length..];
+                    var target = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(path)!, "net10.0"));
+                    var response = CreateResponse("C.cs", [("claim", outcome, WorkerClaimReason.None, [])]);
+                    await File.WriteAllTextAsync(Path.Combine(target.FullName, Path.GetFileName(path)), WorkerProtocolJson.SerializeResponse(response), token);
+                }
+                return (0, "ok");
+            }
+
+            var write = await VerifyCommand.RunAsync(project, null, "net10.0", null, null, false, null, Run, ct, writeBaselinePath: baseline);
+            Assert.That(write.ExitCode, Is.Zero, write.Message);
+            Assert.That(File.Exists(baseline), Is.True);
+            outcome = WorkerClaimOutcome.Refuted;
+            var check = await VerifyCommand.RunAsync(project, null, "net10.0", null, null, false, null, Run, ct, baselinePath: baseline);
+            Assert.That(check.ExitCode, Is.EqualTo(1), check.Message);
+            produceResult = false;
+            var missing = await VerifyCommand.RunAsync(project, null, "net10.0", null, null, false, null, Run, ct, baselinePath: baseline);
+            Assert.That(missing.ExitCode, Is.EqualTo(1), missing.Message);
+            var ambiguous = await VerifyCommand.RunAsync(project, null, null, null, null, false, null, Run, ct, baselinePath: baseline);
+            Assert.That(ambiguous.Message, Does.Contain("--framework"));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
     public async Task VerifyAndBaselineAndExplainCommandsSupportSarifAndRatchetEndToEnd()
     {
         var ct = TestContext.CurrentContext.CancellationToken;

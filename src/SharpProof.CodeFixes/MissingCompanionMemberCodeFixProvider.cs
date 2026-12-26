@@ -52,16 +52,32 @@ public sealed class MissingCompanionMemberCodeFixProvider : CodeFixProvider
         var missing = CompanionScaffolding.MissingByName(companion, target);
         if (missing.IsEmpty)
         { return; }
+        // Inactive source has no symbols in this compilation. Check each
+        // partial declaration before adding an unconditional method.
+        var names = missing.Select(static method => method.Name).ToImmutableHashSet(StringComparer.Ordinal);
+        foreach (var part in companion.DeclaringSyntaxReferences)
+        {
+            var syntax = await part.GetSyntaxAsync(context.CancellationToken).ConfigureAwait(false);
+            if (syntax.DescendantTrivia().Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+                .SelectMany(static trivia => SyntaxFactory.ParseTokens(trivia.ToString()))
+                .Any(token => token.IsKind(SyntaxKind.IdentifierToken) && names.Contains(token.ValueText)))
+            { return; }
+        }
         var reference = companion.DeclaringSyntaxReferences.FirstOrDefault();
         if (reference == null || await reference.GetSyntaxAsync(context.CancellationToken).ConfigureAwait(false) is not ClassDeclarationSyntax declaration ||
             context.Document.Project.Solution.GetDocument(reference.SyntaxTree) is not { } document || document is SourceGeneratedDocument)
+        { return; }
+        if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword) &&
+            await CompanionScaffolding.HasInactiveCompanionAsync(model.Compilation, companion.Name, names, context.CancellationToken).ConfigureAwait(false))
         { return; }
         var companionModel = await document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
         var annotationsEnabled = (companionModel!.GetNullableContext(declaration.CloseBraceToken.SpanStart) & NullableContext.AnnotationsEnabled) != 0;
         if (!await CompanionScaffolding.HasNullableContextAsync(target, context.Document.Project, annotationsEnabled, context.CancellationToken).ConfigureAwait(false))
         { return; }
         var companionRoot = await document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
-        var members = missing.Select(static method => (MemberDeclarationSyntax)CompanionScaffolding.Method(method ?? throw new ArgumentNullException(nameof(method)))).ToArray();
+        var marker = new SyntaxAnnotation();
+        var members = missing.Select(method => (MemberDeclarationSyntax)CompanionScaffolding.Method(method ?? throw new ArgumentNullException(nameof(method)))
+            .WithAdditionalAnnotations(marker)).ToArray();
         // Insert at the closing brace's lexical position, after its directives.
         // In particular, a trailing #endif must precede the generated methods.
         members[0] = members[0].WithLeadingTrivia(declaration.CloseBraceToken.LeadingTrivia.AddRange(members[0].GetLeadingTrivia()));
@@ -69,7 +85,8 @@ public sealed class MissingCompanionMemberCodeFixProvider : CodeFixProvider
         var updatedRoot = companionRoot!.ReplaceNode(declaration, updated);
         var changedDocument = document.WithSyntaxRoot(updatedRoot);
         if (await CodeFixCompilationValidation.HasNewErrorsAsync(document.Project, changedDocument.Project,
-                context.CancellationToken).ConfigureAwait(false))
+                context.CancellationToken).ConfigureAwait(false) ||
+            await CodeFixCompilationValidation.RebindsExistingCodeAsync(changedDocument, marker, context.CancellationToken).ConfigureAwait(false))
         { return; }
         context.RegisterCodeFix(CodeAction.Create(
             CodeFixResources.GetString(nameof(CodeFixResources.AddMissingCompanionMembers_Title)),

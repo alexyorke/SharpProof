@@ -5,6 +5,194 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class VirtualHierarchyPreconditionRegressionTests
 {
+    [TestCase("(E)x", "int", 1)]
+    [TestCase("(byte?)x", "int", 1)]
+    [TestCase("(int?)x", "int", 0)]
+    [TestCase("(long?)x", "int", 0)]
+    [TestCase("(char?)x", "ushort", 0)]
+    [TestCase("(float?)x", "double", 0)]
+    [TestCase("(E)x", "object", 0)]
+    public async Task ConversionPreservesTheOverflowContext(string cast, string type, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(cast);
+        System.ArgumentNullException.ThrowIfNull(type);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public enum E : byte { Zero }
+            public class Target {
+                public virtual void Read({{type}} x) { Contract.Requires(unchecked({{cast}}) == 0); }
+            }
+            public class Derived : Target {
+                public override void Read({{type}} x) { Contract.Requires(checked({{cast}}) == 0); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
+    [TestCase("++v", "v++")]
+    [TestCase("unchecked(v <<= 1)", "checked(v <<= 1)", "byte")]
+    [TestCase("unchecked(v >>>= 1)", "checked(v >>>= 1)", "sbyte")]
+    [TestCase("(v += 1)", "(v -= 1)")]
+    public async Task LambdaMutationOperatorsAreDistinct(string inherited, string local, string type = "int")
+    {
+        System.ArgumentNullException.ThrowIfNull(type);
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual void Read({{type}}[] xs) { Contract.Requires(System.Array.TrueForAll(xs, v => {{inherited}} > 0)); }
+            }
+            public class Derived : Target {
+                public override void Read({{type}}[] xs) { Contract.Requires(System.Array.TrueForAll(xs, v => {{local}} > 0)); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
+    }
+
+    [Test]
+    public async Task EventAddAndRemoveAreDifferentPreconditions()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
+            using SharpProof.Attributes;
+            public class Bag {
+                public event System.Action E;
+                public bool Active => E != null;
+            }
+            public class Base {
+                public virtual void Read() {
+                    Contract.Requires(((System.Func<bool>)(() => { var b = new Bag(); b.E += () => {}; return b.Active; }))());
+                }
+            }
+            public class Derived : Base {
+                public override void Read() {
+                    Contract.Requires(((System.Func<bool>)(() => { var b = new Bag(); b.E -= () => {}; return b.Active; }))());
+                }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
+    }
+
+    [Test]
+    public async Task SealedEventReferenceIsNotAProperty()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
+            using SharpProof.Attributes;
+            public abstract class Target {
+                public abstract event System.Action Changed;
+                public virtual void Read() {}
+            }
+            public class Derived : Target {
+                public sealed override event System.Action Changed;
+                public override void Read() { Contract.Requires(Changed != null); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
+    }
+
+    [Test]
+    public async Task SealedOverridesHaveNoFurtherDispatch()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
+            using SharpProof.Attributes;
+            public class Initial { public virtual bool Ok => false; }
+            public class Target : Initial {
+                public sealed override bool Ok => true;
+                public virtual void Read() { Contract.Requires(Ok); }
+            }
+            public class Derived : Target {
+                public override void Read() { Contract.Requires(base.Ok); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 0);
+    }
+
+    [Test]
+    public async Task CovariantReturnsCanChangeComparisonSemantics()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual object Name() => "";
+                public virtual void Read() { Contract.Requires(Name() != Name()); }
+            }
+            public class Derived : Target {
+                public override string Name() => new string('a', 1);
+                public override void Read() { Contract.Requires(Name() != Name()); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
+    }
+
+    [Test]
+    public async Task ConstructedDefaultHasTheSameKeyAsItsSubstitutedType()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
+            using SharpProof.Attributes;
+            public class Target<T> {
+                public virtual void Read() { Contract.Requires(default(T) is null); }
+            }
+            public class Derived : Target<string> {
+                public override void Read() { Contract.Requires(default(string) is null); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 0);
+    }
+
+    [TestCase("Ok(x)", "base.Ok(x)", 1)]
+    [TestCase("Ok(x)", "Ok(x)", 0)]
+    [TestCase("Enabled", "Enabled", 0)]
+    [TestCase("Enabled", "base.Enabled", 1)]
+    [TestCase("Fixed(x)", "base.Fixed(x)", 0)]
+    [TestCase("Ready", "base.Ready", 0)]
+    public async Task BaseAccessCannotBypassVirtualPreconditionDispatch(string inherited, string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual bool Ok(int x) => x > 0;
+                public virtual bool Enabled => false;
+                public bool Fixed(int x) => x > 0;
+                public bool Ready => true;
+                public virtual void Read(int x) { Contract.Requires({{inherited}}); }
+            }
+            public class Derived : Target {
+                public override bool Ok(int x) => true;
+                public override bool Enabled => true;
+                public override void Read(int x) { Contract.Requires({{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
+    [TestCase("V", 0)]
+    [TestCase("W", 1)]
+    public async Task GenericDefaultValuePreservesItsType(string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual void Read<T,U>() { Contract.Requires(default(T) is null); }
+            }
+            public class Derived : Target {
+                public override void Read<V,W>() { Contract.Requires(default({{local}}) is null); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
     [TestCase("other", 0)]
     [TestCase("x", 1)]
     public async Task LambdaParametersAreDistinctFromCapturedMethodParameters(string right, int expected)
