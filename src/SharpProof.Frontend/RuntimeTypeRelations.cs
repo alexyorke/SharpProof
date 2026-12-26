@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using SharpProof.Ir;
 
@@ -27,7 +26,15 @@ internal static class RuntimeTypeRelations
         internal Dictionary<IrTypeId, (ITypeSymbol Symbol, TestKind Kind)> Tested { get; } = [];
     }
 
-    private static readonly ConditionalWeakTable<IrFactory, State> States = new();
+    private static State GetOrCreateState(IrFactory factory)
+    {
+        if (Volatile.Read(ref factory.RuntimeTypeRelationsState) is State existing)
+        {
+            return existing;
+        }
+        var created = new State();
+        return Interlocked.CompareExchange(ref factory.RuntimeTypeRelationsState, created, null) as State ?? created;
+    }
 
     // The reference type of a box of a value type, and the tested type of an
     // unboxing to it. Neither is a C# type; each is distinct per value type.
@@ -58,7 +65,7 @@ internal static class RuntimeTypeRelations
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
-        var state = States.GetOrCreateValue(factory);
+        var state = GetOrCreateState(factory);
         lock (state)
         {
             state.Compilation ??= compilation;
@@ -75,7 +82,7 @@ internal static class RuntimeTypeRelations
     {
         factory = RepositoryParameterGuard.NotNull(factory, nameof(factory));
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
-        var state = States.GetOrCreateValue(factory);
+        var state = GetOrCreateState(factory);
         lock (state)
         {
             state.Compilation ??= compilation;

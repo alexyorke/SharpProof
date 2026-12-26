@@ -1601,15 +1601,34 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     // Every opaque effect call uses the same compiler-owned member signature.
     // A null result override maps the return type at its original interning position.
-    private IrMemberId OpaqueCallMember(IMethodSymbol method, IEnumerable<IrTerm> arguments,
+    private IrMemberId OpaqueCallMember(IMethodSymbol method, ImmutableArray<IrTerm> arguments,
         IrTypeId? resultType, out string display)
     {
         display = CompilerIdentityBridge.CreateSymbolDisplay(method);
+        if (!s_opaqueCallNames.TryGetValue(method, out var memberName))
+        {
+            var created = IrOpaqueCallSite.MemberName(display);
+            memberName = s_opaqueCallNames.GetValue(method, _ => created);
+        }
+        ImmutableArray<IrTypeId> argumentTypes;
+        if (arguments.Length == 0)
+        {
+            argumentTypes = [];
+        }
+        else
+        {
+            var builder = ImmutableArray.CreateBuilder<IrTypeId>(arguments.Length);
+            for (var index = 0; index < arguments.Length; index++)
+            {
+                builder.Add(arguments[index].Type);
+            }
+            argumentTypes = builder.MoveToImmutable();
+        }
         return _factory.GetOrCreateMemberSnapshot(
             CompilerIdentityBridge.InternSymbol(_factory, method), _context.Type(method.ContainingType),
-            s_opaqueCallNames.GetValue(method, static called => IrOpaqueCallSite.MemberName(CompilerIdentityBridge.CreateSymbolDisplay(called))),
+            memberName,
             resultType ?? _context.Type(method.ReturnType), true,
-            [.. arguments.Select(value => value.Type)]);
+            argumentTypes);
     }
 
     // The call itself is only an effect site; its result and whether it

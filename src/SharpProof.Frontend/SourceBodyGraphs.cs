@@ -39,7 +39,7 @@ internal static class SourceBodyGraphs
     // a local or anonymous function that captures state, and an anonymous
     // function that is an expression tree.
     internal static ControlFlowGraph? CreateGraph(SyntaxNode declaration, IMethodSymbol method, SemanticModel model,
-        CancellationToken cancellationToken, bool readOnlyCaptures = false)
+        CancellationToken cancellationToken, bool readOnlyCaptures = false, bool checkExpressionTree = true)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -64,7 +64,7 @@ internal static class SourceBodyGraphs
                     return owner is null or AnonymousFunctionExpressionSyntax || ownerSymbol == null ? null
                         : CreateGraph(owner, ownerSymbol, model, cancellationToken)?.GetLocalFunctionControlFlowGraph(method, cancellationToken);
                 case AnonymousFunctionExpressionSyntax anonymous:
-                    return CreateAnonymousFunctionGraph(anonymous, model, cancellationToken);
+                    return CreateAnonymousFunctionGraph(anonymous, model, checkExpressionTree, cancellationToken);
                 default:
                     return ControlFlowGraph.Create(declaration, model, cancellationToken);
             }
@@ -78,9 +78,9 @@ internal static class SourceBodyGraphs
     // tree, or written inside one, is data rather than code that runs. Its
     // graph is part of the graph of the outermost body that contains it.
     private static ControlFlowGraph? CreateAnonymousFunctionGraph(AnonymousFunctionExpressionSyntax anonymous,
-        SemanticModel model, CancellationToken cancellationToken)
+        SemanticModel model, bool checkExpressionTree, CancellationToken cancellationToken)
     {
-        if (IsInExpressionTree(anonymous, model, cancellationToken) ||
+        if ((checkExpressionTree && IsInExpressionTree(anonymous, model, cancellationToken)) ||
             model.GetOperation(anonymous, cancellationToken) is not IAnonymousFunctionOperation operation ||
             Captures(operation, operation.Symbol, cancellationToken))
         { return null; }
@@ -94,8 +94,15 @@ internal static class SourceBodyGraphs
     {
         node = RepositoryParameterGuard.NotNull(node, nameof(node));
         model = RepositoryParameterGuard.NotNull(model, nameof(model));
-        return node.AncestorsAndSelf().OfType<AnonymousFunctionExpressionSyntax>().Any(function =>
-            IsExpressionType(model.GetTypeInfo(function, cancellationToken).ConvertedType));
+        for (SyntaxNode? current = node; current != null; current = current.Parent)
+        {
+            if (current is AnonymousFunctionExpressionSyntax function &&
+                IsExpressionType(model.GetTypeInfo(function, cancellationToken).ConvertedType))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     // System.Linq.Expressions.Expression or a type derived from it.

@@ -299,10 +299,16 @@ internal static class CompilerIdentityBridge
 
     public static string CreateSymbolDisplay(ISymbol? symbol)
     {
-        return symbol == null
-            ? "<operation>"
-            : s_symbolDisplays.GetValue(symbol, static created =>
-                AssemblyIdentity(created.ContainingAssembly) + "::" + SymbolReference(created));
+        if (symbol == null)
+        {
+            return "<operation>";
+        }
+        if (s_symbolDisplays.TryGetValue(symbol, out var cached))
+        {
+            return cached;
+        }
+        var created = AssemblyIdentity(symbol.ContainingAssembly) + "::" + SymbolReference(symbol);
+        return s_symbolDisplays.GetValue(symbol, _ => created);
     }
 
     // A symbol fixes its display, and building it formats the assembly identity and the
@@ -312,10 +318,16 @@ internal static class CompilerIdentityBridge
 
     public static string CreateTypeDisplay(ITypeSymbol? type)
     {
-        return type == null
-            ? "<no-type>"
-            : s_typeDisplays.GetValue(type, static created =>
-                AssemblyIdentity(created.ContainingAssembly) + "::" + TypeReference(created));
+        if (type == null)
+        {
+            return "<no-type>";
+        }
+        if (s_typeDisplays.TryGetValue(type, out var cached))
+        {
+            return cached;
+        }
+        var created = AssemblyIdentity(type.ContainingAssembly) + "::" + TypeReference(type);
+        return s_typeDisplays.GetValue(type, _ => created);
     }
 
     private static string AssemblyIdentity(IAssemblySymbol? assembly)

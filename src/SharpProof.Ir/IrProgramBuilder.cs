@@ -13,6 +13,15 @@ internal sealed class IrProgramBuilder(IrFactory factory)
     private IrStringId? _callContinuedName;
     private bool _built;
 
+    internal void EnsureBlockCapacity(int additionalBlocks)
+    {
+        var needed = _blocks.Count + additionalBlocks;
+        if (_blocks.Capacity < needed)
+        {
+            _blocks.Capacity = needed;
+        }
+    }
+
     public IrBlockId CreateBlock(string? name = null)
     {
         EnsureMutable();

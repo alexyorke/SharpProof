@@ -121,6 +121,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             _builder.Assign(entry, structural, binding.PreState, _context.Factory.Variable(binding.Entry));
         }
         EmitEntrySpecificationAssumptions(entry);
+        _builder.EnsureBlockCapacity(graph.Blocks.Length + 2);
         _blocks = new Dictionary<BasicBlock, IrBlockId>(graph.Blocks.Length);
         foreach (var block in graph.Blocks)
         {
