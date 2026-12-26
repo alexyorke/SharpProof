@@ -391,6 +391,26 @@ public sealed class DocumentedValidationRouteTests
     }
 
     [Test]
+    public async Task WebApiFromUriUsesTheQuerySchema()
+    {
+        var source = WebApiStubs + """
+            namespace System.Web.Http { public sealed class FromUriAttribute : System.Attribute { } }
+            public sealed class Filter { public int Limit { get; set; } }
+            public sealed class ItemsController : System.Web.Http.ApiController {
+                [System.Web.Http.HttpPut, System.Web.Http.Route("items")]
+                public int Put([System.Web.Http.FromUri] Filter filter) => filter.Limit;
+            }
+            """;
+        const string document = """
+            {"openapi":"3.1.0","paths":{"/items":{"put":{"parameters":[
+             {"name":"limit","in":"query","schema":{"type":"integer","minimum":1}}]}}}}
+            """;
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(source, [OpenApiRule], "strict",
+            DocumentedValidationSidecar.Named("openapi.json", document));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [Test]
     public async Task WebApiComplexParametersBindFromTheRequestBody()
     {
         var source = WebApiStubs + """

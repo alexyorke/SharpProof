@@ -204,6 +204,9 @@ internal static class HttpEntryCatalog
     {
         handler = RepositoryParameterGuard.NotNull(handler, nameof(handler));
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        if (parameter.GetAttributes().Any(static attribute => attribute.AttributeClass is { Name: "FromUriAttribute" } binding &&
+            NamespaceNames.Of(binding.ContainingNamespace) == "System.Web.Http"))
+        { return DeclarationScope.Parameters; }
         if (!IsControllerClass(handler.ContainingType, coreOnly: true) ||
             parameter.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "FromBodyAttribute"))
         { return DeclarationScope.Body; }
@@ -224,9 +227,11 @@ internal static class HttpEntryCatalog
     // [ApiController] applies to a controller assembly, a class or a base class.
     private static bool HasApiControllerAttribute(INamedTypeSymbol type)
     {
-        static bool IsApiController(AttributeData attribute) =>
-            attribute.AttributeClass is { Name: "ApiControllerAttribute" } attributeClass &&
-            NamespaceNames.Of(attributeClass.ContainingNamespace) == "Microsoft.AspNetCore.Mvc";
+        static bool IsApiController(AttributeData attribute)
+        {
+            return attribute.AttributeClass is { Name: "ApiControllerAttribute" } attributeClass &&
+                NamespaceNames.Of(attributeClass.ContainingNamespace) == "Microsoft.AspNetCore.Mvc";
+        }
         for (var current = type; current is not null; current = current.BaseType)
         {
             if (current.GetAttributes().Any(IsApiController))
