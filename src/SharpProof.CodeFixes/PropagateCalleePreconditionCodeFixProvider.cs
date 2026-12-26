@@ -90,7 +90,7 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
     // unrelated attribute cannot fix it, even if every input is forwarded.
     private static async Task<bool> HasExplicitRequirementsAsync(IMethodSymbol method, Solution solution, CancellationToken cancellationToken)
     {
-        foreach (var reference in method.DeclaringSyntaxReferences)
+        foreach (var reference in (method.PartialImplementationPart ?? method).DeclaringSyntaxReferences)
         {
             var syntax = await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false);
             foreach (var invocation in syntax.DescendantNodes().OfType<InvocationExpressionSyntax>())

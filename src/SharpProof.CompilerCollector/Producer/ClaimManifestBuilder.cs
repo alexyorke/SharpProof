@@ -328,11 +328,8 @@ internal sealed partial class ClaimManifestBuilder(
         var target = seed.Method;
 
         var resolution = _contractSources.Resolve(target, implementationBody: null, cancellationToken);
-        // A method of another assembly is discovered only because a companion
-        // targets its type. A same-name overload that does not match a
-        // companion member also has no source location or contract to verify.
-        if (!SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, _compilation.Assembly) &&
-            !resolution.UsesCompanion)
+        var external = !SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, _compilation.Assembly);
+        if (external && resolution.Failure is ContractBindingFailure.None or ContractBindingFailure.MissingCompanion && !resolution.UsesCompanion)
         {
             return null;
         }
@@ -340,9 +337,11 @@ internal sealed partial class ClaimManifestBuilder(
         var inventory = resolution.Inventory;
         var usesCompanion = resolution.UsesCompanion;
         var trustedAttributes = TrustedAttributes(target).ToImmutableArray();
+        // An unmatched metadata overload cannot inherit a companion's clauses.
+        // Keep claims selected by the overload's own attributes on binding failure.
         var selection = _attributes.Select(
             target,
-            resolution.HasSelectedContractIntent,
+            resolution.HasSelectedContractIntent && (!external || usesCompanion),
             usesCompanion ? resolution.Source : null);
         var selected = SelectFeatures(
             selection,
