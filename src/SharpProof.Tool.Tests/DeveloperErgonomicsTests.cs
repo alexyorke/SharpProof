@@ -1,4 +1,7 @@
 using System.Globalization;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using NUnit.Framework;
 using SharpProof.Tool;
 using SharpProof.Worker.Protocol;
@@ -8,6 +11,21 @@ namespace SharpProof.Tool.Test;
 [TestFixture]
 public sealed class DeveloperErgonomicsTests
 {
+    [TestCase("checked")]
+    [TestCase("unchecked")]
+    public void ScalarExportRetainsTheOverflowContextInsideParentheses(string context)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(context);
+        var tree = CSharpSyntaxTree.ParseText("class Api { int Run(int value) { return (" + context + "((value + 1))); } }");
+        var compilation = CSharpCompilation.Create("Api", [tree],
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var rewriter = new NUnitExporter.ScalarContractRewriter(model, model.GetDeclaredSymbol(method)!);
+        var expression = method.DescendantNodes().OfType<ReturnStatementSyntax>().Single().Expression!;
+        Assert.That(rewriter.Rewrite(expression), Does.StartWith(context + "(_argument0 + "));
+    }
+
     [Test]
     public void CommandOptionsSupportsInlineValuesShortAliasesAndTypoSuggestions()
     {
