@@ -36,12 +36,13 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (guardKind == BclGuardKind.ThrowIfNull && !IsReferenceGuardArgument(invocation))
         { return null; }
 
+        var preconditions = _expressions.MetadataCallee?.Invoke(method);
         var bound = ImmutableArray.CreateBuilder<IrTerm>(method.Parameters.Length);
         bound.Count = method.Parameters.Length;
         foreach (var argument in invocation.Arguments)
         {
             var ordinal = argument.Parameter!.Ordinal;
-            if (guardKind == BclGuardKind.ObjectDisposedThrowIf && ordinal == 1 && argument.Value is ITypeOfOperation)
+            if (preconditions == null && guardKind == BclGuardKind.ObjectDisposedThrowIf && ordinal == 1 && argument.Value is ITypeOfOperation)
             {
                 bound[ordinal] = _context.Factory.Null(_context.Factory.ObjectType);
                 continue;
@@ -51,9 +52,19 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return lowered; }
             bound[ordinal] = lowered.Value;
             block = lowered.Continuation;
+            if (preconditions != null)
+            {
+                // Bind the argument at evaluation time, before a later argument
+                // can write to storage read by the caller's companion.
+                var captured = _context.Temporary(lowered.Value.Type);
+                _builder.Assign(block, _context.Site(argument), captured, lowered.Value);
+                bound[ordinal] = _context.Factory.Variable(captured);
+            }
         }
 
         var values = bound.MoveToImmutable();
+        if (preconditions != null)
+        { RecordMetadataCallPreconditions(invocation, preconditions, values, block); }
         var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
         var factory = _context.Factory;
         switch (guardKind)
@@ -123,6 +134,12 @@ internal sealed partial class RoslynTotalProgramLowerer
                 block = EmitBclGuardThrow(invocation, values,
                     factory.Binary(IrBinaryOperator.Equal, factory.Length(values[0]), factory.Integer(0)),
                     core.GetTypeByMetadataName("System.ArgumentException")!, block);
+                if (invocation.Arguments.First(static arg => arg.Parameter?.Ordinal == 0).Value.ConstantValue is { HasValue: true, Value: string literal })
+                {
+                    block = EmitBclGuardThrow(invocation, values, factory.Boolean(string.IsNullOrWhiteSpace(literal)),
+                        core.GetTypeByMetadataName("System.ArgumentException")!, block);
+                    break;
+                }
                 var allWhiteSpace = _context.Temporary(factory.BooleanType);
                 _builder.Havoc(block, _context.Site(invocation), IrHavocKind.Variables, IrHavocOrigin.Approximation, allWhiteSpace);
                 block = EmitBclGuardThrow(invocation, values,

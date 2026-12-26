@@ -1,6 +1,6 @@
 # Adopt SharpProof in an existing repository
 
-Start with one small SDK-style library on a [qualified host](preview-support.md). Keep the existing target framework and warning policy. Add one `SharpProof` package reference as in [getting started](getting-started.md#first-use-in-three-steps); no SharpProof properties or separate package references are needed. Strict verification is the default. Keep the standard reference without `PrivateAssets="all"` so the transitive application contract dependency propagates.
+Start with one small SDK-style C# library on a [qualified host](preview-support.md). Keep the existing target framework and warning policy. Add one `SharpProof` package reference as in [getting started](getting-started.md#first-use-in-three-steps); no SharpProof properties or separate package references are needed. Strict verification is the default. For applications, keep the standard reference without `PrivateAssets="all"` so the transitive application contract dependency propagates. For reusable NuGet libraries that should expose only `SharpProof.Attributes` downstream, reference `SharpProof.Attributes` normally and `SharpProof.Verifier` with `PrivateAssets="all"`. Mixed solutions with VB.NET (`.vbproj`) consumers build cleanly without extra settings; see [VB.NET and mixed-language solutions](legacy-compatibility.md#vbnet-and-mixed-language-solutions).
 
 ## Review the first project's results
 
@@ -20,7 +20,7 @@ The standard package already runs the worker. If you deliberately chose advisory
 
 Adding `Requires` to a method also creates obligations for its callers. Each body that calls it directly must establish the clause, including bodies with no contract of their own, and a method that forwards its input needs the same `Requires` or a guard. At calls into another assembly the callee's closed parameter attributes and companions in the calling project are checked. A verified project reference in the same build also exports its `Contract.Requires`, but a package's are not checked, so keep runtime validation at public API boundaries. See [call preconditions](verification-results.md#call-preconditions).
 
-Start with small pure functions and simple postconditions. Add only preconditions that represent the application's real domain. Understand an Unknown before raising resource limits; unsupported semantics cannot be fixed with time. See [Unknown reasons](unknown-reasons.md) and [verification evidence](verification-results.md).
+Start with small pure functions and simple postconditions. Existing BCL guard calls (`ArgumentNullException.ThrowIfNull`, `ArgumentOutOfRangeException.ThrowIf*`, `ArgumentException.ThrowIfNullOrEmpty`/`ThrowIfNullOrWhiteSpace`, `ObjectDisposedException.ThrowIf`) are recognized automatically for normal-path invariants and throw-path effects. When you also want callers checked statically, use the IDE code actions **Mirror runtime guard as Contract.Requires** and **Propagate callee precondition as Contract.Requires** (`SP0027`/`SP0051`). Add only preconditions that represent the application's real domain. Understand an Unknown before raising resource limits; unsupported semantics cannot be fixed with time. See [Unknown reasons](unknown-reasons.md) and [verification evidence](verification-results.md).
 
 ## Establish the CI gate
 

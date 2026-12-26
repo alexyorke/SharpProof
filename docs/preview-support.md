@@ -6,7 +6,7 @@ This document describes the implemented verifier host/filesystem boundary and th
 
 | Workflow | Supported environment | Boundary/evidence |
 | --- | --- | --- |
-| Attributes API | `net35`, `net40`, `net45`, and `netstandard2.0`-compatible application targets (`.NET Framework 3.5–4.8.1`, `.NET Standard 2.0/2.1`, `.NET Core 2.0+`, `.NET 5–10+`) | Application target is separate from compiler SDK; zero external runtime dependencies |
+| Attributes API | `net35`, `net40`, `net45`, `netstandard2.0` (`IsTrimmable=True`), and `net8.0` (`IsTrimmable`, `IsAotCompatible`) application targets (`.NET Framework 3.5–4.8.1`, `.NET Standard 2.0/2.1`, `.NET Core 2.0+`, `.NET 5–10+`) | Application target is separate from compiler SDK; zero external runtime dependencies |
 | Older application targets | SDK-style Framework 4.6.1/4.6.2/4.7.2/4.8/4.8.1, Standard 2.0, Core 2.0/3.1, .NET 5-10 | Actual default proof/refutation tests on a modern build host; see [legacy compatibility and qualification limits](legacy-compatibility.md) |
 | Explicit advisory-only analyzer consumers | Windows, macOS and Linux, x64 or ARM64; SDK 8.0.400+ / Roslyn 4.11+ | Portable diagnostics without running the SMT worker |
 | Full verification | Canonical Linux amd64 container | Pinned .NET 10 SDK/runtime, payload, Docker resource isolation |
@@ -16,7 +16,8 @@ This document describes the implemented verifier host/filesystem boundary and th
 | Full verification | Native FreeBSD 14+ x64/ARM64; SDK 8.0.400+ | Multi-targeted worker/tasks (`tools/net6` / `tools/net8` / `tools/net10`); cross-built `freebsd-x64`/`freebsd-arm64` Z3 4.12.2 depending only on FreeBSD base libraries |
 | Visual Studio / classic MSBuild host | Windows x64/ARM64/x86 (including 32-bit `MSBuild.exe` on 64-bit Windows) full-framework MSBuild 17.11+ (VS 2022 17.11+ / VS 2026) and Mono MSBuild 17.11+, for both SDK-style and classic non-SDK `.csproj` / `packages.config` | MSBuild 17.11–17.x, non-SDK `.csproj`, and Mono delegate tasks via `tools/net472/SharpProof.BuildTasks.dll` out-of-process bridge (resolving 64-bit `dotnet.exe` under WOW64, with automatic zero-dependency bundled worker fallback via `SHARPPROOF_BUNDLED_WORKER_PATH` or `tools/standalone/<rid>/`); SDK-style MSBuild 18+ uses `TaskHostFactory` |
 | Pre-VS 2019 / older Roslyn / locked-down build servers | Visual Studio 2015–2019, MSBuild 14–15, .NET 6/7 SDK, Mono `mcs`, locked-down compilers | Out-of-process modern Roslyn 4.14 collector (`dotnet sharpproof collect` / `SharpProofOutOfProcessCollector=true`) or zero-invasion CLI (`dotnet sharpproof verify --project <csproj>`) |
-| Mixed-language & cross-target consumers | VB.NET (`.vbproj`), mobile (`net8.0-android`/`ios`), WebAssembly (`browser-wasm`) | VB.NET consumes `SharpProof.Attributes` (`net35`–`netstandard2.0`) safely without failing C#-only verifier targets; cross-target RIDs select the build host's native Z3 solver without leaking native assets into app output |
+| Mixed-language & cross-target consumers | VB.NET (`.vbproj`), mobile (`net8.0-android`/`ios`), WebAssembly (`browser-wasm`) | VB.NET consumes `SharpProof.Attributes` (`net35`–`netstandard2.0`, `net8.0`) and verified C# libraries safely without failing C#-only verifier targets; cross-target RIDs select the build host's native Z3 solver without leaking native assets into app output |
+| Localization & globalization | All 13 standard .NET SDK / Visual Studio locales (`cs`, `de`, `es`, `fr`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru`, `tr`, `zh-Hans`, `zh-Hant`) + neutral `en` | Localized satellite resources for analyzer, collector, build tasks, code fixes, editor suggestions, and CLI; culture- and Unicode-path-invariant analysis (`tr-TR`, `de-DE`, `ar-SA`, `th-TH`) |
 | Older Visual Studio command-line build host | MSBuild 17.14 with SDK 9.0.300 and Roslyn 4.14 | Explicit advisory-only eligibility; no current native CI matrix for this host; default strict verification is unsupported |
 | Repository build/test/pack/acceptance | Canonical Linux amd64 container only | Includes repository PowerShell commands |
 | IDE typing/navigation | Portable diagnostics and design-time configuration | No separate IDE/version qualification promise; design-time builds do not run proofs |
@@ -34,9 +35,10 @@ The standard `SharpProof` reference automatically enables strict full verificati
 
 - Docker Engine or Docker Desktop with Compose v2, running the pinned Linux amd64 container.
 - Core MSBuild and `dotnet build` inside that canonical container.
-- Native Linux x64 or ARM64 Core MSBuild and `dotnet build` on a .NET 10-supported glibc distribution with SDK 10.0.100+ and the native runtime dependencies below.
-- Native Windows x64 or ARM64 Core MSBuild and `dotnet build` with SDK 8.0.400 or later, consuming the architecture-matched packaged verifier on fixed local NTFS or `ReFS` (Windows Dev Drive) volumes. See [native Windows verification](windows-native-verifier.md).
-- Native Core MSBuild and `dotnet build` on macOS ARM64 or x64, using the architecture-matched pinned Z3 payload in the verifier package.
+- Native Linux x64 or ARM64 Core MSBuild and `dotnet build` on a glibc 2.17+ (`manylinux2014`) or Alpine/`musl` distribution with SDK 8.0.400+ and the native runtime dependencies below.
+- Native FreeBSD 14+ x64 or ARM64 Core MSBuild and `dotnet build` with SDK 8.0.400+, using the cross-built `freebsd-x64` / `freebsd-arm64` Z3 4.12.2 payload.
+- Native Windows x64, ARM64, or x86 Core MSBuild and `dotnet build` with SDK 8.0.400 or later, consuming the architecture-matched packaged verifier on fixed local NTFS or `ReFS` (Windows Dev Drive) volumes. See [native Windows verification](windows-native-verifier.md).
+- Native Core MSBuild and `dotnet build` on macOS ARM64 or x64 with SDK 8.0.400+, using the architecture-matched pinned Z3 payload in the verifier package.
 - Packaged portable analyzer and bounded out-of-process verifier, cache, and optional SARIF.
 - Local publication paths, including spaces, percent characters, Unicode, and long paths.
 - Cooperative concurrent builds with disjoint or exactly equal publication sets. Partial overlap is rejected.
@@ -44,7 +46,7 @@ The standard `SharpProof` reference automatically enables strict full verificati
 
 The [release workflow](../.github/workflows/release.yml) runs exact-package proof/refutation smoke tests on `windows-latest` and `macos-latest`, using each runner's architecture and Core MSBuild. Linux amd64 package checks run in the canonical container. There are no separate native Linux ARM64, Windows ARM64, Intel/ARM macOS pair, full-framework MSBuild.exe, or downstream CLR 4 execution jobs. Payload, ABI/import, and simulated host tests do not establish those missing native execution results. Review the actual source SHA, runner architecture, and completed job evidence when qualifying a release.
 
-The Linux glibc x64 and ARM64 solver payloads both come from official `manylinux2014` wheels (requiring glibc 2.17+ and C++ runtime symbols through `GLIBCXX_3.4.19`). The Alpine/musl x64 and ARM64 solver payloads are cross-built from unmodified Z3 4.12.2 source with static LLVM C++ runtime libraries and depend only on host musl `libc.so`. Windows x64 and ARM64 solver payloads link their C++ runtime statically and require no separate Visual C++ redistributable installation; compatible Windows and .NET host prerequisites still apply. macOS uses its architecture-matched packaged library.
+The Linux glibc x64 and ARM64 solver payloads both come from official `manylinux2014` wheels (requiring glibc 2.17+ and C++ runtime symbols through `GLIBCXX_3.4.19`). The Alpine/`musl` x64 and ARM64 solver payloads are cross-built from unmodified Z3 4.12.2 source with static LLVM C++ runtime libraries and depend only on host `musl` `libc.so`. Windows x64, ARM64, and x86 solver payloads link their C++ runtime statically (UCRT + KERNEL32 only) and require no separate Visual C++ redistributable installation; compatible Windows and .NET host prerequisites still apply. FreeBSD 14+ x64 and ARM64 payloads depend only on FreeBSD base libraries, and macOS uses its architecture-matched packaged library. All 11 RID payloads ship Brotli-11 compressed (`.br`) inside `SharpProof.Verifier` and decompress on demand into a SHA-256-verified local cache before loading.
 
 ## Trusted host assumptions
 
@@ -64,7 +66,7 @@ Attributes is fully strong-named with a deliberately public, stable open-source 
 
 Enterprise build hosts with strict execution policies (`AppLocker`, `WDAC`, macOS Gatekeeper, or `noexec` `/tmp`) or air-gapped networks can configure SharpProof without weakening integrity checks:
 
-- **Allowlisted native staging:** Set `SHARPPROOF_NATIVE_CACHE_DIR` in the environment or `<SharpProofNativeCacheDir>` in MSBuild to an approved, fully qualified local directory. Native solver snapshot staging uses that directory instead of the system temp folder, while retaining exact byte-length and SHA-256 verification before loading.
+- **Allowlisted native staging:** Set `SHARPPROOF_NATIVE_CACHE_DIR` in the environment or `<SharpProofNativeCacheDir>` in MSBuild to an approved, fully qualified local directory. Both on-demand Brotli-11 decompression and native solver snapshot staging use that directory instead of the default user/temp cache, while retaining exact byte-length and SHA-256 verification before loading.
 - **Verification result cache:** Point `<SharpProofVerifyCacheDirectory>` to a trusted local or per-agent directory for offline builds.
 - **Offline and air-gapped feeds:** Mirror `SharpProof`, `SharpProof.Verifier`, and `SharpProof.Attributes` (plus `SharpProof.Tool` if used) to an internal NuGet feed. No solver binaries are downloaded at build time; every native payload is bundled and SHA-256 pinned inside `SharpProof.Verifier`.
 - **Signing and provenance:** Verify published NuGet signatures and release-asset digests/attestations per [release verification](../eng/release/README.md) before importing packages into an internal feed.
@@ -73,7 +75,7 @@ Enterprise build hosts with strict execution policies (`AppLocker`, `WDAC`, macO
 
 - Native Windows/Linux/macOS repository build/test/pack workflows outside the canonical container.
 - Default verification in full-framework MSBuild older than 17.11, or a separate interactive IDE integration guarantee. MSBuild 18+ uses the .NET task-host path described above and requires its own exact-artifact qualification.
-- Classic non-SDK projects, `packages.config`, Visual Studio 2019 or older, and local verifier execution on Windows XP/7/8/8.1. Modern-host builds targeting an older framework do not establish old-OS deployment execution.
+- Local verifier execution on Windows XP / Server 2003 (no UCRT); classic non-SDK projects, `packages.config`, and Visual Studio 2019 or older remain outside the release CI qualification matrix. Modern-host builds targeting an older framework do not establish old-OS deployment execution.
 - Native OS/architecture combinations beyond Windows (x64/ARM64/x86), macOS (ARM64/x64), Linux (`glibc` and Alpine/`musl` x64/ARM64), and FreeBSD 14+ (x64/ARM64).
 - UNC, NFS, CIFS/SMB, SSHFS, mapped-network, or cross-host publication.
 - Hostile concurrent mutation of the trusted host filesystem.

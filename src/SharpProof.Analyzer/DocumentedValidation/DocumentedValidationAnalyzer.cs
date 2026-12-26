@@ -657,11 +657,6 @@ internal static class DocumentedValidationAnalyzer
         foreach (var (route, declaration) in DeclaredSchemas(routes, openApi, binding, scope))
         {
             var schema = declaration.Schema;
-            if (schema.Unknown)
-            {
-                continue;
-            }
-
             // A versioned API has one document per version, and a finding names the one it is about.
             var source = openApi.DocumentCount > 1 ? " in " + declaration.Document : string.Empty;
             var target = declaration.Location switch
@@ -672,7 +667,7 @@ internal static class DocumentedValidationAnalyzer
             };
             var operation = route.Verb + " " + route.Route;
             var name = binding.Name;
-            if (IntegralDomain.TryGet(parameterType, out var minimum, out var maximum))
+            if (!schema.Unknown && IntegralDomain.TryGet(parameterType, out var minimum, out var maximum))
             {
                 var declaredLower = Math.Max(schema.Minimum ?? minimum, minimum);
                 var declaredUpper = Math.Min(schema.Maximum ?? maximum, maximum);

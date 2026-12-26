@@ -6,13 +6,15 @@ strict verification automatically and restores its API/analyzer dependencies
 through `SharpProof -> SharpProof.Verifier -> SharpProof.Attributes`.
 `SharpProof.Verifier` is a compatibility entrypoint and owns the analyzer,
 compiler collector, direct-consumer build configuration, and worker payloads.
-Its worker supports the canonical Linux container and native Windows, macOS,
-and glibc Linux on x64/ARM64 within the [support matrix](preview-support.md).
+Its worker supports the canonical Linux container and native Windows (x64, ARM64,
+x86), macOS (ARM64, x64), Linux (`glibc` 2.17+ and Alpine/`musl`, x64 and ARM64),
+and FreeBSD 14+ (x64, ARM64) within the [support matrix](preview-support.md).
 Implementation assemblies add no supported application API.
 
-Verification and analyzers apply to projects that reference SharpProof directly.
-Downstream projects receive the Attributes application dependency, without
-inheriting the verifier's build configuration. `SharpProof.Attributes` ships `net35`, `net40`, `net45`, `netstandard2.0`
+Verification and analyzers apply to C# projects that reference SharpProof directly.
+Downstream projects (including VB.NET `.vbproj` consumers) receive the Attributes
+application dependency without inheriting the verifier's build configuration or native
+solver assets. `SharpProof.Attributes` ships `net35`, `net40`, `net45`, `netstandard2.0`
 (`IsTrimmable=True`), and `net8.0` (`IsTrimmable` and `IsAotCompatible`
 trim/AOT analysis enabled) targets with zero runtime dependencies.
 
@@ -51,6 +53,13 @@ check conditions, while direct `Contract.Result<T>()`, `Contract.Old<T>(T)` and
 builds reject the symbol in project constants even when
 `SharpProofProfile=off`; active analyzer builds also report SP0025 for an
 effective source-local or generated definition.
+
+Separately from `Contract.Requires` (which states a static caller obligation), core
+.NET BCL runtime guards—`ArgumentNullException.ThrowIfNull`,
+`ArgumentOutOfRangeException.ThrowIf*`, `ArgumentException.ThrowIfNullOrEmpty` /
+`ThrowIfNullOrWhiteSpace`, and `ObjectDisposedException.ThrowIf`—are modeled
+automatically inside C# bodies to establish normal-path invariants and faithful
+throw-path effects and exception types.
 
 Analyzer-side binding requires the referenced API assembly's exact
 name/version identity and embedded payload SHA-256 to match the analyzer

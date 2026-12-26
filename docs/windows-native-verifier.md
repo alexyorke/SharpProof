@@ -20,11 +20,14 @@ Add the single standard reference to the consuming SDK project. Full strict veri
 
 Keep the standard reference without `PrivateAssets="all"` so transitive application contract dependencies propagate. The required SDK/runtime above remains a host prerequisite; adding a NuGet reference does not install it. Use matching native OS and .NET process architectures; emulation does not replace native ARM64 qualification.
 
-Run `dotnet build` from a native Windows x64 or ARM64 .NET installation. No container
+Run `dotnet build` from a native Windows x64, ARM64, or x86 .NET installation. No container
 marker, separately installed Z3, PATH changes, or native-root environment override
-is required. The worker uses the common packaged managed Z3 binding and the
-Windows DLL in `tools/native/win-x64/libz3.dll` or `tools/native/win-arm64/libz3.dll`. Its length and SHA-256 are checked
-against the embedded toolchain before loading. Missing or modified DLLs fail.
+is required. The worker uses the common packaged managed Z3 binding (`tools/shared/worker`)
+and the Brotli-11 compressed Windows DLL in `tools/native/win-x64/libz3.dll.br`,
+`tools/native/win-arm64/libz3.dll.br`, or `tools/native/win-x86/libz3.dll.br`,
+decompressing it on demand into a SHA-256-verified local cache (configurable via
+`<SharpProofNativeCacheDir>` or `SHARPPROOF_NATIVE_CACHE_DIR`). Its length and SHA-256
+are checked against the embedded toolchain before loading. Missing or modified DLLs fail.
 The pinned Windows payloads are compiled from source with static C++ runtime
 linkage. Architecture/import audits check that they do not require the separate
 MSVC runtime DLLs. Remaining Windows system dependencies resolve beside the pinned

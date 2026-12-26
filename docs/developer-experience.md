@@ -49,13 +49,16 @@ mechanism, never in a committed generated project.
 The portable variant produces analyzer diagnostics without worker evidence; the
 evidence commands below use the container variant's retained paths.
 
-The CLI executes on the .NET 10 runtime; installing or restoring a local tool also
-requires a .NET SDK. The template's pinned SDK and the consumer image provide both.
-Both templates already pin the matching local tool, so use `dotnet tool restore`.
-For an existing project without that entry, create a manifest
-with `dotnet new tool-manifest` if one does not already exist, then run
-`dotnet tool install SharpProof.Tool --version <version>`. Use the same version as
-the consumer packages. Teammates use `dotnet tool restore`.
+The CLI executes on a .NET 8 or newer runtime (`net8.0` with major-version
+roll-forward); installing or restoring a local tool also requires a .NET SDK. The
+template's pinned SDK and the consumer image provide both. Both templates already pin
+the matching local tool, so use `dotnet tool restore`. For an existing project without
+that entry, create a manifest with `dotnet new tool-manifest` if one does not already
+exist, then run `dotnet tool install SharpProof.Tool --version <version>`. Use the
+same version as the consumer packages. Teammates use `dotnet tool restore`. CLI help
+and output ship localized resources for all 13 standard .NET SDK / Visual Studio
+locales (`cs`, `de`, `es`, `fr`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru`, `tr`,
+`zh-Hans`, `zh-Hant`) alongside neutral English (`en`).
 
 The container does not inherit the host's user-level NuGet configuration or package
 cache. Put source URLs in a project `NuGet.config`, use container-visible paths for
@@ -127,12 +130,33 @@ a compatible existing pinned Compose configuration supplies that image. Use the
 immutable digest published with the release; a version tag or an
 invented digest is not image authority. Preview the container plan before applying it.
 
+## Zero-invasion verify, SARIF 2.1.0, and baseline ratchet
+
+Run `dotnet sharpproof verify` to verify a C# project without editing its `.csproj` or
+`Directory.Build.props`, optionally emitting SARIF 2.1.0 and enforcing a brownfield
+baseline ratchet:
+
+```sh
+dotnet sharpproof verify --project src/MyLibrary/MyLibrary.csproj --sarif artifacts/sharpproof.sarif
+dotnet sharpproof verify --project src/MyLibrary/MyLibrary.csproj --write-baseline sharpproof-baseline.json --sarif artifacts/sharpproof.sarif
+dotnet sharpproof verify --project src/MyLibrary/MyLibrary.csproj --baseline sharpproof-baseline.json --sarif artifacts/sharpproof.sarif
+dotnet sharpproof baseline --result obj/Release/net8.0/SharpProof/result.json --write sharpproof-baseline.json --sarif artifacts/sharpproof.sarif
+dotnet sharpproof baseline --result obj/Release/net8.0/SharpProof/result.json --check sharpproof-baseline.json
+```
+
+`baseline` snapshots or evaluates an already-built `result.json` without rebuilding,
+and `explain --sarif <path>` exports SARIF 2.1.0 from stored evidence. Refuted claims
+can never be recorded in a baseline; `--baseline` and `baseline --check` exit `1` on
+any `Refuted` claim, any new `Unknown` claim, or any `Proven` claim that regresses to
+`Unknown`. See [SARIF 2.1.0 export and baseline ratchet](adoption.md#sarif-210-export-and-baseline-ratchet)
+for a complete GitHub Actions workflow.
+
 ## Select a report format
 
-Named-option `doctor --project`, `explain`, `compare`, `export-test`, and
-`init` accept `--format text|json|markdown` (default text), `--option=value` syntax,
-and short aliases (`-p`, `-r`, `-f`, `-o`, `-c`, `-m`). Run `<command> --help` for
-per-command usage and examples. For example:
+Named-option `doctor --project`, `verify`, `baseline`, `explain`, `compare`,
+`export-test`, and `init` accept `--format text|json|markdown` (default text),
+`--option=value` syntax, and short aliases (`-p`, `-r`, `-f`, `-o`, `-c`, `-m`). Run
+`<command> --help` for per-command usage and examples. For example:
 
 ```sh
 dotnet sharpproof doctor -p src/MyLibrary/MyLibrary.csproj -f json
@@ -165,8 +189,8 @@ Doctor does not restore, build, install, pull images, or execute application cod
 Project evaluation reads MSBuild imports without invoking build targets.
 Run it only against a trusted project. Restore after dependency changes before using
 its package checks. A passing setup check does not execute a proof or establish source
-freshness. Advisory project checks require SDK 9.0.300 or newer; evaluated active
-verification requires SDK 10.0.100 or newer. The tool itself requires .NET 10.
+freshness. Standard project checks require SDK 8.0.400 or newer; explicit container
+mode checks require SDK 10.0.100 or newer. The tool itself runs on .NET 8 or newer.
 
 `dotnet sharpproof doctor` without `--project` is SDK discovery only. `explain --result`
 can read a standalone stored result when the complete sibling request/manifest pair
@@ -193,8 +217,9 @@ When lowering retains a source abstention, Unknown evidence includes its stage, 
 detail code, and source location. Some failures expose only the broader claim reason.
 The explanation never invents an unsupported operation or recommends raising a timeout
 to supply missing language semantics.
-Reports also retain source method/parameter labels for readable counterexamples;
-semantic claim IDs and positional model bindings remain unchanged.
+Reports also retain source method/parameter labels and format string, character, and
+special floating-point values as readable C# literals for counterexamples; semantic
+claim IDs and positional model bindings remain unchanged.
 
 Exit codes are 0 for a successful command, 1 for failed setup or an explicitly enabled
 regression gate, and 2 for invalid arguments, unsupported export, or invalid evidence.
@@ -275,7 +300,17 @@ methods and declines generated or cross-file partial candidates; the explicit
 refactoring can still handle compatible cross-file partials.
 SPCF0004 offers missing-member scaffolding when the target and missing names are unambiguous.
 Ambiguous companion repairs are declined, and companion repair has no Fix All. The
-existing Result-type correction retains its own Fix All support.
+existing Result-type correction, clause-to-prologue move, and call-site precondition
+propagation (`SP0027`/`SP0051` **Propagate callee precondition as Contract.Requires**,
+which copies closed `[NonNull]`, `[Positive]`, and `[InRange]` parameter preconditions
+to the caller's prologue) retain Fix All support. Two additional refactorings assist
+adoption: **Add SharpProof contract prologue** and **Mirror runtime guard as
+Contract.Requires** (which mirrors `ArgumentNullException.ThrowIfNull`,
+`ArgumentOutOfRangeException.ThrowIf*`, `ArgumentException.ThrowIfNullOrEmpty`,
+`ObjectDisposedException.ThrowIf`, or simple `if (...) throw ...` parameter guards into
+`Contract.Requires(...)` while preserving the runtime guard). Code-fix titles and
+diagnostics ship localized across all 13 standard .NET SDK / Visual Studio locales. See
+[editor workflows](editor-workflows.md#safe-fixes).
 
 ## Author a contract and inspect its result
 
