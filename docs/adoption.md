@@ -34,4 +34,67 @@ Measure the same project's clean, no-op, and edited builds before and after adop
 
 Pin your compiler SDK, restore the single standard package reference with the repository's normal lock-file policy, then build the project in Release on a qualified host. Its exact-version dependencies restore automatically. Treat build failure as failure; archive evidence through your CI's restricted artifact mechanism. The SharpProof source repository's Compose tasks qualify SharpProof itself; an external application should use its own consumer build rather than assuming a source-repository sample task builds that application.
 
+## SARIF 2.1.0 export and baseline ratchet
+
+For brownfield repositories with existing `Unknown` obligations, `SharpProof.Tool` provides both SARIF 2.1.0 export (for GitHub Code Scanning and Azure DevOps) and a baseline ratchet workflow:
+
+1. **Capture an initial baseline** once all `Refuted` contracts are fixed (refuted claims can never be recorded in a baseline):
+
+   ```text
+   dotnet sharpproof verify --project src/MyLibrary/MyLibrary.csproj --write-baseline sharpproof-baseline.json --sarif artifacts/sharpproof.sarif
+   ```
+
+   You can also snapshot or evaluate an already-built `result.json` without rebuilding:
+
+   ```text
+   dotnet sharpproof baseline --result obj/Release/net8.0/SharpProof/result.json --write sharpproof-baseline.json --sarif artifacts/sharpproof.sarif
+   dotnet sharpproof baseline --result obj/Release/net8.0/SharpProof/result.json --check sharpproof-baseline.json
+   ```
+
+   To export SARIF 2.1.0 directly from any stored `result.json`, run `dotnet sharpproof explain --result obj/Release/net8.0/SharpProof/result.json --sarif artifacts/sharpproof.sarif`.
+
+2. **Enforce the ratchet in pull requests:**
+
+   ```text
+   dotnet sharpproof verify --project src/MyLibrary/MyLibrary.csproj --baseline sharpproof-baseline.json --sarif artifacts/sharpproof.sarif
+   ```
+
+   The ratchet passes when every `Unknown` claim is already recorded in `sharpproof-baseline.json` and zero claims are `Refuted`. It exits with code `1` on any `Refuted` claim, any newly introduced `Unknown` claim, or any previously `Proven` claim that regresses to `Unknown`. Any legacy baseline entries that are now `Proven` are reported as `RESOLVED BASELINE` so you can tighten the baseline over time.
+
+3. **GitHub Actions pull-request workflow (with SARIF upload):**
+
+   ```yaml
+   name: SharpProof Verification
+   on:
+     pull_request:
+     push:
+       branches: [main]
+
+   permissions:
+     contents: read
+     security-events: write
+
+   jobs:
+     verify:
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v4
+         - uses: actions/setup-dotnet@v4
+           with:
+             dotnet-version: 10.0.x
+         - run: dotnet tool restore
+         - name: Verify contracts and enforce baseline ratchet
+           run: >-
+             dotnet sharpproof verify
+             --project src/MyLibrary/MyLibrary.csproj
+             --configuration Release
+             --baseline sharpproof-baseline.json
+             --sarif artifacts/sharpproof.sarif
+         - name: Upload SARIF to GitHub Code Scanning
+           if: always() && hashFiles('artifacts/sharpproof.sarif') != ''
+           uses: github/codeql-action/upload-sarif@v3
+           with:
+             sarif_file: artifacts/sharpproof.sarif
+   ```
+
 For upgrades, preserve a known-good source revision and evidence, then follow [the upgrade checklist](upgrading.md). For a failure you cannot explain, use [support](support.md).

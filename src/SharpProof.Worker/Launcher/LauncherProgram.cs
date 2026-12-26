@@ -422,7 +422,8 @@ internal static class Program
             (result.Model is { Length: > 0 }
                 ? " Counterexample: " + string.Join(
                     ", ", result.Model.Select(value =>
-                        LauncherPresentation.VariableName(result, value.Variable) + " = " + value.Value)) + "."
+                        LauncherPresentation.VariableName(result, value.Variable) + " = " +
+                        LauncherPresentation.FormatModelValue(value))) + "."
                 : string.Empty) +
             " Claim " + result.ClaimId + ".";
 

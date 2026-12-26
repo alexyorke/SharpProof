@@ -47,6 +47,8 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
 
     public int TerminationGraceMilliseconds { get; set; } = WorkerLauncherDefaults.TerminationGraceMilliseconds;
 
+    public string NativeCacheDirectory { get; set; } = string.Empty;
+
     // Kill latency decides whether the grace wait expires, so tests replace this to report an abandoned process
     // without racing the operating system.
     internal System.Func<Process, int, bool> WaitForExitAfterTermination { get; set; } =
@@ -90,6 +92,21 @@ public sealed class RunVerifier : Microsoft.Build.Utilities.Task,
                 CreateNoWindow = true
             };
             TrustedChildEnvironment.Apply(process.StartInfo, executable);
+            if (!string.IsNullOrWhiteSpace(NativeCacheDirectory))
+            {
+                try
+                {
+                    process.StartInfo.Environment[HostEnvironmentVariables.NativeCacheDir] =
+                        NativeStagingDirectory.ValidateRootPath(NativeCacheDirectory);
+                }
+                catch (ArgumentException exception)
+                {
+                    ExitCode = InvalidInputExitCode;
+                    Log.LogMessage(MessageImportance.High, "SharpProof native cache directory is invalid: {0}: {1}",
+                        exception.GetType().Name, exception.Message);
+                    return true;
+                }
+            }
             var childArguments = Arguments.Select(argument => argument.ItemSpec).ToArray();
             VerificationPublication? publication;
             try

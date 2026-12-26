@@ -9,7 +9,9 @@ For a first consumer, start with [getting started](getting-started.md) and the [
 | Guide | Contents |
 | --- | --- |
 | [Showcase](showcase.md) | One file with 23 claims, one of them wrong, and the build output |
-| [Getting started](getting-started.md) | Package references, first contract, profiles, and verifier policies |
+| [Comparison](comparison.md) | SharpProof compared with `NRT`, Roslyn analyzers, `Dafny`, Code Contracts, and fuzzing |
+| [Getting started](getting-started.md) | Package references, library-author split, first contract, profiles, and verifier policies |
+| [Stability policy](stability-policy.md) | `SPxxxx` diagnostic stability, `SharpProof.Attributes` compatibility, and schema versioning |
 | [Project templates](developer-experience.md#install-and-start) | `dotnet new sharpproof` and `sharpproof-workspace`, verified or portable |
 | [Developer tools](developer-experience.md) | Optional packaged templates, project setup checks, evidence comparison, NUnit regression export, and companion scaffolding |
 | [Incremental adoption](adoption.md) | Existing repositories, staged feedback, CI proof gates and performance comparison |

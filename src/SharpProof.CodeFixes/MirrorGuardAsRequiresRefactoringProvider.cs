@@ -95,6 +95,7 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             }
 
             var cleanArg = argument.Expression.WithoutTrivia();
+            var secondArg = TryGetSecondaryGuardOperand(call, model, cancellationToken);
             return (method.ContainingType.Name, method.Name) switch
             {
                 // ThrowIfNull tests identity even when the parameter overloads !=.
@@ -114,6 +115,30 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
                 ("ArgumentOutOfRangeException", "ThrowIfNegativeOrZero") when
                     parameter.Type.SpecialType == SpecialType.System_Decimal || IsIntegral(parameter.Type, method.ContainingAssembly) =>
                     SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
+                ("ArgumentOutOfRangeException", "ThrowIfZero") when IsIntegral(parameter.Type, method.ContainingAssembly) =>
+                    SyntaxFactory.BinaryExpression(SyntaxKind.NotEqualsExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
+                ("ArgumentOutOfRangeException", "ThrowIfLessThan") when secondArg != null && IsIntegral(parameter.Type, method.ContainingAssembly) =>
+                    SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanOrEqualExpression, cleanArg, secondArg),
+                ("ArgumentOutOfRangeException", "ThrowIfLessThanOrEqual") when secondArg != null && IsIntegral(parameter.Type, method.ContainingAssembly) =>
+                    SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanExpression, cleanArg, secondArg),
+                ("ArgumentOutOfRangeException", "ThrowIfGreaterThan") when secondArg != null && IsIntegral(parameter.Type, method.ContainingAssembly) =>
+                    SyntaxFactory.BinaryExpression(SyntaxKind.LessThanOrEqualExpression, cleanArg, secondArg),
+                ("ArgumentOutOfRangeException", "ThrowIfGreaterThanOrEqual") when secondArg != null && IsIntegral(parameter.Type, method.ContainingAssembly) =>
+                    SyntaxFactory.BinaryExpression(SyntaxKind.LessThanExpression, cleanArg, secondArg),
+                ("ArgumentOutOfRangeException", "ThrowIfEqual") when secondArg != null && (IsIntegral(parameter.Type, method.ContainingAssembly) || parameter.Type.SpecialType == SpecialType.System_Boolean) =>
+                    SyntaxFactory.BinaryExpression(SyntaxKind.NotEqualsExpression, cleanArg, secondArg),
+                ("ArgumentOutOfRangeException", "ThrowIfNotEqual") when secondArg != null && (IsIntegral(parameter.Type, method.ContainingAssembly) || parameter.Type.SpecialType == SpecialType.System_Boolean) =>
+                    SyntaxFactory.BinaryExpression(SyntaxKind.EqualsExpression, cleanArg, secondArg),
+                ("ArgumentException", "ThrowIfNullOrEmpty") when parameter.Type.SpecialType == SpecialType.System_String =>
+                    SyntaxFactory.BinaryExpression(
+                        SyntaxKind.LogicalAndExpression,
+                        SyntaxFactory.BinaryExpression(SyntaxKind.NotEqualsExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)),
+                        SyntaxFactory.BinaryExpression(
+                            SyntaxKind.GreaterThanExpression,
+                            SyntaxFactory.MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, cleanArg, SyntaxFactory.IdentifierName("Length")),
+                            SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0)))),
+                ("ObjectDisposedException", "ThrowIf") when parameter.Type.SpecialType == SpecialType.System_Boolean =>
+                    SyntaxFactory.PrefixUnaryExpression(SyntaxKind.LogicalNotExpression, cleanArg),
                 _ => null
             };
         }
@@ -167,6 +192,19 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             return type.SpecialType == SpecialType.System_Decimal || IsIntegral(type, core) ||
                 type.Name == "Half" && SymbolEqualityComparer.Default.Equals(type, core.GetTypeByMetadataName("System.Half"));
         }
+    }
+
+    private static ExpressionSyntax? TryGetSecondaryGuardOperand(
+        IInvocationOperation call,
+        SemanticModel model,
+        CancellationToken cancellationToken)
+    {
+        return call.TargetMethod.Parameters.Length == 3 &&
+            call.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 1) is { Syntax: ArgumentSyntax argument } &&
+            (model.GetConstantValue(argument.Expression, cancellationToken).HasValue ||
+             model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is IParameterSymbol)
+            ? argument.Expression.WithoutTrivia()
+            : null;
     }
 
     private static bool IsThrowOnly(StatementSyntax statement)

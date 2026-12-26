@@ -2657,7 +2657,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // A modeled scalar fault can obtain its exception message from resources.
     // Resource lookup can run arbitrary culture callbacks before the typed
     // exception is thrown. Keep these effects inside the scalar fault guard.
-    private IrBlockId ScalarExceptionResourceEffects(IInvocationOperation operation, ImmutableArray<IrTerm> values, IrBlockId block)
+    internal IrBlockId ScalarExceptionResourceEffects(IInvocationOperation operation, ImmutableArray<IrTerm> values, IrBlockId block)
     {
         RepositoryParameterGuard.RequireInitialized(values.IsDefault, nameof(values), "Array must be initialized.");
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));

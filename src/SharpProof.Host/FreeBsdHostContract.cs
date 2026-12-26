@@ -77,11 +77,7 @@ internal sealed class FreeBsdHostContract
     {
         var library = ResolveZ3LibraryRequired();
         var contract = ValidateRequired();
-#if NET7_0_OR_GREATER
-        var directory = Directory.CreateTempSubdirectory("sharpproof-native-");
-#else
-        var directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "sharpproof-native-" + Guid.NewGuid().ToString("N")));
-#endif
+        var directory = NativeStagingDirectory.CreateSubdirectory();
         var snapshot = Path.Combine(directory.FullName, "libz3.so");
         try
         {
