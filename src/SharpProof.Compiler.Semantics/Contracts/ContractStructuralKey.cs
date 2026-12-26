@@ -7,35 +7,53 @@ namespace SharpProof.Compiler.Semantics;
 // differently named parameters compare equal when their operations match.
 internal static class ContractStructuralKey
 {
-    internal static string Create(IOperation operation, IMethodSymbol? instanceCompanion)
+    internal static string Create(IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType)
     {
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
         var builder = new StringBuilder();
-        Append(builder, operation, instanceCompanion);
+        Append(builder, operation, instanceCompanion, containingType);
         return builder.ToString();
     }
 
     // Documentation IDs qualify open type parameters by their declaring
     // method. Use their positions so overrides may rename those parameters.
-    private static void AppendType(StringBuilder builder, ITypeSymbol type)
+    private static void AppendType(StringBuilder builder, ITypeSymbol type, INamedTypeSymbol? containingType)
     {
-        builder.Append(' ');
         foreach (var part in type.ToDisplayParts(SymbolDisplayFormat.FullyQualifiedFormat))
         {
-            if (part.Symbol is ITypeParameterSymbol parameter)
+            if (part.Symbol is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } formal &&
+                TypeArgument(containingType, formal) is { } argument)
             {
+                // The operation comes from the original declaration. The
+                // dispatch slot may instead be inherited from e.g. Base<string>.
+                AppendType(builder, argument, null);
+            }
+            else if (part.Symbol is ITypeParameterSymbol parameter)
+            {
+                if (parameter.TypeParameterKind == TypeParameterKind.Type)
+                { builder.Append(CompilerIdentityBridge.CreateTypeDisplay(parameter.ContainingType)); }
                 builder.Append(parameter.TypeParameterKind).Append('#').Append(parameter.Ordinal);
             }
             else
             {
                 if (part.Symbol is INamedTypeSymbol named)
-                { builder.Append('[').Append(named.ContainingAssembly.Identity).Append(']'); }
+                { builder.Append('[').Append(named.ContainingAssembly?.Identity).Append(']'); }
                 builder.Append(part.ToString());
             }
         }
     }
 
-    private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion)
+    private static ITypeSymbol? TypeArgument(INamedTypeSymbol? containingType, ITypeParameterSymbol formal)
+    {
+        for (var current = containingType; current != null; current = current.ContainingType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, formal.ContainingType))
+            { return current.TypeArguments[formal.Ordinal]; }
+        }
+        return null;
+    }
+
+    private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType)
     {
         builder = ArgumentNullGuard.NotNull(builder, nameof(builder));
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
@@ -68,19 +86,19 @@ internal static class ContractStructuralKey
                 builder.Append(" null)");
                 return;
             case ITypeOfOperation typeOf:
-                AppendType(builder, typeOf.TypeOperand);
+                AppendType(builder, typeOf.TypeOperand, containingType);
                 break;
             case IIsTypeOperation test:
-                AppendType(builder, test.TypeOperand);
+                AppendType(builder, test.TypeOperand, containingType);
                 break;
             case ITypePatternOperation typePattern:
-                AppendType(builder, typePattern.MatchedType);
+                AppendType(builder, typePattern.MatchedType, containingType);
                 break;
             case IDeclarationPatternOperation { MatchedType: { } declared }:
-                AppendType(builder, declared);
+                AppendType(builder, declared, containingType);
                 break;
             case IRecursivePatternOperation { Syntax: RecursivePatternSyntax { Type: not null } } recursive:
-                AppendType(builder, recursive.MatchedType);
+                AppendType(builder, recursive.MatchedType, containingType);
                 break;
             case IRelationalPatternOperation relational:
                 builder.Append(' ').Append(relational.OperatorKind);
@@ -112,7 +130,7 @@ internal static class ContractStructuralKey
         }
         foreach (var child in operation.ChildOperations)
         {
-            Append(builder, child, instanceCompanion);
+            Append(builder, child, instanceCompanion, containingType);
         }
         builder.Append(')');
     }

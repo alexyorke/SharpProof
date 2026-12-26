@@ -305,7 +305,7 @@ internal sealed class ContractBinder
             clauses.Add(new BoundContractClause(
                 occurrence.Kind,
                 resolution.UsesCompanion ? BoundContractEvidence.Companion : BoundContractEvidence.CompilerBoundInvocation,
-                ContractStructuralKey.Create(condition, instanceCompanion)));
+                ContractStructuralKey.Create(condition, instanceCompanion, resolution.Source.ContainingType)));
         }
         return ContractBindingFailure.None;
     }

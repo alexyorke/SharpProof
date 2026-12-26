@@ -35,6 +35,45 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
         AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
     }
 
+    [TestCase("U", 0)]
+    [TestCase("V", 1)]
+    public async Task OverridePreservesOpenContainingTypeArguments(string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target<T> {
+                public virtual void Read(object value) { Contract.Requires(value is T); }
+            }
+            public class Derived<V, U> : Target<U> {
+                public override void Read(object value) { Contract.Requires(value is {{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
+    [TestCase("T", "string", 0)]
+    [TestCase("T", "int", 1)]
+    [TestCase("System.Collections.Generic.List<T>", "System.Collections.Generic.List<string>", 0)]
+    [TestCase("T[]", "string[]", 0)]
+    public async Task OverrideUsesTheConstructedBaseType(string inherited, string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target<T> {
+                public virtual void Read(object value) { Contract.Requires(value is {{inherited}}); }
+            }
+            public class Derived : Target<string> {
+                public override void Read(object value) { Contract.Requires(value is {{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
     [TestCase("value is T", "value is U", 0)]
     [TestCase("value is T", "value is string", 1)]
     [TestCase("value is System.Collections.Generic.List<T>", "value is System.Collections.Generic.List<U>", 0)]
