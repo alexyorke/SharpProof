@@ -314,6 +314,7 @@ public sealed class CompanionCoverageTests
 
     private sealed class CompanionGeneratorReference : AnalyzerReference
     {
+        private readonly ISourceGenerator _generator = new CompanionGenerator().AsSourceGenerator();
         public override string? FullPath => null;
         public override object Id => this;
 
@@ -330,13 +331,13 @@ public sealed class CompanionCoverageTests
 
         public override ImmutableArray<ISourceGenerator> GetGeneratorsForAllLanguages()
         {
-            return [new CompanionGenerator().AsSourceGenerator()];
+            return [_generator];
         }
 
         public override ImmutableArray<ISourceGenerator> GetGenerators(string language)
         {
             ArgumentNullException.ThrowIfNull(language);
-            return language == LanguageNames.CSharp ? [new CompanionGenerator().AsSourceGenerator()] : [];
+            return language == LanguageNames.CSharp ? [_generator] : [];
         }
     }
 

@@ -62,15 +62,26 @@ internal static class ContractStructuralKey
         return null;
     }
 
-    private static void AppendMember(StringBuilder builder, ISymbol member, INamedTypeSymbol? containingType)
+    private static void AppendMember(StringBuilder builder, ISymbol member, INamedTypeSymbol? containingType, bool dispatch = false)
     {
+        var bound = member;
+        if (dispatch)
+        {
+            // An override and its base declaration use the same dispatch slot.
+            // Keep the type arguments of the call, including constructed methods.
+            while (member is IMethodSymbol { OverriddenMethod: { } methodSlot })
+            { member = methodSlot; }
+            while (member is IPropertySymbol { OverriddenProperty: { } propertySlot })
+            { member = propertySlot; }
+            builder.Append(" virtual");
+        }
         builder.Append(' ').Append(member.OriginalDefinition.GetDocumentationCommentId());
         if (member.ContainingType is { IsGenericType: true } owner)
         {
             builder.Append(" on ");
             AppendType(builder, owner, containingType);
         }
-        if (member is IMethodSymbol { IsGenericMethod: true } method)
+        if (bound is IMethodSymbol { IsGenericMethod: true } method)
         {
             foreach (var argument in method.TypeArguments)
             {
@@ -80,12 +91,15 @@ internal static class ContractStructuralKey
         }
     }
 
-    private static ITypeSymbol NumericType(ITypeSymbol type)
+    private static ITypeSymbol NumericType(ITypeSymbol type, CSharpCompilation compilation)
     {
         type = ArgumentNullGuard.NotNull(type, nameof(type));
+        compilation = ArgumentNullGuard.NotNull(compilation, nameof(compilation));
         if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
         { type = nullable.TypeArguments[0]; }
-        return (type as INamedTypeSymbol)?.EnumUnderlyingType ?? type;
+        type = (type as INamedTypeSymbol)?.EnumUnderlyingType ?? type;
+        // char and ushort have the same range despite requiring an explicit cast.
+        return type.SpecialType == SpecialType.System_Char ? compilation.GetSpecialType(SpecialType.System_UInt16) : type;
     }
 
     private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType,
@@ -178,7 +192,13 @@ internal static class ContractStructuralKey
                 builder.Append(increment.IsPostfix ? " postfix" : " prefix").Append(increment.IsChecked ? " checked" : string.Empty);
                 break;
             case ICompoundAssignmentOperation assignment:
-                builder.Append(' ').Append(assignment.OperatorKind).Append(assignment.IsChecked ? " checked" : string.Empty);
+                var checkedStore = assignment.IsChecked ||
+                    (assignment.OperatorKind == BinaryOperatorKind.LeftShift && assignment.Target.Type is { } storage &&
+                    assignment.SemanticModel?.Compilation is CSharpCompilation context &&
+                    NumericType(storage, context).SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or
+                        SpecialType.System_Int16 or SpecialType.System_UInt16 &&
+                    CSharpOperationSemantics.CheckedContext(assignment, context.Options.CheckOverflow) == true);
+                builder.Append(' ').Append(assignment.OperatorKind).Append(checkedStore ? " checked" : string.Empty);
                 break;
             case IBinaryOperation binary:
                 builder.Append(' ').Append(binary.OperatorKind).Append(binary.IsChecked ? " checked" : string.Empty);
@@ -187,17 +207,14 @@ internal static class ContractStructuralKey
                 builder.Append(' ').Append(unary.OperatorKind).Append(unary.IsChecked ? " checked" : string.Empty);
                 break;
             case IMemberReferenceOperation member:
-                AppendMember(builder, member.Member, containingType);
                 // The same symbol can be invoked virtually or directly via base.
-                if (member is IMethodReferenceOperation { IsVirtual: true } ||
+                var dispatch = member is IMethodReferenceOperation { IsVirtual: true } ||
                     member is IPropertyReferenceOperation { Property: { IsVirtual: true } or { IsOverride: true } or { IsAbstract: true } } &&
-                    member.Instance?.Syntax is not BaseExpressionSyntax)
-                { builder.Append(" virtual"); }
+                    member.Instance?.Syntax is not BaseExpressionSyntax;
+                AppendMember(builder, member.Member, containingType, dispatch);
                 break;
             case IInvocationOperation invocation:
-                AppendMember(builder, invocation.TargetMethod, containingType);
-                if (invocation.IsVirtual)
-                { builder.Append(" virtual"); }
+                AppendMember(builder, invocation.TargetMethod, containingType, invocation.IsVirtual);
                 break;
             case IObjectCreationOperation { Constructor: { } constructor }:
                 AppendMember(builder, constructor, containingType);
@@ -214,7 +231,7 @@ internal static class ContractStructuralKey
                 var overflowChecked = conversion.IsChecked || (!conversion.IsImplicit &&
                     conversion.Operand.Type is { } source && conversion.Type is { } target &&
                     conversion.SemanticModel?.Compilation is CSharpCompilation compilation &&
-                    compilation.ClassifyConversion(NumericType(source), NumericType(target)) is { IsNumeric: true, IsExplicit: true } &&
+                    compilation.ClassifyConversion(NumericType(source, compilation), NumericType(target, compilation)) is { IsNumeric: true, IsExplicit: true } &&
                     CSharpOperationSemantics.CheckedContext(conversion, compilation.Options.CheckOverflow) == true);
                 builder.Append(overflowChecked ? " checked" : string.Empty);
                 break;

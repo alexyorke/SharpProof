@@ -201,7 +201,7 @@ internal static class DocumentedValidationAnalyzer
                 .And(rules.ForProperty(property.Name));
             var location = FirstLocation(property.Locations);
             CompareOpenApi(
-                scope == DeclarationScope.Parameters ? HttpEntryCatalog.RequestBinding(property) : (property.Name, null),
+                scope == DeclarationScope.Parameters ? HttpEntryCatalog.RequestBinding(property, bound) : (property.Name, null),
                 property.Type,
                 routes,
                 ImmutableArray<DocumentedClaim>.Empty,

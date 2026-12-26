@@ -565,7 +565,8 @@ internal static class HttpEntryCatalog
                     foreach (var statement in scope.DescendantNodes(node => node.Span.Contains(name.Span) ||
                         node is GlobalStatementSyntax).OfType<StatementSyntax>())
                     {
-                        if (statement.SpanStart <= local.SpanStart || statement.Span.End > name.SpanStart ||
+                        if (statement.Parent is not (BlockSyntax or GlobalStatementSyntax or SwitchSectionSyntax) ||
+                            statement.SpanStart <= local.SpanStart || statement.Span.End > name.SpanStart ||
                             !statement.DescendantNodes().Any(static node => node is AssignmentExpressionSyntax or RefExpressionSyntax or
                                 ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.OutKeyword or (int)SyntaxKind.RefKeyword }))
                         { continue; }
@@ -744,7 +745,7 @@ internal static class HttpEntryCatalog
             .FirstOrDefault(static text => text is not null);
     }
 
-    internal static (string Name, string? Source) RequestBinding(ISymbol symbol)
+    internal static (string Name, string? Source) RequestBinding(ISymbol symbol, IParameterSymbol? parent = null)
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var attributes = symbol is IPropertySymbol property ? PropertyAnnotations(property) : symbol.GetAttributes();
@@ -764,7 +765,7 @@ internal static class HttpEntryCatalog
                 { return (NamedString(attribute, "Name") is { Length: > 0 } name ? name : symbol.Name, source); }
             }
         }
-        return (symbol.Name, null);
+        return (symbol.Name, parent != null && IsMvcQueryParameter(parent) ? "query" : null);
     }
 
     private static bool IsMvcQueryParameter(IParameterSymbol parameter)
