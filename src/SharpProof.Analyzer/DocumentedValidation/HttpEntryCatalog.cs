@@ -683,7 +683,8 @@ internal static class HttpEntryCatalog
             }
         }
 
-        return routes.Distinct().ToImmutableArray();
+        return routes.GroupBy(static route => (route.Verb, route.Route))
+            .Select(static group => group.First()).ToImmutableArray();
     }
 
     private static IEnumerable<string> AttributeTemplates(ISymbol symbol, string attributeName)

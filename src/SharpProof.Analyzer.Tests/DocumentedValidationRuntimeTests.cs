@@ -321,6 +321,7 @@ public sealed class DocumentedValidationRuntimeTests
             ("\"enum\":[3,1,2]", 0),
             ("\"enum\":[1,2,3,4]", 2),
             ("\"enum\":[1,3]", 0),
+            ("\"enum\":[1,2],\"minimum\":3", 0),
             ("\"enum\":[\"x\",3]", 0),
             ("\"const\":5", 2)
         })

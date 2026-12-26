@@ -39,6 +39,8 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
                 .FirstAncestorOrSelf<InvocationExpressionSyntax>();
             if (invocation == null ||
                 invocation.FirstAncestorOrSelf<BaseMethodDeclarationSyntax>() is not { Body: { } block } declaration ||
+                declaration.DescendantTrivia().Any(static trivia => trivia.Kind() is SyntaxKind.IfDirectiveTrivia or
+                    SyntaxKind.ElifDirectiveTrivia or SyntaxKind.ElseDirectiveTrivia or SyntaxKind.EndIfDirectiveTrivia) ||
                 model.GetOperation(invocation, context.CancellationToken) is not IInvocationOperation call)
             {
                 continue;
@@ -100,22 +102,21 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
         foreach (var argument in call.Arguments)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // The failing clause can refer to an unannotated argument, too.
+            // Only offer propagation when the call forwards unchanged inputs.
+            if (argument.Value is not IParameterReferenceOperation { Parameter: { } callerParameter, Syntax: IdentifierNameSyntax name } ||
+                !SymbolEqualityComparer.Default.Equals(callerParameter.ContainingSymbol, enclosing) ||
+                flow is not { Succeeded: true } || flow.WrittenInside.Contains(callerParameter, SymbolEqualityComparer.Default))
+            { return []; }
             foreach (var attribute in argument.Parameter?.GetAttributes() ?? [])
             {
                 var attrClass = attribute.AttributeClass;
                 if (attrClass?.ContainingAssembly.Name != "SharpProof.Attributes" ||
-                    attrClass.ContainingNamespace is not { Name: "Attributes", ContainingNamespace: { Name: "SharpProof", ContainingNamespace.IsGlobalNamespace: true } } ||
-                    attrClass.Name is not ("PositiveAttribute" or "NonNullAttribute" or "InRangeAttribute"))
+                    attrClass.ContainingNamespace is not { Name: "Attributes", ContainingNamespace: { Name: "SharpProof", ContainingNamespace.IsGlobalNamespace: true } })
                 {
                     continue;
                 }
 
-                // Do not constrain an unrelated parameter when the violated
-                // argument is a constant, a conversion or a reassigned local.
-                if (argument.Value is not IParameterReferenceOperation { Parameter: { } callerParameter, Syntax: IdentifierNameSyntax name } ||
-                    !SymbolEqualityComparer.Default.Equals(callerParameter.ContainingSymbol, enclosing) ||
-                    flow is not { Succeeded: true } || flow.WrittenInside.Contains(callerParameter, SymbolEqualityComparer.Default))
-                { return []; }
                 var identifier = name.WithoutTrivia();
                 ExpressionSyntax? condition = attrClass.Name switch
                 {
