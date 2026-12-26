@@ -131,15 +131,24 @@ public sealed class EmptyCollectionLoweringTests
         Assert.That(allocations, Is.EqualTo(boundaries));
     }
 
-    // The initializers of a class the body constructs are that class's code, so an interface view in one keeps its refusal.
+    // The initializers of a class the body constructs are that class's code, so an interface view in one is not expanded:
+    // without opaque calls the construction stays refused, and with opaque calls it runs as an unknown call rather than
+    // expanding the widened empty array.
     [Test]
     public void AnInterfaceViewInAConstructedClassInitializerKeepsItsRefusal()
     {
         const string construct = "int Target(int x) { var h = new Holder(); return x; }";
         using var refused = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly System.Collections.Generic.IEnumerable<int> _a = []; }");
-        Assert.That(Lower(refused, verified: true).IsExact, Is.False);
+        Assert.That(refused.LowerSourceCalls(false).IsExact, Is.False);
+        var opaque = Lower(refused, verified: true);
+        Assert.That(opaque.IsExact, Is.True, opaque.Classification.Abstention.ToString());
+        var effects = opaque.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Select(call => IrOpaqueCallSite.Effects(refused.Factory, call.Operation)).ToArray();
+        Assert.That(effects, Is.EquivalentTo(new[] { IrOpaqueCallEffects.All, IrOpaqueCallEffects.Writes }));
         using var scalar = TypedProgramSubject.Create(construct, "public sealed class Holder { private readonly int _a = 1; }");
-        Assert.That(Lower(scalar, verified: true).IsExact, Is.True);
+        var expanded = Lower(scalar, verified: true);
+        Assert.That(expanded.IsExact, Is.True);
+        Assert.That(expanded.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
     // A callee holding the collection is expanded.

@@ -63,12 +63,13 @@ public sealed class ContractBindingEdgeTests
     }
 
     // A primary constructor with a contract attribute has no body that checks it, so it is not called.
-    [Test]
-    public void APrimaryConstructorWithAttributesIsNotCalled()
+    // Ordinary non-contract attributes (such as serialization metadata) do not prevent calling it.
+    [TestCase("using SharpProof.Attributes; public sealed class C([Positive] int x) { public int X => x; } public static class Caller { public static C Make() => new C(1); }", false)]
+    [TestCase("public sealed class TagAttribute : System.Attribute { } public sealed record C([Tag] int X); public static class Caller { public static C Make() => new C(1); }", true)]
+    public void APrimaryConstructorRejectsOnlyContractAttributes(string source, bool exact)
     {
-        var compilation = TestCompilation.Create("PrimaryAttributes",
-            "using SharpProof.Attributes; public sealed class C([Positive] int x) { public int X => x; } " +
-            "public static class Caller { public static C Make() => new C(1); }");
+        ArgumentNullException.ThrowIfNull(source);
+        var compilation = TestCompilation.Create("PrimaryAttributes", source);
         var tree = compilation.SyntaxTrees.Single();
         var syntax = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
@@ -77,6 +78,7 @@ public sealed class ContractBindingEdgeTests
 
         var lowered = TotalBodyLowering.Lower(compilation, graph, context, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
 
+        Assert.That(lowered.IsExact, Is.EqualTo(exact), lowered.Classification.Abstention.ToString());
         Assert.That(lowered.Program.Blocks, Is.Not.Empty);
     }
 

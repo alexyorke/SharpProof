@@ -2335,13 +2335,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return field;
     }
 
+    internal bool CanStoreInitializer(IFieldSymbol field)
+    {
+        field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
+        return !field.IsStatic && (field.ContainingType.IsReferenceType || CSharpOperationSemantics.IsModeledStruct(field.ContainingType)) &&
+            CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
+            (CSharpOperationSemantics.IsScalar(field.Type) || CSharpOperationSemantics.IsReferenceDomain(field.Type) ||
+                CSharpOperationSemantics.IsModeledStruct(field.Type));
+    }
+
     private IrMemberId? FieldMember(IFieldSymbol field)
     {
         field = BoundField(field);
-        if (field.IsStatic || !field.ContainingType.IsReferenceType && !CSharpOperationSemantics.IsModeledStruct(field.ContainingType) ||
-            !CSharpOperationSemantics.HasIndependentFieldStorage(field) ||
-            !CSharpOperationSemantics.IsScalar(field.Type) && !CSharpOperationSemantics.IsReferenceDomain(field.Type) &&
-                !CSharpOperationSemantics.IsModeledStruct(field.Type))
+        if (!CanStoreInitializer(field))
         { return null; }
         // The factory already includes the represented value type in its
         // member key. Use the declaration for the rest: renamed tuples,
