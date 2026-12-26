@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETStandard,Version=v2.1": {
+      "NewLife.XCode": {
+        "type": "Direct",
+        "requested": "[12.4.2026.1201, )",
+        "resolved": "12.4.2026.1201",
+        "contentHash": "op3pWP83gF0CJLMrNLW2DdOVS2LshI4qZNs5QmfFxQQczKUrjcqKeoLl2WESzcZmxuTBDvQJRwl4ltx2s+Zeyg==",
+        "dependencies": {
+          "NewLife.Core": "12.1.2026.1201"
+        }
+      },
+      "NewLife.Core": {
+        "type": "Transitive",
+        "resolved": "12.1.2026.1201",
+        "contentHash": "YkSAxue8wifnX/nPA6Dm6TrtbfsIGuOk+kWtykZgbq1H670Mldl/bLTnqmff8153CFPFTwYxNwYaCx2ydfgJgQ==",
+        "dependencies": {
+          "System.Runtime.CompilerServices.Unsafe": "6.1.2"
+        }
+      },
+      "System.Runtime.CompilerServices.Unsafe": {
+        "type": "Transitive",
+        "resolved": "6.1.2",
+        "contentHash": "2hBr6zdbIBTDE3EhK7NSVNdX58uTK6iHW/P/Axmm9sl1xoGSLqDvMtpecn226TNwHByFokYwJmt/aQQNlO5CRw=="
+      }
+    }
+  }
+}

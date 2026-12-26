@@ -1,0 +1,39 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "Autofac": {
+        "type": "Direct",
+        "requested": "[9.3.5, )",
+        "resolved": "9.3.5",
+        "contentHash": "4CyvRSCZPlaA+82m4fJfow3VI1EknbiYT2IWj6QC9wypWBo7n4SPFFxOrNWVbI8JUzFfy/S0K1FjA/5yuGawXw=="
+      },
+      "Microsoft.Extensions.Configuration": {
+        "type": "Direct",
+        "requested": "[11.0.1, )",
+        "resolved": "11.0.1",
+        "contentHash": "/VjBdcu01co8cRUu3MUcuqMSSXQzE03eP1r4awWVvMnuF9e8JLcEz+80NowgNtYXH4tkXM8Iqsa4onUueQq/DA=="
+      },
+      "ReferenceTrimmer": {
+        "type": "Direct",
+        "requested": "[3.5.14, )",
+        "resolved": "3.5.14",
+        "contentHash": "cXroZ8of54y+VpoRCKdV2JJ0OyPXA/seLjiwDClK5uQ2p6I7FRHB34seug5Ka/QSthQCzadElgG7Thb831ANFw=="
+      },
+      "TestableIO.System.IO.Abstractions": {
+        "type": "Direct",
+        "requested": "[23.1.1, )",
+        "resolved": "23.1.1",
+        "contentHash": "Ott70FvlLUs7TShQNxMnRQuoeg6FDHzAj+xDYz/qkXRyqJfbJSg+ztwOsoYY2NeTd0cRGt/wv+Gjuz1SY+Loxw==",
+        "dependencies": {
+          "Testably.Abstractions.FileSystem.Interface": "11.1.0"
+        }
+      },
+      "Testably.Abstractions.FileSystem.Interface": {
+        "type": "Transitive",
+        "resolved": "11.1.0",
+        "contentHash": "ijeocqwxQWPlcneMvPrPvKbVMTVtqwp3lAOZXuAtMGJFKmzFnFc7W02QsIi8bEZDkpK8ubTz7tLAoSaYVIo7Ng=="
+      }
+    }
+  }
+}

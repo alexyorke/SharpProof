@@ -1,0 +1,474 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "Microsoft.CodeAnalysis.Workspaces.MSBuild": {
+        "type": "Direct",
+        "requested": "[5.14.0-1.26566.6, )",
+        "resolved": "5.14.0-1.26566.6",
+        "contentHash": "pH/OJmvL9XJnMjhWp7rakUcBAYkk0IZq13TWaUknb7a4U4wAtCOpto9cY3e+9KHTuDw5wAa0ZrHkrMXVfOz+Yw==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.Build.Framework": "18.7.1",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Workspaces.Common": "[5.14.0-1.26566.6]",
+          "Microsoft.Extensions.DependencyInjection": "10.0.10",
+          "Microsoft.Extensions.Logging": "10.0.10",
+          "Microsoft.VisualStudio.SolutionPersistence": "1.0.52",
+          "System.Composition": "10.0.10"
+        }
+      },
+      "Microsoft.VisualStudio.SolutionPersistence": {
+        "type": "Direct",
+        "requested": "[1.0.52, )",
+        "resolved": "1.0.52",
+        "contentHash": "oNv2JtYXhpdJrX63nibx1JT3uCESOBQ1LAk7Dtz/sr0+laW0KRM6eKp4CZ3MHDR2siIkKsY8MmUkeP5DKkQQ5w=="
+      },
+      "Newtonsoft.Json": {
+        "type": "Direct",
+        "requested": "[13.0.4, )",
+        "resolved": "13.0.4",
+        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
+      },
+      "NuGet.ProjectModel": {
+        "type": "Direct",
+        "requested": "[6.14.3, )",
+        "resolved": "6.14.3",
+        "contentHash": "ABrf4dpDMTypCp8VJn88QV21LEAT2K/byI/iUyweWrZQODlxPFPBRHRTCRlidG7OaqvvX2gi8HwU7KsITuC4Bg==",
+        "dependencies": {
+          "NuGet.DependencyResolver.Core": "6.14.3"
+        }
+      },
+      "NuGet.Versioning": {
+        "type": "Direct",
+        "requested": "[6.14.3, )",
+        "resolved": "6.14.3",
+        "contentHash": "EgsT9IoRrOGDShPX+4BHYpsyra7dbawZYL2btwWONlwr8niv2AoctZs/F7jANzDPhCFCsOxvFhJ+S/zaaU31mA=="
+      },
+      "Humanizer.Core": {
+        "type": "Transitive",
+        "resolved": "2.14.1",
+        "contentHash": "lQKvtaTDOXnoVJ20ibTuSIOf2i0uO0MPbDhd1jm238I+U/2ZnRENj0cktKZhtchBMtCUSRQ5v4xBCUbKNmyVMw=="
+      },
+      "Microsoft.Bcl.AsyncInterfaces": {
+        "type": "Transitive",
+        "resolved": "10.0.10",
+        "contentHash": "TFI6OKYE1XZz4SGuTSH70c6SBdPpFktXsoa1gCxTr3mKrhmXirnvaS0tKz+J3ZWICEAmMpEGn59nO4ICtUpQXA=="
+      },
+      "Microsoft.Build.Framework": {
+        "type": "Transitive",
+        "resolved": "18.7.1",
+        "contentHash": "OkLtppCHnD0hrfeTQDZNSe6oxYW2/1qKmtE/iyF8ZzsdC541Txv0pUGrDZQTNr0E/OYxzpt5oVHqR26A6mzYnw==",
+        "dependencies": {
+          "Microsoft.NET.StringTools": "18.7.1"
+        }
+      },
+      "Microsoft.CodeAnalysis.Analyzers": {
+        "type": "Transitive",
+        "resolved": "5.9.0",
+        "contentHash": "jMNOo+uoBGiWbZ6Wx0dqU93r5WD4P5WnIRZdoz67RP5N09OUetHgAbo4L7hihOH1NHdD2TgW5/l+SP4gQukwww=="
+      },
+      "Microsoft.CodeAnalysis.Elfie": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "r12elUp4MRjdnRfxEP+xqVSUUfG3yIJTBEJGwbfvF5oU4m0jb9HC0gFG28V/dAkYGMkRmHVi3qvrnBLQSw9X3Q==",
+        "dependencies": {
+          "System.Configuration.ConfigurationManager": "4.5.0"
+        }
+      },
+      "Microsoft.CodeAnalysis.Features.ExternalAccess": {
+        "type": "Transitive",
+        "resolved": "5.14.0-1.26566.6",
+        "contentHash": "oEJpqEsVOJx08tUngqleGkejvzxh8zDDIil/JMOK24leCWKM2O9eEk5DVRc9pXVZpAfPqFlSaAqqseUrPtVVLg==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.CSharp.Features": "[5.14.0-1.26566.6]",
+          "Microsoft.CodeAnalysis.Elfie": "1.0.0",
+          "Microsoft.DiaSymReader": "2.2.10",
+          "System.Composition": "10.0.10",
+          "System.Configuration.ConfigurationManager": "10.0.10",
+          "System.Diagnostics.EventLog": "10.0.10",
+          "System.Security.Cryptography.ProtectedData": "10.0.10"
+        }
+      },
+      "Microsoft.CodeAnalysis.Scripting.Common": {
+        "type": "Transitive",
+        "resolved": "5.14.0-1.26566.6",
+        "contentHash": "uUs4R/APZVUi8RK/oQrS9hVxeV4/Xw7x0XdGMbsJH9seuAQENb0sjvPeZ92Bxw5/eSJLiJbb442AKEB2561pjw==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.14.0-1.26566.6]"
+        }
+      },
+      "Microsoft.DiaSymReader": {
+        "type": "Transitive",
+        "resolved": "2.2.10",
+        "contentHash": "zmGsm6b2y3STDa/Of7rdkkfTDV8VuGB8aCqIkLoJIQh5tL78K3zJ8OUyFKnfsaORXmGr9iOKwDkZfUjeXi+CwA=="
+      },
+      "Microsoft.NET.StringTools": {
+        "type": "Transitive",
+        "resolved": "18.7.1",
+        "contentHash": "OhuO9c4ZqYBaqB7INwOpDLa7wX0VkR2T3MhjUSsPebLvZi0/Z7QzeeD5uiINd9L9Wev+EwvNUiF3N2hWVtdFPQ=="
+      },
+      "System.Composition.AttributedModel": {
+        "type": "Transitive",
+        "resolved": "10.0.12",
+        "contentHash": "tl0VsgDslx5qj7S08+olVpSwhTrUuWLL3IUAGTEVUXaagHroUKifGy+tIiQkITzMDvNbDTs13GvyxgSV3G8B4w=="
+      },
+      "System.Composition.Convention": {
+        "type": "Transitive",
+        "resolved": "10.0.12",
+        "contentHash": "Lyo9C8qk+/wFo9Ge9G9KiOQZWjdfVW6hZWz0yMTqpjkf6xTHkxHxWCKh7xw/kxhdrz/GNroy18qMJWbkqDJ3DQ==",
+        "dependencies": {
+          "System.Composition.AttributedModel": "10.0.12"
+        }
+      },
+      "System.Composition.Hosting": {
+        "type": "Transitive",
+        "resolved": "10.0.12",
+        "contentHash": "2y5uJ+7ixLbpvE6Z5tespyhUvl2EEo1SuDW9xpeThpwsh8FeS39DZ7iLOSAcHG0FNjBwA5GqvNjgm4Pl5xjUPQ==",
+        "dependencies": {
+          "System.Composition.Runtime": "10.0.12"
+        }
+      },
+      "System.Composition.Runtime": {
+        "type": "Transitive",
+        "resolved": "10.0.12",
+        "contentHash": "7iYtUEuk0KAboGtFI9qw4hy1u4Wry4MmxNMOlfHgR3ab365QGF+FwjefpDRo3wmwijgJ8wJD0o4bK1v6jdlY3w=="
+      },
+      "System.Composition.TypedParts": {
+        "type": "Transitive",
+        "resolved": "10.0.12",
+        "contentHash": "GQVuDQ4W0vg94QA8xiP/btHk6wKnV2S9FoJuJc8+SjI70RW3C6lJWd2YI7lpZXML5DcCIumDHtD+S7MT47Vj8Q==",
+        "dependencies": {
+          "System.Composition.AttributedModel": "10.0.12",
+          "System.Composition.Hosting": "10.0.12",
+          "System.Composition.Runtime": "10.0.12"
+        }
+      },
+      "System.Diagnostics.EventLog": {
+        "type": "Transitive",
+        "resolved": "10.0.12",
+        "contentHash": "sOZM+VyRj1pg/ItlHsvrSbjws6oGqZveTzTNBGZ9ziwRDyKsOF3ub6vhvOdxotCIqtlnyHAIwP5sLNvgiZC+pQ=="
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Transitive",
+        "resolved": "6.0.4",
+        "contentHash": "LGbXi1oUJ9QgCNGXRO9ndzBL/GZgANcsURpMhNR8uO+rca47SZmciS3RSQUvlQRwK3QHZSHNOXzoMUASKA+Anw=="
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "Transitive",
+        "resolved": "10.0.12",
+        "contentHash": "wO0W8VDMeRJZakRySOmemAnrBZMwEFRlbfBtATxUiLf2I3IhSRnCp1Vt157NWptdE4IJ7eftd5n8q9LtaKHFTQ=="
+      },
+      "omnisharp.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "[10.0.12, )",
+          "Microsoft.Extensions.Logging": "[10.0.12, )",
+          "Newtonsoft.Json": "[13.0.4, )",
+          "System.Composition": "[10.0.12, )"
+        }
+      },
+      "omnisharp.roslyn": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Common": "[5.14.0-1.26566.6, )",
+          "Microsoft.CodeAnalysis.ExternalAccess.AspNetCore": "[5.14.0-1.26566.6, )",
+          "Microsoft.CodeAnalysis.Workspaces.Common": "[5.14.0-1.26566.6, )",
+          "Microsoft.Extensions.Caching.Memory": "[10.0.12, )",
+          "OmniSharp.Abstractions": "[1.0.0, )",
+          "OmniSharp.Shared": "[1.0.0, )",
+          "System.ComponentModel.Composition": "[10.0.12, )"
+        }
+      },
+      "omnisharp.roslyn.csharp": {
+        "type": "Project",
+        "dependencies": {
+          "ICSharpCode.Decompiler": "[11.1.0.9782, )",
+          "Microsoft.CodeAnalysis.CSharp": "[5.14.0-1.26566.6, )",
+          "Microsoft.CodeAnalysis.CSharp.Features": "[5.14.0-1.26566.6, )",
+          "Microsoft.CodeAnalysis.CSharp.Workspaces": "[5.14.0-1.26566.6, )",
+          "OmniSharp.Abstractions": "[1.0.0, )",
+          "OmniSharp.Roslyn": "[1.0.0, )",
+          "OmniSharp.Shared": "[1.0.0, )",
+          "System.Reactive": "[7.0.0, )"
+        }
+      },
+      "omnisharp.shared": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "[10.0.12, )",
+          "Microsoft.Extensions.Configuration.Binder": "[10.0.12, )",
+          "Microsoft.Extensions.FileProviders.Physical": "[10.0.12, )",
+          "Microsoft.Extensions.FileSystemGlobbing": "[10.0.12, )",
+          "Microsoft.Extensions.Logging": "[10.0.12, )",
+          "OmniSharp.Abstractions": "[1.0.0, )",
+          "System.Composition": "[10.0.12, )"
+        }
+      },
+      "ICSharpCode.Decompiler": {
+        "type": "CentralTransitive",
+        "requested": "[11.1.0.9782, )",
+        "resolved": "11.1.0.9782",
+        "contentHash": "8aXhTlTHfq+Ng+w415pMapSfhsI768AQrix7q3lDf8BBbmPyNUaJVB+mFg2Sv7oCs72MZkK2Zk8K6DE6tsb1Mg=="
+      },
+      "Microsoft.CodeAnalysis.Common": {
+        "type": "CentralTransitive",
+        "requested": "[5.14.0-1.26566.6, )",
+        "resolved": "5.14.0-1.26566.6",
+        "contentHash": "FMngurljoHoaaBXY7SgO+bN/sWZPiI91v/dV3QN2VyiVLVP57KZFBB76AcLdP0nwAc73aY800R01c9KqUcE6dQ==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0"
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp": {
+        "type": "CentralTransitive",
+        "requested": "[5.14.0-1.26566.6, )",
+        "resolved": "5.14.0-1.26566.6",
+        "contentHash": "82JDyAw96cRg6CUbSaMRfigfy1hzOsoDE7/v2p1M13TjRTkDmfFNMHlhonJ/p3D0NSO6lM7QCtwdrs7ri4h+SA==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.14.0-1.26566.6]"
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp.Features": {
+        "type": "CentralTransitive",
+        "requested": "[5.14.0-1.26566.6, )",
+        "resolved": "5.14.0-1.26566.6",
+        "contentHash": "HfTyw6KD2nK/AO1KfUQ9J4hmMsOgtXOLh7xJiBMAHqbeYhHSFV8sM3EsxPswPRLE8k8+srAxLWZwURiheN4Peg==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.CSharp": "[5.14.0-1.26566.6]",
+          "Microsoft.CodeAnalysis.CSharp.Workspaces": "[5.14.0-1.26566.6]",
+          "Microsoft.CodeAnalysis.Common": "[5.14.0-1.26566.6]",
+          "Microsoft.CodeAnalysis.Elfie": "1.0.0",
+          "Microsoft.CodeAnalysis.Features": "[5.14.0-1.26566.6]",
+          "Microsoft.CodeAnalysis.Workspaces.Common": "[5.14.0-1.26566.6]",
+          "Microsoft.DiaSymReader": "2.2.10",
+          "System.Composition": "10.0.10",
+          "System.Configuration.ConfigurationManager": "10.0.10",
+          "System.Diagnostics.EventLog": "10.0.10",
+          "System.Security.Cryptography.ProtectedData": "10.0.10"
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp.Workspaces": {
+        "type": "CentralTransitive",
+        "requested": "[5.14.0-1.26566.6, )",
+        "resolved": "5.14.0-1.26566.6",
+        "contentHash": "lq0Iw6NibYRvyrmaMdtgqrkj55rQvO7AKT5mKJFFrKOQye06RLpi2w/4yvuHcmIlBH1AZRuny+I3sQZ/hI1KKA==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.CSharp": "[5.14.0-1.26566.6]",
+          "Microsoft.CodeAnalysis.Common": "[5.14.0-1.26566.6]",
+          "Microsoft.CodeAnalysis.Workspaces.Common": "[5.14.0-1.26566.6]",
+          "System.Composition": "10.0.10"
+        }
+      },
+      "Microsoft.CodeAnalysis.ExternalAccess.AspNetCore": {
+        "type": "CentralTransitive",
+        "requested": "[5.14.0-1.26566.6, )",
+        "resolved": "5.14.0-1.26566.6",
+        "contentHash": "5tgZWSd8Z8Sja/okk3s15FLdbisUHHTohiAsN8GhA7Bu6KjXnTAH1FVRwimkw1ZoIdJgTa6KKtTfMAApM+OlXA==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.Bcl.AsyncInterfaces": "10.0.10",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Elfie": "1.0.0",
+          "Microsoft.CodeAnalysis.Features.ExternalAccess": "[5.14.0-1.26566.6]",
+          "Microsoft.DiaSymReader": "2.2.10",
+          "System.Composition": "10.0.10",
+          "System.Configuration.ConfigurationManager": "10.0.10",
+          "System.Security.Cryptography.ProtectedData": "10.0.10"
+        }
+      },
+      "Microsoft.CodeAnalysis.Features": {
+        "type": "CentralTransitive",
+        "requested": "[5.14.0-1.26566.6, )",
+        "resolved": "5.14.0-1.26566.6",
+        "contentHash": "vPeV+3JQ6tBR2eKFkvkAj5jcEXSyHO6Nah92npYE15WRJV2jbGuLrdY67GTHBdUeupQ/8Fy4/RxUOgdNS7f9OQ==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.14.0-1.26566.6]",
+          "Microsoft.CodeAnalysis.Elfie": "1.0.0",
+          "Microsoft.CodeAnalysis.Scripting.Common": "[5.14.0-1.26566.6]",
+          "Microsoft.CodeAnalysis.Workspaces.Common": "[5.14.0-1.26566.6]",
+          "Microsoft.DiaSymReader": "2.2.10",
+          "System.Composition": "10.0.10",
+          "System.Configuration.ConfigurationManager": "10.0.10",
+          "System.Diagnostics.EventLog": "10.0.10",
+          "System.Security.Cryptography.ProtectedData": "10.0.10"
+        }
+      },
+      "Microsoft.CodeAnalysis.Workspaces.Common": {
+        "type": "CentralTransitive",
+        "requested": "[5.14.0-1.26566.6, )",
+        "resolved": "5.14.0-1.26566.6",
+        "contentHash": "0cSVUU/VWj4rFI0kV2FNU7eiI9raG9Mh4+qTWjiNaj7pBSCvDV9AP3gSzH3y9TXWGNnfn9LrFmDTlGrg/xVFLQ==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.14.0-1.26566.6]",
+          "System.Composition": "10.0.10"
+        }
+      },
+      "Microsoft.Extensions.Caching.Memory": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "fhC3DHcBcFF4bXvHIxFtXJYNut7q7ZItqNFcgWfrIgmpVImlcEKNHhE7ztpNSPJYMHYYStS5QGND2I5mC26yeA=="
+      },
+      "Microsoft.Extensions.Configuration": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "e3IPP32CRNL031VZJAUTlCTG0YN7WFh4mN3fsSHTDQCJB+3+f0jGycv4fXk3rrftaY3B85XrQaj7sRthrOsavg=="
+      },
+      "Microsoft.Extensions.Configuration.Binder": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "dAgIf1TOr8KLs+aBRIbXUZBjHoSH4rDG8+XkX/Q6AZwkQdMA0+yPDKTHsieeXdZDfpOpZVHzOnuAb5Z2nX3KsA==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "10.0.12"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "lXyK2O5GoYvfxW8eCFcD16JFbcoSTM1sJkAM0UHS1jZyl9NYMW64Tqm6OQFT0IDBjZi+xHt95/Zg+nxZhGFhZg=="
+      },
+      "Microsoft.Extensions.FileProviders.Physical": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "3cY+wo2+Qe65BVwShhr2fFqZv5Ns73h3kX4mpW3WvSgfT3AWCk0hKArKW4TF7Dg3mvbJdA6RhWPW7FR+PS5/1w==",
+        "dependencies": {
+          "Microsoft.Extensions.FileSystemGlobbing": "10.0.12"
+        }
+      },
+      "Microsoft.Extensions.FileSystemGlobbing": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "45cV+UeI0chPAIXrx9Wv7K4PJXuuIR2pnOur5MOAo6kOFclBHSLLDrvGAxMfWRMtUvpv/kQZkxlgaUN56jwzSQ=="
+      },
+      "Microsoft.Extensions.Logging": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "6I46fTPfgYkrjRYfRXbho9WOvOelTnNjWuZws/hzGHDASH1LEJeA4VKK9k3wJvido8o7jJSB5WkMTonX7HM1bA==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection": "10.0.12"
+        }
+      },
+      "NuGet.Common": {
+        "type": "CentralTransitive",
+        "requested": "[6.14.3, )",
+        "resolved": "6.14.3",
+        "contentHash": "c0YD/rJFhoX38/T0qdpdYBd5RI6CjcycgzvwgaYA/iDA6Isdq4sOHRnXbDEdao5qdmAytKQhITTcjryrAATUQw==",
+        "dependencies": {
+          "NuGet.Frameworks": "6.14.3"
+        }
+      },
+      "NuGet.Configuration": {
+        "type": "CentralTransitive",
+        "requested": "[6.14.3, )",
+        "resolved": "6.14.3",
+        "contentHash": "c33QiOCrSykKHGNsyGrCUWcXgrg5CTZaZafFhu96xqTHlweqAynDPixqVYmNa/S4W+6B36YpTtBdoGtDxDNEuw==",
+        "dependencies": {
+          "NuGet.Common": "6.14.3",
+          "System.Security.Cryptography.ProtectedData": "4.4.0"
+        }
+      },
+      "NuGet.DependencyResolver.Core": {
+        "type": "CentralTransitive",
+        "requested": "[6.14.3, )",
+        "resolved": "6.14.3",
+        "contentHash": "7hR0UpmbGy77qyZz8RY97prlezqE6bIU2U07qhjDX3s7Jd55xQMx8CWBQBncYdvmjAYgm6lVP4gVAnxyW385hA==",
+        "dependencies": {
+          "NuGet.Configuration": "6.14.3",
+          "NuGet.LibraryModel": "6.14.3",
+          "NuGet.Protocol": "6.14.3"
+        }
+      },
+      "NuGet.Frameworks": {
+        "type": "CentralTransitive",
+        "requested": "[6.14.3, )",
+        "resolved": "6.14.3",
+        "contentHash": "fxJsortJk2Jscr0MVGyUfKtIYQ4+Uiw7ucqTS4gEvUdDRUnvWj0yyns4S+jS8s4+FzBnjOJWCm/b0al123gqCw=="
+      },
+      "NuGet.LibraryModel": {
+        "type": "CentralTransitive",
+        "requested": "[6.14.3, )",
+        "resolved": "6.14.3",
+        "contentHash": "Rucg3Io2F0VnM4MksOzIdu5PgtbqEFvTX9CnLPmZtLTqhNiBOgHdHjurf6VYdV96oXoZ5uR6ZNSyjBdiPZX5GQ==",
+        "dependencies": {
+          "NuGet.Common": "6.14.3",
+          "NuGet.Versioning": "6.14.3"
+        }
+      },
+      "NuGet.Packaging": {
+        "type": "CentralTransitive",
+        "requested": "[6.14.3, )",
+        "resolved": "6.14.3",
+        "contentHash": "wQJkyDimC9UEulF0ECuUuXyXhV7tfPHdocTzWqV9zf2RQASEtHWDh4fSZIsM1+dQ98fMojzRJuE1KgxEsP7WPg==",
+        "dependencies": {
+          "Newtonsoft.Json": "13.0.3",
+          "NuGet.Configuration": "6.14.3",
+          "NuGet.Versioning": "6.14.3",
+          "System.Security.Cryptography.Pkcs": "6.0.4"
+        }
+      },
+      "NuGet.Protocol": {
+        "type": "CentralTransitive",
+        "requested": "[6.14.3, )",
+        "resolved": "6.14.3",
+        "contentHash": "Yrtp35uhs1BYyZnRW6FLgJepeoWdLyuVpGxbr4T9af/zhD/UFD0BQD/4GpyJvB/UpypmGYnb6voffMmnPLvyeA==",
+        "dependencies": {
+          "NuGet.Packaging": "6.14.3"
+        }
+      },
+      "System.ComponentModel.Composition": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "IY3Tj9IomTLOzXCBkOAftbBssN0Ub683o1TxxHPylnTli2N9SY9Bud6gYy/8rUU3K3+YyQII3NOYfVplj3YDjw=="
+      },
+      "System.Composition": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "fjUHMvT9eTFbpcevI4bMpb3ukHvjBaxqrkopXIhrk+tuW/D/NdJCIlzHRagqA86z+IEowZxEjpa0LRUHGuVFAg==",
+        "dependencies": {
+          "System.Composition.AttributedModel": "10.0.12",
+          "System.Composition.Convention": "10.0.12",
+          "System.Composition.Hosting": "10.0.12",
+          "System.Composition.Runtime": "10.0.12",
+          "System.Composition.TypedParts": "10.0.12"
+        }
+      },
+      "System.Configuration.ConfigurationManager": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "6KP/CGB9YymJuhNorm5FS/urQJB40h6t4DIiXN8J1VT/jINZHNgjzcdWRHGYuXGLwO7SCOq5K/OMAnh6oRbeLg==",
+        "dependencies": {
+          "System.Diagnostics.EventLog": "10.0.12",
+          "System.Security.Cryptography.ProtectedData": "10.0.12"
+        }
+      },
+      "System.Reactive": {
+        "type": "CentralTransitive",
+        "requested": "[7.0.0, )",
+        "resolved": "7.0.0",
+        "contentHash": "VYaSP2Kt+45GFnr3q7c/b4awT48VvueOJV4jPjdUXi5MxC9mSUy+HkJYtm8rGZ6fC3tNHG9gBu/YwNAR/FYqhg=="
+      }
+    }
+  }
+}

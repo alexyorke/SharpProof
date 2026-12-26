@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "htmx": {
+        "type": "Project"
+      },
+      "htmx.taghelpers": {
+        "type": "Project"
+      }
+    }
+  }
+}
