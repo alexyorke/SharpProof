@@ -238,18 +238,20 @@ public sealed class CompanionScaffoldingTests
         Assert.That(await MissingMemberFixesAsync(document, diagnostic), Is.Empty);
     }
 
-    [Test]
-    public async Task ConditionalGlobalImportCannotBeCopiedFromAnotherFile()
+    [TestCase("")]
+    [TestCase("<int>")]
+    public async Task ConditionalGlobalImportCannotBeCopiedFromAnotherFile(string arguments)
     {
+        ArgumentNullException.ThrowIfNull(arguments);
         using var workspace = new AdhocWorkspace();
-        var document = CreateDocument(workspace, "public interface Api { Output Read(); }");
+        var document = CreateDocument(workspace, "public interface Api { Output" + arguments + " Read(); }");
         document = document.Project.AddDocument("Imports.cs", SourceText.From("""
             #if !RELEASE
             global using Dev;
-            namespace Dev { public class Output {} }
+            namespace Dev { public class Output {} public class Output<T> {} }
             #else
             global using Prod;
-            namespace Prod { public class Output {} }
+            namespace Prod { public class Output {} public class Output<T> {} }
             #endif
             """)).Project.GetDocument(document.Id)!;
         Assert.That(await CompilerErrorsAsync(document), Is.Empty);

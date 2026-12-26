@@ -53,6 +53,30 @@ public sealed class VirtualHierarchyPreconditionRegressionTests
     }
 
     [Test]
+    public async Task EventAddAndRemoveAreDifferentPreconditions()
+    {
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            """
+            using SharpProof.Attributes;
+            public class Bag {
+                public event System.Action E;
+                public bool Active => E != null;
+            }
+            public class Base {
+                public virtual void Read() {
+                    Contract.Requires(((System.Func<bool>)(() => { var b = new Bag(); b.E += () => {}; return b.Active; }))());
+                }
+            }
+            public class Derived : Base {
+                public override void Read() {
+                    Contract.Requires(((System.Func<bool>)(() => { var b = new Bag(); b.E -= () => {}; return b.Active; }))());
+                }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
+    }
+
+    [Test]
     public async Task SealedEventReferenceIsNotAProperty()
     {
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(

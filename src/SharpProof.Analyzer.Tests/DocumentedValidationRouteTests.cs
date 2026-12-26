@@ -13,6 +13,16 @@ public sealed class DocumentedValidationRouteTests
     private const string OpenApiRule = "SP0062";
 
     [Test]
+    public async Task OutVariableGroupDoesNotImplyAnEmptyPrefix()
+    {
+        const string registration = """
+            var groups = new System.Collections.Generic.Dictionary<string, object> { ["api"] = app.MapGroup("api") };
+            if (groups.TryGetValue("api", out var g)) g.MapGet("/items/{id}", Handlers.Act);
+            """;
+        await AssertSilent(registration, "get", "/items/{id}");
+    }
+
+    [Test]
     public async Task GroupAssignmentInAnIfConditionWithOutArgumentIsAmbiguous()
     {
         const string registration = """
