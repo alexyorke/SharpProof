@@ -14,11 +14,10 @@ internal sealed partial class TotalLoweringContext
             !FactsOf(graph).Original.Any(static operation => operation is IAnonymousFunctionOperation))
         { return; }
         var storage = OwnerCapturedStorage(null, calls);
-        if (storage.IsDefault || ReferenceStorageUnreadAfterExposure(storage, null) ||
-            !AnonymousFunctionCreation.CapturedReferencesCanBeForgotten(Target, storage, Compilation, SpecializeSourceType, cancellationToken))
+        if (storage.IsDefault || ReferenceStorageUnreadAfterExposure(storage, null))
         { return; }
-        _forgottenReferences = new HashSet<ISymbol>(storage.Where(static symbol => !CSharpOperationSemantics.IsScalar(
-            symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type)), SymbolEqualityComparer.Default);
+        _forgottenReferences = AnonymousFunctionCreation.ForgettableCapturedReferences(
+            Target, storage, Compilation, SpecializeSourceType, cancellationToken);
     }
 
     internal bool ForgetsCapturedReferences => _forgottenReferences != null;

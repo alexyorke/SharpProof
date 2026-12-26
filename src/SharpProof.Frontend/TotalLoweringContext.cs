@@ -621,6 +621,12 @@ internal sealed partial class TotalLoweringContext
             Target, storage, Compilation, spend ?? (static () => { }), default));
     }
 
+    internal bool StorageUnreadAfterExposure(ImmutableArray<ISymbol> watched, ImmutableArray<ISymbol> storage, Action? spend)
+    {
+        return CaptureOwner == null && AnonymousFunctionCreation.StorageUnreadAfterExposure(
+            Target, watched, storage, Compilation, spend, default);
+    }
+
     internal bool HasCapturedScalarStorage(ISymbol symbol)
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));

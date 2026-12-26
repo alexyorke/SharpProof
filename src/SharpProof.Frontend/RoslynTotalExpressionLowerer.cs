@@ -398,7 +398,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return RootClosureFrame is { } frame ? AllocateCapturedDelegate(operation, frame, block) : AllocateValue(operation, block);
         }
         if (depth < 256 && operation is IDelegateCreationOperation lambdaCreation &&
-            AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default, out var newShape, out var writesCaptures) is { } captures)
+            AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default, out var newShape, out var writesCaptures, out var unreadWrites) is { } captures)
         {
             var storage = _context.OwnerCapturedStorage(Spend, Calls);
             // A delegate that captures nothing has no closure frame, so the
@@ -407,10 +407,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             // refuses every conversion, as it does for capturing delegates.
             // Otherwise every captured cell the owner reads once it is exposed
             // is forgotten after a write, or the conversion is refused. A
-            // lambda that writes a capture relies on the forgetting too.
-            if (storage.IsDefault || captures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
-                (writesCaptures || !_context.ReferenceStorageUnreadAfterExposure(storage, Spend) &&
-                    (newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(lambdaCreation, _context.Target, Spend, default))))
+            // lambda write that cannot rely on scalar forgetting requires the
+            // owner never to touch the written variable after exposure.
+            if (storage.IsDefault ||
+                !unreadWrites.IsEmpty && !_context.StorageUnreadAfterExposure(unreadWrites, storage, Spend) ||
+                captures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
+                !_context.ReferenceStorageUnreadAfterExposure(storage, Spend) &&
+                (writesCaptures || newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(lambdaCreation, _context.Target, Spend, default)))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block);
         }
@@ -939,7 +942,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     // Reflection can replace reference-valued frame fields. Scalar owner cells
     // are admitted here; reference cells need the owner never to read them
-    // after exposure, or to forget them (see CapturedReferencesCanBeForgotten).
+    // after exposure, or to forget them (see ForgettableCapturedReferences).
     private static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
     {
         return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(

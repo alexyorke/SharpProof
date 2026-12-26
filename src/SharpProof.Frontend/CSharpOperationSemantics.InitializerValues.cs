@@ -28,11 +28,22 @@ namespace SharpProof.Frontend;
 //   build a value from arithmetic. That bound is far inside the range of
 //   every unit, so none of them overflows, and a constant is never NaN.
 // - `new AsyncLocal<T>()`, `new ConditionalWeakTable<TKey, TValue>()`,
+//   `new ThreadLocal<T>([factory][, bool])`,
 //   `new SemaphoreSlim(initial[, maximum])` over constants that the
 //   constructor accepts, `new UTF8Encoding(bool[, bool])` and
 //   `new Lazy<T>(factory[, bool or LazyThreadSafetyMode constant])` only
-//   store their arguments in a new object. A `Lazy<T>` runs its factory on
-//   its first `Value`, which a body decides, not the initializer.
+//   store their arguments in a new object. A `Lazy<T>` or `ThreadLocal<T>`
+//   runs its factory on its first `Value`, which a body decides, not the
+//   initializer.
+// - `CultureInfo.InvariantCulture` returns the runtime's read-only,
+//   culture-independent CultureInfo singleton.
+// - `TimeSpan.Zero`/`MinValue`/`MaxValue`, `DateTime.MinValue`/`MaxValue`/
+//   `UnixEpoch`, `DateTimeOffset.MinValue`/`MaxValue`/`UnixEpoch`,
+//   `Guid.Empty` and `CancellationToken.None` read fixed framework sentinels
+//   that never consult the clock, random state or ambient state.
+// - `GC.AllocateUninitializedArray<T>(length, false)` over a bounded
+//   non-negative constant length allocates a fresh array without pinning or
+//   running any code of T.
 //
 // Each member is bound by identity, not by name: its type must be the one the
 // compilation resolves for that metadata name, which is none when two
@@ -50,8 +61,14 @@ internal static partial class CSharpOperationSemantics
     private const double MaximumTimeSpanUnits = 1_000_000;
 
     private static readonly ImmutableHashSet<string> InitializerValueConstructors = ImmutableHashSet.Create(StringComparer.Ordinal,
+        "M:System.Collections.BitArray.#ctor(System.Int32)",
+        "M:System.Collections.BitArray.#ctor(System.Int32,System.Boolean)",
         "M:System.Threading.AsyncLocal`1.#ctor",
         "M:System.Runtime.CompilerServices.ConditionalWeakTable`2.#ctor",
+        "M:System.Threading.ThreadLocal`1.#ctor",
+        "M:System.Threading.ThreadLocal`1.#ctor(System.Boolean)",
+        "M:System.Threading.ThreadLocal`1.#ctor(System.Func{`0})",
+        "M:System.Threading.ThreadLocal`1.#ctor(System.Func{`0},System.Boolean)",
         "M:System.Threading.SemaphoreSlim.#ctor(System.Int32)",
         "M:System.Threading.SemaphoreSlim.#ctor(System.Int32,System.Int32)",
         "M:System.Text.UTF8Encoding.#ctor(System.Boolean)",
@@ -77,6 +94,9 @@ internal static partial class CSharpOperationSemantics
         "M:System.Text.RegularExpressions.Regex.#ctor(System.String,System.Text.RegularExpressions.RegexOptions,System.TimeSpan)");
 
     private const string SearchValuesCreate = "M:System.Buffers.SearchValues.Create(System.ReadOnlySpan{System.Char})";
+    private const string AllocateUninitializedArray = "M:System.GC.AllocateUninitializedArray``1(System.Int32,System.Boolean)";
+    private const int MaximumUninitializedByteArrayLength = 1 << 19;
+    private const int MaximumUninitializedElementCount = 1 << 16;
 
     // The class of a framework value named above, or null for any other
     // operation.
@@ -101,6 +121,15 @@ internal static partial class CSharpOperationSemantics
                 return InitializationEffect.FreshValues;
             case IFieldReferenceOperation { Instance: null, Field: { IsStatic: true, Name: "EmptyTypes" } field }
                 when IsBoundFrameworkType(field.ContainingType, "System.Type", compilation):
+                return InitializationEffect.FreshValues;
+            case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "InvariantCulture" } property }
+                when IsBoundFrameworkType(property.ContainingType, "System.Globalization.CultureInfo", compilation):
+                return InitializationEffect.FreshValues;
+            case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "None" } property }
+                when IsBoundFrameworkType(property.ContainingType, "System.Threading.CancellationToken", compilation):
+                return InitializationEffect.FreshValues;
+            case IFieldReferenceOperation { Instance: null, Field: { IsStatic: true } field }
+                when IsFrameworkSentinelField(field, compilation):
                 return InitializationEffect.FreshValues;
             case IPropertyReferenceOperation when OrdinalStringComparer(value) != null:
                 return InitializationEffect.FreshValues;
@@ -205,6 +234,8 @@ internal static partial class CSharpOperationSemantics
             var parameter = argument.Parameter!;
             if (parameter.Type.TypeKind == TypeKind.Delegate)
             {
+                if (argument.Value is not IDelegateCreationOperation)
+                { return false; }
                 stored.Add(argument.Value);
                 continue;
             }
@@ -245,6 +276,8 @@ internal static partial class CSharpOperationSemantics
     // zone are checked with the enumeration.
     private static bool NumbersAreAccepted(string id, List<long> numbers)
     {
+        if (id.StartsWith("M:System.Collections.BitArray.", StringComparison.Ordinal))
+        { return numbers.Count == 1 && numbers[0] >= 0 && numbers[0] <= MaximumUninitializedElementCount; }
         if (id.StartsWith("M:System.Version.", StringComparison.Ordinal))
         { return numbers.All(static number => number >= 0); }
         if (!id.StartsWith("M:System.DateTime.", StringComparison.Ordinal))
@@ -375,6 +408,50 @@ internal static partial class CSharpOperationSemantics
             span.TypeArguments[0].SpecialType == SpecialType.System_Char && IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation) &&
             (conversion.OperatorMethod is null || conversion.OperatorMethod is { Name: "op_Implicit" } method &&
                 IsBoundFrameworkType(method.ContainingType, "System.String", compilation));
+    }
+
+    // Fixed framework sentinel fields that read no ambient state.
+    private static bool IsFrameworkSentinelField(IFieldSymbol field, Compilation? compilation)
+    {
+        return field.Name switch
+        {
+            "Zero" => IsBoundFrameworkType(field.ContainingType, "System.TimeSpan", compilation),
+            "MinValue" or "MaxValue" => IsBoundFrameworkType(field.ContainingType, "System.TimeSpan", compilation) ||
+                IsBoundFrameworkType(field.ContainingType, "System.DateTime", compilation) ||
+                IsBoundFrameworkType(field.ContainingType, "System.DateTimeOffset", compilation),
+            "UnixEpoch" => IsBoundFrameworkType(field.ContainingType, "System.DateTime", compilation) ||
+                IsBoundFrameworkType(field.ContainingType, "System.DateTimeOffset", compilation),
+            "Empty" => IsBoundFrameworkType(field.ContainingType, "System.Guid", compilation),
+            _ => false
+        };
+    }
+
+    // `GC.AllocateUninitializedArray<T>(length)` (with `pinned: false`) for a
+    // bounded non-negative constant length. Caller checks that `elementType` loads.
+    internal static bool IsUninitializedArrayAllocation(IInvocationOperation invocation, out ITypeSymbol? elementType)
+    {
+        invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
+        elementType = null;
+        var compilation = invocation.SemanticModel?.Compilation;
+        if (invocation is not
+            {
+                Instance: null,
+                Arguments.Length: 2,
+                TargetMethod: { IsStatic: true, IsGenericMethod: true, TypeArguments.Length: 1 } method
+            } || !IsBoundFrameworkType(method.ContainingType, "System.GC", compilation) ||
+            method.OriginalDefinition.GetDocumentationCommentId() != AllocateUninitializedArray)
+        { return false; }
+        var lengthArg = invocation.Arguments[0];
+        var pinnedArg = invocation.Arguments[1];
+        var target = method.TypeArguments[0];
+        var limit = target.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte
+            ? MaximumUninitializedByteArrayLength : MaximumUninitializedElementCount;
+        if (lengthArg is not { ArgumentKind: ArgumentKind.Explicit, Parameter: { RefKind: RefKind.None, Ordinal: 0 }, Value.ConstantValue: { HasValue: true, Value: int length } } ||
+            length < 0 || length > limit ||
+            pinnedArg is not { ArgumentKind: ArgumentKind.DefaultValue or ArgumentKind.Explicit, Parameter: { RefKind: RefKind.None, Ordinal: 1 }, Value.ConstantValue: { HasValue: true, Value: false } })
+        { return false; }
+        elementType = target;
+        return true;
     }
 
     // The framework type the compilation binds to metadataName.
