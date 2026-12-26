@@ -140,6 +140,50 @@ public sealed class DocumentedValidationRouteTests
     }
 
     [Test]
+    public async Task ConditionalAccessRetainsTheGroupPrefix()
+    {
+        await AssertRoute("object group = app.MapGroup(\"api\"); group?.MapGet(\"/items/{id}\", Handlers.Act);",
+            "get", "/api/items/{id}", "GET /api/items/{id}");
+    }
+
+    [Test]
+    public async Task StaticExtensionCallsBindTheBuilderAndPattern()
+    {
+        await AssertRoute("EndpointRouteBuilderExtensions.MapGet(app, \"/items/{id}\", Handlers.Act);",
+            "get", "/items/{id}", "GET /items/{id}");
+        await AssertRoute("EndpointRouteBuilderExtensions.MapGet(EndpointRouteBuilderExtensions.MapGroup(app, \"api\"), \"/items/{id}\", Handlers.Act);",
+            "get", "/api/items/{id}", "GET /api/items/{id}");
+    }
+
+    [Test]
+    public async Task AReferencedRequestPropertyIsReportedInTheEntryCompilation()
+    {
+        var dto = AnalyzerTestHost.CreateCompilation(
+            "public sealed class CreateItemRequest { public int Quantity { get; set; } }",
+            [], filePath: "Request.cs").WithAssemblyName("Models");
+        var compilation = AnalyzerTestHost.CreateCompilation(
+            Stubs + Program("app.MapPost(\"/items\", (CreateItemRequest request) => request);"),
+            [OpenApiRule], [dto.ToMetadataReference()]);
+        var options = ImmutableDictionary<string, string>.Empty
+            .Add("build_property.SharpProofProfile", "strict")
+            .Add("build_property.SharpProofFeatures", "contracts");
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options,
+            [DocumentedValidationSidecar.Named("openapi.json", BodyDocument(100))]);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        Assert.That(diagnostics[0].Location.SourceTree, Is.SameAs(compilation.SyntaxTrees.Single()));
+    }
+
+    [Test]
+    public async Task AQueryParameterWithTheSameNameAsABodyPropertyUsesItsOwnSchema()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + DocumentedValidationSidecar.ValidationStubs + BodyTypes +
+                ValidatedProgram("app.MapPost(\"/items\", (int quantity, CreateItemRequest request) => request);"),
+            [OpenApiRule], "strict", DocumentedValidationSidecar.Named("openapi.json", BodyDocument(50)));
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
     public async Task ALambdaHandlerWithoutAGuardIsCheckedAgainstOpenApi()
     {
         await AssertRoute("app.MapGet(\"/items/{id}\", (int id) => id);", "get", "/items/{id}", "GET /items/{id}");
@@ -302,6 +346,19 @@ public sealed class DocumentedValidationRouteTests
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "OpenAPI declares 1 through 100 for 'Quantity' in the request body of POST /items, but the HTTP entry admits no bound");
+    }
+
+    [Test]
+    public async Task AMethodGroupDoesNotRegisterValidation()
+    {
+        var diagnostics = await DocumentedValidationSidecar.AnalyzeAsync(
+            Stubs + DocumentedValidationSidecar.ValidationStubs + BodyTypes +
+                Program("""
+                    Func<object, object> unused = Microsoft.Extensions.DependencyInjection.ValidationServiceExtensions.AddValidation;
+                    app.MapPost("/items", (CreateItemRequest request) => request);
+                    """),
+            [OpenApiRule], "strict", DocumentedValidationSidecar.Named("openapi.json", BodyDocument(50)));
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
     }
 
     [Test]

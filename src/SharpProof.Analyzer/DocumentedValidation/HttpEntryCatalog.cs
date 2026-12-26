@@ -235,8 +235,8 @@ internal static class HttpEntryCatalog
     {
         foreach (var tree in compilation.SyntaxTrees)
         {
-            var calls = tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
-                .Where(static name => name.Identifier.ValueText == "AddValidation")
+            var calls = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(static call => InvokedName(call) == "AddValidation")
                 .ToImmutableArray();
             if (calls.IsEmpty || !AnalyzedTrees.TryGetSemanticModel(compilation, tree, out var model) || model is null)
             {
@@ -245,8 +245,8 @@ internal static class HttpEntryCatalog
 
             foreach (var call in calls)
             {
-                if (model.GetSymbolInfo(call).Symbol is IMethodSymbol method &&
-                    NamespaceNames.Of(method.ContainingNamespace).StartsWith("Microsoft.", StringComparison.Ordinal))
+                if (model.GetOperation(call) is IInvocationOperation { TargetMethod: { IsExtensionMethod: true } method } &&
+                    NamespaceNames.Of(method.ContainingNamespace) == "Microsoft.Extensions.DependencyInjection")
                 {
                     return true;
                 }
@@ -366,13 +366,30 @@ internal static class HttpEntryCatalog
             return null;
         }
 
-        var receiver = invocation.Expression is MemberAccessExpressionSyntax member ? member.Expression : null;
+        var receiver = RouteReceiver(invocation, operation);
         if (RoutePrefix(model, receiver, depth: 0, cancellationToken) is not { } prefix)
         {
             return null;
         }
 
         return (handler, new HttpEntryRoute(verb, NormalizeRoute(JoinRoute(prefix, pattern))));
+    }
+
+    private static ExpressionSyntax? RouteReceiver(InvocationExpressionSyntax invocation, IInvocationOperation operation)
+    {
+        if (operation.TargetMethod.IsExtensionMethod &&
+            operation.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 0)
+                is { IsImplicit: false, Syntax: ArgumentSyntax builder })
+        {
+            return builder.Expression;
+        }
+
+        return invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax member => member.Expression,
+            MemberBindingExpressionSyntax => invocation.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>()?.Expression,
+            _ => null
+        };
     }
 
     // The method a handler argument names. A method group converted to System.Delegate,
@@ -415,19 +432,19 @@ internal static class HttpEntryCatalog
         {
             case null:
                 return string.Empty;
-            case InvocationExpressionSyntax call when call.Expression is MemberAccessExpressionSyntax access:
-                var parent = RoutePrefix(model, access.Expression, depth + 1, cancellationToken);
+            case InvocationExpressionSyntax call when model.GetOperation(call, cancellationToken) is IInvocationOperation operation &&
+                RouteReceiver(call, operation) is { } builder:
+                var parent = RoutePrefix(model, builder, depth + 1, cancellationToken);
                 if (parent is null)
                 {
                     return null;
                 }
 
-                if (model.GetSymbolInfo(call, cancellationToken).Symbol is IMethodSymbol { Name: "MapGroup" } group &&
+                if (operation.TargetMethod is { Name: "MapGroup" } group &&
                     NamespaceNames.Of(group.ContainingNamespace).StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal))
                 {
-                    var arguments = call.ArgumentList.Arguments;
-                    return arguments.Count > 0 &&
-                        model.GetConstantValue(arguments[0].Expression, cancellationToken).Value is string pattern
+                    return AnalyzerSyntaxHelpers.FirstTwoArguments(operation).First?.Value.ConstantValue
+                            is { HasValue: true, Value: string pattern }
                             ? JoinRoute(parent, pattern)
                             : null;
                 }
@@ -829,7 +846,8 @@ internal static class HttpEntryCatalog
             }
             else if (method.Name == "Version" && invocation.ArgumentList.Arguments.Count > 0)
             {
-                if (model.GetConstantValue(invocation.ArgumentList.Arguments[0].Expression, cancellationToken).Value is not int number)
+                if (model.GetOperation(invocation, cancellationToken) is not IInvocationOperation call ||
+                    AnalyzerSyntaxHelpers.FirstTwoArguments(call).First?.Value.ConstantValue is not { HasValue: true, Value: int number })
                 {
                     return null;
                 }
