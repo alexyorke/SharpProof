@@ -498,7 +498,7 @@ public sealed class DocumentedValidationRouteTests
     [Test]
     public async Task EveryControllerAndActionTemplateIsCompared()
     {
-        await AssertController("[Microsoft.AspNetCore.Mvc.Route(\"items/{id:int:min(1)}\"), Microsoft.AspNetCore.Mvc.Route(\"items/{id:int:max(0)}\")]",
+        await AssertController("[Microsoft.AspNetCore.Mvc.Route(\"items/{id:int:min(1)}\"), Microsoft.AspNetCore.Mvc.Route(\"Items/{id:int:max(0)}\")]",
             "[Microsoft.AspNetCore.Mvc.HttpGet]", "get", "/items/{id}", "GET /items/{id}");
         const string controller = "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\"), Microsoft.AspNetCore.Mvc.Route(\"v2/[Controller]\")]";
         const string action = "[Microsoft.AspNetCore.Mvc.HttpGet, Microsoft.AspNetCore.Mvc.Route(\"[action]/{id}\"), Microsoft.AspNetCore.Mvc.Route(\"legacy/{id}\")]";

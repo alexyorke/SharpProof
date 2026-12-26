@@ -440,7 +440,7 @@ public sealed class ContractAuthoringCodeFixTests
             using SharpProof.Attributes;
             static class C {
                 {{members}}
-                static int F([Positive] int n) => n;
+                static int F([Positive] int n, bool trace = false) => n;
                 static int M({{parameter}}) { {{body}} }
             }
             """);
@@ -491,6 +491,7 @@ public sealed class ContractAuthoringCodeFixTests
 
     [TestCase("static int F([Positive] int a, [Positive] int b) => a;", "F(-1, x)")]
     [TestCase("static int F([Positive] int a, int b) { Contract.Requires(b > 0); return a; }", "F(x, -1)")]
+    [TestCase("static int F([Positive] int a) { Contract.Requires(false); return a; }", "F(x)")]
     public async Task PropagationRequiresTheViolatedArgumentToBeForwarded(string callee, string call)
     {
         ArgumentNullException.ThrowIfNull(callee);

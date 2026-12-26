@@ -7,6 +7,39 @@ namespace SharpProof.Gates.Test;
 [TestFixture]
 public sealed class CorpusObservationCacheTests
 {
+    [Test]
+    public async Task WaiterCanCancelWhileOwnerIsPreparingTheComputation()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var id = Guid.NewGuid().ToString("N");
+        var item = new CorpusCase(id, id, CorpusVariant.Baseline, "effects", CorpusVerdict.Unknown,
+            CorpusSupport.Supported, "class C {}");
+        var expected = new CorpusObservation(id, CorpusVerdict.Unknown, AnalyzerSemanticOutcome.Unknown, []);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        using var waiter = new CancellationTokenSource();
+        var first = Task.Run(() => CorpusObservationCache.GetOrComputeSyntheticAsync(item, () =>
+        {
+            entered.SetResult();
+            release.Wait(token);
+            return Task.FromResult(expected);
+        }, token), token);
+        try
+        {
+            await entered.Task.WaitAsync(token);
+            var second = Task.Run(() => CorpusObservationCache.GetOrComputeSyntheticAsync(item,
+                () => throw new InvalidOperationException(), waiter.Token), token);
+            waiter.CancelAfter(TimeSpan.FromMilliseconds(100));
+            await Assert.ThatAsync(() => second.WaitAsync(TimeSpan.FromSeconds(5), token),
+                Throws.InstanceOf<OperationCanceledException>());
+        }
+        finally
+        {
+            release.Set();
+            await first;
+        }
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public async Task CancellationOnlyAffectsTheRequestThatCancelled(bool cancelOwner)

@@ -363,9 +363,10 @@ public sealed class DocumentedValidationRuntimeTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    [TestCase("3.0.1", """{"type":"string","nullable":true}""")]
-    [TestCase("3.1.0", """{"type":["string","null"],"enum":["red",null]}""")]
-    public async Task OpenApiNullableDisagreeingWithARejectedNullIsReported(string version, string schema)
+    [TestCase("3.0.1", """{"type":"string","nullable":true}""", true)]
+    [TestCase("3.1.0", """{"type":["string","null"],"enum":["red",null]}""", true)]
+    [TestCase("3.1.0", """{"type":["string","null"],"enum":["red"]}""", false)]
+    public async Task OpenApiNullableDisagreeingWithARejectedNullIsReported(string version, string schema, bool allowsNull)
     {
         ArgumentNullException.ThrowIfNull(version);
         ArgumentNullException.ThrowIfNull(schema);
@@ -388,6 +389,11 @@ public sealed class DocumentedValidationRuntimeTests
                 }
             }
             """, openApi);
+        if (!allowsNull)
+        {
+            AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+            return;
+        }
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule, UndocumentedRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "OpenAPI declares 'name' of GET /items nullable, but the HTTP entry rejects null");

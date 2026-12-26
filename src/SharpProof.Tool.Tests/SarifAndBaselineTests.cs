@@ -277,6 +277,9 @@ public sealed class SarifAndBaselineTests
             Assert.That(await DeveloperCommands.RunAsync(
                 ["baseline", "--result", failedPath, "--write", baselinePath], stdout, stderr, ct), Is.Not.Zero);
             Assert.That(await File.ReadAllTextAsync(baselinePath, ct), Is.EqualTo(originalBaseline));
+            Assert.That(await DeveloperCommands.RunAsync(
+                ["baseline", "--result", failedPath, "--check", baselinePath], stdout, stderr, ct), Is.Not.Zero);
+            Assert.That(stdout.ToString(), Does.Not.Contain("RESOLVED BASELINE"));
 
             // baseline --check passes on identical result
             var checkPass = await DeveloperCommands.RunAsync(

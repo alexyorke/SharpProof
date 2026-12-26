@@ -288,7 +288,15 @@ public sealed class MetadataCallPreconditionTests
             public static class ConvertContracts {
                 public static long ToInt64(int value) { Contract.Requires(value >= 0); return 0; }
             }
+            [ContractFor(typeof(object))]
+            public static class ObjectContracts {
+                public static new bool ReferenceEquals(object? objA, object? objB) { Contract.Requires(false); return false; }
+            }
             public static class Consumer {
+                public static bool Identity() {
+                    Contract.Ensures(Contract.Result<bool>());
+                    return object.ReferenceEquals(null, null);
+                }
                 public static long ConvertValue() {
                     Contract.Ensures(Contract.Result<long>() == -1);
                     return System.Convert.ToInt64(-1);
@@ -309,14 +317,14 @@ public sealed class MetadataCallPreconditionTests
             }
             """;
         var artifact = Artifact(source, Library(directory));
-        Assert.That(artifact.Manifest.Claims.Count(static claim => claim.CallPrecondition?.CallerDeclared == true), Is.EqualTo(4),
+        Assert.That(artifact.Manifest.Claims.Count(static claim => claim.CallPrecondition?.CallerDeclared == true), Is.EqualTo(5),
             string.Join(", ", artifact.Manifest.Claims.Select(static claim => claim.CallableId + "/" + claim.Kind)));
         Assert.That(WorkerProtocolJson.ValidateManifest(artifact.Manifest).Errors.Select(static error => error.Code), Is.Empty,
             string.Join(", ", artifact.Manifest.Callables.Where(static entry => entry.Location.Path.Length == 0).Select(static entry => entry.CallableId)));
         var response = await Verify(artifact);
         using (Assert.EnterMultipleScope())
         {
-            foreach (var method in new[] { "Guard", "Scalar", "Correct", "ConvertValue" })
+            foreach (var method in new[] { "Guard", "Scalar", "Correct", "ConvertValue", "Identity" })
             {
                 var calls = CallClaims(response, "Consumer." + method);
                 Assert.That(calls, Has.Length.EqualTo(1), method);
