@@ -453,6 +453,9 @@ internal static class OpenApiDocumentReader
 
         var nullable = (schema.TryGetValue("nullable", out var nullableFlag) && nullableFlag is true) ||
             (schema.TryGetValue("type", out var type) && type is List<object?> types && types.Contains("null"));
+        // A finite schema may exclude null even when the type permits it.
+        nullable &= (!schema.TryGetValue("const", out var literal) || literal == null) &&
+            (!schema.TryGetValue("enum", out var options) || options is List<object?> choices && choices.Contains(null));
         return new OpenApiSchema(minimum, maximum, nullable, unknown);
     }
 

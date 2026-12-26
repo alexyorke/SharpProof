@@ -683,7 +683,7 @@ internal static class HttpEntryCatalog
             }
         }
 
-        return routes.GroupBy(static route => (route.Verb, route.Route))
+        return routes.GroupBy(static route => OpenApiDocument.Key(route.Verb, route.Route), StringComparer.Ordinal)
             .Select(static group => group.First()).ToImmutableArray();
     }
 

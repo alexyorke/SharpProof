@@ -61,7 +61,10 @@ internal static class CorpusObservationCache
         Func<Task<T>> compute,
         CancellationToken cancellationToken)
     {
-        var candidate = new Lazy<Task<T>>(compute, LazyThreadSafetyMode.ExecutionAndPublication);
+        // The factory can prepare an entire compilation before its first await.
+        // Return its task immediately so waiters never block on the Lazy lock.
+        var candidate = new Lazy<Task<T>>(() => Task.Run(compute, cancellationToken),
+            LazyThreadSafetyMode.ExecutionAndPublication);
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();

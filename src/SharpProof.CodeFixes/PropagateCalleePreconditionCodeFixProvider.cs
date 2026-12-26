@@ -99,15 +99,20 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
         var useIsNotNull = model.SyntaxTree.Options is CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp9 };
         var flow = model.AnalyzeDataFlow(block);
 
+        // An explicit requirement may be the violated clause. Copying an
+        // unrelated attribute cannot fix it, even when every input is forwarded.
+        foreach (var reference in call.TargetMethod.DeclaringSyntaxReferences)
+        {
+            var syntax = reference.GetSyntax(cancellationToken);
+            if (syntax.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(static invocation =>
+                invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Requires" }
+                    or SimpleNameSyntax { Identifier.ValueText: "Requires" }))
+            { return []; }
+        }
+
         foreach (var argument in call.Arguments)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // The failing clause can refer to an unannotated argument, too.
-            // Only offer propagation when the call forwards unchanged inputs.
-            if (argument.Value is not IParameterReferenceOperation { Parameter: { } callerParameter, Syntax: IdentifierNameSyntax name } ||
-                !SymbolEqualityComparer.Default.Equals(callerParameter.ContainingSymbol, enclosing) ||
-                flow is not { Succeeded: true } || flow.WrittenInside.Contains(callerParameter, SymbolEqualityComparer.Default))
-            { return []; }
             foreach (var attribute in argument.Parameter?.GetAttributes() ?? [])
             {
                 var attrClass = attribute.AttributeClass;
@@ -117,6 +122,10 @@ public sealed class PropagateCalleePreconditionCodeFixProvider : CodeFixProvider
                     continue;
                 }
 
+                if (argument.Value is not IParameterReferenceOperation { Parameter: { } callerParameter, Syntax: IdentifierNameSyntax name } ||
+                    !SymbolEqualityComparer.Default.Equals(callerParameter.ContainingSymbol, enclosing) ||
+                    flow is not { Succeeded: true } || flow.WrittenInside.Contains(callerParameter, SymbolEqualityComparer.Default))
+                { return []; }
                 var identifier = name.WithoutTrivia();
                 ExpressionSyntax? condition = attrClass.Name switch
                 {

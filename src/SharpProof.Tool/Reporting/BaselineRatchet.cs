@@ -194,6 +194,8 @@ internal static class BaselineRatchet
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(current);
+        if (current.RunStatus != WorkerRunStatus.Complete)
+        { throw new InvalidOperationException("Cannot check a baseline against an incomplete verification run."); }
 
         var baselinedUnknownIds = baseline.UnknownClaims
             .Select(static entry => entry.ClaimId)
