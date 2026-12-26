@@ -64,10 +64,13 @@ internal static class NativeCorpusVerifier
         System.ArgumentNullException.ThrowIfNull(budgets);
         if (response.RunStatus != WorkerRunStatus.Complete)
         {
+            var diagnostics = CaptureWorkerDiagnostics(response, budgets);
+            var details = response.Errors.IsEmpty
+                ? diagnostics
+                : string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message));
             var failure = new InvalidOperationException("The worker did not complete the corpus artifact (" + response.RunStatus + ", " +
-                response.FailureReason + "): " +
-                string.Join("; ", response.Errors.Select(static error => error.Code + ": " + error.Message)));
-            failure.Data["SharpProof.Corpus.WorkerFailure"] = CaptureWorkerDiagnostics(response, budgets);
+                response.FailureReason + "): " + details);
+            failure.Data["SharpProof.Corpus.WorkerFailure"] = diagnostics;
             if (compilerManifestSha256 != null)
             { failure.Data["SharpProof.Corpus.CompilerManifestSha256"] = compilerManifestSha256; }
             throw failure;

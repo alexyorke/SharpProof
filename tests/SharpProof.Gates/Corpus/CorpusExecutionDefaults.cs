@@ -16,6 +16,11 @@ internal static class CorpusExecutionDefaults
     internal const int AllocationWarmupInvocations = 3;
     internal const int AllocationMeasuredInvocations = 32;
     internal const int MaximumOracleSolverParallelism = 4;
+    // Under Coverlet coverage instrumentation on a 4-vCPU CI runner, a single
+    // corpus method can briefly exceed the 10 s default wall budget even though
+    // its deterministic rlimit is well within bounds. Give corpus/oracle runs
+    // enough wall-clock headroom without changing QueryRlimit or MethodRlimit.
+    internal const int DefaultMethodWallTimeMilliseconds = 60_000;
 
     // Bounds in-process native Z3 oracle verification to the container slot
     // budget assigned to this test host (SHARPPROOF_TEST_PROJECT_PARALLELISM),
@@ -39,6 +44,10 @@ internal static class CorpusExecutionDefaults
 
     internal static WorkerBudgets ResolveDefaultWorkerBudgets()
     {
-        return new() { MaxParallelism = ResolveProcessSolverParallelism() };
+        return new()
+        {
+            MaxParallelism = ResolveProcessSolverParallelism(),
+            MethodWallTimeMilliseconds = DefaultMethodWallTimeMilliseconds
+        };
     }
 }

@@ -142,4 +142,36 @@ public sealed class WholeSourceOracleUniverseTests
         Assert.That(NativeEffectOracleGate.IsCompilerManifestByteLimitError(sizeError), Is.True);
         Assert.That(NativeEffectOracleGate.IsCompilerManifestByteLimitError(otherError), Is.False);
     }
+
+    [Test]
+    public void DefaultCorpusWorkerBudgetsRaiseMethodWallTimeWithoutChangingRlimits()
+    {
+        var budgets = CorpusExecutionDefaults.ResolveDefaultWorkerBudgets();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(budgets.MethodWallTimeMilliseconds, Is.EqualTo(CorpusExecutionDefaults.DefaultMethodWallTimeMilliseconds));
+            Assert.That(budgets.QueryRlimit, Is.EqualTo(WorkerBudgets.DefaultQueryRlimit));
+            Assert.That(budgets.MethodRlimit, Is.EqualTo(WorkerBudgets.DefaultMethodRlimit));
+        }
+    }
+
+    [Test]
+    public void EnsureCompleteIncludesDiagnosticsWhenTimeoutResponseHasNoErrors()
+    {
+        var budgets = CorpusExecutionDefaults.ResolveDefaultWorkerBudgets();
+        var response = WorkerResultAssembler.Create(
+            WorkerProtocolJson.ComputeSha256(System.Collections.Immutable.ImmutableArray<byte>.Empty),
+            WorkerResultAssembler.EmptyManifest(),
+            WorkerRunStatus.TimedOut,
+            WorkerRunFailureReason.None,
+            [],
+            [],
+            budgets,
+            WorkerCacheStatus.Disabled,
+            12_345);
+        var failure = Assert.Throws<InvalidOperationException>(
+            (Action)(() => NativeCorpusVerifier.EnsureComplete(response, budgets)));
+        Assert.That(failure!.Message, Does.Contain("\"RunStatus\":\"TimedOut\""));
+        Assert.That(failure.Message, Does.Contain("\"MethodWallTimeMilliseconds\":60000"));
+    }
 }
