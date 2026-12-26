@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Serilog.Sinks.Console": {
+        "type": "Direct",
+        "requested": "[6.1.1, )",
+        "resolved": "6.1.1",
+        "contentHash": "8jbqgjUyZlfCuSTaJk6lOca465OndqOz3KZP6Cryt/IqZYybyBu7GP0fE/AXBzrrQB3EBmQntBFAvMVz1COvAA==",
+        "dependencies": {
+          "Serilog": "4.0.0"
+        }
+      },
+      "SystemInfoLibrary": {
+        "type": "Direct",
+        "requested": "[1.4.3, )",
+        "resolved": "1.4.3",
+        "contentHash": "9gdoO4PRr96Xb5iqdBF6TIdxDBP//4ozVL4Qjd6JAI+HFVvqmg41NR5giW/KO44UFoF4qdqM/t4YlDpXeUgnQQ=="
+      },
+      "Redzen": {
+        "type": "Transitive",
+        "resolved": "16.0.0",
+        "contentHash": "fhj8WlwNiAmCTik1XLPSSX4L4J9sid4IWP1mQniidtg5BGzMiJ9go4vo7wMWENf5pglqzMu0o/W6zSYBcK4cIA=="
+      },
+      "Serilog": {
+        "type": "Transitive",
+        "resolved": "4.3.0",
+        "contentHash": "+cDryFR0GRhsGOnZSKwaDzRRl4MupvJ42FhCE4zhQRVanX0Jpg6WuCBk59OVhVDPmab1bB+nRykAnykYELA9qQ=="
+      },
+      "sharpneat": {
+        "type": "Project",
+        "dependencies": {
+          "Redzen": "[16.0.0, )",
+          "Serilog": "[4.3.0, )"
+        }
+      },
+      "sharpneat.tasks": {
+        "type": "Project",
+        "dependencies": {
+          "SharpNeat": "[5.0.0, )"
+        }
+      }
+    }
+  }
+}

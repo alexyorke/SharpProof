@@ -1,0 +1,170 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "DotNet.ReproducibleBuilds": {
+        "type": "Direct",
+        "requested": "[2.0.5, )",
+        "resolved": "2.0.5",
+        "contentHash": "8LrlvI1KpjjJ4VGSqZ16yoOCKlQnYS+Y8rYNifNrscmVh5anJcF9E4e0NiDP30BHBMUbkoJ5KdcxoRWM7Pz9Aw=="
+      },
+      "HMBSbige.UpdateChecker": {
+        "type": "Direct",
+        "requested": "[12.0.0, )",
+        "resolved": "12.0.0",
+        "contentHash": "F3z59xWfj1VE/EutEjFkOBUwfSff8J0iobokCFoX3NBNGcYytW5AwfbCW3T4GZaT9Rcy1prfXGVKh8UAaKZksw==",
+        "dependencies": {
+          "NuGet.Versioning": "8.0.0"
+        }
+      },
+      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+        "type": "Direct",
+        "requested": "[5.6.0, )",
+        "resolved": "5.6.0",
+        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+      },
+      "Microsoft.Extensions.Http": {
+        "type": "Direct",
+        "requested": "[11.0.1, )",
+        "resolved": "11.0.1",
+        "contentHash": "SMPPdEXL6vrJIsnK7ZJ2y86MFAWidiUKvEFv12s9YrcYoHtPg+nx9Ud12WUSfsOMPGY778D9hxjsGoX0KKbrig==",
+        "dependencies": {
+          "Microsoft.Extensions.Diagnostics": "11.0.1",
+          "Microsoft.Extensions.Logging": "11.0.1"
+        }
+      },
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "gK2aq4XvChj5kvozpPHrkfKkr7zc5Z4xoTrJb4GPZzDEPMlCk0TX632bwY3LsWcX2UVcVRQBBGzsBGC2lq6YhA=="
+      },
+      "MinVer": {
+        "type": "Direct",
+        "requested": "[8.0.0, )",
+        "resolved": "8.0.0",
+        "contentHash": "AJy/KVjXgUbgjf6HiI8wAk4DSSq0SCmvXQF8aU6IB+pnIQq+YJvofvMczug2hqO8yEvnQY557ryew66KPpyCsA=="
+      },
+      "CryptoBase": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "e/2T1NH+mylQDGolQahGeBBnyM4HGAhp3SxAlWRQ/i2+OdyjISy+2qtXeeDr0QJIHrYwnvdgSqgb+00S4nQ6nw==",
+        "dependencies": {
+          "CryptoBase.Abstractions": "11.0.0"
+        }
+      },
+      "CryptoBase.Abstractions": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "xpGsrbv2cRr+ousZrEqjZ63U2BzgEiRVVrE8CDcIJxl+jDaA0Hoyc3+Xyai2nXaBuMcG6sN94hYLffpmT6INJQ=="
+      },
+      "CryptoBase.X509": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "nmLLDSazzcF07EwQ7AsIMxX6ZMMFgXWNZp31TIOiBkCymrBBDC3zZaSiF0HSX+e1VqD81TqTuH+50MW/0D9xbg==",
+        "dependencies": {
+          "CryptoBase.Abstractions": "11.0.0"
+        }
+      },
+      "Microsoft.Extensions.Configuration": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "/VjBdcu01co8cRUu3MUcuqMSSXQzE03eP1r4awWVvMnuF9e8JLcEz+80NowgNtYXH4tkXM8Iqsa4onUueQq/DA=="
+      },
+      "Microsoft.Extensions.Configuration.Binder": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "H3EzAXLouOgHWykxMOhZso9g4+VR1nn/Wut0xzNerVdNDtaypiIFw6lCV+mChstHLv09LMvrtAV93VRRj2HPSw==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "11.0.1"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "jP60yZEsYAVbGHSGHF8oi/QBdDo+X1D0iH21/19Wv5BcUxhCILwjNS3qMAn+IDLiAceN9wXCvBx1VWUaT6Z4YQ=="
+      },
+      "Microsoft.Extensions.Diagnostics": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "Il0fR2QKoHk06YPID/TXaAeEl4G47tENOjYaDQjeqHnIn2msZlB+G6rmskrCUCVgVy2ip75M7KhWfd36hUgDFg==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "11.0.1",
+          "Microsoft.Extensions.Options.ConfigurationExtensions": "11.0.1"
+        }
+      },
+      "Microsoft.Extensions.Logging": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "nhyQtnOfPUumnAzPRRHLUFh9IbKMdjpFnJNVxwTA3k8Z8jgMMb7eUGPNyQgwDwMop+UQUPyuo1D7au4hZYqrPQ==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection": "11.0.1"
+        }
+      },
+      "Microsoft.Extensions.Options.ConfigurationExtensions": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "lUDBVPCPaLANlCJ9HUk/NuifUgzLMF/OpJTnrrY3Dzp4xBZXRKjBDYgEIzdLeFzLtSLdnH/9GK886WdkuZ1HqA==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration.Binder": "11.0.1"
+        }
+      },
+      "NuGet.Versioning": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "BvQniE/cRs8wpEhR3iVWMab3LUgz7QStiVVzlOairH1a7VtqA8Wwsbf4HarVYq6gjoZ2max1U4XeaG/IAdAWIw=="
+      },
+      "System.Threading.RateLimiting": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "LXEmKYNAGNlkkkqNgsJlEJ9L/oWkRk9eV8vGE+8qXjeM9cQWxqXPchIz1ArPDX/ajskYFOuUhsQy32HIDMAOHQ=="
+      },
+      "nattypetester.domain": {
+        "type": "Project",
+        "dependencies": {
+          "NatTypeTester.Domain.Shared": "[1.0.0, )"
+        }
+      },
+      "nattypetester.domain.shared": {
+        "type": "Project",
+        "dependencies": {
+          "dotnetCampus.SourceLocalizations": "[0.1.1-alpha.9, )"
+        }
+      },
+      "Stun.Net": {
+        "type": "Project",
+        "dependencies": {
+          "Socks5": "[2.0.0, )",
+          "Stun.Net.Protocol": "[1.0.0, )",
+          "TLS": "[0.7.0, )"
+        }
+      },
+      "Stun.Net.Protocol": {
+        "type": "Project"
+      },
+      "DotNetCampus.SourceLocalizations": {
+        "type": "CentralTransitive",
+        "requested": "[0.1.1-alpha.9, )",
+        "resolved": "0.1.1-alpha.9",
+        "contentHash": "XHbqHX6nxEJwSyv9x3ObxIczCb6ZjgWKWCyYM0+LUoEjJYQkPiCcu5EE8fqomvRAA/NHhM9CHMzgWJocQuY1HQ=="
+      },
+      "Socks5": {
+        "type": "CentralTransitive",
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "2q90KniHxKzjHVyPvqdrmcFesEnvowJ8we13kPpO97qQgv/wGZzPBhb3WzXmoW7QHtCDevPEMhv24la/VBdqww=="
+      },
+      "TLS": {
+        "type": "CentralTransitive",
+        "requested": "[0.7.0, )",
+        "resolved": "0.7.0",
+        "contentHash": "rVItBWmNvFxnYY4uOfQgWt0T1iQhWNrvv8KjQrsNAbKowWLsPit5vyI32Q+mW0nu1XiiKtZY/LrsZIvDL626LA==",
+        "dependencies": {
+          "CryptoBase": "11.0.0",
+          "CryptoBase.X509": "11.0.0",
+          "System.Threading.RateLimiting": "11.0.1"
+        }
+      }
+    }
+  }
+}

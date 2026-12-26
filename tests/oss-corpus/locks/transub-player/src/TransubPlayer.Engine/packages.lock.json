@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Whisper.net": {
+        "type": "Direct",
+        "requested": "[1.9.2-preview1, )",
+        "resolved": "1.9.2-preview1",
+        "contentHash": "gn5r7ZoXEbDQULU1pzLVaLEJxk61ziGxz7HDf2IJ7+TQvNFKZk/FwM0rOz2r1G3hP/F+ng2vACPipqXmTzBe/A==",
+        "dependencies": {
+          "Microsoft.Extensions.AI.Abstractions": "10.9.0"
+        }
+      },
+      "Whisper.net.Runtime": {
+        "type": "Direct",
+        "requested": "[1.9.2-preview1, )",
+        "resolved": "1.9.2-preview1",
+        "contentHash": "8VLBcApuOPyTLVDlp5iyEXAG/in7IURXPUy6UK3uaBRNOk761+c1R2b2lMVI4qhgnMWApzT5VkdkEI4pXaAa4w==",
+        "dependencies": {
+          "Whisper.net.Runtime.Metal": "1.9.2-preview1"
+        }
+      },
+      "Microsoft.Extensions.AI.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.9.0",
+        "contentHash": "//nASHMCJVxnYfE/WSzfaLOao6/q816kPpgB9rxU0gfSmAny1u3rfQT0D4xAmcIo4yQqJs7rAeBB+M/dIMdZYA=="
+      },
+      "Whisper.net.Runtime.Metal": {
+        "type": "Transitive",
+        "resolved": "1.9.2-preview1",
+        "contentHash": "/AfMAf7bpaasgbByuQMkiHD+oDQj3Br3LdYPKpDOtKOkn7FYEyqrQ47LyBptaOmEnCXgvUsqaXY7YeGqoPd9Eg=="
+      },
+      "transubplayer.core": {
+        "type": "Project"
+      }
+    },
+    "net10.0/osx-arm64": {},
+    "net10.0/win-x64": {}
+  }
+}

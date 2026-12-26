@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "u0WnRcZgBZYHlVFpbe/3Adpmb9rmNJ8/fmEwqc/xjB7fFppq+gfaLJd3Sdaw+J02zV0eP/T9dneQ3Dv5jWw6bw=="
+      },
+      "Ude.NetStandard": {
+        "type": "Direct",
+        "requested": "[1.2.0, )",
+        "resolved": "1.2.0",
+        "contentHash": "zRWpPAxBg3lNdm4UiKixTe+DFPoNid9CILggTCy/0WR2WKETe17kTWhiiIpLB2k5IEgnvA0QLfKlvd6Tvu0pzA=="
+      },
+      "Zomp.SyncMethodGenerator": {
+        "type": "Direct",
+        "requested": "[1.6.2, )",
+        "resolved": "1.6.2",
+        "contentHash": "UYTy40j5b3nnhwmAUXuBBo7x4s9466jRZXC4I25eVfbNpp1Wl/dOBvul8Jzn4Q2wBcn/l/S2GBdhMYtB5Z1Bkw==",
+        "dependencies": {
+          "N.SourceGenerators.UnionTypes": "0.28.0"
+        }
+      },
+      "N.SourceGenerators.UnionTypes": {
+        "type": "Transitive",
+        "resolved": "0.28.0",
+        "contentHash": "Qa4tk66kOzVnsvVlw++HMP4yndR/u5QWDF1Hy8ijujBd3qYp/0jMa6m6p5nBgBgv0PHxJi09rSnjO3Tsd8vhfQ=="
+      }
+    }
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "OpenTK": {
+        "type": "Direct",
+        "requested": "[4.8.1, )",
+        "resolved": "4.8.1",
+        "contentHash": "kxCjhXRpers5AZaC1bRUkAXFpnpdbzmELmUPLvebaBKRBRVq3o/9aFrR3YSPFNieWAV1fPrscCeNd8hs+CIF9w==",
+        "dependencies": {
+          "OpenTK.Audio.OpenAL": "4.8.1",
+          "OpenTK.Compute": "4.8.1",
+          "OpenTK.Core": "4.8.1",
+          "OpenTK.Graphics": "4.8.1",
+          "OpenTK.Input": "4.8.1",
+          "OpenTK.Mathematics": "4.8.1",
+          "OpenTK.Windowing.Common": "4.8.1",
+          "OpenTK.Windowing.Desktop": "4.8.1",
+          "OpenTK.Windowing.GraphicsLibraryFramework": "4.8.1"
+        }
+      },
+      "OpenTK.Audio.OpenAL": {
+        "type": "Transitive",
+        "resolved": "4.8.1",
+        "contentHash": "KS/fu+C6liRJIuLYeS7AZ1KT0UpYfFvyI9DMuL9QJpUZHwdXjRmqHFz+z3/4BCY+Yt9LOkT4aIIgfP0PgOHisA==",
+        "dependencies": {
+          "OpenTK.Core": "[4.8.1, 4.9.0)",
+          "OpenTK.Mathematics": "[4.8.1, 4.9.0)"
+        }
+      },
+      "OpenTK.Compute": {
+        "type": "Transitive",
+        "resolved": "4.8.1",
+        "contentHash": "q6SDKO8opr0VZEf3xaXCtn4fTlK1/b5Gfb6uxY+g43xH5UC8L06p/PvisvWVrAtZUbfAAs1jLVGyM9wH/6klJQ=="
+      },
+      "OpenTK.Core": {
+        "type": "Transitive",
+        "resolved": "4.8.1",
+        "contentHash": "PcgqeYfN4zbIKGVvLXjVTQ4akWaUAa9mLZ5SySN/ni1mbQPbku9Mm+vXe1VMhdDLP8EjtkO6nv9H86bbABAsyw=="
+      },
+      "OpenTK.Graphics": {
+        "type": "Transitive",
+        "resolved": "4.8.1",
+        "contentHash": "O3DcQiCvEB2do83Evk8OFH4qvSOKNyXGjSe8nYCD3N4VfeDAKwuXn/JNnWNK9/+cZfUR4Vo/79JcN/seneWcWw==",
+        "dependencies": {
+          "OpenTK.Core": "[4.8.1, 4.9.0)",
+          "OpenTK.Mathematics": "[4.8.1, 4.9.0)"
+        }
+      },
+      "OpenTK.Input": {
+        "type": "Transitive",
+        "resolved": "4.8.1",
+        "contentHash": "+eU2EGkvXLB59DQe91lgPSiZDrhJiL28okt93bgZ2T76FBakGy5+sjSEoJ/ycgLMfwS4akQgYR50j/snbzHyZg=="
+      },
+      "OpenTK.Mathematics": {
+        "type": "Transitive",
+        "resolved": "4.8.1",
+        "contentHash": "1z1QUXJ6+PlLJmEkdqiD7c735rnN8HqmxSoh/YYz+miBLqEoDz09SIfynJxaepPMQLxKT+pF6KzX47BHIMj9gw=="
+      },
+      "OpenTK.redist.glfw": {
+        "type": "Transitive",
+        "resolved": "3.3.8.39",
+        "contentHash": "JzjaBzHTyKenUk9CXOYIqA/v7VMnjFnqmd3SKR3I1YpuOTu/H3ohyy3o+ZfMCQ6IRKs7CLfSPXMarKLvwD0WgQ=="
+      },
+      "OpenTK.Windowing.Common": {
+        "type": "Transitive",
+        "resolved": "4.8.1",
+        "contentHash": "0sqtAGQ0cZ2aJvPIFjyHJ/77vxnq7rvm/fy+M+FBFFFkLMgJ5XlbM7vcDiF2Bk4X6vnDEfp/ZAI38asMQ3DZgg==",
+        "dependencies": {
+          "OpenTK.Core": "[4.8.1, 4.9.0)",
+          "OpenTK.Mathematics": "[4.8.1, 4.9.0)"
+        }
+      },
+      "OpenTK.Windowing.Desktop": {
+        "type": "Transitive",
+        "resolved": "4.8.1",
+        "contentHash": "1PFBfqXS+/8kBJmzSevbkwBoduD/8JhS5DvkGJygliQKstYxUahbDCYX1qh+yHsi0Xlmh7s3xGw/j1arlcqByQ==",
+        "dependencies": {
+          "OpenTK.Core": "[4.8.1, 4.9.0)",
+          "OpenTK.Mathematics": "[4.8.1, 4.9.0)",
+          "OpenTK.Windowing.Common": "[4.8.1, 4.9.0)",
+          "OpenTK.Windowing.GraphicsLibraryFramework": "[4.8.1, 4.9.0)"
+        }
+      },
+      "OpenTK.Windowing.GraphicsLibraryFramework": {
+        "type": "Transitive",
+        "resolved": "4.8.1",
+        "contentHash": "6cRO1Vm8qUdp4d2HU+aLW0h1IoJddJXkYDnkk0225T2a22m5qixZ5D6p56KL29z8RXnqk4aWlHA9yhKfZzkOVg==",
+        "dependencies": {
+          "OpenTK.Core": "[4.8.1, 4.9.0)",
+          "OpenTK.redist.glfw": "3.3.8.39"
+        }
+      },
+      "projectpsx": {
+        "type": "Project"
+      }
+    }
+  }
+}

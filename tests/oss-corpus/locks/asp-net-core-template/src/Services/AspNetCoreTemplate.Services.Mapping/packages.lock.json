@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "Mapster": {
+        "type": "Direct",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "7UymPkEbQ7nPJgXdMm3ZOqHM+9BFkp9K9bgQ9lOJqfa9ZNQLo4bdphEwVLivazBeh6RsvhEzFd+hi9qWkmgaYA==",
+        "dependencies": {
+          "Mapster.Core": "10.0.16"
+        }
+      },
+      "StyleCop.Analyzers": {
+        "type": "Direct",
+        "requested": "[1.3.180, )",
+        "resolved": "1.3.180",
+        "contentHash": "/TDyrO3tUJOsnyTazvaX+qwwBt4aixQLNLtxmkyWQZE94IOZ9PnClHrwKUVn/NSXdXUUWrKMHTtlxUkZ1F8JWg=="
+      },
+      "Mapster.Core": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "cnYE/b4H12sYynznTJOwthVTRJXiKSQN7wrxL+U1s64d3v1qeLkz5b+iVVVxLXsNYzDUSf+0ubFfDtYr8Fz8ig=="
+      }
+    }
+  }
+}

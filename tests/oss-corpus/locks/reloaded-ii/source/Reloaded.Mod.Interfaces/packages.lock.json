@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETCoreApp,Version=v3.1": {
+      "Microsoft.CodeAnalysis.PublicApiAnalyzers": {
+        "type": "Direct",
+        "requested": "[3.3.5-beta1.23225.2, )",
+        "resolved": "3.3.5-beta1.23225.2",
+        "contentHash": "7ld+/8Xp9ls33aWM07RPmqnN5piAOozkKkfn6hzcEZgd65W+irvQAGE3TUJpgmanbaJMedFWxRgbOw66nddmFA=="
+      }
+    }
+  }
+}
