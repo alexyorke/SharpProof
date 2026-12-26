@@ -45,4 +45,28 @@ public sealed class IrSemanticTermsTests
                     [foreignFactory.Boolean(false)])));
         }
     }
+
+    [Test]
+    public void DepthMemoAndBatchSubstitutionReuseCachedTerms()
+    {
+        var factory = new IrFactory();
+        var variable = factory.CreateVariable("x", factory.IntegerType);
+        var leaf = factory.Variable(variable);
+        var shared = factory.Binary(IrBinaryOperator.Add, leaf, factory.Integer(1));
+        var dag = factory.Binary(IrBinaryOperator.Add, shared, shared);
+        var memo = new Dictionary<IrId, int>();
+
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(IrTermAnalysis.GetDepth(factory.Integer(1), memo), Is.EqualTo(1));
+            Assert.That(IrTermAnalysis.GetDepth(dag, memo), Is.EqualTo(3));
+            Assert.That(IrTermAnalysis.GetDepth(dag, memo), Is.EqualTo(3));
+            var rewritten = IrSubstitution.SubstituteMany(
+                factory,
+                [dag, dag, factory.Integer(2)],
+                new Dictionary<IrVarId, IrTerm> { [variable] = factory.Integer(5) });
+            Assert.That(rewritten[0], Is.SameAs(rewritten[1]));
+            Assert.That(rewritten[2], Is.SameAs(factory.Integer(2)));
+        }
+    }
 }

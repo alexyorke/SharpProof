@@ -14,30 +14,31 @@ internal sealed partial class PassiveLoopCutter
     {
         // Kosaraju's second, iterative walk uses the finished forward DFS.
         // Every cyclic component is checked before any encoded graph grows.
-        var visited = ImmutableHashSet.CreateBuilder<IrBlockId>();
-        var immutable = ImmutableHashSet.CreateBuilder<IrVarId>();
+        var visited = new HashSet<IrBlockId>();
+        var immutable = new HashSet<IrVarId>();
         foreach (var parameter in _candidate.Parameters)
         { Spend(); immutable.Add(parameter.Entry); immutable.Add(parameter.Old); }
+        var pending = new Stack<IrBlockId>();
         for (var ordinal = _finished.Count - 1; ordinal >= 0; ordinal--)
         {
             Spend();
             var first = _finished[ordinal];
             if (visited.Contains(first))
             { continue; }
-            var nodes = ImmutableArray.CreateBuilder<IrBlockId>();
-            var pending = ImmutableStack<IrBlockId>.Empty;
-            pending = pending.Push(first);
-            while (!pending.IsEmpty)
+            var nodes = new List<IrBlockId>();
+            pending.Clear();
+            pending.Push(first);
+            while (pending.Count != 0)
             {
                 Spend();
-                pending = pending.Pop(out var block);
+                var block = pending.Pop();
                 if (!visited.Add(block))
                 { continue; }
                 nodes.Add(block);
                 if (_predecessors.TryGetValue(block, out var predecessors))
                 {
                     foreach (var predecessor in predecessors)
-                    { Spend(); pending = pending.Push(predecessor); }
+                    { Spend(); pending.Push(predecessor); }
                 }
             }
             if (nodes.Count == 1 && !Targets(_candidate.Program.GetBlock(first).Terminator).Contains(first))
@@ -73,14 +74,14 @@ internal sealed partial class PassiveLoopCutter
             Spend(nodes.Count);
             var component = new ExceptionComponent([.. nodes.OrderBy(block => block.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(block)) : (block.Value))], writes, forgetsHeap, throws.ToImmutable());
             foreach (var block in nodes)
-            { Spend(); _exceptionComponents.AddUnique(block, component); }
+            { Spend(); _exceptionComponents.Add(block, component); }
         }
         return true;
     }
 
     private ImmutableArray<IrVarId> WrittenVariables(IEnumerable<IrBlockId> nodes)
     {
-        var writes = ImmutableHashSet.CreateBuilder<IrVarId>();
+        var writes = new HashSet<IrVarId>();
         foreach (var node in nodes)
         {
             foreach (var instruction in _candidate.Program.GetBlock(node).Instructions)

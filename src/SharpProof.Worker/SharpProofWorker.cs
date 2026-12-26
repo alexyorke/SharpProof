@@ -639,11 +639,26 @@ internal sealed class SharpProofWorker : IDisposable
     }
 
     // A callable selected only for its calls runs after every declared claim,
-    // so claims nobody wrote cannot spend the project budget first.
+    // so claims nobody wrote cannot spend the project budget first. Within each
+    // tier, schedule heavier callables first to minimize parallel tail latency.
     internal static ImmutableArray<int> VerificationOrder(ImmutableArray<CompilerCallablePreparation> targets)
     {
         RepositoryParameterGuard.RequireInitialized(targets.IsDefault, nameof(targets), "Array must be initialized.");
-        return [.. Enumerable.Range(0, targets.Length).OrderBy(index => targets[index].Entry.SelectionReasons is [WorkerSelectionReason.DiscoveredCallPrecondition])];
+        return [.. Enumerable.Range(0, targets.Length)
+            .OrderBy(index => targets[index].Entry.SelectionReasons is [WorkerSelectionReason.DiscoveredCallPrecondition])
+            .ThenByDescending(index => EstimateVerificationWork(targets[index]))
+            .ThenBy(index => index)];
+    }
+
+    private static int EstimateVerificationWork(CompilerCallablePreparation target)
+    {
+        if (target.Total is not { } total)
+        { return 0; }
+        var blocks = total.Program.Blocks;
+        var instructions = 0;
+        for (var index = 0; index < blocks.Length; index++)
+        { instructions += blocks[index].Instructions.Length; }
+        return instructions;
     }
 
     private static bool CanVerifyTarget(CompilerCallablePreparation target)

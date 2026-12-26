@@ -22,6 +22,7 @@ internal sealed class PassiveCallableVcPlan
     private readonly ImmutableArray<IrTerm> _reads;
     private readonly ImmutableArray<IrTerm> _ambientReads;
     private readonly ImmutableArray<IrVarId> _model;
+    private readonly ImmutableArray<IrVarId> _entryParameters;
     private readonly ImmutableArray<(IrTerm Reach, IrVarId Variable, IrVarId Choice)> _havocChoices;
     private readonly ImmutableDictionary<ProofJustification, string> _labels;
     private readonly ImmutableDictionary<ProofJustification, OperationId> _assumes;
@@ -52,6 +53,7 @@ internal sealed class PassiveCallableVcPlan
         _ambientReads = builder.AmbientReads;
         HasUnmodeledAllocations = builder.HasUnmodeledAllocations;
         _model = builder.Model;
+        _entryParameters = [.. _candidate.Parameters.Select(static parameter => parameter.Entry)];
         _havocChoices = builder.HavocChoices;
         _labels = builder.Labels;
         _assumes = builder.Assumes;
@@ -71,23 +73,25 @@ internal sealed class PassiveCallableVcPlan
 
     internal VerificationQuery EntryQuery()
     {
-        return new(Factory, _entry, Goal.CreateInternalConsistency(Factory), [.. _candidate.Parameters.Select(parameter => parameter.Entry)]);
+        return new(Factory, _entry, Goal.CreateInternalConsistency(Factory), _entryParameters);
     }
 
-    internal VerificationQuery EnsuresQuery(int ordinal)
+    internal VerificationQuery EnsuresQuery(int ordinal, bool proofOnly = false)
     {
         RequireOrdinal(ordinal);
         return new(Factory, _entry.AddRange(_body), new Goal(Factory, BeforeSynchronization(_goals[ordinal]),
-            ProofDiagnosticKind.Postcondition, new SourceLocationId(ordinal)), _model);
+            ProofDiagnosticKind.Postcondition, new SourceLocationId(ordinal)), _model)
+        { RequireModel = !proofOnly };
     }
 
     // Each check that an assumed loop invariant holds on an edge into its
     // header, with the invariant's ordinal.
-    internal ImmutableArray<(int Invariant, VerificationQuery Query)> InvariantQueries()
+    internal ImmutableArray<(int Invariant, VerificationQuery Query)> InvariantQueries(bool proofOnly = false)
     {
         return [.. _checkpoints.Select(checkpoint => (checkpoint.Ordinal, new VerificationQuery(Factory, _entry.AddRange(checkpoint.Facts),
             new Goal(Factory, Factory.Binary(IrBinaryOperator.OrElse, Factory.Unary(IrUnaryOperator.Not, checkpoint.Reach), checkpoint.Predicate),
-                ProofDiagnosticKind.Postcondition, new SourceLocationId(checkpoint.Ordinal)), _model)))];
+                ProofDiagnosticKind.Postcondition, new SourceLocationId(checkpoint.Ordinal)), proofOnly ? _entryParameters : _model)
+        { RequireModel = !proofOnly }))];
     }
 
     // Every invariant checkpoint at once: one query when they all hold.
@@ -100,7 +104,8 @@ internal sealed class PassiveCallableVcPlan
                 Factory.Binary(IrBinaryOperator.OrElse, Factory.Unary(IrUnaryOperator.Not, checkpoint.Reach), checkpoint.Predicate));
         }
         return new(Factory, _entry.AddRange(_checkpoints.SelectMany(checkpoint => checkpoint.Facts).Distinct()),
-            new Goal(Factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), _model);
+            new Goal(Factory, goal, ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), _entryParameters)
+        { RequireModel = false };
     }
 
     internal ImmutableArray<VerificationQuery> CallPreconditionQueries(int ordinal)
@@ -111,11 +116,11 @@ internal sealed class PassiveCallableVcPlan
         if (occurrences.Length == 0)
         {
             return [new(Factory, _entry, new Goal(Factory, Factory.Boolean(true),
-                ProofDiagnosticKind.Precondition, new SourceLocationId(ordinal)), _model)];
+                ProofDiagnosticKind.Precondition, new SourceLocationId(ordinal)), _entryParameters)];
         }
         return [.. occurrences.Select(clause => new VerificationQuery(Factory, _entry.AddRange(clause.Facts),
             new Goal(Factory, Factory.Binary(IrBinaryOperator.OrElse, Factory.Unary(IrUnaryOperator.Not, clause.Reach), clause.Predicate),
-                ProofDiagnosticKind.Precondition, new SourceLocationId(ordinal)), _model))];
+                ProofDiagnosticKind.Precondition, new SourceLocationId(ordinal)), _entryParameters))];
     }
 
     // One occurrence, for a plan with assumed loop invariants. A plan whose
@@ -132,7 +137,7 @@ internal sealed class PassiveCallableVcPlan
 #endif
         var queries = CallPreconditionQueries(ordinal);
         return queries.Length == occurrences ? queries[occurrence]
-            : new(Factory, _entry, new Goal(Factory, Factory.Boolean(false), ProofDiagnosticKind.Precondition, new SourceLocationId(ordinal)), _model);
+            : new(Factory, _entry, new Goal(Factory, Factory.Boolean(false), ProofDiagnosticKind.Precondition, new SourceLocationId(ordinal)), _entryParameters);
     }
 
     internal OperationId? ReplayCallPrecondition(int ordinal, ImmutableDictionary<IrVarId, IrValue> inputs, CancellationToken cancellationToken)
@@ -182,7 +187,7 @@ internal sealed class PassiveCallableVcPlan
         return CreateReplay(Factory.Boolean(false), Factory.Boolean(true));
     }
 
-    internal VerificationQuery ExceptionQuery(ImmutableHashSet<IrExceptionKind> allowed, Func<OperationId, bool>? allowedSite = null)
+    internal VerificationQuery ExceptionQuery(ImmutableHashSet<IrExceptionKind> allowed, Func<OperationId, bool>? allowedSite = null, bool proofOnly = false)
     {
         ArgumentNullGuard.NotNull(allowed, nameof(allowed));
         if (allowed.Any(kind => !Enum.IsDefined(kind)))
@@ -205,24 +210,26 @@ internal sealed class PassiveCallableVcPlan
                 Factory.Binary(IrBinaryOperator.OrElse, Factory.Unary(IrUnaryOperator.Not, exit.Reach), admitted));
         }
         return new(Factory, _entry.AddRange(_body), new Goal(Factory, BeforeSynchronization(goal),
-            ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model);
+            ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model)
+        { RequireModel = !proofOnly };
     }
 
     // No reachable site uses a disallowed capability: a lock synchronizes, and
     // an opaque call uses its specified capabilities.
-    internal VerificationQuery CapabilityQuery(bool synchronizationAllowed, Func<IrOpaqueCallEffects, bool> callViolates)
+    internal VerificationQuery CapabilityQuery(bool synchronizationAllowed, Func<IrOpaqueCallEffects, bool> callViolates, bool proofOnly = false)
     {
         ArgumentNullGuard.NotNull(callViolates, nameof(callViolates));
         return new(Factory, _entry.AddRange(_body), new Goal(Factory,
             EffectGoalBuilder.NoReachableSites(Factory, (synchronizationAllowed ? [] : _locks.Select(site => site.Reach))
                 .Concat(OpaqueCalls(callViolates))),
-            ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model);
+            ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model)
+        { RequireModel = !proofOnly };
     }
 
     // An effect summary forbids reachable writes, reads, locks and calls whose
     // effects it does not declare.
     internal VerificationQuery EffectSiteQuery(Func<IrWriteRegion, bool, bool> writeViolates, bool readsViolate, bool locksViolate,
-        Func<IrOpaqueCallEffects, bool> callViolates)
+        Func<IrOpaqueCallEffects, bool> callViolates, bool proofOnly = false)
     {
         ArgumentNullGuard.NotNull(writeViolates, nameof(writeViolates));
         ArgumentNullGuard.NotNull(callViolates, nameof(callViolates));
@@ -231,19 +238,21 @@ internal sealed class PassiveCallableVcPlan
                 .Concat(readsViolate ? _reads : [])
                 .Concat(locksViolate ? _locks.Select(site => site.Reach) : [])
                 .Concat(OpaqueCalls(callViolates))),
-            ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model);
+            ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model)
+        { RequireModel = !proofOnly };
     }
 
     private IEnumerable<IrTerm> OpaqueCalls(Func<IrOpaqueCallEffects, bool> selected)
     { return _opaqueCalls.Where(call => selected(call.Effects)).Select(call => call.Reach); }
 
-    internal VerificationQuery AllocationQuery()
+    internal VerificationQuery AllocationQuery(bool proofOnly = false)
     {
         return new(Factory, _entry.AddRange(_body), new Goal(Factory,
             EffectGoalBuilder.NoReachableSites(Factory, _allocations.Select(allocation => allocation.Reach)
                 .Concat(_potentialExceptionAllocations).Concat(_locks.Select(synchronization => synchronization.Reach))
                 .Concat(OpaqueCalls(effects => (effects & IrOpaqueCallEffects.Allocates) != 0))),
-            ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model);
+            ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model)
+        { RequireModel = !proofOnly };
     }
 
     // Witness search may ignore later facts: a concretely replayed write is
@@ -256,19 +265,20 @@ internal sealed class PassiveCallableVcPlan
             if (write.Region != IrWriteRegion.Local)
             {
                 return new(Factory, _entry.AddRange(_body.Take(write.FactCount)), new Goal(Factory,
-                    Factory.Unary(IrUnaryOperator.Not, write.Reach), ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model);
+                    Factory.Unary(IrUnaryOperator.Not, write.Reach), ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _entryParameters);
             }
         }
         return null;
     }
-    internal VerificationQuery PurityQuery()
+    internal VerificationQuery PurityQuery(bool proofOnly = false)
     {
         return new(Factory, _entry.AddRange(_body), new Goal(Factory,
             EffectGoalBuilder.NoReachableSites(Factory, _writes.Where(write => write.Region != IrWriteRegion.Local).Select(write => write.Reach)
                 .Concat(_locks.Select(synchronization => synchronization.Reach)).Concat(_ambientReads)
                 .Concat(_opaqueCalls.Where((call, index) => !_inductiveRootCalls.Contains(index) &&
                     IrOpaqueCallSite.IsObservablyImpure(call.Effects)).Select(call => call.Reach))),
-            ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model);
+            ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model)
+        { RequireModel = !proofOnly };
     }
 
     internal IrProgramExecutionResult ReplayException(ImmutableDictionary<IrVarId, IrValue> inputs, CancellationToken cancellationToken)

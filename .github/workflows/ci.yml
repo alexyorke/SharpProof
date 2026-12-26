@@ -106,6 +106,19 @@ jobs:
         with:
           path: ${{ steps.lint-key.outputs.path }}
           key: ${{ steps.lint-key.outputs.key }}
+      # Reuse verified Brotli-11 Z3 payloads across package and self-apply lanes;
+      # Compress-SharpProofNativePayloads.ps1 still checks source and decompressed
+      # SHA-256 on every file. Scheduled and tagged runs always compress fresh.
+      - name: Restore the native Z3 Brotli cache
+        id: native-br-cache
+        if: (startsWith(matrix.lane, 'package-') || matrix.lane == 'self-apply') && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/sharpproof-native-br
+          key: sharpproof-native-br-v1-${{ hashFiles('eng/container/toolchain.json', 'eng/scripts/Compress-SharpProofNativePayloads.ps1') }}
+      - name: Prepare the native Z3 Brotli cache directory
+        if: (startsWith(matrix.lane, 'package-') || matrix.lane == 'self-apply') && steps.native-br-cache.outputs.cache-hit != 'true' && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
+        run: install -d -m 1777 .cache/sharpproof-native-br
       - name: ./ci.sh ${{ matrix.lane }}
         id: lane
         env:
@@ -122,6 +135,13 @@ jobs:
         with:
           path: ${{ steps.lint-key.outputs.path }}
           key: ${{ steps.lint-key.outputs.key }}
+      - name: Save the native Z3 Brotli cache
+        if: (startsWith(matrix.lane, 'package-') || matrix.lane == 'self-apply') && steps.lane.outcome == 'success' && steps.native-br-cache.outputs.cache-hit != 'true' && github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/sharpproof-native-br
+          key: sharpproof-native-br-v1-${{ hashFiles('eng/container/toolchain.json', 'eng/scripts/Compress-SharpProofNativePayloads.ps1') }}
       - name: Upload coverage line hits
         if: hashFiles('artifacts/coverage/*/lines.tsv') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
