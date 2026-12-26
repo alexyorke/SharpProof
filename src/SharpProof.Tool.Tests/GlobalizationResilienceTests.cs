@@ -185,7 +185,9 @@ public sealed class GlobalizationResilienceTests
                     Assert.That(args, Does.Contain(projectPath));
                     if (args.Length > 0 && string.Equals(args[0], "msbuild", StringComparison.Ordinal))
                     {
-                        return Task.FromResult((0, "{\"Properties\":{\"TargetFrameworks\":\"\"},\"Items\":{\"PackageReference\":[{\"Identity\":\"SharpProof\"}]}}"));
+                        // --no-restore requires the verifier targets to have been imported.
+                        Assert.That(args, Has.Some.Contains("_SharpProofToolsDirectory"));
+                        return Task.FromResult((0, """{"Properties":{"TargetFrameworks":"","SharpProofVerify":"true","_SharpProofToolsDirectory":"/restored/tools"},"Items":{"PackageReference":[{"Identity":"SharpProof"}]}}"""));
                     }
 
                     return Task.FromResult((0, "Verified OK"));
