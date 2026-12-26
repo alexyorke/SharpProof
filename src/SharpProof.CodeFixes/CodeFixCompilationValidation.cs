@@ -18,17 +18,20 @@ internal static class CodeFixCompilationValidation
         var added = root.GetAnnotatedNodes(marker).Select(node => model.GetDeclaredSymbol(node, cancellationToken)!)
             .ToImmutableHashSet(SymbolEqualityComparer.Default);
         var names = added.Select(static symbol => symbol!.Name).ToImmutableHashSet(StringComparer.Ordinal);
-        foreach (var tree in model.Compilation.SyntaxTrees)
+        foreach (var document in changed.Project.Documents)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var treeRoot = await tree.GetRootAsync(cancellationToken).ConfigureAwait(false);
+            var treeRoot = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
             SemanticModel? owner = null;
             foreach (var name in treeRoot.DescendantNodes(node => !node.HasAnnotation(marker)).OfType<SimpleNameSyntax>())
             {
                 if (!names.Contains(name.Identifier.ValueText))
                 { continue; }
-                owner ??= model.Compilation.GetSemanticModel(tree);
-                if (owner.GetSymbolInfo(name, cancellationToken).Symbol is { } symbol && added.Contains(symbol.OriginalDefinition))
+                owner ??= (await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
+                var binding = owner.GetSymbolInfo(name, cancellationToken);
+                if ((binding.Symbol is { } symbol && added.Contains(symbol.OriginalDefinition)) ||
+                    (binding.CandidateReason == CandidateReason.LateBound &&
+                     binding.CandidateSymbols.Any(candidate => added.Contains(candidate.OriginalDefinition))))
                 { return true; }
             }
         }

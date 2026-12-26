@@ -121,6 +121,19 @@ internal static class CompanionScaffolding
             var document = project.Solution.GetDocument(reference.SyntaxTree);
             if (document == null)
             { return false; }
+            // The scaffold is unconditional. Keep it out of configurations
+            // where the target or a method signature might be absent.
+            var root = await reference.SyntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
+            var depth = 0;
+            foreach (var directive in root.DescendantTrivia().TakeWhile(trivia => trivia.SpanStart < reference.Span.Start))
+            {
+                if (directive.IsKind(SyntaxKind.IfDirectiveTrivia))
+                { depth++; }
+                else if (directive.IsKind(SyntaxKind.EndIfDirectiveTrivia))
+                { depth--; }
+            }
+            if (depth != 0)
+            { return false; }
             var model = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
             if (model == null || ((model.GetNullableContext(reference.Span.Start) & NullableContext.AnnotationsEnabled) != 0) != annotationsEnabled)
             { return false; }

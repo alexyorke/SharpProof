@@ -239,6 +239,52 @@ public sealed class CompanionScaffoldingTests
     }
 
     [Test]
+    public async Task ClosedConditionalBeforeTheTargetDoesNotPreventScaffolding()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "#if DEBUG\nclass Extra {}\n#endif\npublic interface Api { int Read(); }");
+        Assert.That(await RefactoringsAsync(document), Has.Length.EqualTo(1));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ConditionalMemberCannotBeCopiedUnconditionally(bool repair)
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace,
+            "public interface Api {\n#if !RELEASE\nDebugType Read();\n#endif\n}\n#if !RELEASE\npublic class DebugType {}\n#endif",
+            repair ? "[SharpProof.Attributes.ContractFor(typeof(Api))] public static class ApiContracts { }" : null);
+        Assert.That(await CompilerErrorsAsync(document), Is.Empty);
+        if (repair)
+        {
+            var diagnostic = (await CompanionDiagnosticsAsync(document)).Single(item =>
+                (item ?? throw new ArgumentNullException(nameof(item))).Id == "SPCF0004");
+            Assert.That(await MissingMemberFixesAsync(document, diagnostic), Is.Empty);
+        }
+        else
+        {
+            Assert.That(await RefactoringsAsync(document), Is.Empty);
+        }
+    }
+
+    [Test]
+    public async Task RepairDoesNotRedirectDynamicCallsToNewOverloads()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace,
+            "public interface Api { int Read(int x); int Read(string x); int Existing(); }",
+            "[SharpProof.Attributes.ContractFor(typeof(Api))] public static partial class ApiContracts { }");
+        document = document.Project.AddDocument("OtherPart.cs", SourceText.From(
+            "using static Helpers; public static class Helpers { public static int Read(Api receiver, int x) => 1; } " +
+            "public static partial class ApiContracts { public static int Existing(Api receiver) => Read(receiver, (dynamic)1); }"))
+            .Project.GetDocument(document.Id)!;
+        Assert.That(await CompilerErrorsAsync(document), Is.Empty);
+        var diagnostic = (await CompanionDiagnosticsAsync(document)).First(item =>
+            (item ?? throw new ArgumentNullException(nameof(item))).Id == "SPCF0004");
+        Assert.That(await MissingMemberFixesAsync(document, diagnostic), Is.Empty);
+    }
+
+    [Test]
     public async Task GeneratingACompanionMustNotShadowAnImportedType()
     {
         using var workspace = new AdhocWorkspace();
