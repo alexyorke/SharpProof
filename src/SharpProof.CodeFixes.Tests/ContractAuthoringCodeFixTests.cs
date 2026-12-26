@@ -170,6 +170,12 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("x = 4;", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 0)]
     [TestCase("if (x < 0) return 0;", "if (x < 0) throw new ArgumentException();", 0)]
     [TestCase("", "if (x++ < 0) throw new ArgumentException();", 0)]
+    [TestCase("", "if (g) throw new ArgumentException();", 0)]
+    [TestCase("", "if (Reset(a)) throw new ArgumentException();", 0)]
+    [TestCase("", "if (g[0]) throw new ArgumentException();", 0)]
+    [TestCase("", "if (a[0] < 0) throw new ArgumentException();", 1)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: Reset(a).ToString(), value: z);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: nameof(z), value: z);", 1)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: (x = 1).ToString(), value: x);", 0)]
     [TestCase("", "ArgumentNullException.ThrowIfNull(name);", 0)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(amount);", 0)]
@@ -208,8 +214,9 @@ public sealed class ContractAuthoringCodeFixTests
                     public override string ToString() { A[0] = 0; return "ok"; }
                     public bool this[int i] { get { A[0] = 0; return false; } }
                     public static implicit operator bool(Gate g) { g.A[0] = 0; return false; }
+                    public static bool operator !(Gate g) => false;
                 }
-                public static int Run(int x, string name, double amount, float ratio, decimal cost, int[] a, Gate g) {
+                public static int Run(int x, string name, double amount, float ratio, decimal cost, int[] a, Gate g, ref int z) {
                     {{before}}
                     {{guard}}
                     return x;
