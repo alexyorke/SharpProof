@@ -71,7 +71,7 @@ public sealed class ExtensionBlockRootTests
     {
         var claim = await VerifyAsync("int value", "public int Get(int other) { Contract.Ensures(Contract.Result<int>() == other); return value; }");
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
-        Assert.That(claim.Presentation!.ParameterNames, Is.EqualTo(new[] { "other", "value" }));
+        Assert.That(claim.Presentation!.ParameterNames, Is.EqualTo(System.Collections.Immutable.ImmutableArray.Create("other", "value")));
     }
 
     // A static member of the block takes no receiver.
@@ -79,7 +79,7 @@ public sealed class ExtensionBlockRootTests
     public async Task AStaticMemberOfAnExtensionBlockIsVerifiedWithoutAReceiver()
     {
         var claim = await VerifyAsync("Box b", "public static int Id(int x) { Contract.Ensures(Contract.Result<int>() == x); return x; }");
-        Assert.That(claim.Presentation!.ParameterNames, Is.EqualTo(new[] { "x" }));
+        Assert.That(claim.Presentation!.ParameterNames, Is.EqualTo(System.Collections.Immutable.ImmutableArray.Create("x")));
         Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), claim.Reason.ToString());
     }
 
