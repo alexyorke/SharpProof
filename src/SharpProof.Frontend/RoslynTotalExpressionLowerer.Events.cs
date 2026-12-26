@@ -55,6 +55,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
     // Using a static event of a source type may run its initializer.
     private bool MayUseStaticEvent(INamedTypeSymbol owner)
     {
-        return owner.StaticConstructors.Length == 0 || !ShadowCallSkeleton && TypeInitializationFree?.Invoke(owner) == true;
+        return owner.StaticConstructors.Length == 0 || !ShadowCallSkeleton &&
+            (TypeInitializationFree?.Invoke(owner) == true ||
+                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner));
     }
 }
