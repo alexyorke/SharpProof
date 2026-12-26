@@ -53,6 +53,24 @@ internal static class ContractStructuralKey
         return null;
     }
 
+    private static void AppendMember(StringBuilder builder, ISymbol member, INamedTypeSymbol? containingType)
+    {
+        builder.Append(' ').Append(member.OriginalDefinition.GetDocumentationCommentId());
+        if (member.ContainingType is { IsGenericType: true } owner)
+        {
+            builder.Append(" on ");
+            AppendType(builder, owner, containingType);
+        }
+        if (member is IMethodSymbol { IsGenericMethod: true } method)
+        {
+            foreach (var argument in method.TypeArguments)
+            {
+                builder.Append(" of ");
+                AppendType(builder, argument, containingType);
+            }
+        }
+    }
+
     private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType)
     {
         builder = ArgumentNullGuard.NotNull(builder, nameof(builder));
@@ -113,10 +131,14 @@ internal static class ContractStructuralKey
                 builder.Append(' ').Append(unary.OperatorKind).Append(unary.IsChecked ? " checked" : string.Empty);
                 break;
             case IMemberReferenceOperation member:
-                builder.Append(' ').Append(member.Member.OriginalDefinition.GetDocumentationCommentId());
+                AppendMember(builder, member.Member, containingType);
                 break;
             case IInvocationOperation invocation:
-                builder.Append(' ').Append(invocation.TargetMethod.OriginalDefinition.GetDocumentationCommentId());
+                AppendMember(builder, invocation.TargetMethod, containingType);
+                break;
+            case IArgumentOperation argument:
+                // Children are in evaluation order even for reordered named arguments.
+                builder.Append(" to ").Append(argument.Parameter?.Ordinal);
                 break;
             case IConversionOperation conversion:
                 builder.Append(' ').Append(conversion.Type?.GetDocumentationCommentId())

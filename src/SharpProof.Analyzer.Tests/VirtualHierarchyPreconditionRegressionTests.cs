@@ -5,6 +5,39 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class VirtualHierarchyPreconditionRegressionTests
 {
+    [TestCase("Match.Is<T>(x)", "Match.Is<string>(x)", 0)]
+    [TestCase("Match.Is<T>(x)", "Match.Is<int>(x)", 1)]
+    [TestCase("Match<T>.Enabled", "Match<string>.Enabled", 0)]
+    [TestCase("Match<T>.Enabled", "Match<int>.Enabled", 1)]
+    [TestCase("Match<T>.Is(x)", "Match<string>.Is(x)", 0)]
+    [TestCase("Match<T>.Is(x)", "Match<int>.Is(x)", 1)]
+    [TestCase("Match.Less(x, y)", "Match.Less(a: x, b: y)", 0)]
+    [TestCase("Match.Less(x, y)", "Match.Less(b: x, a: y)", 1)]
+    public async Task OverridePreservesConstructedMembersAndArgumentTargets(string inherited, string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public static class Match {
+                public static bool Is<V>(object value) => value is V;
+                public static bool Less(int a, int b) => a < b;
+            }
+            public static class Match<V> {
+                public static bool Enabled => typeof(V) == typeof(string);
+                public static bool Is(object value) => value is V;
+            }
+            public class Target<T> {
+                public virtual void Read(int x, int y) { Contract.Requires({{inherited}}); }
+            }
+            public class Derived : Target<string> {
+                public override void Read(int x, int y) { Contract.Requires({{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
     [TestCase("> 0", "< 0", 1)]
     [TestCase("(> 0 and < 10) or (> 5 and < 15)", "(> 0 and < 10) and (> 5 and < 15)", 1)]
     [TestCase("> 0 and < 10", "> 0 and < 10", 0)]
