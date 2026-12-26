@@ -63,7 +63,7 @@ public sealed class ContractPrologueRefactoringProvider : CodeRefactoringProvide
         }
 
         context.RegisterRefactoring(CodeAction.Create(
-            "Add SharpProof contract prologue",
+            CodeFixResources.GetString(nameof(CodeFixResources.AddContractPrologue_Title)),
             async cancellationToken =>
             {
                 var simplified = await Simplifier.ReduceAsync(changedDocument, cancellationToken: cancellationToken).ConfigureAwait(false);

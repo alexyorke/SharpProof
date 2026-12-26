@@ -69,7 +69,7 @@ public sealed class MoveContractClauseToPrologueCodeFixProvider : CodeFixProvide
 
             context.RegisterCodeFix(
                 CodeAction.Create(
-                    "Move contract clause to method prologue",
+                    CodeFixResources.GetString(nameof(CodeFixResources.MoveClauseToPrologue_Title)),
                     _ => Task.FromResult(changedDocument),
                     EquivalenceKey),
                 diagnostic);

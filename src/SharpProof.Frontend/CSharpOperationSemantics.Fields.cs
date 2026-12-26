@@ -263,13 +263,14 @@ internal static partial class CSharpOperationSemantics
     // write as in a type with no initializer. A readonly static stays out:
     // only the type's own initialization may store it. A thread-static one
     // stays out too: each thread runs its initializer's stores on its own.
-    internal static bool IsStaticFieldWriteAfterInitialization(IFieldSymbol field, IAssemblySymbol sourceAssembly)
+    internal static bool IsStaticFieldWriteAfterInitialization(IFieldSymbol field, IAssemblySymbol sourceAssembly, bool simpleAssignment = false)
     {
         field = RepositoryParameterGuard.NotNull(field, nameof(field));
         sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
         return field is { IsStatic: true, IsVolatile: false, IsReadOnly: false, IsConst: false } &&
             SymbolEqualityComparer.Default.Equals(field.ContainingAssembly, sourceAssembly) &&
-            (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type)) && field.ContainingType.IsReferenceType &&
+            (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
+                simpleAssignment && IsStructFieldType(field.Type)) && field.ContainingType.IsReferenceType &&
             !field.GetAttributes().Any(static attribute => attribute.AttributeClass is
             {
                 Name: "ThreadStaticAttribute",
@@ -327,10 +328,10 @@ internal static partial class CSharpOperationSemantics
         if (property.IsIndexer || property.IsStatic || property.IsVirtual || property.IsOverride || property.IsAbstract ||
             property.SetMethod is not { IsInitOnly: true } setter || HasSynchronizedEntry(setter) ||
             !property.ContainingType.IsReferenceType || setter.DeclaringSyntaxReferences.Length != 1 ||
-            setter.DeclaringSyntaxReferences[0].GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null })
+            setter.DeclaringSyntaxReferences[0].GetSyntax() is not (Microsoft.CodeAnalysis.CSharp.Syntax.AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or
+                Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax))
         { return null; }
-        return property.ContainingType.GetMembers().OfType<IFieldSymbol>()
-            .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+        return BackingField(property);
     }
 
     // admits: which backing or returned field the read may stand for;

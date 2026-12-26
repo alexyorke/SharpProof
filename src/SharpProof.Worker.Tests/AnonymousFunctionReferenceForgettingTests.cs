@@ -31,6 +31,7 @@ public sealed class AnonymousFunctionReferenceForgettingTests
     [TestCase("bool", "var first = input; Action a = () => GC.KeepAlive(input); num(a); return input == first;", "Contract.Result<bool>()")]
     [TestCase("int", "var box = new Box(); var count = 0; Action a = () => { count++; GC.KeepAlive(box); }; num(a); GC.KeepAlive(box); return count;",
         "Contract.Result<int>() == 0")]
+    [TestCase("bool", "int? maybe = 1; Action a = () => GC.KeepAlive(maybe); num(a); return maybe == 1;", "Contract.Result<bool>()")]
     // An expanded callee's variables are forgotten too, and its result stays unknown.
     [TestCase("bool", "return Make(num, true) != null;", "Contract.Result<bool>()")]
     public async Task UnknownCallCanReplaceACapturedReference(string type, string body, string claim)

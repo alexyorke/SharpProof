@@ -5,112 +5,112 @@ internal static class ContractForDiagnosticDescriptors
 
     internal static readonly DiagnosticDescriptor InvalidTarget = new(
         id: "SPCF0001",
-        title: "Invalid ContractFor target",
-        messageFormat: "Contract companion '{0}' does not identify one resolvable named target type",
+        title: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0001_Title)),
+        messageFormat: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0001_MessageFormat)),
         category: "SharpProof.ContractFor.Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Validates compiler-bound ContractFor companion declarations without textual signature reconstruction.",
+        description: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF_DefaultDescription)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#spcf0001");
 
     internal static readonly DiagnosticDescriptor DuplicateCompanion = new(
         id: "SPCF0002",
-        title: "Duplicate ContractFor companion",
-        messageFormat: "Target type '{0}' has multiple ContractFor companions; exactly one is required",
+        title: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0002_Title)),
+        messageFormat: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0002_MessageFormat)),
         category: "SharpProof.ContractFor.Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Validates compiler-bound ContractFor companion declarations without textual signature reconstruction.",
+        description: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF_DefaultDescription)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#spcf0002");
 
     internal static readonly DiagnosticDescriptor InvalidCompanionType = new(
         id: "SPCF0003",
-        title: "Invalid ContractFor companion type",
-        messageFormat: "Contract companion '{0}' must be a static class whose generic arity and constraints exactly match target '{1}'",
+        title: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0003_Title)),
+        messageFormat: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0003_MessageFormat)),
         category: "SharpProof.ContractFor.Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Validates compiler-bound ContractFor companion declarations without textual signature reconstruction.",
+        description: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF_DefaultDescription)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#spcf0003");
 
     internal static readonly DiagnosticDescriptor MissingMember = new(
         id: "SPCF0004",
-        title: "Missing ContractFor member",
-        messageFormat: "Target method '{0}' has no exact ordinary companion member in '{1}'",
+        title: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0004_Title)),
+        messageFormat: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0004_MessageFormat)),
         category: "SharpProof.ContractFor.Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Validates compiler-bound ContractFor companion declarations without textual signature reconstruction.",
+        description: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF_DefaultDescription)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#spcf0004");
 
     internal static readonly DiagnosticDescriptor SignatureMismatch = new(
         id: "SPCF0005",
-        title: "ContractFor member signature mismatch",
-        messageFormat: "Companion method '{0}' does not exactly match a target overload, including receiver, generic constraints, ref kinds, nullability, and return type",
+        title: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0005_Title)),
+        messageFormat: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0005_MessageFormat)),
         category: "SharpProof.ContractFor.Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Validates compiler-bound ContractFor companion declarations without textual signature reconstruction.",
+        description: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF_DefaultDescription)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#spcf0005");
 
     internal static readonly DiagnosticDescriptor AmbiguousMember = new(
         id: "SPCF0006",
-        title: "Ambiguous ContractFor member",
-        messageFormat: "Companion mapping for method '{0}' is ambiguous",
+        title: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0006_Title)),
+        messageFormat: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0006_MessageFormat)),
         category: "SharpProof.ContractFor.Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Validates compiler-bound ContractFor companion declarations without textual signature reconstruction.",
+        description: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF_DefaultDescription)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#spcf0006");
 
     internal static readonly DiagnosticDescriptor BodyRequired = new(
         id: "SPCF0007",
-        title: "ContractFor member body required",
-        messageFormat: "Companion method '{0}' must have a compiler-bound source body",
+        title: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0007_Title)),
+        messageFormat: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0007_MessageFormat)),
         category: "SharpProof.ContractFor.Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Validates compiler-bound ContractFor companion declarations without textual signature reconstruction.",
+        description: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF_DefaultDescription)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#spcf0007");
 
     internal static readonly DiagnosticDescriptor InvalidClausePlacement = new(
         id: "SPCF0008",
-        title: "Invalid ContractFor clause placement",
-        messageFormat: "Contract.{0} in companion method '{1}' has invalid placement: {2}",
+        title: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0008_Title)),
+        messageFormat: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0008_MessageFormat)),
         category: "SharpProof.ContractFor.Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Validates compiler-bound ContractFor companion declarations without textual signature reconstruction.",
+        description: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF_DefaultDescription)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#spcf0008");
 
     internal static readonly DiagnosticDescriptor SelfTarget = new(
         id: "SPCF0009",
-        title: "ContractFor companion targets itself",
-        messageFormat: "Contract companion '{0}' cannot target itself",
+        title: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0009_Title)),
+        messageFormat: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0009_MessageFormat)),
         category: "SharpProof.ContractFor.Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Rejects ContractFor relationships whose companion and target are the same type.",
+        description: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0009_Description)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#spcf0009");
 
     internal static readonly DiagnosticDescriptor CyclicRelationship = new(
         id: "SPCF0010",
-        title: "Cyclic ContractFor relationship",
-        messageFormat: "Contract companion '{0}' targets '{1}' in a ContractFor cycle",
+        title: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0010_Title)),
+        messageFormat: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0010_MessageFormat)),
         category: "SharpProof.ContractFor.Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Rejects ContractFor relationships that participate in a cycle of companion and target types.",
+        description: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0010_Description)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#spcf0010");
 
     internal static readonly DiagnosticDescriptor UnsupportedCompanionAttribute = new(
         id: "SPCF0011",
-        title: "Unsupported attribute on a ContractFor member",
-        messageFormat: "Companion method '{0}' declares {1}, which a ContractFor member cannot declare for its target",
+        title: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0011_Title)),
+        messageFormat: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0011_MessageFormat)),
         category: "SharpProof.ContractFor.Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A companion member may declare EnforcePure, ZeroAllocations, AllowedCapabilities, DoesNotThrow and AllowedExceptions for its target; EffectContract and ResourceUpperBound must be on the target itself.",
+        description: AnalyzerResources.Localizable(nameof(AnalyzerResources.SPCF0011_Description)),
         helpLinkUri: "https://github.com/alexyorke/SharpProof/blob/master/docs/diagnostic-examples.md#spcf0011");
 
     internal static readonly ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics = [

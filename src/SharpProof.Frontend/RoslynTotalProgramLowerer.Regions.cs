@@ -140,6 +140,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             AwaitedSourceCall = InlineAwaitedSourceCall,
             SourceOperator = InlineSourceOperator,
             TypeInitializationFree = type => _calls?.HasNoTypeInitialization(type) == true,
+            UnknownStaticInitializer = type => _calls?.TryTakeUnknownInitializer(type),
             AdmitsArrayWidening = _calls?.UnknownInitializerCalls != false,
             RootBody = IsRootBody,
             InConstructionInitializer = InConstructionInitializer,

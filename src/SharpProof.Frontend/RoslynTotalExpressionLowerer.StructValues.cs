@@ -115,7 +115,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         // the caller belongs to the struct and has run it already.
         else if (target is IPropertyReferenceOperation { Arguments.Length: 0 } propertyTarget &&
             CSharpOperationSemantics.StructAutoPropertyField(propertyTarget.Property) is { } backing &&
-            (SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, backing.ContainingType) ||
+            (backing.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
+                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, backing.ContainingType) ||
                 TypeInitializationFree?.Invoke(backing.ContainingType) == true))
         {
             field = backing;

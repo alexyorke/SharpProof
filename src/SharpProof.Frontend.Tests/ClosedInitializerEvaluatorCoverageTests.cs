@@ -187,6 +187,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         yield return ("object-initializers", "static readonly int R; static C() { var b = new WithInit(); R = b.V; }");
         yield return ("object-initializers-event", "static readonly object R = new WithInitEvent();");
         yield return ("object-generic", "static readonly object R = new System.Collections.Generic.List<int>();");
+        yield return ("target-typed-new-struct", "public struct Step { public readonly int V; public Step(int a) { V = a + 1; } } public static readonly Step One = new(2);");
     }
 
     private static readonly Dictionary<string, InitializationEffect> Expected = new()
@@ -423,6 +424,7 @@ internal sealed class ClosedInitializerEvaluatorCoverageTests
         ["struct-nonok-field"] = InitializationEffect.None,
         ["struct-readonly-field"] = InitializationEffect.None,
         ["switch-expression"] = InitializationEffect.Effectful,
+        ["target-typed-new-struct"] = InitializationEffect.None,
         ["throw"] = InitializationEffect.None,
         ["try-catch"] = InitializationEffect.Effectful,
         ["unchecked-uint128-negative"] = InitializationEffect.None,

@@ -20,8 +20,9 @@ internal sealed class NativeEffectOracleGateTests
     // remain unchanged. The universe spans every pinned source's methods (500 since the multi-source corpus). The
     // exact module-initializer search re-reviewed eight expected verdicts and three support labels, and admitting
     // fresh-value type initializers re-reviewed four of each, generic string specialization one more, and unknown-call source construction one more (Corpus/README.md),
-    // and the value was re-pinned for the OSS0483 reclassification from Supported/Refuted to IntentionallyUnsupported/Unknown after string-state invalidation.
-    private const string ReviewedUniverseSha256 = "E1B7E8930FBEF4DABBB442A3C73D9FCA3F0CBD6E4F1D6756ABC49D45DC11C7E5";
+    // and the value was re-pinned for the OSS0483 reclassification from Supported/Refuted to IntentionallyUnsupported/Unknown after string-state invalidation,
+    // and for the OSS0242 (GroupAdjacent) reclassification from IntentionallyUnsupported/Unknown to Supported/Refuted after generic method-group lowering.
+    private const string ReviewedUniverseSha256 = "4C009478E7EFB01ABF1449CD1849F7E5AF6343F85DD77EA10595E3B421E540C1";
 
     [Test]
     public async Task RecursiveSourceSummariesAreObservedWithoutPublishingProofs()

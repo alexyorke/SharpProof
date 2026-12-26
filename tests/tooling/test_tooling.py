@@ -114,7 +114,13 @@ class ToolingTests(unittest.TestCase):
         self.env = os.environ.copy()
         for key in ("SHARPPROOF_TOOLING_IMAGE", "SHARPPROOF_WINDOWS_NATIVE_CACHE",
                     "SHARPPROOF_MUSL_NATIVE_CACHE", "SHARPPROOF_FREEBSD_NATIVE_CACHE",
-                    "SHARPPROOF_IMAGE_REGISTRY", "SHARPPROOF_IMAGE_PUSH", "GITHUB_STEP_SUMMARY"):
+                    "SHARPPROOF_IMAGE_REGISTRY", "SHARPPROOF_IMAGE_PUSH",
+                    "SHARPPROOF_LINT_CACHE",
+                    "GITHUB_STEP_SUMMARY", "GITHUB_ACTIONS",
+                    "SHARPPROOF_CONTAINER_CPU_LIMIT", "SHARPPROOF_CONTAINER_MEMORY_LIMIT",
+                    "SHARPPROOF_TMPFS_SIZE", "SHARPPROOF_CI_PACKAGE_VERSION",
+                    "SHARPPROOF_CLEAN_NUGET_VOLUME", "SHARPPROOF_CLEAN_DOTNET_VOLUME",
+                    "SHARPPROOF_REQUIRE_FRESH_IMAGE"):
             self.env.pop(key, None)
         # PowerShell initializes profile/cache directories before loading a script.
         # Keep those writes private to each fixture on the container's /tmp mount.
@@ -137,8 +143,30 @@ class ToolingTests(unittest.TestCase):
                 if mount.endswith(":/workspace/SharpProof/.git:ro"):
                     path = mount.rsplit(":", 2)[0]
                     pointers[path] = pathlib.Path(path).read_text()
+            env_keys = (
+                "COMPOSE_PROJECT_NAME",
+                "SHARPPROOF_CONTAINER_CPU_LIMIT",
+                "SHARPPROOF_CONTAINER_MEMORY_LIMIT",
+                "SHARPPROOF_TMPFS_SIZE",
+                "GITHUB_ACTIONS",
+                "SHARPPROOF_CI_PACKAGE_VERSION",
+                "SHARPPROOF_CLEAN_NUGET_VOLUME",
+                "SHARPPROOF_CLEAN_DOTNET_VOLUME",
+            )
+            env_snapshot = {k: os.environ.get(k) for k in env_keys if k in os.environ}
             with open(os.environ["MOCK_DOCKER_LOG"], "a") as log:
-                log.write(json.dumps({"args": args, "pointers": pointers}) + "\n")
+                log.write(json.dumps({"args": args, "pointers": pointers, "env": env_snapshot}) + "\n")
+            if args[:2] == ["image", "inspect"]:
+                if "--format" in args:
+                    fmt = args[args.index("--format") + 1]
+                    label = os.environ.get("MOCK_IMAGE_TREE_LABEL", "")
+                    if "json" in fmt:
+                        print(json.dumps({"io.sharpproof.tooling.tree": label}) if label else "{}")
+                    elif label:
+                        print(label)
+                sys.exit(int(os.environ.get("MOCK_IMAGE_INSPECT_STATUS", "0")))
+            if "doctor" in args and "-Format" in args and args[args.index("-Format") + 1].lower() == "json":
+                print(json.dumps({"schemaVersion": 1, "checks": [{"name": "sdk", "status": "ok"}]}))
             if args[:3] == ["buildx", "imagetools", "inspect"]:
                 print("sha256:" + "a" * 64)
             if args[0] == "pull":
@@ -298,6 +326,37 @@ class ToolingTests(unittest.TestCase):
         result = self.ci("projects", env=dict(self.env, MOCK_PROJECTS_STATUS="1"))
         self.assertNotEqual(0, result.returncode)
 
+    def test_lint_image_cache_key_and_payload_context(self):
+        self.copy("eng/container/Dockerfile")
+        self.copy("eng/lint/Dockerfile")
+        self.initialize_git()
+        key = self.ci("lint-image-key")
+        self.assertEqual(0, key.returncode, key.stdout + key.stderr)
+        self.assertRegex(key.stdout.strip(), r"^sharpproof-lint-tools-[0-9a-f]{64}$")
+
+        # Cache miss exports lint-payload to SHARPPROOF_LINT_CACHE and then builds lint from it.
+        cache_dir = self.root / "lint-cache"
+        miss = self.ci("lint-image", env=dict(self.env, SHARPPROOF_LINT_CACHE=str(cache_dir)))
+        self.assertEqual(0, miss.returncode, miss.stdout + miss.stderr)
+        calls = [call["args"] for call in self.calls()]
+        self.assertEqual(2, len(calls))
+        self.assertIn("lint-payload", calls[0])
+        self.assertIn(f"type=local,dest={cache_dir}", calls[0])
+        self.assertIn("lint", calls[1])
+        self.assertIn(f"lint-payload={cache_dir}", calls[1])
+
+        # Populated cache skips the lint-payload export and builds lint directly from the cached context.
+        self.log.unlink()
+        payload = cache_dir / "payload/lint-payload.tar"
+        payload.parent.mkdir(parents=True, exist_ok=True)
+        payload.write_bytes(b"mock-tar")
+        hit = self.ci("lint-image", env=dict(self.env, SHARPPROOF_LINT_CACHE=str(cache_dir)))
+        self.assertEqual(0, hit.returncode, hit.stdout + hit.stderr)
+        calls = [call["args"] for call in self.calls()]
+        self.assertEqual(1, len(calls))
+        self.assertIn("lint", calls[0])
+        self.assertIn(f"lint-payload={cache_dir}", calls[0])
+
     def test_linked_worktree_mounts_metadata_for_all_compose_lanes(self):
         self.initialize_git()
         common = self.repo / ".git"
@@ -316,7 +375,7 @@ class ToolingTests(unittest.TestCase):
                     if "tooling" in call["args"] else [call["args"][-1]] for call in calls]
         self.assertEqual({"security", "format-check", "lint", "docs", "layout", "test", "coverage", "self-apply"},
                          {command[0] for command in commands})
-        self.assertIn(["coverage", "-CoveragePart", "Isolated"], commands)
+        self.assertIn(["security", "-Configuration", "Release", "-IncludeIsolatedCoverage"], commands)
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "Projects"], commands)
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "WorkerB"], commands)
         self.assertEqual(["TestCategory=LongFuzz"],
@@ -556,6 +615,81 @@ class ToolingTests(unittest.TestCase):
         for part in parts:
             self.assertGreater(part["seconds"], 30)
 
+    def test_package_discovery_splits_safe_parameterized_methods_and_prefers_case_weights(self):
+        self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
+        self.write("discovery.xml", '''
+            <test-run>
+              <test-case classname="SharpProof.Package.Test.SampleTests" methodname="MultiSafe" fullname="SharpProof.Package.Test.SampleTests.MultiSafe(0)" />
+              <test-case classname="SharpProof.Package.Test.SampleTests" methodname="MultiSafe" fullname="SharpProof.Package.Test.SampleTests.MultiSafe(1)" />
+              <test-case classname="SharpProof.Package.Test.SampleTests" methodname="MultiQuoted" fullname="SharpProof.Package.Test.SampleTests.MultiQuoted(&quot;a&quot;)" />
+              <test-case classname="SharpProof.Package.Test.SampleTests" methodname="MultiQuoted" fullname="SharpProof.Package.Test.SampleTests.MultiQuoted(&quot;b&quot;)" />
+              <test-case classname="SharpProof.Package.Test.SampleTests" methodname="RenamedMethod" fullname="SharpProof.Package.Test.SampleTests.CustomCaseName" />
+            </test-run>
+        ''')
+        self.write("eng/scripts/check_discovery.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.PackagePartitions.ps1"
+            $cases = @(Read-SharpProofPackageDiscovery -Dump "$PSScriptRoot/../../discovery.xml")
+            $weights = @{
+                'SharpProof.Package.Test.SampleTests.RenamedMethod' = 5
+                'SharpProof.Package.Test.SampleTests.CustomCaseName' = 25
+            }
+            $lookup = Get-SharpProofPackageCaseSeconds $weights 'SharpProof.Package.Test.SampleTests.RenamedMethod' 'SharpProof.Package.Test.SampleTests.CustomCaseName'
+            [pscustomobject]@{
+                filters = @($cases | ForEach-Object { $_.filter })
+                lookup = $lookup
+            } | ConvertTo-Json -Compress
+        ''')
+        result = self.pwsh("check_discovery.ps1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertIn(r"FullyQualifiedName=SharpProof.Package.Test.SampleTests.MultiSafe\(0\)", data["filters"])
+        self.assertIn(r"FullyQualifiedName=SharpProof.Package.Test.SampleTests.MultiSafe\(1\)", data["filters"])
+        self.assertEqual(2, data["filters"].count("FullyQualifiedName~SharpProof.Package.Test.SampleTests.MultiQuoted"))
+        self.assertEqual(25, data["lookup"])
+
+    def test_links_script_retries_only_transient_http_errors_even_with_unsupported_links(self):
+        self.copy("eng/scripts/Test-SharpProofLinks.sh")
+        self.write("lychee.toml", "")
+        calls_file = self.root / "lychee-calls.jsonl"
+        self.env["MOCK_LYCHEE_CALLS"] = str(calls_file)
+        self.command("sleep", "import sys; sys.exit(0)")
+        self.command("lychee", r'''
+            import json, os, pathlib, sys
+            args = sys.argv[1:]
+            calls_path = pathlib.Path(os.environ["MOCK_LYCHEE_CALLS"])
+            prior = len(calls_path.read_text().splitlines()) if calls_path.exists() else 0
+            with calls_path.open("a") as f:
+                f.write(json.dumps(args) + "\n")
+            if "--dump" in args:
+                print("https://raw.githubusercontent.com/example/project/0123456789012345678901234567890123456789/missing.cs")
+                print("https://api.github.com/repos/example/project/contents/missing?ref=0123456789012345678901234567890123456789")
+                sys.exit(0)
+            if "--offline" in args:
+                sys.exit(2 if args[-1].endswith("broken.md") else 0)
+            out = pathlib.Path(args[args.index("--output") + 1])
+            if prior == 0:
+                out.write_text(
+                    "# Summary\n| Total | 10 |\n| Errors | 1 |\n| Unsupported | 1 |\n| Timeouts | 0 |\n| Unknown | 0 |\n"
+                    "## Errors\n* [503] <https://raw.githubusercontent.com/example/a.cs> | 503\n",
+                    encoding="utf-8",
+                )
+                sys.exit(2)
+            # Second call must retry only the failed transient URL file, not '.'
+            retried = pathlib.Path(args[-1]).read_text(encoding="utf-8").strip().splitlines()
+            assert retried == ["https://raw.githubusercontent.com/example/a.cs"], retried
+            out.write_text("# Summary\n| Total | 1 |\n| Errors | 0 |\n", encoding="utf-8")
+            sys.exit(0)
+        ''')
+        report = self.repo / "artifacts/lint/links.md"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(["sh", str(self.repo / "eng/scripts/Test-SharpProofLinks.sh"), str(report)],
+                                cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        calls = [json.loads(line) for line in calls_file.read_text().splitlines()]
+        self.assertEqual(".", calls[0][-1])
+        self.assertNotEqual(".", calls[1][-1])
+
     def test_package_coverage_forwards_the_requested_filter(self):
         self.powershell_fixture()
         self.copy("eng/scripts/Invoke-SharpProofCoverage.ps1")
@@ -674,6 +808,394 @@ class ToolingTests(unittest.TestCase):
         self.changed_fixture()
         self.write("unowned.txt", "changed")
         self.assertIn("Other.UnitTests.csproj", self.changed_plan())
+
+    def preflight_fixture(self):
+        self.copy("eng/scripts/Get-SharpProofPreflightPlan.ps1")
+        self.write("src/SharpProof.Frontend/Lowerer.cs", "class Lowerer {}\n")
+        self.write("src/SharpProof.Frontend.Tests/SharpProof.Frontend.Tests.csproj", "<Project />\n")
+        self.write("src/SharpProof.Worker/Worker.cs", "class Worker {}\n")
+        self.write("src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj", "<Project />\n")
+        self.write("src/SharpProof.Attributes/Attr.cs", "class Attr {}\n")
+        self.write("src/SharpProof.Package/SharpProof.nuspec", "<package />\n")
+        self.write("docs/guide.md", "# Guide\n")
+        self.write(".github/workflows/ci.yml", "name: CI\n")
+        self.write("tests/SharpProof.Gates/Corpus/observations.json", "{}\n")
+        self.write("eng/container/toolchain.json", "{}\n")
+        self.write("eng/Versions.props", "<Project />\n")
+        self.write("README.md", "# Repo\n")
+        self.initialize_git()
+        self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+
+    def preflight_plan(self, *args):
+        result = self.pwsh("Get-SharpProofPreflightPlan.ps1", "-RepositoryRoot", str(self.repo),
+                           "-NoFetch", "-Format", "Json", *args)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def test_preflight_plan_selects_impacted_gates_by_change_area(self):
+        self.preflight_fixture()
+
+        def gate_ids(plan):
+            return [gate["id"] for gate in plan["gates"]]
+
+        # Frontend C# edit triggers build-analyzers, format-check, coverage-changed,
+        # fixed-semantic-edges, corpus, and api-evidence, without lint or packaging.
+        self.write("src/SharpProof.Frontend/Lowerer.cs", "class Lowerer { int x; }\n")
+        ids = gate_ids(self.preflight_plan())
+        self.assertEqual(["format-check", "build-analyzers", "coverage-changed",
+                          "fixed-semantic-edges", "corpus", "api-evidence"], ids)
+
+        # Worker edit triggers cross-project gates without api-evidence.
+        self.git("checkout", "--", ".")
+        self.write("src/SharpProof.Worker/Worker.cs", "class Worker { int x; }\n")
+        ids = gate_ids(self.preflight_plan())
+        self.assertIn("build-analyzers", ids)
+        self.assertIn("coverage-changed", ids)
+        self.assertIn("fixed-semantic-edges", ids)
+        self.assertIn("corpus", ids)
+        self.assertNotIn("api-evidence", ids)
+        self.assertNotIn("packaging", ids)
+
+        # Docs-only edit runs docs and lint only.
+        self.git("checkout", "--", ".")
+        self.write("docs/guide.md", "# Guide updated\n")
+        ids = gate_ids(self.preflight_plan())
+        self.assertEqual(["docs", "lint"], ids)
+
+        # Workflow edit runs lint only.
+        self.git("checkout", "--", ".")
+        self.write(".github/workflows/ci.yml", "name: CI updated\n")
+        ids = gate_ids(self.preflight_plan())
+        self.assertEqual(["lint"], ids)
+
+        # Packaging nuspec edit runs layout, lint, and packaging.
+        self.git("checkout", "--", ".")
+        self.write("src/SharpProof.Package/SharpProof.nuspec", "<package version='1' />\n")
+        ids = gate_ids(self.preflight_plan())
+        self.assertIn("layout", ids)
+        self.assertIn("lint", ids)
+        self.assertIn("packaging", ids)
+
+        # SharpProof.Attributes edit uses isolated-coverage instead of coverage-changed,
+        # and adding a new file triggers layout.
+        self.git("checkout", "--", ".")
+        self.write("src/SharpProof.Attributes/NewAttr.cs", "class NewAttr {}\n")
+        ids = gate_ids(self.preflight_plan())
+        self.assertIn("layout", ids)
+        self.assertIn("isolated-coverage", ids)
+        self.assertNotIn("coverage-changed", ids)
+
+        # --full mirrors all CI lanes plus merged coverage.
+        full_ids = gate_ids(self.preflight_plan("-Full"))
+        self.assertIn("build", full_ids)
+        self.assertIn("gates-corpus-b", full_ids)
+        self.assertIn("package-0", full_ids)
+        self.assertIn("repository", full_ids)
+        self.assertEqual("coverage", full_ids[-1])
+
+    def test_preflight_drift_guard_detects_overlap_sensitive_gates_and_offline(self):
+        self.preflight_fixture()
+        # No upstream movement -> none.
+        plan = self.preflight_plan()
+        self.assertEqual("none", plan["drift"]["severity"])
+        self.assertEqual(0, plan["drift"]["behindCount"])
+
+        # Create a feature branch and advance origin/master on different files.
+        base_sha = self.git("rev-parse", "HEAD").stdout.strip()
+        self.git("checkout", "-qb", "feat/test")
+        self.write("src/SharpProof.Frontend/Lowerer.cs", "class Lowerer { int branch; }\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "branch change")
+
+        def advance_upstream(relative, content):
+            self.git("checkout", "-q", "--detach", base_sha)
+            self.write(relative, content)
+            self.git("add", relative)
+            self.git("commit", "-qm", "upstream " + relative)
+            self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+            self.git("checkout", "-q", "feat/test")
+
+        # Unrelated upstream change -> warning only.
+        advance_upstream("README.md", "# Upstream unrelated\n")
+        plan = self.preflight_plan()
+        self.assertEqual("warning", plan["drift"]["severity"])
+        self.assertEqual(1, plan["drift"]["behindCount"])
+
+        # Sensitive corpus drift -> error.
+        advance_upstream("tests/SharpProof.Gates/Corpus/observations.json", '{"moved":true}\n')
+        plan = self.preflight_plan()
+        self.assertEqual("error", plan["drift"]["severity"])
+        self.assertIn("tests/SharpProof.Gates/Corpus/observations.json", plan["drift"]["sensitiveDriftFiles"])
+
+        # Sensitive toolchain drift -> error.
+        advance_upstream("eng/container/toolchain.json", '{"moved":true}\n')
+        plan = self.preflight_plan()
+        self.assertEqual("error", plan["drift"]["severity"])
+        self.assertIn("eng/container/toolchain.json", plan["drift"]["sensitiveDriftFiles"])
+
+        # Direct overlap on branch-modified file -> error.
+        advance_upstream("src/SharpProof.Frontend/Lowerer.cs", "class Lowerer { int upstream; }\n")
+        plan = self.preflight_plan()
+        self.assertEqual("error", plan["drift"]["severity"])
+        self.assertIn("src/SharpProof.Frontend/Lowerer.cs", plan["drift"]["overlappingFiles"])
+
+        # Missing origin/master -> non-blocking.
+        self.git("update-ref", "-d", "refs/remotes/origin/master")
+        plan = self.preflight_plan()
+        self.assertFalse(plan["drift"]["upstreamAvailable"])
+        self.assertEqual("none", plan["drift"]["severity"])
+
+    def test_tooling_fingerprint_determinism_and_freshness_detection(self):
+        self.copy("eng/container/New-ToolingFingerprint.ps1")
+        self.copy("eng/scripts/Test-SharpProofToolingFreshness.ps1")
+        toolchain_payload = json.dumps({
+            "dotnet": {"sdkVersion": "10.0.405", "baseImageDigest": "sha256:" + "1" * 64},
+            "powershell": {"version": "7.5.12"},
+            "z3": {"version": "4.12.2", "libraryBytes": 16, "librarySha256": "2" * 64},
+        })
+        container_files = {
+            "Dockerfile": "FROM scratch\nRUN echo hi\n",
+            "Install-ScriptTools.ps1": "Write-Output 'ok'\n",
+            "New-ContainerContract.ps1": "Write-Output 'ok'\n",
+            "New-ToolingFingerprint.ps1": (REPOSITORY / "eng/container/New-ToolingFingerprint.ps1").read_text(encoding="utf-8"),
+            "Prepare-NativePayload.ps1": "Write-Output 'ok'\n",
+            "dev-command.sh": "#!/bin/sh\n",
+            "dev-init.sh": "#!/bin/sh\n",
+            "entrypoint.sh": "#!/bin/sh\n",
+            "loop-command.sh": "#!/bin/sh\n",
+            "toolchain.json": toolchain_payload + "\n",
+        }
+        lf_dir = self.root / "container-lf"
+        crlf_dir = self.root / "container-crlf"
+        for name, text in container_files.items():
+            (lf_dir / name).parent.mkdir(parents=True, exist_ok=True)
+            (lf_dir / name).write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
+            (crlf_dir / name).parent.mkdir(parents=True, exist_ok=True)
+            (crlf_dir / name).write_bytes(text.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+            self.write("eng/container/" + name, text)
+
+        fp_lf = self.root / "fp-lf.json"
+        fp_crlf = self.root / "fp-crlf.json"
+        for src, out in ((lf_dir, fp_lf), (crlf_dir, fp_crlf)):
+            res = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File",
+                                  str(self.repo / "eng/container/New-ToolingFingerprint.ps1"),
+                                  "-SourceRoot", str(src), "-OutputPath", str(out)],
+                                 env=self.env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        self.assertEqual(json.loads(fp_lf.read_text())["fingerprintSha256"],
+                         json.loads(fp_crlf.read_text())["fingerprintSha256"])
+
+        contract = self.root / "contract.json"
+        contract.write_text(json.dumps({
+            "dotnetSdkVersion": "10.0.405",
+            "dotnetBaseImageDigest": "sha256:" + "1" * 64,
+            "z3LibraryBytes": 16,
+            "z3LibrarySha256": "2" * 64,
+        }), encoding="utf-8")
+        native_root = self.root / "native"
+        z3_file = native_root / "z3/4.12.2/linux-x64/libz3.so"
+        z3_file.parent.mkdir(parents=True, exist_ok=True)
+        z3_file.write_bytes(b"0123456789abcdef")
+
+        def run_freshness(fp_path=fp_lf):
+            res = self.pwsh("Test-SharpProofToolingFreshness.ps1",
+                            "-RepositoryRoot", str(self.repo),
+                            "-ImageToolchainPath", str(lf_dir / "toolchain.json"),
+                            "-ImageFingerprintPath", str(fp_path),
+                            "-ContainerContractPath", str(contract),
+                            "-NativeRoot", str(native_root),
+                            "-ImageDockerfilePath", str(lf_dir / "Dockerfile"),
+                            "-ImageEntrypointPath", str(lf_dir / "entrypoint.sh"),
+                            "-ImageInstallScriptToolsPath", str(lf_dir / "Install-ScriptTools.ps1"),
+                            "-ImagePrepareNativePayloadPath", str(lf_dir / "Prepare-NativePayload.ps1"),
+                            "-ImageNewContainerContractPath", str(lf_dir / "New-ContainerContract.ps1"),
+                            "-AsJson")
+            self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+            return {c["name"]: c for c in json.loads(res.stdout)}
+
+        # Fresh image: all ok.
+        checks = run_freshness()
+        self.assertEqual("ok", checks["tooling-toolchain"]["status"])
+        self.assertEqual("ok", checks["tooling-fingerprint"]["status"])
+        self.assertEqual("ok", checks["tooling-native-z3"]["status"])
+
+        # Missing fingerprint manifest (older image) with matching files -> warning.
+        checks = run_freshness(fp_path=self.root / "missing-fp.json")
+        self.assertEqual("warning", checks["tooling-fingerprint"]["status"])
+
+        # Drifted Dockerfile -> error naming Dockerfile and remediation.
+        self.write("eng/container/Dockerfile", "FROM scratch\nRUN echo changed\n")
+        checks = run_freshness()
+        self.assertEqual("error", checks["tooling-fingerprint"]["status"])
+        self.assertIn("eng/container/Dockerfile", checks["tooling-fingerprint"]["message"])
+        self.assertIn("image-pull", checks["tooling-fingerprint"]["action"])
+
+        # Drifted z3.libraryBytes -> both toolchain and native-z3 fail.
+        drifted_toolchain = json.loads(toolchain_payload)
+        drifted_toolchain["z3"]["libraryBytes"] = 32
+        self.write("eng/container/toolchain.json", json.dumps(drifted_toolchain) + "\n")
+        checks = run_freshness()
+        self.assertEqual("error", checks["tooling-toolchain"]["status"])
+        self.assertIn("z3.libraryBytes", checks["tooling-toolchain"]["message"])
+        self.assertEqual("error", checks["tooling-native-z3"]["status"])
+
+    def test_ci_parity_and_clean_cache_flags_and_preflight_execution(self):
+        self.preflight_fixture()
+        self.copy("eng/ci/compose.clean-cache.yaml")
+        self.copy("eng/ci/compose.prebuilt-lint.yaml")
+
+        # --ci-parity applies exact CI limits and default CI package version.
+        res = self.ci("--ci-parity", "build")
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        call = self.calls()[0]
+        self.assertEqual("4", call["env"]["SHARPPROOF_CONTAINER_CPU_LIMIT"])
+        self.assertEqual("12g", call["env"]["SHARPPROOF_CONTAINER_MEMORY_LIMIT"])
+        self.assertEqual("4g", call["env"]["SHARPPROOF_TMPFS_SIZE"])
+        self.assertEqual("true", call["env"]["GITHUB_ACTIONS"])
+        self.assertEqual("0.0.0-ci.1.1", call["env"]["SHARPPROOF_CI_PACKAGE_VERSION"])
+
+        # Explicit SHARPPROOF_CI_PACKAGE_VERSION override is preserved.
+        self.log.unlink()
+        res = self.ci("--ci-parity", "build", env=dict(self.env, SHARPPROOF_CI_PACKAGE_VERSION="0.0.0-ci.99.7"))
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        self.assertEqual("0.0.0-ci.99.7", self.calls()[0]["env"]["SHARPPROOF_CI_PACKAGE_VERSION"])
+
+        # --clean-cache mounts compose.clean-cache.yaml and removes throwaway volumes on exit.
+        self.log.unlink()
+        res = self.ci("--clean-cache", "tooling", "layout")
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        calls = self.calls()
+        compose_calls = [c for c in calls if c["args"][:1] == ["compose"]]
+        self.assertTrue(compose_calls, f"Expected compose call; got calls={calls!r}, stdout={res.stdout!r}, stderr={res.stderr!r}")
+        compose_call = compose_calls[0]
+        self.assertIn("eng/ci/compose.clean-cache.yaml", compose_call["args"])
+        nuget_vol = compose_call["env"]["SHARPPROOF_CLEAN_NUGET_VOLUME"]
+        dotnet_vol = compose_call["env"]["SHARPPROOF_CLEAN_DOTNET_VOLUME"]
+        self.assertTrue(nuget_vol.startswith("tooling-regression-clean-nuget-"))
+        self.assertTrue(dotnet_vol.startswith("tooling-regression-clean-dotnet-"))
+        cleanup_calls = [c["args"] for c in calls if c["args"][:3] == ["volume", "rm", "-f"]]
+        self.assertIn(["volume", "rm", "-f", nuget_vol, dotnet_vol], cleanup_calls)
+
+        # doctor fails when host image tree label mismatches workspace eng/container.
+        self.log.unlink()
+        res = self.ci("doctor", "--no-fetch", env=dict(self.env, MOCK_IMAGE_TREE_LABEL="0" * 64))
+        self.assertNotEqual(0, res.returncode)
+        self.assertIn("io.sharpproof.tooling.tree", res.stderr)
+
+        # preflight --plan invokes zero Docker commands.
+        self.log.unlink(missing_ok=True)
+        self.write("src/SharpProof.Frontend/Lowerer.cs", "class Lowerer { int edit; }\n")
+        res = self.ci("preflight", "--plan", "--no-fetch")
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        self.assertIn("build-analyzers", res.stdout)
+        self.assertIn("fixed-semantic-edges", res.stdout)
+        self.assertFalse(self.log.exists())
+
+        # preflight runs impacted gates including build-analyzers, coverage-changed,
+        # fixed-semantic-edges, corpus, and api-evidence.
+        res = self.ci("preflight", "--no-fetch")
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        tooling_cmds = [c["args"][c["args"].index("tooling") + 1:] for c in self.calls()
+                        if c["args"][:1] == ["compose"] and "tooling" in c["args"]]
+        self.assertIn(["doctor"], tooling_cmds)
+        self.assertIn(["security", "-Configuration", "Release"], tooling_cmds)
+        self.assertIn(["format-check"], tooling_cmds)
+        self.assertIn(["corpus", "-Configuration", "Release"], tooling_cmds)
+        self.assertTrue(any(cmd[:2] == ["coverage-changed", "-ComparisonRef"] for cmd in tooling_cmds))
+        self.assertTrue(any("FullyQualifiedName~FrontendSemanticEdgeCaseTests" in cmd for cmd in tooling_cmds))
+        self.assertTrue(any("SharpProof.ApiEvidence.Tests.slnf" in cmd for cmd in tooling_cmds))
+
+    def test_powershell_parity_wrapper_handles_worktrees_ci_parity_clean_cache_and_doctor(self):
+        self.preflight_fixture()
+        self.copy("ci.ps1")
+        self.copy("eng/scripts/Invoke-SharpProof.ps1")
+        self.copy("eng/scripts/SharpProof.HostParity.ps1")
+        self.copy("eng/ci/compose.clean-cache.yaml")
+        self.copy("eng/ci/compose.prebuilt-lint.yaml")
+        self.git("add", ".")
+        self.git("commit", "-qm", "add ps wrapper")
+        self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+
+        # Pure helper unit tests (POSIX + Windows paths, project name, CI parity, clean cache).
+        self.write("eng/scripts/check_parity_helpers.ps1", '''
+            $ErrorActionPreference = 'Stop'
+            . "$PSScriptRoot/SharpProof.HostParity.ps1"
+            $derived = Get-SharpProofComposeProjectName -RepositoryRoot '/tmp/My.Repo_01'
+            $explicit = Get-SharpProofComposeProjectName -RepositoryRoot '/tmp/My.Repo_01' -ExplicitProjectName 'custom-proj'
+            $winMount = Get-SharpProofWorktreeMountPlan -GitCommonDirectory 'D:\\w\\Main\\.git' -GitDirectory 'd:/w/main/.git/worktrees/sp-ci' -IsWindowsHost $true
+            $normalMount = Get-SharpProofWorktreeMountPlan -GitCommonDirectory '/repo/.git' -GitDirectory '/repo/.git' -IsWindowsHost $false
+            $parityDefault = Get-SharpProofCiParityEnvironment
+            $parityOverride = Get-SharpProofCiParityEnvironment -ExistingPackageVersion '0.0.0-ci.42.2'
+            $cleanSpec = Get-SharpProofCleanCacheSpec -ProjectName 'sp' -RunId 'abc123'
+            [pscustomobject]@{
+                derived = $derived
+                explicit = $explicit
+                winIsWorktree = $winMount.IsWorktree
+                winPointer = $winMount.PointerContents
+                winVolume = $winMount.CommonVolumeArg
+                normalIsWorktree = $normalMount.IsWorktree
+                parityCpu = $parityDefault.SHARPPROOF_CONTAINER_CPU_LIMIT
+                parityMem = $parityDefault.SHARPPROOF_CONTAINER_MEMORY_LIMIT
+                parityTmpfs = $parityDefault.SHARPPROOF_TMPFS_SIZE
+                parityGha = $parityDefault.GITHUB_ACTIONS
+                parityVer = $parityDefault.SHARPPROOF_CI_PACKAGE_VERSION
+                overrideVer = $parityOverride.SHARPPROOF_CI_PACKAGE_VERSION
+                cleanNuget = $cleanSpec.NuGetVolume
+                cleanDotnet = $cleanSpec.DotNetVolume
+            } | ConvertTo-Json -Compress
+        ''')
+        helper_res = self.pwsh("check_parity_helpers.ps1")
+        self.assertEqual(0, helper_res.returncode, helper_res.stdout + helper_res.stderr)
+        data = json.loads(helper_res.stdout)
+        self.assertEqual("myrepo_01", data["derived"])
+        self.assertEqual("custom-proj", data["explicit"])
+        self.assertTrue(data["winIsWorktree"])
+        self.assertEqual("gitdir: /git-common/worktrees/sp-ci\n", data["winPointer"])
+        self.assertEqual("D:/w/Main/.git:/git-common:ro", data["winVolume"])
+        self.assertFalse(data["normalIsWorktree"])
+        self.assertEqual("4", data["parityCpu"])
+        self.assertEqual("12g", data["parityMem"])
+        self.assertEqual("4g", data["parityTmpfs"])
+        self.assertEqual("true", data["parityGha"])
+        self.assertEqual("0.0.0-ci.1.1", data["parityVer"])
+        self.assertEqual("0.0.0-ci.42.2", data["overrideVer"])
+        self.assertEqual("sp-clean-nuget-abc123", data["cleanNuget"])
+        self.assertEqual("sp-clean-dotnet-abc123", data["cleanDotnet"])
+
+        # Linked worktree end-to-end via ci.ps1 with --ci-parity and --clean-cache.
+        common = self.repo / ".git"
+        linked = self.root / "ps-linked"
+        self.git("worktree", "add", "--detach", str(linked), "HEAD")
+        res = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(linked / "ci.ps1"),
+                              "--ci-parity", "--clean-cache", "tooling", "layout"],
+                             env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        calls = self.calls()
+        compose_calls = [c for c in calls if c["args"][:1] == ["compose"]]
+        self.assertTrue(compose_calls, f"Expected compose call; got calls={calls!r}, stdout={res.stdout!r}, stderr={res.stderr!r}")
+        compose_call = compose_calls[0]
+        self.assertIn(str(common) + ":/git-common:ro", compose_call["args"])
+        self.assertEqual(1, len(compose_call["pointers"]))
+        pointer, contents = next(iter(compose_call["pointers"].items()))
+        self.assertEqual("gitdir: /git-common/worktrees/ps-linked\n", contents)
+        self.assertFalse(Path(pointer).exists(), "temporary pointer must be removed")
+        self.assertEqual("4", compose_call["env"]["SHARPPROOF_CONTAINER_CPU_LIMIT"])
+        self.assertEqual("12g", compose_call["env"]["SHARPPROOF_CONTAINER_MEMORY_LIMIT"])
+        self.assertEqual("4g", compose_call["env"]["SHARPPROOF_TMPFS_SIZE"])
+        self.assertEqual("true", compose_call["env"]["GITHUB_ACTIONS"])
+        self.assertTrue(any(a.endswith("eng/ci/compose.clean-cache.yaml") for a in compose_call["args"]))
+        nuget_vol = compose_call["env"]["SHARPPROOF_CLEAN_NUGET_VOLUME"]
+        dotnet_vol = compose_call["env"]["SHARPPROOF_CLEAN_DOTNET_VOLUME"]
+        self.assertIn(["volume", "rm", "-f", nuget_vol, dotnet_vol], [c["args"] for c in calls])
+
+        # doctor -Format Json keeps stdout valid JSON.
+        self.log.unlink()
+        doc_res = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(linked / "ci.ps1"),
+                                  "doctor", "--no-fetch", "-Format", "Json"],
+                                 env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, doc_res.returncode, doc_res.stdout + doc_res.stderr)
+        parsed_doc = json.loads(doc_res.stdout)
+        self.assertEqual(1, parsed_doc["schemaVersion"])
 
 
 if __name__ == "__main__":

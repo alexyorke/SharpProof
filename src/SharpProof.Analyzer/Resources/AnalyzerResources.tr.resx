@@ -1,0 +1,285 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SP0060_Title" xml:space="preserve">
+    <value>Statik kaynak sınırları</value>
+  </data>
+  <data name="SP0060_MessageFormat" xml:space="preserve">
+    <value>'{0}' metodu: {1}</value>
+  </data>
+  <data name="SP0060_Description" xml:space="preserve">
+    <value>Toplam döngü gövdesi girişleri, kümülatif dizi ayırmaları ve öğeleri için kanıtlanmış üst sınırları veya açık bir Unknown nedenini bildirir.</value>
+  </data>
+  <data name="SP0002_Title" xml:space="preserve">
+    <value>Saflık Kanıtlanmadı</value>
+  </data>
+  <data name="SP0002_MessageFormat" xml:space="preserve">
+    <value>'{0}' metodu [EnforcePure] ile işaretli, ancak etkileri gözlemlenebilir saflığı kanıtlamıyor</value>
+  </data>
+  <data name="SP0002_Description" xml:space="preserve">
+    <value>Bilinmeyen veya gözlemlenebilir etkiler [EnforcePure] başarı kararını engelliyor.</value>
+  </data>
+  <data name="SP0013_Title" xml:space="preserve">
+    <value>[ZeroAllocations] Metodunda Bellek Ayırma</value>
+  </data>
+  <data name="SP0013_MessageFormat" xml:space="preserve">
+    <value>'{1}' metodu [ZeroAllocations] ile işaretli, ancak '{0}' işlemi bellek ayırıyor</value>
+  </data>
+  <data name="SP0013_Description" xml:space="preserve">
+    <value>[ZeroAllocations] metodundaki bilinen bir bellek ayırmasını bildirir.</value>
+  </data>
+  <data name="SP0015_Title" xml:space="preserve">
+    <value>İzin Verilmeyen Yetenek Kullanımı</value>
+  </data>
+  <data name="SP0015_MessageFormat" xml:space="preserve">
+    <value>'{1}' metodu [AllowedCapabilities] ile işaretli, ancak '{0}' işlemi şu yetenekleri gerektiriyor: {2}</value>
+  </data>
+  <data name="SP0015_Description" xml:space="preserve">
+    <value>Bildirilen küme dışındaki bilinen yetenekleri bildirir.</value>
+  </data>
+  <data name="SP0016_Title" xml:space="preserve">
+    <value>Yetenek Sözleşmesi Kanıtlanmadı</value>
+  </data>
+  <data name="SP0016_MessageFormat" xml:space="preserve">
+    <value>'{1}' metodu [AllowedCapabilities] ile işaretli, ancak '{0}' işleminin yetenekleri doğrulanamadı: {2}</value>
+  </data>
+  <data name="SP0016_Description" xml:space="preserve">
+    <value>Ayrıntılı etki özeti bilinmeyen yetenek sözleşmelerini bildirir.</value>
+  </data>
+  <data name="SP0024_Title" xml:space="preserve">
+    <value>Geçersiz SharpProof Sözleşme Bağımsız Değişkeni</value>
+  </data>
+  <data name="SP0024_MessageFormat" xml:space="preserve">
+    <value>'{0}' SharpProof sözleşmesinde geçersiz '{1}' bağımsız değişkeni var: {2}</value>
+  </data>
+  <data name="SP0024_Description" xml:space="preserve">
+    <value>Hatalı biçimlendirilmiş SharpProof sözleşme veya denetim bağımsız değişkenlerini bildirir.</value>
+  </data>
+  <data name="SP0025_Title" xml:space="preserve">
+    <value>Geçersiz SharpProof Çözümleyici Yapılandırması</value>
+  </data>
+  <data name="SP0025_MessageFormat" xml:space="preserve">
+    <value>'{0}' SharpProof çözümleyici seçeneğinin değeri ('{1}') geçersiz: {2}</value>
+  </data>
+  <data name="SP0025_Description" xml:space="preserve">
+    <value>Derleme genelindeki geçersiz SharpProof çözümleyici seçeneklerini bildirir.</value>
+  </data>
+  <data name="SP0027_Title" xml:space="preserve">
+    <value>Ön Koşul İhlal Edildi</value>
+  </data>
+  <data name="SP0027_MessageFormat" xml:space="preserve">
+    <value>'{0}' çağrısı '{1}' ön koşulunu ihlal ediyor</value>
+  </data>
+  <data name="SP0027_Description" xml:space="preserve">
+    <value>Yalnızca somut olarak false değerlendirilen, derleyiciye bağlı ön koşulları bildirir.</value>
+  </data>
+  <data name="SP0030_Title" xml:space="preserve">
+    <value>Özel Durum Sözleşmesi İhlal Edildi</value>
+  </data>
+  <data name="SP0030_MessageFormat" xml:space="preserve">
+    <value>'{0}' metodu {1} ile işaretli, ancak '{2}' işlemi izin verilmeyen özel durumlar oluşturabilir: {3}</value>
+  </data>
+  <data name="SP0030_Description" xml:space="preserve">
+    <value>Bildirilen özel durum sözleşmesi dışında kalan bilinen kaçan özel durumları bildirir.</value>
+  </data>
+  <data name="SP0045_Title" xml:space="preserve">
+    <value>Sıfır Ayırma Sözleşmesi Kanıtlanmadı</value>
+  </data>
+  <data name="SP0045_MessageFormat" xml:space="preserve">
+    <value>'{0}' metodu [ZeroAllocations] ile işaretli, ancak bellek ayırma yapılmadığı doğrulanamadı: {1}</value>
+  </data>
+  <data name="SP0045_Description" xml:space="preserve">
+    <value>Ayrıntılı etki özeti bilinmeyen [ZeroAllocations] metotlarını bildirir.</value>
+  </data>
+  <data name="SP0046_Title" xml:space="preserve">
+    <value>Özel Durum Sözleşmesi Kanıtlanmadı</value>
+  </data>
+  <data name="SP0046_MessageFormat" xml:space="preserve">
+    <value>'{0}' metodu {1} ile işaretli, ancak özel durum davranışı doğrulanamadı: {2}</value>
+  </data>
+  <data name="SP0046_Description" xml:space="preserve">
+    <value>Ayrıntılı etki özeti bilinmeyen özel durum sözleşmelerini bildirir.</value>
+  </data>
+  <data name="SP0047_Title" xml:space="preserve">
+    <value>Seçili Analiz Tamamlanmadı</value>
+  </data>
+  <data name="SP0047_MessageFormat" xml:space="preserve">
+    <value>SharpProof seçili '{0}' metodunu tam olarak çözümleyemedi: {1}</value>
+  </data>
+  <data name="SP0047_Description" xml:space="preserve">
+    <value>Desteklenen çözümleyici alt kümesi dışındaki seçili metotları bildirir.</value>
+  </data>
+  <data name="SP0049_Title" xml:space="preserve">
+    <value>Derleyici Bildirimi Oluşturulamadı</value>
+  </data>
+  <data name="SP0049_MessageFormat" xml:space="preserve">
+    <value>SharpProof son derleyici bildirimini oluşturamadı: {0}</value>
+  </data>
+  <data name="SP0049_Description" xml:space="preserve">
+    <value>Derleyicinin son derlemesini doğrulamada oluşan kritik hatayı bildirir.</value>
+  </data>
+  <data name="SP0050_Title" xml:space="preserve">
+    <value>Sözleşme API'si Doğrulanamadı</value>
+  </data>
+  <data name="SP0050_MessageFormat" xml:space="preserve">
+    <value>SharpProof, başvurulan SharpProof.Attributes derlemesini doğrulayamadığından sözleşme çözümlemesi devre dışı bırakıldı: {0}</value>
+  </data>
+  <data name="SP0050_Description" xml:space="preserve">
+    <value>Sözleşme API derlemesinin okunamadığını veya doğrulanamadığını ve bunun tüm sözleşme çözümlemesini sessizce devre dışı bıraktığını bildirir.</value>
+  </data>
+  <data name="SP0052_Title" xml:space="preserve">
+    <value>Etki Sözleşmesi Kanıtlanmadı</value>
+  </data>
+  <data name="SP0052_MessageFormat" xml:space="preserve">
+    <value>'{0}' metodu [EffectContract] ile işaretli, ancak etki sözleşmesi tam gövde özetini kapsamıyor: {1}</value>
+  </data>
+  <data name="SP0052_Description" xml:space="preserve">
+    <value>Olası etki özeti bildirilen [EffectContract] sözleşmesini aşan tam bir metot gövdesini bildirir.</value>
+  </data>
+  <data name="SPCF_DefaultDescription" xml:space="preserve">
+    <value>Metinsel imza yeniden oluşturma olmadan derleyiciye bağlı ContractFor eşlikçi bildirimlerini doğrular.</value>
+  </data>
+  <data name="SPCF0001_Title" xml:space="preserve">
+    <value>Geçersiz ContractFor hedefi</value>
+  </data>
+  <data name="SPCF0001_MessageFormat" xml:space="preserve">
+    <value>'{0}' sözleşme eşlikçisi çözümlenebilir tek bir adlandırılmış hedef türü tanımlamıyor</value>
+  </data>
+  <data name="SPCF0002_Title" xml:space="preserve">
+    <value>Yinelenen ContractFor eşlikçisi</value>
+  </data>
+  <data name="SPCF0002_MessageFormat" xml:space="preserve">
+    <value>'{0}' hedef türünde birden çok ContractFor eşlikçisi var; tam olarak bir tane gereklidir</value>
+  </data>
+  <data name="SPCF0003_Title" xml:space="preserve">
+    <value>Geçersiz ContractFor eşlikçi türü</value>
+  </data>
+  <data name="SPCF0003_MessageFormat" xml:space="preserve">
+    <value>'{0}' sözleşme eşlikçisi, genel tür parametre sayısı ve kısıtlamaları '{1}' hedefiyle tam olarak eşleşen bir static sınıf olmalıdır</value>
+  </data>
+  <data name="SPCF0004_Title" xml:space="preserve">
+    <value>Eksik ContractFor üyesi</value>
+  </data>
+  <data name="SPCF0004_MessageFormat" xml:space="preserve">
+    <value>'{0}' hedef metodunun '{1}' içinde tam eşleşen sıradan bir eşlikçi üyesi yok</value>
+  </data>
+  <data name="SPCF0005_Title" xml:space="preserve">
+    <value>ContractFor üye imzası uyuşmazlığı</value>
+  </data>
+  <data name="SPCF0005_MessageFormat" xml:space="preserve">
+    <value>'{0}' eşlikçi metodu; alıcı, genel kısıtlamalar, ref türleri, null atanabilirlik ve dönüş türü dahil olmak üzere bir hedef aşırı yüklemesiyle tam olarak eşleşmiyor</value>
+  </data>
+  <data name="SPCF0006_Title" xml:space="preserve">
+    <value>Belirsiz ContractFor üyesi</value>
+  </data>
+  <data name="SPCF0006_MessageFormat" xml:space="preserve">
+    <value>'{0}' metodu için eşlikçi eşlemesi belirsiz</value>
+  </data>
+  <data name="SPCF0007_Title" xml:space="preserve">
+    <value>ContractFor üye gövdesi gerekli</value>
+  </data>
+  <data name="SPCF0007_MessageFormat" xml:space="preserve">
+    <value>'{0}' eşlikçi metodunun derleyiciye bağlı bir kaynak gövdesi olmalıdır</value>
+  </data>
+  <data name="SPCF0008_Title" xml:space="preserve">
+    <value>Geçersiz ContractFor yan tümcesi yerleşimi</value>
+  </data>
+  <data name="SPCF0008_MessageFormat" xml:space="preserve">
+    <value>'{1}' eşlikçi metodundaki Contract.{0} geçersiz bir konuma yerleştirilmiş: {2}</value>
+  </data>
+  <data name="SPCF0009_Title" xml:space="preserve">
+    <value>ContractFor eşlikçisi kendisini hedefliyor</value>
+  </data>
+  <data name="SPCF0009_MessageFormat" xml:space="preserve">
+    <value>'{0}' sözleşme eşlikçisi kendisini hedefleyemez</value>
+  </data>
+  <data name="SPCF0009_Description" xml:space="preserve">
+    <value>Eşlikçisi ve hedefi aynı tür olan ContractFor ilişkilerini reddeder.</value>
+  </data>
+  <data name="SPCF0010_Title" xml:space="preserve">
+    <value>Döngüsel ContractFor ilişkisi</value>
+  </data>
+  <data name="SPCF0010_MessageFormat" xml:space="preserve">
+    <value>'{0}' sözleşme eşlikçisi bir ContractFor döngüsünde '{1}' türünü hedefliyor</value>
+  </data>
+  <data name="SPCF0010_Description" xml:space="preserve">
+    <value>Eşlikçi ve hedef türlerden oluşan bir döngüye katılan ContractFor ilişkilerini reddeder.</value>
+  </data>
+  <data name="SPCF0011_Title" xml:space="preserve">
+    <value>ContractFor üyesinde desteklenmeyen öznitelik</value>
+  </data>
+  <data name="SPCF0011_MessageFormat" xml:space="preserve">
+    <value>'{0}' eşlikçi metodu {1} bildiriyor, ancak bir ContractFor üyesi bunu hedefi için bildiremez</value>
+  </data>
+  <data name="SPCF0011_Description" xml:space="preserve">
+    <value>Bir eşlikçi üye hedefi için EnforcePure, ZeroAllocations, AllowedCapabilities, DoesNotThrow ve AllowedExceptions bildirebilir; EffectContract ve ResourceUpperBound doğrudan hedefin üzerinde olmalıdır.</value>
+  </data>
+  <data name="SP0061_Title" xml:space="preserve">
+    <value>Belgelenen doğrulama kodla uyuşmuyor</value>
+  </data>
+  <data name="SP0061_MessageFormat" xml:space="preserve">
+    <value>{0}, '{1}' olarak belgelenmiş ancak {2}</value>
+  </data>
+  <data name="SP0061_Description" xml:space="preserve">
+    <value>Aynı değer üzerindeki bildirimlerin ve çalışma zamanı denetimlerinin sağlamadığı veya hiçbir bildirim ya da çalışma zamanı denetimiyle desteklenmeyen bir XML belgesi &lt;param&gt; veya &lt;returns&gt; doğrulama cümlesini bildirir. Bir HTTP giriş işleyicisi, çağıran ön koşullarına göre değil, çalışma zamanı korumalarına ve bildirdiği çerçeve doğrulamasına göre denetlenir.</value>
+  </data>
+  <data name="SP0062_Title" xml:space="preserve">
+    <value>OpenAPI parametresi kod veya belgelerle uyuşmuyor</value>
+  </data>
+  <data name="SP0062_Description" xml:space="preserve">
+    <value>Bir HTTP giriş rotası için işleyicinin gerçekleştirdiği doğrulamayla veya işleyici parametresinin XML belgeleriyle uyuşmayan bir OpenAPI 3 parametre kısıtlamasını (sınırlar veya null atanabilirlik) bildirir.</value>
+  </data>
+  <data name="SP0063_Title" xml:space="preserve">
+    <value>Çalışma zamanı doğrulaması belgelenmemiş</value>
+  </data>
+  <data name="SP0063_MessageFormat" xml:space="preserve">
+    <value>{0} çalışma zamanında denetleniyor ve {1} değerlerini kabul ediyor, ancak XML belgelerinde bu belirtilmemiş</value>
+  </data>
+  <data name="SP0063_Description" xml:space="preserve">
+    <value>Bir çalışma zamanı korumasının veya DataAnnotation özniteliğinin bir parametre üzerinde zorunlu kıldığı, ancak XML belgelerinde belirtilmeyen bir sınır veya null olmama gereksinimini bildirir.</value>
+  </data>
+  <data name="SP0064_Title" xml:space="preserve">
+    <value>Belgeleme iddiası inceleme bekliyor</value>
+  </data>
+  <data name="SP0064_Description" xml:space="preserve">
+    <value>Yerel bir modelin parametre belgelerinden önerdiği ve bir kişi tarafından henüz kabul veya reddedilmemiş ya da modelin iddia olarak okuyamadığı bir doğrulama iddiasını bildirir. Yalnızca kabul edilen iddialar denetlenir.</value>
+  </data>
+  <data name="Intrinsic_NestedOld" xml:space="preserve">
+    <value>Contract.{0}, Contract.Old içine yerleştirilemez</value>
+  </data>
+  <data name="Intrinsic_InvalidOldSignature" xml:space="preserve">
+    <value>tam olarak bir değer bağımsız değişkeni bekleniyordu</value>
+  </data>
+  <data name="Intrinsic_InvalidValueAtReturnSignature" xml:space="preserve">
+    <value>kapsayan çağrılabilir öğenin bir out parametresi bekleniyordu</value>
+  </data>
+  <data name="Intrinsic_InvalidResultSignature" xml:space="preserve">
+    <value>çağrılabilir öğenin dönüş türüyle eşleşen bir sonuç türü bekleniyordu</value>
+  </data>
+  <data name="Intrinsic_InvalidPlacement" xml:space="preserve">
+    <value>Contract.Ensures içinde kullanılması bekleniyordu</value>
+  </data>
+  <data name="Placement_Conditional" xml:space="preserve">
+    <value>koşulsuz bir giriş bloğu deyimi bekleniyordu</value>
+  </data>
+  <data name="Placement_Unreachable" xml:space="preserve">
+    <value>ulaşılabilir bir giriş bloğu deyimi bekleniyordu</value>
+  </data>
+  <data name="Placement_Late" xml:space="preserve">
+    <value>yan tümcenin sözleşme dışındaki tüm deyimlerden önce gelmesi bekleniyordu</value>
+  </data>
+  <data name="Placement_Direct" xml:space="preserve">
+    <value>doğrudan bir giriş bloğu deyimi bekleniyordu</value>
+  </data>
+</root>

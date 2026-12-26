@@ -64,14 +64,24 @@ public sealed class BlockerCensusTests
             Methods = [.. document.Methods.Where(static method => method.SourceId == "nodatime").Take(40)]
         };
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(source, cancellationToken, purity: true);
+        // Include one genuinely unsupported method alongside the pinned corpus
+        // slice so the test exercises both exact and non-exact blocker rows
+        // even when all 40 NodaTime methods lower cleanly.
+        var unsupportedTree = CSharpSyntaxTree.ParseText(
+            "internal static class BlockerCensusUnsupportedProbe { public static int M(int x) => __refvalue(__makeref(x), int); }",
+            (CSharpParseOptions)compilation.SyntaxTrees[0].Options,
+            path: "BlockerCensusUnsupportedProbe.cs",
+            cancellationToken: cancellationToken);
+        compilation = compilation.AddSyntaxTrees(unsupportedTree);
         var declarations = compilation.SyntaxTrees
             .SelectMany(tree => tree.GetRoot(cancellationToken).DescendantNodes().OfType<MethodDeclarationSyntax>())
-            .Where(static declaration => OpenSourceCorpusRunner.CorpusMethodId(declaration) != null)
+            .Where(declaration => OpenSourceCorpusRunner.CorpusMethodId(declaration) != null ||
+                declaration.SyntaxTree == unsupportedTree)
             .ToArray();
 
         var rows = declarations.Select(declaration => BlockerCensus.Blockers(compilation, declaration, cancellationToken)).ToArray();
 
-        Assert.That(declarations, Has.Length.EqualTo(40));
+        Assert.That(declarations, Has.Length.EqualTo(41));
         Assert.That(rows, Has.All.Not.Empty);
         Assert.That(rows.Where(static row => row.Contains("(lowers exactly)")), Has.All.Length.EqualTo(1));
         Assert.That(rows.Any(static row => row.Contains("(lowers exactly)")), Is.True);
@@ -119,9 +129,10 @@ public sealed class BlockerCensusTests
     [TestCase("public struct Cell { public int Number; } public static void M(ref Cell c, Cell v) { c = v; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(in Cell c) { }", "(lowers exactly)")]
-    // A format clause on an integer lowers; one on a char still names the interpolation.
+    // A format clause on an integer or char lowers; a dynamic hole still names the interpolation.
     [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "(lowers exactly)")]
-    [TestCase("public static int M(char c) { var text = $\"{c,3}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
+    [TestCase("public static int M(char c) { var text = $\"{c,3}\"; return text.Length; }", "(lowers exactly)")]
+    [TestCase("public static int M(object o) { var text = $\"{(dynamic)o}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
     // A call whose argument does not lower is charged to that argument, not
     // to the call its statement records.
     [TestCase("static int Id(object o, int x) { return x; } public static int M(int x) { return Id(__refvalue(__makeref(x), int), x) + 1; }", "InvalidOperation: None of System_Int32")]
@@ -146,7 +157,8 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class H { public H? Next; } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public H? Next { get; set; } } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public H? Next; } public struct S { public H? Next; } public static void M(S s, H v) { s.Next ??= v; }", "UnsupportedOperationKind: CoalesceAssignment of class to field of a struct value")]
-    [TestCase("public sealed class H { public static H? Shared; } public static void M(H v) { H.Shared ??= v; }", "UnsupportedOperationKind: CoalesceAssignment of class to static field")]
+    [TestCase("public sealed class H { public static H? Shared; } public static void M(H v) { H.Shared ??= v; }", "(lowers exactly)")]
+    [TestCase("public sealed class H { public static volatile H? Shared; } public static void M(H v) { H.Shared ??= v; }", "UnsupportedOperationKind: CoalesceAssignment of class to static field")]
     [TestCase("public struct V { public double D; } public static void M(ref V s, double v) { s.D = v; }", "UnsupportedOperationKind: SimpleAssignment of System_Double to field of a struct value")]
     [TestCase("static void H(ref int n, out int y) { n++; y = 2; var v = __makeref(n); } public static int M(int x) { H(ref x, out var y); return y; }", "(lowers exactly)")]
     [TestCase("static void Log(string format, params object[] args) { } public static void M(int x) { Log(\"x\", x); }", "(lowers exactly)")]
@@ -223,21 +235,23 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(string s) => s is \"a\" or \"b\";", "(lowers exactly)")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive,relational]")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]")]
-    // A type pattern over a reference names the kinds it is built from and a string, array, type parameter or value type it tests.
-    [TestCase("public static bool M(object o) => o is string s;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-string]")]
+    // A type pattern over a reference names the kinds it is built from and an array it tests.
+    [TestCase("public static bool M(object o) => o is string s;", "(lowers exactly)")]
     [TestCase("public static bool M(object o) => o is int[] a;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-array]")]
-    [TestCase("public static bool M<T>(object o) => o is T t;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-type-parameter]")]
+    [TestCase("public static bool M<T>(object o) => o is T t;", "(lowers exactly)")]
     [TestCase("public static int M(System.Exception[] a) { var n = 0; foreach (var k in a) { if (k != null) { n++; } } return n; }", "(lowers exactly)")]
     [TestCase("public static int M(string[] a) { var n = 0; foreach (var k in a) { if (k != null) { n++; } } return n; }", "(lowers exactly)")]
-    [TestCase("public static int M(System.Collections.ArrayList a) { var n = 0; foreach (string k in a) { n++; } return n; }", "UnsupportedOperationKind: downcast to System_String")]
-    [TestCase("public static int M(object[] a) { var n = 0; foreach (System.Exception k in a) { n++; } return n; }", "UnsupportedOperationKind: downcast to class")]
-    [TestCase("public static bool M(System.Exception e) => e is System.ArgumentException { InnerException: { Message: \"a\" } };", "UnsupportedOperationKind: type pattern on class [constant,property,recursive]")]
+    [TestCase("public static int M(System.Collections.ArrayList a) { var n = 0; foreach (string k in a) { n++; } return n; }", "(lowers exactly)")]
+    [TestCase("public static int M(object[] a) { var n = 0; foreach (System.Exception k in a) { n++; } return n; }", "(lowers exactly)")]
+    [TestCase("public static bool M(System.Exception e) => e is System.ArgumentException { InnerException: { Message: \"a\" } };", "(lowers exactly)")]
     [TestCase("public static bool M(int[] a) => a is [1, .., 3];", "UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,slice]")]
-    [TestCase("public static bool M((int, int) p) => p is (1, > 2);", "UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,recursive,relational]")]
-    [TestCase("public static object Use(object[] x) => x; public static object M(object a) => Use(new object[] { a });", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]")]
+    [TestCase("public static bool M((int, int) p) => p is (1, > 2);", "(lowers exactly)")]
+    [TestCase("public static object Use(object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
+    [TestCase("public static object Use(params object[] x) => x; public static object M(object a) => Use(new object[] { a });", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]")]
     [TestCase("public static object M(int n) => new string[n, 2];", "UnsupportedOperationKind: ArrayCreation of array [sized,System_String elements,multi-dimensional]")]
     [TestCase("public static object M(int n) => new int[n][];", "UnsupportedOperationKind: ArrayCreation of array [sized,array elements]")]
-    [TestCase("public static object Use(string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_String elements]")]
+    [TestCase("public static object Use(string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "(lowers exactly)")]
+    [TestCase("public static object Use(params string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_String elements]")]
     [TestCase("public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M(int a) => [a, 1];", "UnsupportedOperationKind: CollectionExpression of class [elements]")]
     [TestCase("public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M(int[] a) => [..a, 1];", "UnsupportedOperationKind: CollectionExpression of class [spread]")]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M() => [];", "(lowers exactly)")]
@@ -309,7 +323,7 @@ public sealed class BlockerCensusTests
             {
                 public static int M(System.Collections.ArrayList values)
                 {
-                    foreach (string value in values)
+                    foreach (int[] value in values)
                     {
                         if (value == null) return 1;
                     }
@@ -318,7 +332,7 @@ public sealed class BlockerCensusTests
             }
             """);
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
-        Assert.That(labels, Does.Contain("UnsupportedOperationKind: downcast to System_String"), string.Join(" ; ", labels));
+        Assert.That(labels, Does.Contain("UnsupportedOperationKind: downcast to array"), string.Join(" ; ", labels));
         Assert.That(labels, Does.Not.Contain("UnsupportedOperationKind: VariableDeclarator"), string.Join(" ; ", labels));
     }
 
@@ -469,11 +483,13 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class C { public int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T(C c) => G(c.F); }", "(lowers exactly)")]
     [TestCase("public static class C { static int F<T>(T x) => 1; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "(lowers exactly)")]
     [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() => G(System.Math.Abs); }", "(lowers exactly)")]
-    [TestCase("public class C<T> { static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int M() => G(F); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public class C<T> { static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int M() => G(F); }", "(lowers exactly)")]
     [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() { int Local(int y) => y; return G(Local); } }", "UnsupportedOperationKind: MethodReference")]
-    [TestCase("public static class C { static int X = Init(); static int Init() { System.Console.WriteLine(); return 1; } static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "UnsupportedOperationKind: MethodReference")]
-    [TestCase("public static class C { static int Len(object o) => 1; static int G<U>(System.Func<U,int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "UnsupportedOperationKind: MethodReference")]
-    [TestCase("public static class C { static int Len(object[] o) => 1; static int G<U>(System.Func<U[],int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() { static int Local(int y) => y; return G(Local); } }", "(lowers exactly)")]
+    [TestCase("public static class C { static int X = Init(); static int Init() { System.Console.WriteLine(); return 1; } static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "(lowers exactly)")]
+    [TestCase("public static class C { static int Len(object o) => 1; static int G<U>(System.Func<U,int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "(lowers exactly)")]
+    [TestCase("public static class C { static int Len(object[] o) => 1; static int G<U>(System.Func<U[],int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "(lowers exactly)")]
+    [TestCase("public interface IOp<T> { static abstract int Apply(int x); } public static class C { static int G(System.Func<int,int> f) => f(1); public static int T<T>() where T : IOp<T> => G(T.Apply); }", "(lowers exactly)")]
     [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<int> f) => f(); public static int T(string s) => G(s.Ext); }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<string,int> f) => f(null); public static int T() => G(Ext); }", "(lowers exactly)")]
     public void AStaticMethodGroupConvertsToAnUnknownDelegateReference(string source, string label)

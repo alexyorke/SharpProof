@@ -26,7 +26,7 @@ internal static class NetFrameworkTaskHost
         var assemblyDir = Path.GetDirectoryName(typeof(NetFrameworkTaskHost).Assembly.Location);
         if (string.IsNullOrEmpty(assemblyDir))
         {
-            task.Log.LogError("SharpProof net472 task shim could not locate its package directory.");
+            task.Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.NetFramework_MissingPackageDir)));
             return false;
         }
 
@@ -42,7 +42,7 @@ internal static class NetFrameworkTaskHost
         }
         if (!File.Exists(workerPath))
         {
-            task.Log.LogError("SharpProof net472 task shim could not find SharpProof.Worker.dll beside tools/net472.");
+            task.Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.NetFramework_MissingWorker)));
             return false;
         }
 
@@ -124,7 +124,7 @@ internal static class NetFrameworkTaskHost
             }
             if (!started)
             {
-                task.Log.LogError("SharpProof could not start dotnet or a bundled zero-dependency worker to run task '{0}'. Install a .NET 6/8/9/10 runtime or set SHARPPROOF_BUNDLED_WORKER_PATH.", taskName);
+                task.Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.NetFramework_StartFailed)), taskName);
                 return false;
             }
             onProcessStarted?.Invoke(process);
@@ -134,7 +134,7 @@ internal static class NetFrameworkTaskHost
 
             if (!File.Exists(responsePath))
             {
-                task.Log.LogError("SharpProof out-of-process task '{0}' failed (exit {1}). {2} {3}",
+                task.Log.LogError(BuildTaskResources.GetString(nameof(BuildTaskResources.NetFramework_TaskFailed)),
                     taskName, process.ExitCode, stdout.Trim(), stderr.Trim());
                 return false;
             }

@@ -677,8 +677,11 @@ internal sealed partial class RoslynTotalProgramLowerer
     private TotalBodyValue? InlineSourceSetter(IOperation store, IPropertyReferenceOperation property, IOperation assigned, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        return _preserveSourceCall != null || property.Property.SetMethod is not { } setter
-            ? null : InlineSourceMember(store, setter, property.Instance, property.Arguments, block, depth, assigned);
+        if (_preserveSourceCall != null || property.Property.SetMethod is not { } setter)
+        { return null; }
+        return ExactVirtualTarget(setter, property.Instance, baseCall: property.Instance?.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.BaseExpressionSyntax) is { } exact
+            ? InlineSourceMember(store, exact, property.Instance, property.Arguments, block, depth, assigned, exactTarget: true)
+            : InlineSourceMember(store, setter, property.Instance, property.Arguments, block, depth, assigned);
     }
 
     private TotalBodyValue? BindSourceMember(IOperation invocation, IMethodSymbol method, IOperation? instance,
@@ -697,11 +700,25 @@ internal sealed partial class RoslynTotalProgramLowerer
         var protectedInputs = readOnly != null && !OutsideProtectedRegions();
         IrVarId? liveReceiver = null;
         IrVarId? writeBack = null;
+        IrVarId? mutatedReceiver = null;
         var copiesReceiver = false;
-        if (constructedReceiver == null &&
-            !TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
+        if (constructedReceiver == null)
+        {
+            if (expansionFailed)
+            {
+                if (!TryOpaqueStructReceiver(method, instance, out mutatedReceiver))
+                { return null; }
+                copiesReceiver = instance != null && _expressions.IsCopiedStructReceiver(instance);
+                if (instance != null && _expressions.IsImplicitThis(instance) && _context.Receiver is { } selfReceiver &&
+                    CSharpOperationSemantics.IsModeledStruct(method.ContainingType))
+                { liveReceiver = selfReceiver.Current; }
+            }
+            else if (!TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
                 out liveReceiver, out writeBack, out copiesReceiver))
-        { return null; }
+            { return null; }
+            else
+            { mutatedReceiver = UnmodeledMutatedReceiverStorage(method, instance); }
+        }
         // For a readonly field on a class, a struct implementation runs
         // on a defensive copy. A reference implementation can change the
         // object, which is covered by the call's unknown heap effects.
@@ -814,7 +831,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         var callerFilter = callerRegion == null ? null : EnclosingRegionFilter(callerRegion);
         var externalFilterSearch = _externalFilterSearch || callerFilter != null || HasEnclosingCatchFilter(callerRegion);
         var returned = callee.Result is { } result
-            ? _context.Temporary(unexpanded ? _context.Type(method.ReturnType) : _context.Factory.GetVariableInfo(result).Type)
+            ? _context.Temporary(unexpanded || graph == null ? _context.Type(method.ReturnType) : _context.Factory.GetVariableInfo(result).Type)
             : (IrVarId?)null;
         // A generic container's declaration types bridge to the caller's.
         var awaitedType = awaited ? TotalLoweringContext.ReturnedType(method) : null;
@@ -835,7 +852,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // anything is emitted for it: if that fails, the call is bound again as
         // an unknown call, which needs another frame.
         (RoslynTotalProgramLowerer Lowerer, FrontendProgramLoweringResult Result)? trial = null;
-        if (!expansionFailed && graph != null && writeBack == null &&
+        if (!expansionFailed && graph != null && (writeBack == null || _calls.UnknownInitializerCalls) &&
             _expressions.AllowOpaqueCalls && !(externalFilterSearch && awaited) &&
             !(detached && MaySuspend(callee.Target.DeclaringSyntaxReferences[0].GetSyntax(_cancellationToken))))
         {
@@ -846,6 +863,7 @@ internal sealed partial class RoslynTotalProgramLowerer
                 !callee.CopiesReceiver && !callee.WritesBackReferences && !callee.ForgetsReferenceOutputs &&
                 !callee.UsesCallSiteArguments && !callee.AwaitsAsync && !callee.DetachesAsync &&
                 !callee.BindsOpaqueAsyncCall && !callee.CopiesReferenceResult &&
+                !callee.UncheckedTypeInitialization &&
                 !externalFilterSearch && !detached && !awaited &&
                 references == null && readOnly == null && writeBack == null;
             if (canMemoizeUnlowerable && _calls.IsKnownUnlowerable(callee.Target, callee.Receiver != null))
@@ -881,6 +899,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
                     constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true) is { } unknown)
             { return unknown; }
+            if (discarded && callee.UncheckedTypeInitialization)
+            { return null; }
         }
         IrTerm? receiver = null;
         // An unmodeled struct has no receiver binding. Its own this has no
@@ -984,7 +1004,9 @@ internal sealed partial class RoslynTotalProgramLowerer
                 opaqueParams = true;
                 continue;
             }
-            var value = _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
+            var value = (graph == null && callee.SourceCallPreconditions.IsEmpty && !parameter.IsParams
+                ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1)
+                : null) ?? _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
             block = value.Continuation;
             if (!value.Classification.IsExact)
             { return new(marker, block, value.Classification); }
@@ -1003,8 +1025,10 @@ internal sealed partial class RoslynTotalProgramLowerer
             block = value.Continuation;
             if (!value.Classification.IsExact)
             { return new(marker, block, value.Classification); }
-            argumentBuffer[argumentBuffer.Count - 1] = Bridge(value.Value,
-                _context.Factory.GetVariableInfo(callee.Parameters[callee.Parameters.Length - 1].Entry).Type);
+            argumentBuffer[argumentBuffer.Count - 1] = callee.UsesCallSiteArguments
+                ? value.Value
+                : Bridge(value.Value,
+                    _context.Factory.GetVariableInfo(callee.Parameters[callee.Parameters.Length - 1].Entry).Type);
             marker = value.Value;
         }
         // A shared parameter's entry is its reference cell itself.
@@ -1055,36 +1079,35 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (constructedReceiver?.Invoke() is { } freshReceiver && callee.Receiver is { } constructorReceiver)
         { _builder.Assign(block, site, constructorReceiver.Entry, Bridge(freshReceiver, _context.Factory.GetVariableInfo(constructorReceiver.Entry).Type)); }
         RecordCallPreconditions(callee, arguments, block, site, callAncestry);
-        // Neither an inlined body nor an inductive call may consume a
-        // missing receiver or an array whose element values are absent.
-        if (opaqueParams || opaqueStructReceiver)
+        // Neither an inlined body nor an inductive call may consume an array
+        // whose element values are absent.
+        if (opaqueParams)
         { return Opaque(); }
         // A recursive call checks its callee's preconditions, then runs the
         // callee as an unknown call: it may do anything, throw included.
         if (graph == null)
         {
+            var exposed = CombineExposedOutputs(references, readOnly, mutatedReceiver);
             // The snapshot reads the inputs before the call changes any
             // output. Forget the outputs before choosing either exit.
-            if (protectedOutputs || unexpanded && protectedInputs)
+            if (!exposed.IsEmpty && (protectedOutputs || unexpanded && (protectedInputs || mutatedReceiver != null && !OutsideProtectedRegions())))
             {
                 return _expressions.EmitOpaqueCall(invocation, method, arguments, block, null, IrOpaqueCallEffects.All,
-                    exposedOutputs: references ?? readOnly!.Value);
+                    exposedOutputs: exposed);
             }
             // No handler can observe a partial write. The opaque call
             // invalidates shared references and their aliases on both exits.
             // Forget exposed variables on normal return too, even for in
             // arguments. Never assume purity by induction here.
-            if ((unexpanded || unknownConstructorReads) && (references ?? readOnly) is { } outputs)
+            if ((unexpanded || unknownConstructorReads) && !exposed.IsEmpty)
             {
                 var called = Opaque();
-                _expressions.ForgetOutputs(invocation, called.Continuation, outputs);
-                if (references != null && readOnly is { } inputs)
-                { _expressions.ForgetOutputs(invocation, called.Continuation, inputs); }
+                _expressions.ForgetOutputs(invocation, called.Continuation, exposed);
                 return called;
             }
             return references != null || writeBack != null || awaited && !_expressions.AllowOpaqueCalls
                 ? new(marker, block, FrontendSubsetClassification.Abstain(FrontendAbstention.UnsupportedInvocationShape))
-                : Opaque(inductiveRoot: method.MethodKind != MethodKind.Conversion && !callee.BindsOpaqueAsyncCall && !callee.UsesCallSiteArguments &&
+                : Opaque(inductiveRoot: !opaqueStructReceiver && method.MethodKind != MethodKind.Conversion && !callee.BindsOpaqueAsyncCall && !callee.UsesCallSiteArguments &&
                     callee.SourceCallPreconditions.IsEmpty && _calls.IsRecursiveRootCall(method));
         }
         // A detached callee that may suspend lets its caller go on while the
@@ -1666,6 +1689,74 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (!mutating && _expressions.IsImplicitThis(instance) && _context.Receiver is { } self)
         { live = self.Current; }
         return copied || !mutating;
+    }
+
+    private IrVarId? UnmodeledMutatedReceiverStorage(IMethodSymbol method, IOperation? instance)
+    {
+        return instance != null && !method.IsStatic && method.MethodKind != MethodKind.Constructor &&
+            method.ContainingType.TypeKind == TypeKind.Struct &&
+            !CSharpOperationSemantics.IsModeledStruct(method.ContainingType) &&
+            !method.ContainingType.IsReadOnly && !method.IsReadOnly &&
+            !_expressions.IsCopiedStructReceiver(instance) &&
+            _expressions.TryStructStorage(instance, out var storage)
+            ? storage : null;
+    }
+
+    // For an unexpanded (opaque) struct instance call, determine whether the
+    // receiver's storage can be soundly invalidated: a mutable local or
+    // by-value parameter (or nested modeled struct field thereof) is returned
+    // as `mutatedReceiver` so the caller forgets it on both exits, while heap
+    // fields, array elements, `this`, and by-reference parameters are already
+    // invalidated by the opaque call's write effects.
+    private bool TryOpaqueStructReceiver(IMethodSymbol method, IOperation? instance, out IrVarId? mutatedReceiver)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        mutatedReceiver = null;
+        if (instance == null || method.IsStatic || method.MethodKind == MethodKind.Constructor ||
+            method.ContainingType.TypeKind != TypeKind.Struct ||
+            !SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType))
+        { return true; }
+        if (!CSharpOperationSemantics.IsModeledStruct(method.ContainingType))
+        {
+            mutatedReceiver = UnmodeledMutatedReceiverStorage(method, instance);
+            return true;
+        }
+        if (method.MethodKind != MethodKind.Ordinary || _calls is not { UnknownInitializerCalls: true })
+        { return false; }
+        var mutating = CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
+        if (!mutating || _expressions.IsCopiedStructReceiver(instance))
+        { return true; }
+        var root = instance;
+        while (root is IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None }, Instance: { } owner } &&
+            CSharpOperationSemantics.IsModeledStruct(owner.Type))
+        { root = owner; }
+        if (_expressions.TryStructStorage(root, out var storage))
+        {
+            mutatedReceiver = storage;
+            return true;
+        }
+        return root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or IArrayElementReferenceOperation ||
+            _expressions.IsImplicitThis(root) ||
+            root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out or RefKind.In } ||
+            _expressions.IsCopiedStructReceiver(root);
+    }
+
+    private static ImmutableArray<(int Ordinal, IrVarId? Local)> CombineExposedOutputs(
+        ImmutableArray<(int Ordinal, IrVarId? Local)>? references,
+        ImmutableArray<(int Ordinal, IrVarId? Local)>? readOnly,
+        IrVarId? mutatedReceiver)
+    {
+        if (references == null && readOnly == null && mutatedReceiver == null)
+        { return []; }
+        var builder = ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>(
+            (references?.Length ?? 0) + (readOnly?.Length ?? 0) + (mutatedReceiver == null ? 0 : 1));
+        if (references is { } refs)
+        { builder.AddRange(refs); }
+        if (readOnly is { } ins)
+        { builder.AddRange(ins); }
+        if (mutatedReceiver is { } receiverStorage)
+        { builder.Add((-1, receiverStorage)); }
+        return builder.MoveToImmutable();
     }
 
     private IrTerm Bridge(IrTerm value, IrTypeId type)

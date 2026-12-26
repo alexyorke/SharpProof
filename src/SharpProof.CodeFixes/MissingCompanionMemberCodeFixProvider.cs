@@ -71,10 +71,13 @@ public sealed class MissingCompanionMemberCodeFixProvider : CodeFixProvider
         if (await CodeFixCompilationValidation.HasNewErrorsAsync(document.Project, changedDocument.Project,
                 context.CancellationToken).ConfigureAwait(false))
         { return; }
-        context.RegisterCodeFix(CodeAction.Create("Add missing SharpProof companion members", async cancellationToken =>
-        {
-            var changed = await Formatter.FormatAsync(changedDocument, Formatter.Annotation, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return changed.Project.Solution;
-        }, nameof(MissingCompanionMemberCodeFixProvider)), context.Diagnostics);
+        context.RegisterCodeFix(CodeAction.Create(
+            CodeFixResources.GetString(nameof(CodeFixResources.AddMissingCompanionMembers_Title)),
+            async cancellationToken =>
+            {
+                var changed = await Formatter.FormatAsync(changedDocument, Formatter.Annotation, cancellationToken: cancellationToken).ConfigureAwait(false);
+                return changed.Project.Solution;
+            },
+            nameof(MissingCompanionMemberCodeFixProvider)), context.Diagnostics);
     }
 }

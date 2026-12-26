@@ -60,7 +60,7 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         }
 
         context.RegisterRefactoring(CodeAction.Create(
-            "Mirror runtime guard as Contract.Requires",
+            CodeFixResources.GetString(nameof(CodeFixResources.MirrorGuardAsRequires_Title)),
             async cancellationToken => await Formatter.FormatAsync(changedDocument, cancellationToken: cancellationToken).ConfigureAwait(false),
             nameof(MirrorGuardAsRequiresRefactoringProvider)));
     }

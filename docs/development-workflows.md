@@ -73,19 +73,29 @@ pwsh -NoLogo -NoProfile -File eng/scripts/Invoke-SharpProofDevCheck.ps1 -Configu
 
 ## CI
 
-Repository validation lanes are implemented in [ci.sh](../ci.sh). The workflows fan them out to runners, manage the tooling image and artifacts, and coordinate dependency review, coverage merging and the final required check. Run the same validation lanes locally:
+Repository validation lanes are implemented in [ci.sh](../ci.sh) and mirrored on Windows PowerShell 5.1+ and PowerShell 7+ by [ci.ps1](../ci.ps1), which delegates to [Invoke-SharpProof.ps1](../eng/scripts/Invoke-SharpProof.ps1). The workflows fan them out to runners, manage the tooling image and artifacts, and coordinate dependency review, coverage merging and the final required check. Run the same validation lanes locally:
 
 ```text
-./ci.sh                 # build the image, every PR lane in order, then the coverage merge
-./ci.sh build worker-b  # just these lanes
-./ci.sh --list          # the PR lanes (ci.yml's matrix)
+./ci.sh preflight                   # impacted CI gates vs origin/master (--base <ref>, --plan, --full)
+./ci.sh doctor                      # verify local tooling image freshness, upstream drift, and container doctor
+./ci.sh --ci-parity --clean-cache preflight
+./ci.sh                             # build the image, every PR lane in order, then the coverage merge
+./ci.sh build worker-b              # just these lanes
+./ci.sh --list                      # the PR lanes (ci.yml's matrix)
 ```
+
+On Windows PowerShell (including linked Git worktrees), run the same commands through `.\ci.ps1` (for example `.\ci.ps1 preflight`, `.\ci.ps1 doctor`, or `.\ci.ps1 --ci-parity --clean-cache test -Target ...`).
+
+- `preflight` inspects changed files relative to `origin/master` (or `--base <ref>`) via [Get-SharpProofPreflightPlan.ps1](../eng/scripts/Get-SharpProofPreflightPlan.ps1), checks for stale-base or shared-gate drift (`tests/SharpProof.Gates/Corpus/*`, `eng/container/toolchain.json`, `eng/Versions.props`, and files overlapping with `origin/master`), verifies local tooling image freshness, and runs the impacted CI gates (full Release analyzer build without `-Fast`, `format-check`, `coverage-changed`, cross-project `corpus` / `FixedSemanticEdges` / API evidence / architecture checks, `layout`, `docs`, `lint`, `tooling-regressions`, and packaging checks). Pass `--plan` to inspect selected gates without running Docker, or `--full` to mirror every CI lane and the merged 100% coverage floor.
+- `doctor` checks host image availability and label parity, reports upstream drift (non-blocking when offline), and runs container `tooling doctor` to verify `/opt/sharpproof/toolchain.json`, `/opt/sharpproof/tooling-fingerprint.json`, `/etc/sharpproof/container-contract.json`, and the installed `libz3.so` size against the workspace's `eng/container/` pins.
+- `--ci-parity` mirrors CI's resource limits and environment (`SHARPPROOF_CONTAINER_CPU_LIMIT=4`, `SHARPPROOF_CONTAINER_MEMORY_LIMIT=12g`, `SHARPPROOF_TMPFS_SIZE=4g`, `GITHUB_ACTIONS=true`, and `SHARPPROOF_CI_PACKAGE_VERSION=0.0.0-ci.1.1` unless overridden).
+- `--clean-cache` replaces the persistent NuGet and `.dotnet` Docker volumes with per-run throwaway volumes via [compose.clean-cache.yaml](../eng/ci/compose.clean-cache.yaml) and removes them on exit so missing restore or lockfile issues reproduce locally.
 
 PR lanes ([ci.yml](../.github/workflows/ci.yml): pull requests, `master` pushes, weekly, on demand):
 
-- `build`: `security`, the dependency audit plus the complete Release solution with all analyzers and `-warnaserror`, then `format-check`, which checks C# whitespace and PowerShell and shell lint and formatting (leaving C# code style to that build), and `coverage -CoveragePart Isolated`.
+- `build`: `security -IncludeIsolatedCoverage`, which runs the dependency audit, builds the complete Release solution with all analyzers and `-warnaserror`, and collects isolated `Attributes` and Fuzz-console coverage directly over that Release build, followed by `format-check`, which checks C# whitespace and PowerShell and shell lint and formatting (leaving C# code style to that build).
 - `worker-a4`, `worker-b`, `projects`, `gates-corpus-b` and `gates-shards` run `coverage -CoveragePart Semantic -TaskGroup <group>`. The lane-to-group mapping is in `ci.sh`. Each lane builds only its task group's closure, without analyzers. The `projects` lane checks the API inventory and catalog reports generated during coverage and includes them in its summary and artifact. To reproduce just those tests locally, run `tooling test -Target SharpProof.ApiEvidence.Tests.slnf -TestFilter 'FullyQualifiedName~DotnetApiInventoryTests|FullyQualifiedName~ApiSpecRuntimeOracleTests'`.
-- `package-0`..`package-3` run `coverage -CoveragePart Package -PackagePartitionCount 4 -PackagePartition <n>`. Each test filter, heaviest first, goes to the partition with the least estimated time for its class. A case renamed with `TestName=` is placed on its own. A method's other parameter cases stay together. `eng/scripts/package-test-seconds.json` estimates seconds per case for expensive tests and fixtures that run many shorter consumer builds in sequence. Unlisted cases weigh one second. These weights also start longer shards earlier within a partition. Estimates affect scheduling only.
+- `package-0`..`package-3` run `coverage -CoveragePart Package -PackagePartitionCount 4 -PackagePartition <n>`. Each test filter, heaviest first, goes to the partition with the least estimated time for its class. Cases renamed with `TestName=` and multi-case parameterized methods whose names match the exact-filter syntax are placed individually; other parameterized methods stay together. `eng/scripts/package-test-seconds.json` estimates seconds per case for expensive tests and fixtures that run many shorter consumer builds in sequence. Unlisted cases weigh one second. These weights also seed intra-partition worker buckets and start longer shards earlier within a partition. Estimates affect scheduling only.
 - `self-apply`: SharpProof's own analyzer over `src/` and the package-backed samples (skipping the .NET and code-style analyzers that `build` already enforces), plus `docs`, `layout`, and the tooling and consumer-baseline regression suites.
 - `perf-self` (in `nightly`): the same `src/` builds with `SharpProofVerify=true`. It packs the verifier from the bootstrap build and imports it into each build, so the worker runs on SharpProof's own code with the response cache off. Build exit codes go to `artifacts/perf/self-builds.json`. Refuted claims, timeouts and cost changes never fail it, because the input changes with every commit; it fails only when the tooling itself fails or no project publishes a result.
 - `repository`: lint, `coverage -CoveragePart Semantic -TaskGroup GatesCorpusA`, and a Grype scan of the tooling image.
@@ -128,7 +138,7 @@ CI first tries `./ci.sh image-pull` for the current `eng/container` tree. A veri
 
 `./ci.sh image` builds the tooling image with the default docker driver. The `windows-native` stage, which compiles Z3 for win-x64 and win-arm64, takes about 14 of an uncached build's 15 minutes. With `SHARPPROOF_WINDOWS_NATIVE_CACHE` set to a directory, `ci.sh` reuses that stage's 53 MB `/payload` output from it through `--build-context windows-native=<payload>`, or saves a freshly built payload there. [setup-tooling](../.github/actions/setup-tooling/action.yml) keeps that directory in the Actions cache under `./ci.sh image-key`, which hashes the stage text, its base image, the [cross-build recipe](../eng/container/windows-native/README.md), and the `z3` section of `toolchain.json` (the only part the stage reads). `Prepare-NativePayload.ps1` still checks both DLLs against the pinned byte lengths, SHA-256 digests, and receipt provenance, so a cached payload must match what a fresh compile produces. Default-branch entries are readable by every pull request, and pull-request entries stay scoped to their own branch. Release tags and the weekly scheduled `build` lane skip the cache and compile from source, so the recipe keeps proving it reproduces the pins and releases never ship a cached payload; other scheduled lanes restore the cache. Base-image pulls and the rest of the image take under a minute, so no buildx layer cache is used.
 
-The lint image builds on top of the prepared tooling image instead of through `docker compose build lint`, which would rebuild tooling through its `service:tooling` context.
+The lint image builds on top of the prepared tooling image instead of through `docker compose build lint`, which would rebuild tooling through its `service:tooling` context. On `master` pushes, CI also publishes and attests the layered lint image to GHCR so `repository` lanes can verify and pull only the lint delta layer instead of rebuilding it on every pull request.
 
 ## Corpus and native effect oracles
 
