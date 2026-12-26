@@ -764,7 +764,12 @@ internal sealed class CoreIrAdvisoryInterpreter
         }
 
         // Keep the original variable on the left so its live aliases can be refined.
-        if (condition is IrBinaryTerm binary && ResolveCapturedScalar(state, binary.Left) is IrIntegerTerm or IrNullTerm)
+        if (condition is IrBinaryTerm
+            {
+                Operator: IrBinaryOperator.LessThan or IrBinaryOperator.LessThanOrEqual or
+                    IrBinaryOperator.GreaterThan or IrBinaryOperator.GreaterThanOrEqual or
+                    IrBinaryOperator.Equal or IrBinaryOperator.NotEqual
+            } binary && ResolveCapturedScalar(state, binary.Left) is IrIntegerTerm or IrNullTerm)
         {
             var reversed = binary.Operator switch
             {
@@ -772,13 +777,9 @@ internal sealed class CoreIrAdvisoryInterpreter
                 IrBinaryOperator.LessThanOrEqual => IrBinaryOperator.GreaterThanOrEqual,
                 IrBinaryOperator.GreaterThan => IrBinaryOperator.LessThan,
                 IrBinaryOperator.GreaterThanOrEqual => IrBinaryOperator.LessThanOrEqual,
-                IrBinaryOperator.Equal or IrBinaryOperator.NotEqual => binary.Operator,
-                _ => (IrBinaryOperator?)null
+                _ => binary.Operator
             };
-            if (reversed is { } op)
-            {
-                condition = _factory.Binary(op, binary.Right, binary.Left);
-            }
+            condition = _factory.Binary(reversed, binary.Right, binary.Left);
         }
 
         if (condition is IrBinaryTerm { Operator: IrBinaryOperator.Equal or IrBinaryOperator.NotEqual, Left: IrVariableTerm nullable, Right: IrNullTerm } nullComparison)
