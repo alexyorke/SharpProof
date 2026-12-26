@@ -21,7 +21,8 @@ internal static class TrustedChildEnvironment
         HostEnvironmentVariables.ContainerContract,
         HostEnvironmentVariables.NativeRoot,
         HostEnvironmentVariables.NativeCacheDir,
-        "DOTNET_CLI_TELEMETRY_OPTOUT"
+        "DOTNET_CLI_TELEMETRY_OPTOUT",
+        "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"
     ];
 
     private static readonly ImmutableArray<string> UnsafeRuntimeVariables =

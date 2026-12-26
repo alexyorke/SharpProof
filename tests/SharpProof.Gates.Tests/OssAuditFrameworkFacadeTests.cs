@@ -45,7 +45,7 @@ public sealed class OssAuditFrameworkFacadeTests
         using var directory = new TempDirectory("oss-standard-facade-");
         var corePath = Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "netstandard1.3", "System.Runtime.dll");
         var core = MetadataReference.CreateFromFile(corePath);
-        var contract = MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location);
+        var contract = OssAudit.ContractAttributesReference();
         var incomplete = CSharpCompilation.Create("StandardWithoutFacade", references: [core, contract],
             options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(ContractApiIdentityResolver.ForCompilation(incomplete).Contract, Is.Null);
@@ -92,7 +92,7 @@ public sealed class OssAuditFrameworkFacadeTests
         using var directory = new TempDirectory("oss-framework-facade-");
         var corePath = Path.Combine(AppContext.BaseDirectory, "ReferencePacks", "net472", "mscorlib.dll");
         var core = MetadataReference.CreateFromFile(corePath);
-        var contract = MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location);
+        var contract = OssAudit.ContractAttributesReference();
         var incomplete = CSharpCompilation.Create("FrameworkWithoutFacade", references: [core, contract],
             options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         Assert.That(ContractApiIdentityResolver.ForCompilation(incomplete).Contract, Is.Null);

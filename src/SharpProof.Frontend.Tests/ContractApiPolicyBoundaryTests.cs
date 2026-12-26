@@ -120,15 +120,30 @@ public sealed class ContractApiPolicyBoundaryTests
             .Select(static attribute => attribute.Value).ToImmutableArray();
         var mvidValues = metadata.Where(static attribute => attribute.Key == MvidKey)
             .Select(static attribute => attribute.Value).ToImmutableArray();
+        var configuration = typeof(SharpProof.Attributes.Contract).Assembly
+            .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Release";
+        var netStandardAttributesPath = Path.Combine(
+            TestRepository.FindRoot(),
+            "artifacts",
+            "bin",
+            "SharpProof.Attributes",
+            configuration,
+            "netstandard2.0",
+            "SharpProof.Attributes.dll");
+        Assert.That(File.Exists(netStandardAttributesPath), Is.True, $"Missing netstandard2.0 attributes assembly: {netStandardAttributesPath}");
+        var netStandardHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(netStandardAttributesPath)));
+        var netStandardMvid = ModuleVersionId(netStandardAttributesPath);
+
         Assert.That(shaValues, Has.Length.EqualTo(1));
-        Assert.That(shaValues[0], Is.EqualTo(AttributesHash()));
+        Assert.That(shaValues[0], Is.EqualTo(netStandardHash));
         Assert.That(mvidValues, Has.Length.EqualTo(1));
-        Assert.That(mvidValues[0], Is.EqualTo(AttributesMvid()));
+        Assert.That(mvidValues[0], Is.EqualTo(netStandardMvid));
         Assert.That(mvidValues[0], Is.Not.EqualTo(shaValues[0]));
 
         var additional = metadata.Where(static attribute => attribute.Key == "SharpProof.Attributes.AdditionalPayload")
             .Select(static attribute => attribute.Value).ToImmutableArray();
         Assert.That(additional, Is.Unique);
+        Assert.That(additional, Does.Contain(AttributesHash() + ":" + AttributesMvid()));
         foreach (var entry in additional)
         {
             Assert.That(entry, Is.Not.Null);
