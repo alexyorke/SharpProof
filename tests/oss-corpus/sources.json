@@ -1,1961 +1,1941 @@
 {
-  "schemaVersion": 1,
-  "sources": [
-    {
-      "id": "jellyfin",
-      "repository": "https://github.com/jellyfin/jellyfin",
-      "commit": "51a3e2d462f9417ab9302b07e220b3eceb503143",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "Jellyfin.slnx"
-      ]
-    },
-    {
-      "id": "semantic-kernel",
-      "repository": "https://github.com/microsoft/semantic-kernel",
-      "commit": "e370432d6881409c6bd6ec05653bc88913562b4c",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "dotnet/SK-dotnet.slnx"
-      ]
-    },
-    {
-      "id": "ilspy",
-      "repository": "https://github.com/icsharpcode/ILSpy",
-      "commit": "3168da6b8f5df11cec007c85f4d4dac570100483",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "ILSpy.slnx"
-      ]
-    },
-    {
-      "id": "lean",
-      "repository": "https://github.com/QuantConnect/Lean",
-      "commit": "c1c7ef32ed2cbcf65c7b81ad73d7f70bce97a3fb",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "QuantConnect.Lean.sln"
-      ]
-    },
-    {
-      "id": "jasontaylordev-cleanarchitecture",
-      "repository": "https://github.com/jasontaylordev/CleanArchitecture",
-      "commit": "f7f977156ccfbea21f5789863acb74bb79c01273",
-      "sdk": "10.0.100",
-      "sdkDigest": "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
-      "targets": [
-        "src/Web/Web.csproj"
-      ]
-    },
-    {
-      "id": "ardalis-cleanarchitecture",
-      "repository": "https://github.com/ardalis/CleanArchitecture",
-      "commit": "7aa766ab5d66110c30641b8023ed573ed63351cb",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Clean.Architecture.slnx"
-      ]
-    },
-    {
-      "id": "dapper",
-      "repository": "https://github.com/DapperLib/Dapper",
-      "commit": "b5e17f95e19ab8c10d0287bda1c3f16951c20a5f",
-      "sdk": "10.0.102",
-      "sdkDigest": "sha256:6ba533cc61a5d8c5e7d4b3a3e33e2ddc2efef200b112e4d658303516bfd24255",
-      "targets": [
-        "Dapper.slnx"
-      ]
-    },
-    {
-      "id": "sonarr",
-      "repository": "https://github.com/Sonarr/Sonarr",
-      "commit": "03f822c78293981e6e1459fbce59d11476b2107f",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "src/Sonarr.sln"
-      ]
-    },
-    {
-      "id": "openra",
-      "repository": "https://github.com/OpenRA/OpenRA",
-      "commit": "b70cab2b43d831039b21528ac88f46180ae02b88",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "OpenRA.slnx"
-      ]
-    },
-    {
-      "id": "jackett",
-      "repository": "https://github.com/Jackett/Jackett",
-      "commit": "4ff11ca6dc23d5b975773086286c493036e368e1",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Jackett.sln"
-      ]
-    },
-    {
-      "id": "radarr",
-      "repository": "https://github.com/Radarr/Radarr",
-      "commit": "401f1afbf47a5cf9ba552c17fe41b589581ec1cc",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "src/Radarr.sln"
-      ]
-    },
-    {
-      "id": "abp",
-      "repository": "https://github.com/abpframework/abp",
-      "commit": "4c9fce62628d80902bab69f7ab41c0495d327cf9",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "framework/Volo.Abp.slnx"
-      ]
-    },
-    {
-      "id": "polly",
-      "repository": "https://github.com/App-vNext/Polly",
-      "commit": "b00fab782b8021b944034cb2f199dd2c0a20b7eb",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Polly.slnx"
-      ]
-    },
-    {
-      "id": "questpdf",
-      "repository": "https://github.com/QuestPDF/QuestPDF",
-      "commit": "ab87299addeacd7725efc9722a71be7d0a5bd888",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/dotnet/library/QuestPDF.slnx"
-      ]
-    },
-    {
-      "id": "modular-monolith-with-ddd",
-      "repository": "https://github.com/kgrzybek/modular-monolith-with-ddd",
-      "commit": "91c8ef24b4cb6ef558c95d8267fa07d68c7059f8",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/API/CompanyName.MyMeetings.API/CompanyName.MyMeetings.API.csproj"
-      ]
-    },
-    {
-      "id": "archisteamfarm",
-      "repository": "https://github.com/JustArchiNET/ArchiSteamFarm",
-      "commit": "ec8b1b7933bce3db9fc3c1ec536fc0c6a25325ec",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "ArchiSteamFarm.slnx"
-      ]
-    },
-    {
-      "id": "discordchatexporter",
-      "repository": "https://github.com/Tyrrrz/DiscordChatExporter",
-      "commit": "399a28806dd2aeddb03c30797ddb81ccb3388043",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "DiscordChatExporter.slnx"
-      ]
-    },
-    {
-      "id": "kavita",
-      "repository": "https://github.com/Kareadita/Kavita",
-      "commit": "7fcf1085a5355a8c592d17adcfbb28b69276ae40",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "Kavita.sln"
-      ]
-    },
-    {
-      "id": "garnet",
-      "repository": "https://github.com/microsoft/garnet",
-      "commit": "ff769f86e0ca316e7308d14682ac4e648c1de05c",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "Garnet.slnx"
-      ]
-    },
-    {
-      "id": "mediatr",
-      "repository": "https://github.com/LuckyPennySoftware/MediatR",
-      "commit": "1fad4c7a35c8dd4e733a0f8d43e28eddc1aa5f5b",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "MediatR.slnx"
-      ]
-    },
-    {
-      "id": "spectre-console",
-      "repository": "https://github.com/spectreconsole/spectre.console",
-      "commit": "04b5dac6398dce0838c48cc3a3b6d1cc8a7f1747",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Spectre.Console.slnx"
-      ]
-    },
-    {
-      "id": "benchmarkdotnet",
-      "repository": "https://github.com/dotnet/BenchmarkDotNet",
-      "commit": "9c8632c6eaf0d8914225fe5202c0ce794dd49ece",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "BenchmarkDotNet.slnx"
-      ]
-    },
-    {
-      "id": "newtonsoft-json",
-      "repository": "https://github.com/JamesNK/Newtonsoft.Json",
-      "commit": "52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Src/Newtonsoft.Json.slnx"
-      ]
-    },
-    {
-      "id": "eshop",
-      "repository": "https://github.com/dotnet/eShop",
-      "commit": "3c6e531a6063676ece317644f72172fb42a935b3",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Basket.API/Basket.API.csproj",
-        "src/Catalog.API/Catalog.API.csproj",
-        "src/Ordering.API/Ordering.API.csproj",
-        "src/Identity.API/Identity.API.csproj",
-        "src/WebApp/WebApp.csproj",
-        "src/Webhooks.API/Webhooks.API.csproj",
-        "src/OrderProcessor/OrderProcessor.csproj",
-        "src/PaymentProcessor/PaymentProcessor.csproj",
-        "tests/Basket.UnitTests/Basket.UnitTests.csproj",
-        "tests/Ordering.UnitTests/Ordering.UnitTests.csproj",
-        "tests/Application.UnitTests/Application.UnitTests.csproj"
-      ]
-    },
-    {
-      "id": "orleans",
-      "repository": "https://github.com/dotnet/orleans",
-      "commit": "4e887e9c914a2f2647fb3c81de963511521dd9cb",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Orleans.slnx"
-      ]
-    },
-    {
-      "id": "mudblazor",
-      "repository": "https://github.com/MudBlazor/MudBlazor",
-      "commit": "2698fe74f41a8ffdf2fcd92438820dc77e4b50b9",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/MudBlazor.slnx"
-      ]
-    },
-    {
-      "id": "nopcommerce",
-      "repository": "https://github.com/nopSolutions/nopCommerce",
-      "commit": "bd289c4feab9968852c1252f56aa746df7d8af90",
-      "sdk": "10.0.401",
-      "sdkDigest": "sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317",
-      "targets": [
-        "src/NopCommerce.sln"
-      ]
-    },
-    {
-      "id": "automapper",
-      "repository": "https://github.com/LuckyPennySoftware/AutoMapper",
-      "commit": "79d10deec5881a617c38e7373f354694044bf83d",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "AutoMapper.slnx"
-      ]
-    },
-    {
-      "id": "hangfire",
-      "repository": "https://github.com/HangfireIO/Hangfire",
-      "commit": "8bedc72533ad8a09fe8fa6666505518e2cc700c2",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Hangfire.sln"
-      ]
-    },
-    {
-      "id": "restsharp",
-      "repository": "https://github.com/restsharp/RestSharp",
-      "commit": "6da3160c6a201af4ae4189ef865ca063cb66aa68",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "RestSharp.slnx"
-      ]
-    },
-    {
-      "id": "fluentvalidation",
-      "repository": "https://github.com/FluentValidation/FluentValidation",
-      "commit": "5903fa65863ec66dabf10646b9c09b33130a03e8",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "FluentValidation.sln"
-      ]
-    },
-    {
-      "id": "bogus",
-      "repository": "https://github.com/bchavez/Bogus",
-      "commit": "6ece18c5c22648ab4606e45a0aaf2f07fc5259e4",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "Source/Bogus.sln"
-      ]
-    },
-    {
-      "id": "refit",
-      "repository": "https://github.com/reactiveui/refit",
-      "commit": "2139901d7e42d9e6ad0b1553eb3c1c8ed52220ab",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Refit.slnx"
-      ]
-    },
-    {
-      "id": "litedb",
-      "repository": "https://github.com/litedb-org/LiteDB",
-      "commit": "b3c4406231908c6ca29f6d4b2769aa08351d6fc2",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "LiteDB/LiteDB.csproj"
-      ]
-    },
-    {
-      "id": "n-m3u8dl-re",
-      "repository": "https://github.com/nilaoda/N_m3u8DL-RE",
-      "commit": "739eb8572d8a8a00cfc3701201607dbb1668dd5f",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/N_m3u8DL-RE.sln"
-      ]
-    },
-    {
-      "id": "ocelot",
-      "repository": "https://github.com/ThreeMammals/Ocelot",
-      "commit": "5f4e9b5091ca74e007dedcb5c3ece0bb029c5add",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Ocelot.slnx"
-      ]
-    },
-    {
-      "id": "serilog",
-      "repository": "https://github.com/serilog/serilog",
-      "commit": "43105b35095337d77f022561a8f2d3db2f9a7937",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "src/Serilog/Serilog.csproj",
-        "test/Serilog.Tests/Serilog.Tests.csproj"
-      ]
-    },
-    {
-      "id": "elsa-core",
-      "repository": "https://github.com/elsa-workflows/elsa-core",
-      "commit": "73db83b9c46577f14fb03cbf7bfb53a91cbc529a",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "Elsa.sln"
-      ]
-    },
-    {
-      "id": "btcpayserver",
-      "repository": "https://github.com/btcpayserver/btcpayserver",
-      "commit": "53fa0baf24b688db852647a3ee9659df0489470b",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "btcpayserver.sln"
-      ]
-    },
-    {
-      "id": "masstransit",
-      "repository": "https://github.com/MassTransit/MassTransit",
-      "commit": "d9f61f764c802785cc9a4be92547d8f5b63018d4",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "MassTransit.sln"
-      ]
-    },
-    {
-      "id": "nswag",
-      "repository": "https://github.com/RicoSuter/NSwag",
-      "commit": "9fa77c87ad2653e8f29903b1c0bdecc96d3df165",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/NSwag.Core/NSwag.Core.csproj",
-        "src/NSwag.Generation/NSwag.Generation.csproj",
-        "src/NSwag.Generation.AspNetCore/NSwag.Generation.AspNetCore.csproj",
-        "src/NSwag.CodeGeneration.CSharp/NSwag.CodeGeneration.CSharp.csproj",
-        "src/NSwag.CodeGeneration.TypeScript/NSwag.CodeGeneration.TypeScript.csproj",
-        "src/NSwag.ConsoleCore/NSwag.ConsoleCore.csproj"
-      ]
-    },
-    {
-      "id": "prowlarr",
-      "repository": "https://github.com/Prowlarr/Prowlarr",
-      "commit": "67d2bfd4e7dcaf272a3440ec66ab4c5524e93aa8",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "src/Prowlarr.sln"
-      ]
-    },
-    {
-      "id": "reactive",
-      "repository": "https://github.com/dotnet/reactive",
-      "commit": "d257d1b58fe3f0ec194ed9f6235fa5a0da180bf0",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "AsyncRx.NET/AsyncRx.NET.slnx"
-      ]
-    },
-    {
-      "id": "cap",
-      "repository": "https://github.com/dotnetcore/CAP",
-      "commit": "a4f8cd3605a5a2bdc8fd044c51785c4dee4dbf8c",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "CAP.sln"
-      ]
-    },
-    {
-      "id": "quartznet",
-      "repository": "https://github.com/quartznet/quartznet",
-      "commit": "e5f68a92bccceff13f65cc9e505d6f06e698e5eb",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Quartz.slnx"
-      ]
-    },
-    {
-      "id": "language-ext",
-      "repository": "https://github.com/louthy/language-ext",
-      "commit": "54d27a2d76cf3f14b964ce1ab421ae80a080bb7a",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "LanguageExt.Core/LanguageExt.Core.csproj"
-      ]
-    },
-    {
-      "id": "messagepack",
-      "repository": "https://github.com/MessagePack-CSharp/MessagePack-CSharp",
-      "commit": "c633b45a2274c7a047a9e6664d039cd34607bd5a",
-      "sdk": "10.0.300",
-      "sdkDigest": "sha256:c0790639332692a0d56cdd81ed581cfd24d040d9839764c138994866df89a3b6",
-      "targets": [
-        "MessagePack.sln"
-      ]
-    },
-    {
-      "id": "faster",
-      "repository": "https://github.com/microsoft/FASTER",
-      "commit": "332ea7da532a688acf648ee60c4f63a1caeaf1f7",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "cs/FASTER.sln"
-      ]
-    },
-    {
-      "id": "actions-runner",
-      "repository": "https://github.com/actions/runner",
-      "commit": "4812b901a6bfdbca2366376b798a6c1d28c4371f",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Runner.Listener/Runner.Listener.csproj",
-        "src/Runner.Worker/Runner.Worker.csproj"
-      ]
-    },
-    {
-      "id": "stateless",
-      "repository": "https://github.com/dotnet-state-machine/stateless",
-      "commit": "56bc787b89bcba368abfc0ea377ad20fad66b233",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Stateless.sln"
-      ]
-    },
-    {
-      "id": "nhapi",
-      "repository": "https://github.com/nHapiNET/nHapi",
-      "commit": "5b3865a5aaf79d18d6f9f76d3b57cfb36cd03449",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "nHapi.sln"
-      ]
-    },
-    {
-      "id": "emailvalidation",
-      "repository": "https://github.com/jstedfast/EmailValidation",
-      "commit": "e8671e2d85263a49b8252665afbbe06b16a3f582",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "EmailValidation.sln"
-      ]
-    },
-    {
-      "id": "unicode-net",
-      "repository": "https://github.com/neosmart/unicode.net",
-      "commit": "56a5729dd1ba5a59a5235063593e50bd6862654e",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Unicode.sln"
-      ]
-    },
-    {
-      "id": "dnstube",
-      "repository": "https://github.com/drittich/DnsTube",
-      "commit": "37a37c8131e6d36290cc4ff51d4ebdfeb4e3bc1c",
-      "sdk": "10.0.100",
-      "sdkDigest": "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
-      "targets": [
-        "DnsTubeService.sln"
-      ]
-    },
-    {
-      "id": "blazor-diagrams",
-      "repository": "https://github.com/Blazor-Diagrams/Blazor.Diagrams",
-      "commit": "9088b9a1175917da7fdb2cb8594143151a4ad87f",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Blazor.Diagrams.sln"
-      ]
-    },
-    {
-      "id": "retina",
-      "repository": "https://github.com/m-ender/retina",
-      "commit": "6a7231c5b3d1367e3cfbb5460eeb8bbb2ec61be4",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Retina/Retina.sln"
-      ]
-    },
-    {
-      "id": "smidge",
-      "repository": "https://github.com/Shazwazza/Smidge",
-      "commit": "d129e4c61233e6a572f5c7924eda13a5cdd95d20",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Smidge.slnx"
-      ]
-    },
-    {
-      "id": "mongodb-generic-repository",
-      "repository": "https://github.com/alexandre-spieser/mongodb-generic-repository",
-      "commit": "0c20dfca38942c650f7ead6fb513f22a42687c0f",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "MongoDbGenericRepository/MongoDbGenericRepository.csproj"
-      ]
-    },
-    {
-      "id": "jellyfin-plugin-localrecs",
-      "repository": "https://github.com/rdpharr/jellyfin-plugin-localrecs",
-      "commit": "89190f20f5c87dc198ad6f08ecf89325af7939fe",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Jellyfin.Plugin.LocalRecs.sln"
-      ]
-    },
-    {
-      "id": "dsharpplus",
-      "repository": "https://github.com/DSharpPlus/DSharpPlus",
-      "commit": "95ac2634b0725ab2ec25e09aa98886006be259bd",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "DSharpPlus.slnx"
-      ]
-    },
-    {
-      "id": "bencodenet",
-      "repository": "https://github.com/Krusen/BencodeNET",
-      "commit": "161e817295b6938237f22a19d1be28ea1944ee62",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "BencodeNET.sln"
-      ]
-    },
-    {
-      "id": "mqttmultimeter",
-      "repository": "https://github.com/chkr1011/mqttMultimeter",
-      "commit": "6e41884b28d524f7240ba2913f13a07027232200",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Source/mqttMultimeter.sln"
-      ]
-    },
-    {
-      "id": "animatedgif",
-      "repository": "https://github.com/mrousavy/AnimatedGif",
-      "commit": "6e8b404f2e70f369caf191ca6d5d20fb9dc1d0c2",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "AnimatedGif/AnimatedGif.csproj",
-        "AnimatedGif.ImageSharp/AnimatedGif.ImageSharp.csproj"
-      ]
-    },
-    {
-      "id": "made-net",
-      "repository": "https://github.com/MADE-Apps/MADE.NET",
-      "commit": "d126139743f4c0fe7077ca6c85b614e1873665f5",
-      "sdk": "10.0.200",
-      "sdkDigest": "sha256:ea13841f10c6c410a6df63c6c97ab549dfd2b5fcfff1c00186531ba30208117d",
-      "targets": [
-        "MADE.NET.sln"
-      ]
-    },
-    {
-      "id": "blazorbootstrap",
-      "repository": "https://github.com/vikramlearning/blazorbootstrap",
-      "commit": "070c56f4065e5a9db7995e6c857ce32550cea6b4",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "blazorbootstrap.sln"
-      ]
-    },
-    {
-      "id": "pdfsharpcore",
-      "repository": "https://github.com/ststeiger/PdfSharpCore",
-      "commit": "d6ac8b092129a4f797365bbbf3eea2723d6c3ebd",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "PdfSharpCore.sln"
-      ]
-    },
-    {
-      "id": "ha-kafka-net",
-      "repository": "https://github.com/leosperry/ha-kafka-net",
-      "commit": "872b937166849b614c6244f51a7b4b7b6d5dcbe6",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "HaKafkaNet.sln"
-      ]
-    },
-    {
-      "id": "ooplesfinance-stockindicators",
-      "repository": "https://github.com/Ooples-Finance-LLC/OoplesFinance.StockIndicators",
-      "commit": "fe5bbe0c4f606e0abc6ec6c81cbc51cd85f910d3",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/OoplesFinance.StockIndicators.csproj",
-        "tests/OoplesFinance.StockIndicators.Tests.Unit.csproj"
-      ]
-    },
-    {
-      "id": "redis-om-dotnet",
-      "repository": "https://github.com/redis/redis-om-dotnet",
-      "commit": "4c70110a1239b1a6332ad925f70dfac0713183d6",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Redis.OM/Redis.OM.csproj",
-        "src/Redis.OM.Vectorizers/Redis.OM.Vectorizers.csproj",
-        "test/Redis.OM.Unit.Tests/Redis.OM.Unit.Tests.csproj"
-      ]
-    },
-    {
-      "id": "snapx",
-      "repository": "https://github.com/SnapXL/SnapX",
-      "commit": "5d6277cf81119bd4840c303eb260b0641220289a",
-      "sdk": "10.0.100",
-      "sdkDigest": "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
-      "targets": [
-        "SnapX.slnx"
-      ]
-    },
-    {
-      "id": "redlock-net",
-      "repository": "https://github.com/samcook/RedLock.net",
-      "commit": "dcfe373b3e288caac4f45b78c88b5943f8b47e42",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "RedLock.net.sln"
-      ]
-    },
-    {
-      "id": "wasmersharp",
-      "repository": "https://github.com/migueldeicaza/WasmerSharp",
-      "commit": "19f64d4092024d5dc1568bdc8f5825482d6bd911",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "WasmerSharp/WasmerSharp.csproj",
-        "Tests/CoreSample/CoreSample.csproj",
-        "StandaloneSample/StandaloneSample.csproj"
-      ]
-    },
-    {
-      "id": "mockaco",
-      "repository": "https://github.com/natenho/Mockaco",
-      "commit": "168cbbe5663dcbed0d82720ffe4193426bc996fd",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Mockaco.sln"
-      ],
-      "prepare": "git-snapshot"
-    },
-    {
-      "id": "saunter",
-      "repository": "https://github.com/asyncapi/saunter",
-      "commit": "e5b9d7b7cbb4fd3549282ac544e7560e4dbca0b5",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Saunter.sln"
-      ]
-    },
-    {
-      "id": "aelf",
-      "repository": "https://github.com/AElfProject/AElf",
-      "commit": "9f729e24210c3ed6099959eb77c2d76adf052b65",
-      "sdk": "8.0.403",
-      "sdkDigest": "sha256:b38da1961b1358940c634560747e09ef8047234e66c71033f19ac2e777f60240",
-      "targets": [
-        "AElf.sln"
-      ],
-      "prepare": "aelf",
-      "msbuildProperties": [
-        "BuildInParallel=false"
-      ]
-    },
-    {
-      "id": "docusign-esign-csharp-client",
-      "repository": "https://github.com/docusign/docusign-esign-csharp-client",
-      "commit": "04a3645e6b3f6acab95b72291ce275bc3f1e6519",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "sdk/src/DocuSign.eSign/DocuSign.eSign.csproj"
-      ]
-    },
-    {
-      "id": "theresa3rd-bot",
-      "repository": "https://github.com/GardenHamster/Theresa3rd-Bot",
-      "commit": "07aff6b5ef48ce67e429fb425a1448a461d503b0",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Theresa3rd-Bot/Theresa3rd-Bot.sln"
-      ]
-    },
-    {
-      "id": "n-tier-architecture",
-      "repository": "https://github.com/nuyonu/N-Tier-Architecture",
-      "commit": "c80d9aba51d08071db9af1d39b76bbbbbbe89c03",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "N-Tier.sln"
-      ]
-    },
-    {
-      "id": "conductor",
-      "repository": "https://github.com/danielgerlag/conductor",
-      "commit": "2424672666a7414a7c1afa789bb7973dba0f6c66",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Conductor.sln"
-      ]
-    },
-    {
-      "id": "modernuo",
-      "repository": "https://github.com/modernuo/ModernUO",
-      "commit": "61fb517b0c004dd69f2bd2f5a164354640c985e1",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Projects/BuildTool/BuildTool.csproj",
-        "ModernUO.slnx"
-      ]
-    },
-    {
-      "id": "consoleframework",
-      "repository": "https://github.com/igor-kostromin/consoleframework",
-      "commit": "b8349c7cac44bf45810ed8a18e18198af547c2a7",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "ConsoleFramework.sln"
-      ]
-    },
-    {
-      "id": "security-identity",
-      "repository": "https://github.com/NetDevPack/Security.Identity",
-      "commit": "c3a8391a67569f60514c6920125f691eab7a6ccf",
-      "sdk": "10.0.100",
-      "sdkDigest": "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
-      "targets": [
-        "NetDevPack.Identity.sln"
-      ]
-    },
-    {
-      "id": "quickenshtein",
-      "repository": "https://github.com/Turnerj/Quickenshtein",
-      "commit": "b9aed9f851123e037908fa4f81ebcb982e85853a",
-      "sdk": "6.0.428-1-jammy-amd64",
-      "sdkDigest": "sha256:524b94a01751c452d70378baef86810679ed9494bf3b041d29329f5e4212f153",
-      "targets": [
-        "src/Quickenshtein/Quickenshtein.csproj",
-        "tests/Quickenshtein.Tests/Quickenshtein.Tests.csproj"
-      ],
-      "prepare": "git-snapshot"
-    },
-    {
-      "id": "opendirectorydownloader",
-      "repository": "https://github.com/KoalaBear84/OpenDirectoryDownloader",
-      "commit": "f6a7709eb433986f7b70c556f5cb43d57396c27f",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/OpenDirectoryDownloader.Core/OpenDirectoryDownloader.Core.csproj",
-        "src/OpenDirectoryDownloader.Parsing/OpenDirectoryDownloader.Parsing.csproj",
-        "src/OpenDirectoryDownloader.Storage/OpenDirectoryDownloader.Storage.csproj",
-        "src/OpenDirectoryDownloader.GoogleDrive/OpenDirectoryDownloader.GoogleDrive.csproj",
-        "src/OpenDirectoryDownloader.Server/OpenDirectoryDownloader.Server.csproj",
-        "src/OpenDirectoryDownloader/OpenDirectoryDownloader.csproj",
-        "src/OpenDirectoryDownloader.Tests/OpenDirectoryDownloader.Tests.csproj"
-      ]
-    },
-    {
-      "id": "minecraft-mod-language-package",
-      "repository": "https://github.com/CFPAOrg/Minecraft-Mod-Language-Package",
-      "commit": "80ab947d2d5818fa1f70c90532903ea3c6e97648",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Minecraft-Mod-Language-Package.sln"
-      ]
-    },
-    {
-      "id": "rabbitmq-stream-dotnet-client",
-      "repository": "https://github.com/rabbitmq/rabbitmq-stream-dotnet-client",
-      "commit": "be64391df7819f9246fd21a02b9971d6cd2f3bfb",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Build.csproj"
-      ]
-    },
-    {
-      "id": "fastgenericnew",
-      "repository": "https://github.com/Nyrest/FastGenericNew",
-      "commit": "7ef6200a92d01e14f5360fa674da2de1c64774db",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "FastGenericNew.sln"
-      ]
-    },
-    {
-      "id": "eveneum",
-      "repository": "https://github.com/Eveneum/Eveneum",
-      "commit": "70b52d44ee0858129331a599d2ea41bae6eb8f97",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Eveneum.slnx"
-      ]
-    },
-    {
-      "id": "xmtool",
-      "repository": "https://github.com/softwaiter/Xmtool",
-      "commit": "cb51c674f0aea1f81c112df23dd9a31f40a3f9ae",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Xmtool.sln"
-      ]
-    },
-    {
-      "id": "kogel-dapper-extension",
-      "repository": "https://github.com/kogel-net/Kogel.Dapper.Extension",
-      "commit": "6c8d64ce7f82e73c2539cd5f860c88bdd1f643e4",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Kogel.Dapper.Extension/Kogel.Dapper.Extension.csproj",
-        "Kogel.Repository/Kogel.Repository.csproj",
-        "Kogel.Dapper.Extension.Mssql/Kogel.Dapper.Extension.Mssql.csproj",
-        "Kogel.Dapper.Extension.MySql/Kogel.Dapper.Extension.MySql.csproj",
-        "Kogel.Dapper.Extension.Oracle/Kogel.Dapper.Extension.Oracle.csproj",
-        "Kogel.Dapper.Extension.SQLite/Kogel.Dapper.Extension.SQLite.csproj"
-      ]
-    },
-    {
-      "id": "protobuf-net",
-      "repository": "https://github.com/protobuf-net/protobuf-net",
-      "commit": "d3112d3a3f8e9506edaafa93e869da2de3085180",
-      "sdk": "10.0.201",
-      "sdkDigest": "sha256:127d7d4d601ae26b8e04c54efb37e9ce8766931bded0ee59fcd799afd21d6850",
-      "targets": [
-        "Build.csproj"
-      ]
-    },
-    {
-      "id": "csconsoleformat",
-      "repository": "https://github.com/Athari/CsConsoleFormat",
-      "commit": "44c47d51f4d73713866ac11618069d27a33e3666",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Alba.CsConsoleFormat/Alba.CsConsoleFormat-NoXaml.csproj",
-        "Alba.CsConsoleFormat.ColorfulConsole/Alba.CsConsoleFormat.ColorfulConsole-NoXaml.csproj"
-      ],
-      "msbuildProperties": [
-        "TargetFramework=netstandard2.0"
-      ]
-    },
-    {
-      "id": "meziantou-analyzer",
-      "repository": "https://github.com/meziantou/Meziantou.Analyzer",
-      "commit": "b4eea6aa369f6a1a8415938b9ade21e96dfa372c",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Meziantou.Analyzer/Meziantou.Analyzer.roslyn5.9.csproj",
-        "src/Meziantou.Analyzer.CodeFixers/Meziantou.Analyzer.CodeFixers.roslyn5.9.csproj",
-        "tests/Meziantou.Analyzer.Test/Meziantou.Analyzer.Test.roslyn5.9.csproj"
-      ]
-    },
-    {
-      "id": "websocketlistener",
-      "repository": "https://github.com/vtortola/WebSocketListener",
-      "commit": "3464f80bf6f7b6773b3955c436523aa2db37ceb7",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "vtortola.WebSockets/vtortola.WebSockets.csproj"
-      ]
-    },
-    {
-      "id": "grandnode2",
-      "repository": "https://github.com/grandnode/grandnode2",
-      "commit": "a73bf77f6aa665d5894e925622e6e6c64aaea8df",
-      "sdk": "10.0.301",
-      "sdkDigest": "sha256:ea8bde36c11b6e7eec2656d0e59101d4462f6bd630730f2c8201ed0572b295d5",
-      "targets": [
-        "GrandNode.slnx"
-      ]
-    },
-    {
-      "id": "steeltoe",
-      "repository": "https://github.com/SteeltoeOSS/Steeltoe",
-      "commit": "5587925863dd6e6c5682e09f34ccb166128a4d3e",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Steeltoe.All.slnx"
-      ],
-      "msbuildProperties": [
-        "ConfigurationSchemaGeneratorEnabled=false"
-      ]
-    },
-    {
-      "id": "btk-akademi-aspnet-core-web-api",
-      "repository": "https://github.com/zcomert/btk-akademi-aspnet-core-web-api",
-      "commit": "813e33b764f29812ff61c1f351c58932eabf4301",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "bsStoreApp/bsStoreApp.sln",
-        "bookDemo/bookDemo.sln",
-        "basics/HelloWebAPi/HelloWebAPi.csproj",
-        "basics/ProductApp/ProductApp.csproj"
-      ]
-    },
-    {
-      "id": "iotgateway",
-      "repository": "https://github.com/iioter/iotgateway",
-      "commit": "8de442a7dec52d2993d1e9667d799846936d681b",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "IoTGateway.slnx"
-      ]
-    },
-    {
-      "id": "sharding-core",
-      "repository": "https://github.com/dotnetcore/sharding-core",
-      "commit": "732a25dca22b2d4f476e13d798c2fad339b7c8d2",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "ShardingCore.sln"
-      ]
-    },
-    {
-      "id": "aws-sdk-net-extensions-cognito",
-      "repository": "https://github.com/aws/aws-sdk-net-extensions-cognito",
-      "commit": "2811871aadfdda8ef43c99cfb1312125cdd05fab",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Amazon.Extensions.CognitoAuthentication.sln"
-      ]
-    },
-    {
-      "id": "filee",
-      "repository": "https://github.com/KnifeLemon/Filee",
-      "commit": "9b9653ccd1a894c733f452b8b487d6acc26b9ea5",
-      "sdk": "10.0.100",
-      "sdkDigest": "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
-      "targets": [
-        "Filee.slnx"
-      ]
-    },
-    {
-      "id": "wavefunctioncollapse",
-      "repository": "https://github.com/mxgmn/WaveFunctionCollapse",
-      "commit": "de7d22e705e816b62b4d613199d0463820fcaef3",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "WaveFunctionCollapse.csproj"
-      ]
-    },
-    {
-      "id": "youtubedownloader",
-      "repository": "https://github.com/Tyrrrz/YoutubeDownloader",
-      "commit": "559fcce201f3d28987e6fc5b74fc60c97c8a8472",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "YoutubeDownloader.slnx"
-      ]
-    },
-    {
-      "id": "duplicati",
-      "repository": "https://github.com/duplicati/duplicati",
-      "commit": "d840c3eae7d8445250e4a763923dc6a5a5ccf848",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "ReleaseBuilder/ReleaseBuilder.csproj",
-        "WebserverCore.Client.UsageExample/WebserverCore.Client.UsageExample.csproj",
-        "Duplicati/Agent/Duplicati.Agent.csproj",
-        "Duplicati/Server/Duplicati.Server.csproj",
-        "Duplicati/Service/Duplicati.Service.csproj",
-        "Duplicati/License/Duplicati.License.csproj"
-      ]
-    },
-    {
-      "id": "discimagestudio",
-      "repository": "https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio",
-      "commit": "37c7ec82490344f4d71046b94a861814bb03ef1a",
-      "sdk": "10.0.100",
-      "sdkDigest": "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
-      "targets": [
-        "src/DiscImageStudio.BluRay/DiscImageStudio.BluRay.csproj",
-        "src/DiscImageStudio.Cd/DiscImageStudio.Cd.csproj",
-        "src/DiscImageStudio.Cli/DiscImageStudio.Cli.csproj",
-        "src/DiscImageStudio.Core/DiscImageStudio.Core.csproj",
-        "src/DiscImageStudio.Dvd/DiscImageStudio.Dvd.csproj",
-        "src/DiscImageStudio.ImageIO/DiscImageStudio.ImageIO.csproj",
-        "src/DiscImageStudio.Iso/DiscImageStudio.Iso.csproj"
-      ]
-    },
-    {
-      "id": "imewlconverter",
-      "repository": "https://github.com/studyzy/imewlconverter",
-      "commit": "fcb36a267810b8c11400ed1157b402a8f697fb49",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/ImeWlConverter.Abstractions/ImeWlConverter.Abstractions.csproj",
-        "src/ImeWlConverter.Application/ImeWlConverter.Application.csproj",
-        "src/ImeWlConverter.CodeData/ImeWlConverter.CodeData.csproj",
-        "src/ImeWlConverter.Core/ImeWlConverter.Core.csproj",
-        "src/ImeWlConverter.Formats/ImeWlConverter.Formats.csproj",
-        "src/ImeWlConverter.SourceGenerators/ImeWlConverter.SourceGenerators.csproj",
-        "src/ImeWlConverterCmd/ImeWlConverterCmd.csproj",
-        "src/ImeWlConverterCoreTest/ImeWlConverterCoreTest.csproj",
-        "src/ImeWlConverterMac/ImeWlConverterMac.csproj"
-      ]
-    },
-    {
-      "id": "bilibilitoolpro",
-      "repository": "https://github.com/RayWangQvQ/BiliBiliToolPro",
-      "commit": "b7fa477e547f82fd29ef5671da6ec74ffec3df65",
-      "sdk": "10.0.300",
-      "sdkDigest": "sha256:c0790639332692a0d56cdd81ed581cfd24d040d9839764c138994866df89a3b6",
-      "targets": [
-        "src/BlazingQuartz.Core/BlazingQuartz.Core.csproj",
-        "src/BlazingQuartz.Jobs/BlazingQuartz.Jobs.csproj",
-        "src/Ray.BiliBiliTool.Web/Ray.BiliBiliTool.Web.csproj",
-        "src/Ray.BiliBiliTool.Agent/Ray.BiliBiliTool.Agent.csproj",
-        "src/Ray.BiliBiliTool.Config/Ray.BiliBiliTool.Config.csproj",
-        "src/Ray.BiliBiliTool.Domain/Ray.BiliBiliTool.Domain.csproj"
-      ]
-    },
-    {
-      "id": "markovjunior",
-      "repository": "https://github.com/mxgmn/MarkovJunior",
-      "commit": "42aaf24bcf54ae164fba49c0a59348297904a676",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "MarkovJunior.csproj"
-      ]
-    },
-    {
-      "id": "aspnetcorediagnosticscenarios",
-      "repository": "https://github.com/davidfowl/AspNetCoreDiagnosticScenarios",
-      "commit": "bcc7ca394eeb7113da6b3071f738ee5361b67db3",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "AspNetCoreDiagnosticScenarios.sln"
-      ]
-    },
-    {
-      "id": "electron-net",
-      "repository": "https://github.com/ElectronNET/Electron.NET",
-      "commit": "33846107c8f4380881f9f87a4b6a67783eeda1dc",
-      "sdk": "10.0.100",
-      "sdkDigest": "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
-      "targets": [
-        "src/ElectronNET.Lean.sln"
-      ]
-    },
-    {
-      "id": "gezi-downloader",
-      "repository": "https://github.com/huaotem-bot/GeZi-downloader",
-      "commit": "3fbdc862637c6de8da2e3d5fd22b66d237721ec8",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/GeZi.Application/GeZi.Application.csproj",
-        "src/GeZi.Core/GeZi.Core.csproj",
-        "src/GeZi.DownloadEngine/GeZi.DownloadEngine.csproj",
-        "src/GeZi.Providers/GeZi.Providers.csproj"
-      ]
-    },
-    {
-      "id": "dotnet-starter-kit",
-      "repository": "https://github.com/fullstackhero/dotnet-starter-kit",
-      "commit": "7d4ba8fb6d86f9c20b6419e6b48ff47f94a9cdb7",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "templates/FullStackHero.NET.StarterKit.csproj",
-        "src/BuildingBlocks/Web/Web.csproj",
-        "src/BuildingBlocks/Core/Core.csproj",
-        "src/BuildingBlocks/Jobs/Jobs.csproj",
-        "src/BuildingBlocks/Quota/Quota.csproj",
-        "src/BuildingBlocks/Shared/Shared.csproj"
-      ]
-    },
-    {
-      "id": "scottplot",
-      "repository": "https://github.com/ScottPlot/ScottPlot",
-      "commit": "fb3f5aae90db568a51a0d2c90f3c570659b517a2",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "dev/BlazorTweaker/BlazorTweaker.csproj",
-        "dev/BuildTimeTester/BuildTimeTester.csproj",
-        "dev/BumpVersion/BumpVersion.csproj",
-        "dev/ChangelogAnalyzer/ChangelogAnalyzer.csproj",
-        "dev/CodeAnalysis/CodeAnalysis.csproj",
-        "src/ScottPlot5/ScottPlot5/ScottPlot.csproj"
-      ]
-    },
-    {
-      "id": "equinoxproject",
-      "repository": "https://github.com/EduardoPires/EquinoxProject",
-      "commit": "fde9a953eb31a31217e1c9d35b385b73adb5e1d3",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Equinox.sln"
-      ]
-    },
-    {
-      "id": "libation",
-      "repository": "https://github.com/LibationOrg/Libation",
-      "commit": "b3946e9c4f8c062424107257b5993e35b5bcf23c",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Source/DataLayer/DataLayer.csproj",
-        "Source/LibationCli/LibationCli.csproj",
-        "Source/FileManager/FileManager.csproj",
-        "Source/AaxDecrypter/AaxDecrypter.csproj",
-        "Source/HangoverBase/HangoverBase.csproj",
-        "Source/FileLiberator/FileLiberator.csproj"
-      ]
-    },
-    {
-      "id": "moq",
-      "repository": "https://github.com/devlooped/moq",
-      "commit": "c54ca72575f6393e35e59a2b02a434a6cff75aae",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Moq/Moq.csproj",
-        "src/Moq.Sdk/Moq.Sdk.csproj",
-        "src/Moq.CodeFixes/Moq.CodeFixes.csproj",
-        "src/Moq.Extensions/Moq.Extensions.csproj",
-        "src/Moq.CodeAnalysis/Moq.CodeAnalysis.csproj",
-        "src/Moq.DynamicProxy/Moq.DynamicProxy.csproj"
-      ]
-    },
-    {
-      "id": "naudio",
-      "repository": "https://github.com/naudio/NAudio",
-      "commit": "8c93d47f5821bf3a653f192c1a1ca8f75d3ed3c7",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/NAudio/NAudio.csproj",
-        "src/NAudio.Dmo/NAudio.Dmo.csproj",
-        "src/NAudio.Nam/NAudio.Nam.csproj",
-        "src/NAudio.Alsa/NAudio.Alsa.csproj",
-        "src/NAudio.Asio/NAudio.Asio.csproj",
-        "src/NAudio.Core/NAudio.Core.csproj"
-      ]
-    },
-    {
-      "id": "masuit-tools",
-      "repository": "https://github.com/ldqk/Masuit.Tools",
-      "commit": "4831a0e789638d06f90b1a9eaf99f5b730e49575",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "NetCoreTest/NetCoreTest.csproj",
-        "BenchmarkTest/BenchmarkTest.csproj",
-        "Masuit.Tools/Masuit.Tools.Net.csproj",
-        "Masuit.Tools.Core/Masuit.Tools.Core.csproj",
-        "Masuit.Tools.Excel/Masuit.Tools.Excel.csproj",
-        "Masuit.Tools.Net45/Masuit.Tools.Net45.csproj"
-      ]
-    },
-    {
-      "id": "c-sharp-algorithms",
-      "repository": "https://github.com/aalhour/C-Sharp-Algorithms",
-      "commit": "8f9dee298a79ad44e67b0a9dcfded9ef7ce0d9c0",
-      "sdk": "10.0.102",
-      "sdkDigest": "sha256:6ba533cc61a5d8c5e7d4b3a3e33e2ddc2efef200b112e4d658303516bfd24255",
-      "targets": [
-        "C-Sharp-Algorithms.sln"
-      ]
-    },
-    {
-      "id": "workflow-core",
-      "repository": "https://github.com/danielgerlag/workflow-core",
-      "commit": "73cd7980b90a11bcd9ac8853d74c293685ed4ce3",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/WorkflowCore/WorkflowCore.csproj",
-        "src/WorkflowCore.DSL/WorkflowCore.DSL.csproj",
-        "src/WorkflowCore.Testing/WorkflowCore.Testing.csproj",
-        "src/extensions/WorkflowCore.AI/WorkflowCore.AI.csproj",
-        "src/extensions/WorkflowCore.Users/WorkflowCore.Users.csproj",
-        "src/extensions/WorkflowCore.WebAPI/WorkflowCore.WebAPI.csproj"
-      ]
-    },
-    {
-      "id": "example-voting-app",
-      "repository": "https://github.com/dockersamples/example-voting-app",
-      "commit": "63e9150ca17af4ed05880d4245e486481f73fcb4",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "worker/Worker.csproj"
-      ]
-    },
-    {
-      "id": "closedxml",
-      "repository": "https://github.com/ClosedXML/ClosedXML",
-      "commit": "057f5976c788d97e8eac86d1a528bd5411d9386e",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "ClosedXML.slnx"
-      ]
-    },
-    {
-      "id": "pythonnet",
-      "repository": "https://github.com/pythonnet/pythonnet",
-      "commit": "89170a4aedc9d68fb65269785220bdee7b944def",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "pythonnet.slnx"
-      ]
-    },
-    {
-      "id": "anglesharp",
-      "repository": "https://github.com/AngleSharp/AngleSharp",
-      "commit": "b1842dd0f88cd1a9f707e7061dd931a696886b53",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/AngleSharp.Core.sln"
-      ]
-    },
-    {
-      "id": "galaxybudsclient",
-      "repository": "https://github.com/timschneeb/GalaxyBudsClient",
-      "commit": "b5906c4f0346f74a0c8ba65056c89c5225ae1d62",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "GalaxyBudsClient.Generators/GalaxyBudsClient.Generators.csproj",
-        "GalaxyBudsClient.Platform/GalaxyBudsClient.Platform.csproj",
-        "GalaxyBudsClient.Platform.Linux/GalaxyBudsClient.Platform.Linux.csproj",
-        "GalaxyBudsClient.Platform.OSX/GalaxyBudsClient.Platform.OSX.csproj",
-        "GalaxyBudsClient.Platform.Windows/GalaxyBudsClient.Platform.Windows.csproj",
-        "InTheHand.Net.Personal.Core/InTheHand.Net.Personal.Core.csproj",
-        "ThePBone.BlueZNet/ThePBone.BlueZNet.csproj",
-        "ThePBone.MprisClient/ThePBone.MprisClient.csproj"
-      ]
-    },
-    {
-      "id": "markdig",
-      "repository": "https://github.com/xoofx/markdig",
-      "commit": "cb5bff386939a02c506417748a911e92a929890f",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/mdtoc/mdtoc.csproj",
-        "src/Markdig/Markdig.csproj",
-        "src/SpecFileGen/SpecFileGen.csproj",
-        "src/Markdig.Signed/Markdig.Signed.csproj",
-        "src/Markdig.WebApp/Markdig.WebApp.csproj",
-        "src/Markdig.Fuzzing/Markdig.Fuzzing.csproj"
-      ]
-    },
-    {
-      "id": "blog-core",
-      "repository": "https://github.com/anjoy8/Blog.Core",
-      "commit": "fc01216bcd693c129168c472b47f3e34d3efb15b",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Blog.Core.sln"
-      ]
-    },
-    {
-      "id": "csvhelper",
-      "repository": "https://github.com/JoshClose/CsvHelper",
-      "commit": "85f60c5ea6c117c9473788aeb79217231921a717",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "CsvHelper.sln"
-      ]
-    },
-    {
-      "id": "mapster",
-      "repository": "https://github.com/MapsterMapper/Mapster",
-      "commit": "cbc1e5f04e6e003744b04f83d4705670a85e459b",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/ExpressionDebugger.sln"
-      ]
-    },
-    {
-      "id": "qrcoder",
-      "repository": "https://github.com/Shane32/QRCoder",
-      "commit": "4425d0e352e75e7d4e0e89c1b80df87144a83f6e",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "QRCoder/QRCoder.csproj",
-        "QRCoderTrimAnalysis/QRCoderTrimAnalysis.csproj"
-      ]
-    },
-    {
-      "id": "ink",
-      "repository": "https://github.com/inkle/ink",
-      "commit": "4011b8c0a01828c61dd2331613c1038a3a5f294b",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "ink.sln"
-      ]
-    },
-    {
-      "id": "googletranslateipcheck",
-      "repository": "https://github.com/Ponderfly/GoogleTranslateIpCheck",
-      "commit": "cecc7dbd90e36dc5c44464efb4321776e6a22ba2",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/GoogleTranslateIpCheck/GoogleTranslateIpCheck.sln"
-      ]
-    },
-    {
-      "id": "akka-net",
-      "repository": "https://github.com/akkadotnet/akka.net",
-      "commit": "af7c96117b50d1c274010a15395fd456a7e10fa4",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/core/Akka/Akka.csproj",
-        "src/core/Akka.Remote/Akka.Remote.csproj",
-        "src/core/Akka.Streams/Akka.Streams.csproj",
-        "src/core/Akka.Cluster/Akka.Cluster.csproj",
-        "src/core/Akka.TestKit/Akka.TestKit.csproj",
-        "src/core/Akka.Discovery/Akka.Discovery.csproj"
-      ]
-    },
-    {
-      "id": "cliwrap",
-      "repository": "https://github.com/Tyrrrz/CliWrap",
-      "commit": "a4788fcee81176c718ecb2b03962393fcddf7480",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "CliWrap.slnx"
-      ]
-    },
-    {
-      "id": "nattypetester",
-      "repository": "https://github.com/HMBSbige/NatTypeTester",
-      "commit": "1cf012a42d6b673e05cb88225aaf4deef05df359",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/STUN/STUN.csproj",
-        "src/STUN.Protocol/STUN.Protocol.csproj",
-        "src/NatTypeTester.Views/NatTypeTester.Views.csproj",
-        "src/NatTypeTester.Domain/NatTypeTester.Domain.csproj",
-        "src/NatTypeTester.Console/NatTypeTester.Console.csproj",
-        "src/NatTypeTester.Desktop/NatTypeTester.Desktop.csproj"
-      ]
-    },
-    {
-      "id": "stableswarmui",
-      "repository": "https://github.com/Stability-AI/StableSwarmUI",
-      "commit": "6071f8f685dfdde8a8cab1ae5feb06e5865d70fc",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "StableSwarmUI.sln"
-      ]
-    },
-    {
-      "id": "exhyperv",
-      "repository": "https://github.com/Justsenger/ExHyperV",
-      "commit": "f7a541be44edeab994eb6fb17b3f77e6aba89260",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        ".github/build/winui-publish/WinUI.Publish.csproj"
-      ]
-    },
-    {
-      "id": "swarmui",
-      "repository": "https://github.com/mcmonkeyprojects/SwarmUI",
-      "commit": "2ee59f9850466876688d169b9af3083950544102",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "SwarmUI.sln"
-      ]
-    },
-    {
-      "id": "distributedlock",
-      "repository": "https://github.com/madelson/DistributedLock",
-      "commit": "7dc378abe61215487335f7204e708e93ec40ffe2",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/DistributedLock/DistributedLock.csproj",
-        "src/DistributedLock.Core/DistributedLock.Core.csproj",
-        "src/DistributedLockTaker/DistributedLockTaker.csproj",
-        "src/DistributedLock.Azure/DistributedLock.Azure.csproj",
-        "src/DistributedLock.MySql/DistributedLock.MySql.csproj",
-        "src/DistributedLock.Redis/DistributedLock.Redis.csproj"
-      ]
-    },
-    {
-      "id": "peachpie",
-      "repository": "https://github.com/peachpiecompiler/peachpie",
-      "commit": "a545d44ac9dc09b843c4d15ece8ba1c72408b9cc",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "src/Peachpie.App/Peachpie.App.csproj",
-        "src/Peachpie.Runtime/Peachpie.Runtime.csproj",
-        "src/Peachpie.NET.Sdk/Peachpie.NET.Sdk.csproj",
-        "src/Peachpie.Library/Peachpie.Library.csproj",
-        "src/Peachpie.CodeAnalysis/Peachpie.CodeAnalysis.csproj",
-        "src/Peachpie.Library.MySql/Peachpie.Library.MySql.csproj"
-      ]
-    },
-    {
-      "id": "sprache",
-      "repository": "https://github.com/sprache/Sprache",
-      "commit": "9d1721bb0dea638e35b9bbb2334fea6f99bf778e",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Sprache.sln"
-      ]
-    },
-    {
-      "id": "scriptcs",
-      "repository": "https://github.com/scriptcs/scriptcs",
-      "commit": "fc0f0280fe9cda4941ce8f2a1f031245ab978f48",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "ScriptCs.sln"
-      ]
-    },
-    {
-      "id": "carter",
-      "repository": "https://github.com/CarterCommunity/Carter",
-      "commit": "c1b450226d95e15110ebf525026beb776f5322f7",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Carter/Carter.csproj",
-        "src/Carter.Analyzers/Carter.Analyzers.csproj",
-        "src/Carter.ResponseNegotiators.Newtonsoft/Carter.ResponseNegotiators.Newtonsoft.csproj",
-        "template/Template.csproj",
-        "template/content/CarterTemplate.csproj"
-      ]
-    },
-    {
-      "id": "tesseract",
-      "repository": "https://github.com/charlesw/tesseract",
-      "commit": "b5329d5be92fa670031d94c3875f879651a01f55",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Tesseract.sln"
-      ]
-    },
-    {
-      "id": "smartenum",
-      "repository": "https://github.com/ardalis/SmartEnum",
-      "commit": "3a33e77dc2693c8064b79bff2414aa1bcda92529",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "SmartEnum.slnx"
-      ]
-    },
-    {
-      "id": "fleck",
-      "repository": "https://github.com/statianzo/Fleck",
-      "commit": "45672e0781974bb04dbad1b94320756a33c60a6d",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Fleck/Fleck.csproj"
-      ]
-    },
-    {
-      "id": "design-patterns-explained-with-food",
-      "repository": "https://github.com/wesdoyle/design-patterns-explained-with-food",
-      "commit": "f5d99ec6b4461bf05e52e26d63bc543683c6ac6a",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "DesignPatterns.sln"
-      ]
-    },
-    {
-      "id": "cachemanager",
-      "repository": "https://github.com/MichaCo/CacheManager",
-      "commit": "7015a6bbf29e820899a1b13d0bb294623ffd5393",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/CacheManager.Core/CacheManager.Core.csproj",
-        "src/CacheManager.Serialization.Bond/CacheManager.Serialization.Bond.csproj",
-        "src/CacheManager.Serialization.Json/CacheManager.Serialization.Json.csproj",
-        "src/CacheManager.StackExchange.Redis/CacheManager.StackExchange.Redis.csproj",
-        "src/CacheManager.SystemRuntimeCaching/CacheManager.SystemRuntimeCaching.csproj",
-        "src/CacheManager.Serialization.ProtoBuf/CacheManager.Serialization.ProtoBuf.csproj"
-      ]
-    },
-    {
-      "id": "docker-dotnet",
-      "repository": "https://github.com/dotnet/Docker.DotNet",
-      "commit": "c0f44a7000221a7bc1ced1154939e19caeea067a",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Docker.DotNet.sln"
-      ]
-    },
-    {
-      "id": "impostor",
-      "repository": "https://github.com/Impostor/Impostor",
-      "commit": "0f828121cb69351c00d3fcb173e574cf5f76342b",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Impostor.sln"
-      ]
-    },
-    {
-      "id": "csharpier",
-      "repository": "https://github.com/belav/csharpier",
-      "commit": "f228d9aa27133c898af0c834b519d8d8aabc5ba9",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Shell/Shell.csproj",
-        ".github/Github.csproj",
-        "Src/Website/Website.csproj",
-        "Src/CSharpier.MsBuild/MsBuild.csproj",
-        "Src/SyntaxFinder/SyntaxFinder.csproj",
-        "Src/CSharpier.Cli/CSharpier.Cli.csproj"
-      ]
-    },
-    {
-      "id": "mail-archiver",
-      "repository": "https://github.com/s1t5/mail-archiver",
-      "commit": "d4d97322e521bd6df08a23b889d19653db53b83e",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "MailArchiver.sln"
-      ]
-    },
-    {
-      "id": "energystar",
-      "repository": "https://github.com/imbushuo/EnergyStar",
-      "commit": "18872289ac4de7d22208f1fc5b156abaa904dff8",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "EnergyStar.sln"
-      ]
-    },
-    {
-      "id": "abot",
-      "repository": "https://github.com/sjdirect/abot",
-      "commit": "0363d0195d739ecff5360b07ecfdfe885f51a125",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Abot.sln"
-      ]
-    },
-    {
-      "id": "core",
-      "repository": "https://github.com/castleproject/Core",
-      "commit": "963107421f7c11dc37ce0017487a895b6bc01e4c",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Castle.Core.slnx"
-      ]
-    },
-    {
-      "id": "specification",
-      "repository": "https://github.com/ardalis/Specification",
-      "commit": "85d009af21e03b7e1ccaa1e68375ee37972c0b87",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Ardalis.Specification.slnx"
-      ]
-    },
-    {
-      "id": "netpad",
-      "repository": "https://github.com/tareqimbasher/NetPad",
-      "commit": "d55f4331a40ecc0fc47e9bab0a37ea195f1af9bd",
-      "sdk": "10.0.100",
-      "sdkDigest": "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
-      "targets": [
-        "src/NetPad.sln"
-      ]
-    },
-    {
-      "id": "imgui-net",
-      "repository": "https://github.com/ImGuiNET/ImGui.NET",
-      "commit": "6c558f4a3b61ccede36be59663cac73a3c55e3eb",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/ImGui.NET.sln"
-      ]
-    },
-    {
-      "id": "commandlineutils",
-      "repository": "https://github.com/natemcmaster/CommandLineUtils",
-      "commit": "00c331e7359cf5e6e5ace82ede6984cb14d760bd",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "CommandLineUtils.sln"
-      ]
-    },
-    {
-      "id": "ipban",
-      "repository": "https://github.com/DigitalRuby/IPBan",
-      "commit": "566b75100f131831b91560d4528d9ac901477c88",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "IPBan.sln"
-      ]
-    },
-    {
-      "id": "dynamicexpresso",
-      "repository": "https://github.com/dynamicexpresso/DynamicExpresso",
-      "commit": "e99f8b1f04dee31d35c99900eee0eb27e4b9cdd8",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "DynamicExpresso.sln"
-      ]
-    },
-    {
-      "id": "consoleappframework",
-      "repository": "https://github.com/Cysharp/ConsoleAppFramework",
-      "commit": "6733eea206609bb738372241a46f48be066ea205",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "ConsoleAppFramework.slnx"
-      ]
-    },
-    {
-      "id": "fluent-search",
-      "repository": "https://github.com/adirh3/Fluent-Search",
-      "commit": "2bb78452a6d1534ceb16203bfe98765a866dfcbf",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "DocsConverter/DocsConverter.csproj"
-      ]
-    },
-    {
-      "id": "kernel-memory",
-      "repository": "https://github.com/dluc/kernel-memory",
-      "commit": "8fc4e16f31257faa34c5e368f8e99b45df7e4049",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "service/Core/Core.csproj",
-        "service/Service/Service.csproj",
-        "extensions/Anthropic/Anthropic.csproj",
-        "extensions/AzureBlobs/AzureBlobs.csproj",
-        "service/Abstractions/Abstractions.csproj",
-        "applications/evaluation/Evaluation.csproj"
-      ]
-    },
-    {
-      "id": "magicodes-ie",
-      "repository": "https://github.com/dotnetcore/Magicodes.IE",
-      "commit": "2f3f19a1769172f87a62830ef22bdf9ff7d009f7",
-      "sdk": "10.0.404",
-      "sdkDigest": "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
-      "targets": [
-        "Magicodes.IE.sln"
-      ]
-    },
-    {
-      "id": "recyclarr",
-      "repository": "https://github.com/recyclarr/recyclarr",
-      "commit": "ad8e7088bcc71dd4fa8a26e071636ea7e1be76aa",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Recyclarr.slnx"
-      ],
-      "prepare": "git-snapshot"
-    },
-    {
-      "id": "piranha-core",
-      "repository": "https://github.com/PiranhaCMS/piranha.core",
-      "commit": "90f9636b10f9e80b2bfaf7c45daa61d01d012f5a",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Piranha.sln"
-      ]
-    },
-    {
-      "id": "myunityframework",
-      "repository": "https://github.com/kisence-mian/MyUnityFrameWork",
-      "commit": "60fb5e581ed8460a9dd722ecc44d3f3ed0c71f1e",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Assets/Script/Core/PluginTools/UnityRemoteConsole/Server/NetworkCore/TransportPlugin/LiteNetLib/LiteNetLib/LiteNetLib.csproj"
-      ]
-    },
-    {
-      "id": "jwt",
-      "repository": "https://github.com/jwt-dotnet/jwt",
-      "commit": "ee1e3c8a50b1fd5f993b7cbe5345cdcf70cac457",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/JWT/JWT.csproj",
-        "src/JWT.Extensions.AspNetCore/JWT.Extensions.AspNetCore.csproj",
-        "src/JWT.Extensions.DependencyInjection/JWT.Extensions.DependencyInjection.csproj"
-      ]
-    },
-    {
-      "id": "m-r",
-      "repository": "https://github.com/gregoryyoung/m-r",
-      "commit": "b6a7b67961f3157038499335f1868795e2f6d33a",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "SimplestPossibleThing.sln"
-      ]
-    },
-    {
-      "id": "stryker-net",
-      "repository": "https://github.com/stryker-mutator/stryker-net",
-      "commit": "ce3b7be580aaa23a16e1a9626ed1fdfb7581ede9",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/Stryker.Utilities/Stryker.Utilities.csproj",
-        "src/Stryker.Solutions/Stryker.Solutions.csproj",
-        "src/Stryker.TestRunner/Stryker.TestRunner.csproj",
-        "src/Stryker.Abstractions/Stryker.Abstractions.csproj",
-        "src/Stryker.DataCollector/Stryker.DataCollector.csproj",
-        "src/Stryker.Configuration/Stryker.Configuration.csproj"
-      ]
-    },
-    {
-      "id": "razorengine",
-      "repository": "https://github.com/Antaris/RazorEngine",
-      "commit": "4eec5655538b16ec0615fb4b75a8a25cfcf3f73b",
-      "sdk": "8.0.403",
-      "sdkDigest": "sha256:b38da1961b1358940c634560747e09ef8047234e66c71033f19ac2e777f60240",
-      "targets": [
-        "RazorEngine.Core.sln"
-      ]
-    },
-    {
-      "id": "petapoco",
-      "repository": "https://github.com/CollaboratingPlatypus/PetaPoco",
-      "commit": "86b10d9ec36e81924cd225b9d0c6193f049e5e0a",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "PetaPoco/PetaPoco.csproj"
-      ]
-    },
-    {
-      "id": "designpatternslibrary",
-      "repository": "https://github.com/nemanjarogic/DesignPatternsLibrary",
-      "commit": "aae9bbd5d72bf0488950d55e19de7006786533fa",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "src/DesignPatternsLibrary.sln"
-      ]
-    },
-    {
-      "id": "webapiclient",
-      "repository": "https://github.com/dotnetcore/WebApiClient",
-      "commit": "54623ed1593db16d401d0f6a1fe44036df3d369d",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "WebApiClientCore.sln"
-      ]
-    },
-    {
-      "id": "jil",
-      "repository": "https://github.com/kevin-montrose/Jil",
-      "commit": "9276eaa6a0aaea41d280ff01abeed56214f782df",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "Jil.sln"
-      ]
-    },
-    {
-      "id": "ffmpegcore",
-      "repository": "https://github.com/rosenbjerg/FFMpegCore",
-      "commit": "510b77985ae3e9f7c2351681c12edcaf91f1de78",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "FFMpegCore.sln"
-      ]
-    },
-    {
-      "id": "error-or",
-      "repository": "https://github.com/error-or/error-or",
-      "commit": "96aacd41d557ddfbd834e066ad6fe875d2209c91",
-      "sdk": "11.0.100",
-      "sdkDigest": "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
-      "targets": [
-        "ErrorOr.slnx"
-      ]
-    }
-  ]
+    "schemaVersion":  1,
+    "sources":  [
+                    {
+                        "id":  "jellyfin",
+                        "repository":  "https://github.com/jellyfin/jellyfin",
+                        "commit":  "51a3e2d462f9417ab9302b07e220b3eceb503143",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "Jellyfin.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "semantic-kernel",
+                        "repository":  "https://github.com/microsoft/semantic-kernel",
+                        "commit":  "e370432d6881409c6bd6ec05653bc88913562b4c",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "dotnet/SK-dotnet.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "ilspy",
+                        "repository":  "https://github.com/icsharpcode/ILSpy",
+                        "commit":  "3168da6b8f5df11cec007c85f4d4dac570100483",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "ILSpy.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "lean",
+                        "repository":  "https://github.com/QuantConnect/Lean",
+                        "commit":  "c1c7ef32ed2cbcf65c7b81ad73d7f70bce97a3fb",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "QuantConnect.Lean.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "jasontaylordev-cleanarchitecture",
+                        "repository":  "https://github.com/jasontaylordev/CleanArchitecture",
+                        "commit":  "f7f977156ccfbea21f5789863acb74bb79c01273",
+                        "sdk":  "10.0.100",
+                        "sdkDigest":  "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
+                        "targets":  [
+                                        "src/Web/Web.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "ardalis-cleanarchitecture",
+                        "repository":  "https://github.com/ardalis/CleanArchitecture",
+                        "commit":  "7aa766ab5d66110c30641b8023ed573ed63351cb",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Clean.Architecture.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "dapper",
+                        "repository":  "https://github.com/DapperLib/Dapper",
+                        "commit":  "b5e17f95e19ab8c10d0287bda1c3f16951c20a5f",
+                        "sdk":  "10.0.102",
+                        "sdkDigest":  "sha256:6ba533cc61a5d8c5e7d4b3a3e33e2ddc2efef200b112e4d658303516bfd24255",
+                        "targets":  [
+                                        "Dapper.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "sonarr",
+                        "repository":  "https://github.com/Sonarr/Sonarr",
+                        "commit":  "03f822c78293981e6e1459fbce59d11476b2107f",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "src/Sonarr.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "openra",
+                        "repository":  "https://github.com/OpenRA/OpenRA",
+                        "commit":  "b70cab2b43d831039b21528ac88f46180ae02b88",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "OpenRA.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "jackett",
+                        "repository":  "https://github.com/Jackett/Jackett",
+                        "commit":  "4ff11ca6dc23d5b975773086286c493036e368e1",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Jackett.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "radarr",
+                        "repository":  "https://github.com/Radarr/Radarr",
+                        "commit":  "401f1afbf47a5cf9ba552c17fe41b589581ec1cc",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "src/Radarr.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "abp",
+                        "repository":  "https://github.com/abpframework/abp",
+                        "commit":  "4c9fce62628d80902bab69f7ab41c0495d327cf9",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "framework/Volo.Abp.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "polly",
+                        "repository":  "https://github.com/App-vNext/Polly",
+                        "commit":  "b00fab782b8021b944034cb2f199dd2c0a20b7eb",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Polly.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "questpdf",
+                        "repository":  "https://github.com/QuestPDF/QuestPDF",
+                        "commit":  "ab87299addeacd7725efc9722a71be7d0a5bd888",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/dotnet/library/QuestPDF.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "modular-monolith-with-ddd",
+                        "repository":  "https://github.com/kgrzybek/modular-monolith-with-ddd",
+                        "commit":  "91c8ef24b4cb6ef558c95d8267fa07d68c7059f8",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/API/CompanyName.MyMeetings.API/CompanyName.MyMeetings.API.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "archisteamfarm",
+                        "repository":  "https://github.com/JustArchiNET/ArchiSteamFarm",
+                        "commit":  "ec8b1b7933bce3db9fc3c1ec536fc0c6a25325ec",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "ArchiSteamFarm.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "discordchatexporter",
+                        "repository":  "https://github.com/Tyrrrz/DiscordChatExporter",
+                        "commit":  "399a28806dd2aeddb03c30797ddb81ccb3388043",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "DiscordChatExporter.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "kavita",
+                        "repository":  "https://github.com/Kareadita/Kavita",
+                        "commit":  "7fcf1085a5355a8c592d17adcfbb28b69276ae40",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "Kavita.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "garnet",
+                        "repository":  "https://github.com/microsoft/garnet",
+                        "commit":  "ff769f86e0ca316e7308d14682ac4e648c1de05c",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "Garnet.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "mediatr",
+                        "repository":  "https://github.com/LuckyPennySoftware/MediatR",
+                        "commit":  "1fad4c7a35c8dd4e733a0f8d43e28eddc1aa5f5b",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "MediatR.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "spectre-console",
+                        "repository":  "https://github.com/spectreconsole/spectre.console",
+                        "commit":  "04b5dac6398dce0838c48cc3a3b6d1cc8a7f1747",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Spectre.Console.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "benchmarkdotnet",
+                        "repository":  "https://github.com/dotnet/BenchmarkDotNet",
+                        "commit":  "9c8632c6eaf0d8914225fe5202c0ce794dd49ece",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "BenchmarkDotNet.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "newtonsoft-json",
+                        "repository":  "https://github.com/JamesNK/Newtonsoft.Json",
+                        "commit":  "52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Src/Newtonsoft.Json.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "eshop",
+                        "repository":  "https://github.com/dotnet/eShop",
+                        "commit":  "3c6e531a6063676ece317644f72172fb42a935b3",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Basket.API/Basket.API.csproj",
+                                        "src/Catalog.API/Catalog.API.csproj",
+                                        "src/Ordering.API/Ordering.API.csproj",
+                                        "src/Identity.API/Identity.API.csproj",
+                                        "src/WebApp/WebApp.csproj",
+                                        "src/Webhooks.API/Webhooks.API.csproj",
+                                        "src/OrderProcessor/OrderProcessor.csproj",
+                                        "src/PaymentProcessor/PaymentProcessor.csproj",
+                                        "tests/Basket.UnitTests/Basket.UnitTests.csproj",
+                                        "tests/Ordering.UnitTests/Ordering.UnitTests.csproj",
+                                        "tests/Application.UnitTests/Application.UnitTests.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "orleans",
+                        "repository":  "https://github.com/dotnet/orleans",
+                        "commit":  "4e887e9c914a2f2647fb3c81de963511521dd9cb",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Orleans.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "mudblazor",
+                        "repository":  "https://github.com/MudBlazor/MudBlazor",
+                        "commit":  "2698fe74f41a8ffdf2fcd92438820dc77e4b50b9",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/MudBlazor.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "nopcommerce",
+                        "repository":  "https://github.com/nopSolutions/nopCommerce",
+                        "commit":  "bd289c4feab9968852c1252f56aa746df7d8af90",
+                        "sdk":  "10.0.401",
+                        "sdkDigest":  "sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317",
+                        "targets":  [
+                                        "src/NopCommerce.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "automapper",
+                        "repository":  "https://github.com/LuckyPennySoftware/AutoMapper",
+                        "commit":  "79d10deec5881a617c38e7373f354694044bf83d",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "AutoMapper.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "hangfire",
+                        "repository":  "https://github.com/HangfireIO/Hangfire",
+                        "commit":  "8bedc72533ad8a09fe8fa6666505518e2cc700c2",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Hangfire.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "restsharp",
+                        "repository":  "https://github.com/restsharp/RestSharp",
+                        "commit":  "6da3160c6a201af4ae4189ef865ca063cb66aa68",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "RestSharp.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "fluentvalidation",
+                        "repository":  "https://github.com/FluentValidation/FluentValidation",
+                        "commit":  "5903fa65863ec66dabf10646b9c09b33130a03e8",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "FluentValidation.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "bogus",
+                        "repository":  "https://github.com/bchavez/Bogus",
+                        "commit":  "6ece18c5c22648ab4606e45a0aaf2f07fc5259e4",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "Source/Bogus.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "refit",
+                        "repository":  "https://github.com/reactiveui/refit",
+                        "commit":  "2139901d7e42d9e6ad0b1553eb3c1c8ed52220ab",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Refit.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "litedb",
+                        "repository":  "https://github.com/litedb-org/LiteDB",
+                        "commit":  "b3c4406231908c6ca29f6d4b2769aa08351d6fc2",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "LiteDB/LiteDB.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "n-m3u8dl-re",
+                        "repository":  "https://github.com/nilaoda/N_m3u8DL-RE",
+                        "commit":  "739eb8572d8a8a00cfc3701201607dbb1668dd5f",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/N_m3u8DL-RE.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "ocelot",
+                        "repository":  "https://github.com/ThreeMammals/Ocelot",
+                        "commit":  "5f4e9b5091ca74e007dedcb5c3ece0bb029c5add",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Ocelot.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "serilog",
+                        "repository":  "https://github.com/serilog/serilog",
+                        "commit":  "43105b35095337d77f022561a8f2d3db2f9a7937",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "src/Serilog/Serilog.csproj",
+                                        "test/Serilog.Tests/Serilog.Tests.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "elsa-core",
+                        "repository":  "https://github.com/elsa-workflows/elsa-core",
+                        "commit":  "73db83b9c46577f14fb03cbf7bfb53a91cbc529a",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "Elsa.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "btcpayserver",
+                        "repository":  "https://github.com/btcpayserver/btcpayserver",
+                        "commit":  "53fa0baf24b688db852647a3ee9659df0489470b",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "btcpayserver.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "masstransit",
+                        "repository":  "https://github.com/MassTransit/MassTransit",
+                        "commit":  "d9f61f764c802785cc9a4be92547d8f5b63018d4",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "MassTransit.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "nswag",
+                        "repository":  "https://github.com/RicoSuter/NSwag",
+                        "commit":  "9fa77c87ad2653e8f29903b1c0bdecc96d3df165",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/NSwag.Core/NSwag.Core.csproj",
+                                        "src/NSwag.Generation/NSwag.Generation.csproj",
+                                        "src/NSwag.Generation.AspNetCore/NSwag.Generation.AspNetCore.csproj",
+                                        "src/NSwag.CodeGeneration.CSharp/NSwag.CodeGeneration.CSharp.csproj",
+                                        "src/NSwag.CodeGeneration.TypeScript/NSwag.CodeGeneration.TypeScript.csproj",
+                                        "src/NSwag.ConsoleCore/NSwag.ConsoleCore.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "prowlarr",
+                        "repository":  "https://github.com/Prowlarr/Prowlarr",
+                        "commit":  "67d2bfd4e7dcaf272a3440ec66ab4c5524e93aa8",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "src/Prowlarr.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "reactive",
+                        "repository":  "https://github.com/dotnet/reactive",
+                        "commit":  "d257d1b58fe3f0ec194ed9f6235fa5a0da180bf0",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "AsyncRx.NET/AsyncRx.NET.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "cap",
+                        "repository":  "https://github.com/dotnetcore/CAP",
+                        "commit":  "a4f8cd3605a5a2bdc8fd044c51785c4dee4dbf8c",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "CAP.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "quartznet",
+                        "repository":  "https://github.com/quartznet/quartznet",
+                        "commit":  "e5f68a92bccceff13f65cc9e505d6f06e698e5eb",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Quartz.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "language-ext",
+                        "repository":  "https://github.com/louthy/language-ext",
+                        "commit":  "54d27a2d76cf3f14b964ce1ab421ae80a080bb7a",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "LanguageExt.Core/LanguageExt.Core.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "messagepack",
+                        "repository":  "https://github.com/MessagePack-CSharp/MessagePack-CSharp",
+                        "commit":  "c633b45a2274c7a047a9e6664d039cd34607bd5a",
+                        "sdk":  "10.0.300",
+                        "sdkDigest":  "sha256:c0790639332692a0d56cdd81ed581cfd24d040d9839764c138994866df89a3b6",
+                        "targets":  [
+                                        "MessagePack.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "faster",
+                        "repository":  "https://github.com/microsoft/FASTER",
+                        "commit":  "332ea7da532a688acf648ee60c4f63a1caeaf1f7",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "cs/FASTER.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "actions-runner",
+                        "repository":  "https://github.com/actions/runner",
+                        "commit":  "4812b901a6bfdbca2366376b798a6c1d28c4371f",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Runner.Listener/Runner.Listener.csproj",
+                                        "src/Runner.Worker/Runner.Worker.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "stateless",
+                        "repository":  "https://github.com/dotnet-state-machine/stateless",
+                        "commit":  "56bc787b89bcba368abfc0ea377ad20fad66b233",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Stateless.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "nhapi",
+                        "repository":  "https://github.com/nHapiNET/nHapi",
+                        "commit":  "5b3865a5aaf79d18d6f9f76d3b57cfb36cd03449",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "nHapi.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "emailvalidation",
+                        "repository":  "https://github.com/jstedfast/EmailValidation",
+                        "commit":  "e8671e2d85263a49b8252665afbbe06b16a3f582",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "EmailValidation.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "unicode-net",
+                        "repository":  "https://github.com/neosmart/unicode.net",
+                        "commit":  "56a5729dd1ba5a59a5235063593e50bd6862654e",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Unicode.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "dnstube",
+                        "repository":  "https://github.com/drittich/DnsTube",
+                        "commit":  "37a37c8131e6d36290cc4ff51d4ebdfeb4e3bc1c",
+                        "sdk":  "10.0.100",
+                        "sdkDigest":  "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
+                        "targets":  [
+                                        "DnsTubeService.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "blazor-diagrams",
+                        "repository":  "https://github.com/Blazor-Diagrams/Blazor.Diagrams",
+                        "commit":  "9088b9a1175917da7fdb2cb8594143151a4ad87f",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Blazor.Diagrams.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "retina",
+                        "repository":  "https://github.com/m-ender/retina",
+                        "commit":  "6a7231c5b3d1367e3cfbb5460eeb8bbb2ec61be4",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Retina/Retina.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "smidge",
+                        "repository":  "https://github.com/Shazwazza/Smidge",
+                        "commit":  "d129e4c61233e6a572f5c7924eda13a5cdd95d20",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Smidge.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "mongodb-generic-repository",
+                        "repository":  "https://github.com/alexandre-spieser/mongodb-generic-repository",
+                        "commit":  "0c20dfca38942c650f7ead6fb513f22a42687c0f",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "MongoDbGenericRepository/MongoDbGenericRepository.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "jellyfin-plugin-localrecs",
+                        "repository":  "https://github.com/rdpharr/jellyfin-plugin-localrecs",
+                        "commit":  "89190f20f5c87dc198ad6f08ecf89325af7939fe",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Jellyfin.Plugin.LocalRecs.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "dsharpplus",
+                        "repository":  "https://github.com/DSharpPlus/DSharpPlus",
+                        "commit":  "95ac2634b0725ab2ec25e09aa98886006be259bd",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "DSharpPlus.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "bencodenet",
+                        "repository":  "https://github.com/Krusen/BencodeNET",
+                        "commit":  "161e817295b6938237f22a19d1be28ea1944ee62",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "BencodeNET.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "mqttmultimeter",
+                        "repository":  "https://github.com/chkr1011/mqttMultimeter",
+                        "commit":  "6e41884b28d524f7240ba2913f13a07027232200",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Source/mqttMultimeter.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "animatedgif",
+                        "repository":  "https://github.com/mrousavy/AnimatedGif",
+                        "commit":  "6e8b404f2e70f369caf191ca6d5d20fb9dc1d0c2",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "AnimatedGif/AnimatedGif.csproj",
+                                        "AnimatedGif.ImageSharp/AnimatedGif.ImageSharp.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "made-net",
+                        "repository":  "https://github.com/MADE-Apps/MADE.NET",
+                        "commit":  "d126139743f4c0fe7077ca6c85b614e1873665f5",
+                        "sdk":  "10.0.200",
+                        "sdkDigest":  "sha256:ea13841f10c6c410a6df63c6c97ab549dfd2b5fcfff1c00186531ba30208117d",
+                        "targets":  [
+                                        "MADE.NET.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "blazorbootstrap",
+                        "repository":  "https://github.com/vikramlearning/blazorbootstrap",
+                        "commit":  "070c56f4065e5a9db7995e6c857ce32550cea6b4",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "blazorbootstrap.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "pdfsharpcore",
+                        "repository":  "https://github.com/ststeiger/PdfSharpCore",
+                        "commit":  "d6ac8b092129a4f797365bbbf3eea2723d6c3ebd",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "PdfSharpCore.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "ha-kafka-net",
+                        "repository":  "https://github.com/leosperry/ha-kafka-net",
+                        "commit":  "872b937166849b614c6244f51a7b4b7b6d5dcbe6",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "HaKafkaNet.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "ooplesfinance-stockindicators",
+                        "repository":  "https://github.com/Ooples-Finance-LLC/OoplesFinance.StockIndicators",
+                        "commit":  "fe5bbe0c4f606e0abc6ec6c81cbc51cd85f910d3",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/OoplesFinance.StockIndicators.csproj",
+                                        "tests/OoplesFinance.StockIndicators.Tests.Unit.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "redis-om-dotnet",
+                        "repository":  "https://github.com/redis/redis-om-dotnet",
+                        "commit":  "4c70110a1239b1a6332ad925f70dfac0713183d6",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Redis.OM/Redis.OM.csproj",
+                                        "src/Redis.OM.Vectorizers/Redis.OM.Vectorizers.csproj",
+                                        "test/Redis.OM.Unit.Tests/Redis.OM.Unit.Tests.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "snapx",
+                        "repository":  "https://github.com/SnapXL/SnapX",
+                        "commit":  "5d6277cf81119bd4840c303eb260b0641220289a",
+                        "sdk":  "10.0.100",
+                        "sdkDigest":  "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
+                        "targets":  [
+                                        "SnapX.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "redlock-net",
+                        "repository":  "https://github.com/samcook/RedLock.net",
+                        "commit":  "dcfe373b3e288caac4f45b78c88b5943f8b47e42",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "RedLock.net.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "wasmersharp",
+                        "repository":  "https://github.com/migueldeicaza/WasmerSharp",
+                        "commit":  "19f64d4092024d5dc1568bdc8f5825482d6bd911",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "WasmerSharp/WasmerSharp.csproj",
+                                        "Tests/CoreSample/CoreSample.csproj",
+                                        "StandaloneSample/StandaloneSample.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "mockaco",
+                        "repository":  "https://github.com/natenho/Mockaco",
+                        "commit":  "168cbbe5663dcbed0d82720ffe4193426bc996fd",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Mockaco.sln"
+                                    ],
+                        "prepare":  "git-snapshot"
+                    },
+                    {
+                        "id":  "saunter",
+                        "repository":  "https://github.com/asyncapi/saunter",
+                        "commit":  "e5b9d7b7cbb4fd3549282ac544e7560e4dbca0b5",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Saunter.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "aelf",
+                        "repository":  "https://github.com/AElfProject/AElf",
+                        "commit":  "9f729e24210c3ed6099959eb77c2d76adf052b65",
+                        "sdk":  "8.0.403",
+                        "sdkDigest":  "sha256:b38da1961b1358940c634560747e09ef8047234e66c71033f19ac2e777f60240",
+                        "targets":  [
+                                        "AElf.sln"
+                                    ],
+                        "prepare":  "aelf",
+                        "msbuildProperties":  [
+                                                  "BuildInParallel=false"
+                                              ]
+                    },
+                    {
+                        "id":  "docusign-esign-csharp-client",
+                        "repository":  "https://github.com/docusign/docusign-esign-csharp-client",
+                        "commit":  "04a3645e6b3f6acab95b72291ce275bc3f1e6519",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "sdk/src/DocuSign.eSign/DocuSign.eSign.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "theresa3rd-bot",
+                        "repository":  "https://github.com/GardenHamster/Theresa3rd-Bot",
+                        "commit":  "07aff6b5ef48ce67e429fb425a1448a461d503b0",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Theresa3rd-Bot/Theresa3rd-Bot.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "n-tier-architecture",
+                        "repository":  "https://github.com/nuyonu/N-Tier-Architecture",
+                        "commit":  "c80d9aba51d08071db9af1d39b76bbbbbbe89c03",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "N-Tier.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "conductor",
+                        "repository":  "https://github.com/danielgerlag/conductor",
+                        "commit":  "2424672666a7414a7c1afa789bb7973dba0f6c66",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Conductor.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "modernuo",
+                        "repository":  "https://github.com/modernuo/ModernUO",
+                        "commit":  "61fb517b0c004dd69f2bd2f5a164354640c985e1",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Projects/BuildTool/BuildTool.csproj",
+                                        "ModernUO.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "consoleframework",
+                        "repository":  "https://github.com/igor-kostromin/consoleframework",
+                        "commit":  "b8349c7cac44bf45810ed8a18e18198af547c2a7",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "ConsoleFramework.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "security-identity",
+                        "repository":  "https://github.com/NetDevPack/Security.Identity",
+                        "commit":  "c3a8391a67569f60514c6920125f691eab7a6ccf",
+                        "sdk":  "10.0.100",
+                        "sdkDigest":  "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
+                        "targets":  [
+                                        "NetDevPack.Identity.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "quickenshtein",
+                        "repository":  "https://github.com/Turnerj/Quickenshtein",
+                        "commit":  "b9aed9f851123e037908fa4f81ebcb982e85853a",
+                        "sdk":  "6.0.428-1-jammy-amd64",
+                        "sdkDigest":  "sha256:524b94a01751c452d70378baef86810679ed9494bf3b041d29329f5e4212f153",
+                        "targets":  [
+                                        "src/Quickenshtein/Quickenshtein.csproj",
+                                        "tests/Quickenshtein.Tests/Quickenshtein.Tests.csproj"
+                                    ],
+                        "prepare":  "git-snapshot"
+                    },
+                    {
+                        "id":  "opendirectorydownloader",
+                        "repository":  "https://github.com/KoalaBear84/OpenDirectoryDownloader",
+                        "commit":  "f6a7709eb433986f7b70c556f5cb43d57396c27f",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/OpenDirectoryDownloader.Core/OpenDirectoryDownloader.Core.csproj",
+                                        "src/OpenDirectoryDownloader.Parsing/OpenDirectoryDownloader.Parsing.csproj",
+                                        "src/OpenDirectoryDownloader.Storage/OpenDirectoryDownloader.Storage.csproj",
+                                        "src/OpenDirectoryDownloader.GoogleDrive/OpenDirectoryDownloader.GoogleDrive.csproj",
+                                        "src/OpenDirectoryDownloader.Server/OpenDirectoryDownloader.Server.csproj",
+                                        "src/OpenDirectoryDownloader/OpenDirectoryDownloader.csproj",
+                                        "src/OpenDirectoryDownloader.Tests/OpenDirectoryDownloader.Tests.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "minecraft-mod-language-package",
+                        "repository":  "https://github.com/CFPAOrg/Minecraft-Mod-Language-Package",
+                        "commit":  "80ab947d2d5818fa1f70c90532903ea3c6e97648",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Minecraft-Mod-Language-Package.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "rabbitmq-stream-dotnet-client",
+                        "repository":  "https://github.com/rabbitmq/rabbitmq-stream-dotnet-client",
+                        "commit":  "be64391df7819f9246fd21a02b9971d6cd2f3bfb",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Build.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "fastgenericnew",
+                        "repository":  "https://github.com/Nyrest/FastGenericNew",
+                        "commit":  "7ef6200a92d01e14f5360fa674da2de1c64774db",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "FastGenericNew.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "eveneum",
+                        "repository":  "https://github.com/Eveneum/Eveneum",
+                        "commit":  "70b52d44ee0858129331a599d2ea41bae6eb8f97",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Eveneum.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "xmtool",
+                        "repository":  "https://github.com/softwaiter/Xmtool",
+                        "commit":  "cb51c674f0aea1f81c112df23dd9a31f40a3f9ae",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Xmtool.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "kogel-dapper-extension",
+                        "repository":  "https://github.com/kogel-net/Kogel.Dapper.Extension",
+                        "commit":  "6c8d64ce7f82e73c2539cd5f860c88bdd1f643e4",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Kogel.Dapper.Extension/Kogel.Dapper.Extension.csproj",
+                                        "Kogel.Repository/Kogel.Repository.csproj",
+                                        "Kogel.Dapper.Extension.Mssql/Kogel.Dapper.Extension.Mssql.csproj",
+                                        "Kogel.Dapper.Extension.MySql/Kogel.Dapper.Extension.MySql.csproj",
+                                        "Kogel.Dapper.Extension.Oracle/Kogel.Dapper.Extension.Oracle.csproj",
+                                        "Kogel.Dapper.Extension.SQLite/Kogel.Dapper.Extension.SQLite.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "protobuf-net",
+                        "repository":  "https://github.com/protobuf-net/protobuf-net",
+                        "commit":  "d3112d3a3f8e9506edaafa93e869da2de3085180",
+                        "sdk":  "10.0.201",
+                        "sdkDigest":  "sha256:127d7d4d601ae26b8e04c54efb37e9ce8766931bded0ee59fcd799afd21d6850",
+                        "targets":  [
+                                        "Build.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "csconsoleformat",
+                        "repository":  "https://github.com/Athari/CsConsoleFormat",
+                        "commit":  "44c47d51f4d73713866ac11618069d27a33e3666",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Alba.CsConsoleFormat/Alba.CsConsoleFormat-NoXaml.csproj",
+                                        "Alba.CsConsoleFormat.ColorfulConsole/Alba.CsConsoleFormat.ColorfulConsole-NoXaml.csproj"
+                                    ],
+                        "msbuildProperties":  [
+                                                  "TargetFramework=netstandard2.0"
+                                              ]
+                    },
+                    {
+                        "id":  "meziantou-analyzer",
+                        "repository":  "https://github.com/meziantou/Meziantou.Analyzer",
+                        "commit":  "b4eea6aa369f6a1a8415938b9ade21e96dfa372c",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Meziantou.Analyzer/Meziantou.Analyzer.roslyn5.9.csproj",
+                                        "src/Meziantou.Analyzer.CodeFixers/Meziantou.Analyzer.CodeFixers.roslyn5.9.csproj",
+                                        "tests/Meziantou.Analyzer.Test/Meziantou.Analyzer.Test.roslyn5.9.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "websocketlistener",
+                        "repository":  "https://github.com/vtortola/WebSocketListener",
+                        "commit":  "3464f80bf6f7b6773b3955c436523aa2db37ceb7",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "vtortola.WebSockets/vtortola.WebSockets.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "grandnode2",
+                        "repository":  "https://github.com/grandnode/grandnode2",
+                        "commit":  "a73bf77f6aa665d5894e925622e6e6c64aaea8df",
+                        "sdk":  "10.0.301",
+                        "sdkDigest":  "sha256:ea8bde36c11b6e7eec2656d0e59101d4462f6bd630730f2c8201ed0572b295d5",
+                        "targets":  [
+                                        "GrandNode.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "steeltoe",
+                        "repository":  "https://github.com/SteeltoeOSS/Steeltoe",
+                        "commit":  "5587925863dd6e6c5682e09f34ccb166128a4d3e",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Steeltoe.All.slnx"
+                                    ],
+                        "msbuildProperties":  [
+                                                  "ConfigurationSchemaGeneratorEnabled=false"
+                                              ]
+                    },
+                    {
+                        "id":  "btk-akademi-aspnet-core-web-api",
+                        "repository":  "https://github.com/zcomert/btk-akademi-aspnet-core-web-api",
+                        "commit":  "813e33b764f29812ff61c1f351c58932eabf4301",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "bsStoreApp/bsStoreApp.sln",
+                                        "bookDemo/bookDemo.sln",
+                                        "basics/HelloWebAPi/HelloWebAPi.csproj",
+                                        "basics/ProductApp/ProductApp.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "iotgateway",
+                        "repository":  "https://github.com/iioter/iotgateway",
+                        "commit":  "8de442a7dec52d2993d1e9667d799846936d681b",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "IoTGateway.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "sharding-core",
+                        "repository":  "https://github.com/dotnetcore/sharding-core",
+                        "commit":  "732a25dca22b2d4f476e13d798c2fad339b7c8d2",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "ShardingCore.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "aws-sdk-net-extensions-cognito",
+                        "repository":  "https://github.com/aws/aws-sdk-net-extensions-cognito",
+                        "commit":  "2811871aadfdda8ef43c99cfb1312125cdd05fab",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Amazon.Extensions.CognitoAuthentication.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "filee",
+                        "repository":  "https://github.com/KnifeLemon/Filee",
+                        "commit":  "9b9653ccd1a894c733f452b8b487d6acc26b9ea5",
+                        "sdk":  "10.0.100",
+                        "sdkDigest":  "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
+                        "targets":  [
+                                        "Filee.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "wavefunctioncollapse",
+                        "repository":  "https://github.com/mxgmn/WaveFunctionCollapse",
+                        "commit":  "de7d22e705e816b62b4d613199d0463820fcaef3",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "WaveFunctionCollapse.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "youtubedownloader",
+                        "repository":  "https://github.com/Tyrrrz/YoutubeDownloader",
+                        "commit":  "559fcce201f3d28987e6fc5b74fc60c97c8a8472",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "YoutubeDownloader.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "duplicati",
+                        "repository":  "https://github.com/duplicati/duplicati",
+                        "commit":  "d840c3eae7d8445250e4a763923dc6a5a5ccf848",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "ReleaseBuilder/ReleaseBuilder.csproj",
+                                        "WebserverCore.Client.UsageExample/WebserverCore.Client.UsageExample.csproj",
+                                        "Duplicati/Agent/Duplicati.Agent.csproj",
+                                        "Duplicati/Server/Duplicati.Server.csproj",
+                                        "Duplicati/Service/Duplicati.Service.csproj",
+                                        "Duplicati/License/Duplicati.License.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "discimagestudio",
+                        "repository":  "https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio",
+                        "commit":  "37c7ec82490344f4d71046b94a861814bb03ef1a",
+                        "sdk":  "10.0.100",
+                        "sdkDigest":  "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
+                        "targets":  [
+                                        "src/DiscImageStudio.BluRay/DiscImageStudio.BluRay.csproj",
+                                        "src/DiscImageStudio.Cd/DiscImageStudio.Cd.csproj",
+                                        "src/DiscImageStudio.Cli/DiscImageStudio.Cli.csproj",
+                                        "src/DiscImageStudio.Core/DiscImageStudio.Core.csproj",
+                                        "src/DiscImageStudio.Dvd/DiscImageStudio.Dvd.csproj",
+                                        "src/DiscImageStudio.ImageIO/DiscImageStudio.ImageIO.csproj",
+                                        "src/DiscImageStudio.Iso/DiscImageStudio.Iso.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "imewlconverter",
+                        "repository":  "https://github.com/studyzy/imewlconverter",
+                        "commit":  "fcb36a267810b8c11400ed1157b402a8f697fb49",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/ImeWlConverter.Abstractions/ImeWlConverter.Abstractions.csproj",
+                                        "src/ImeWlConverter.Application/ImeWlConverter.Application.csproj",
+                                        "src/ImeWlConverter.CodeData/ImeWlConverter.CodeData.csproj",
+                                        "src/ImeWlConverter.Core/ImeWlConverter.Core.csproj",
+                                        "src/ImeWlConverter.Formats/ImeWlConverter.Formats.csproj",
+                                        "src/ImeWlConverter.SourceGenerators/ImeWlConverter.SourceGenerators.csproj",
+                                        "src/ImeWlConverterCmd/ImeWlConverterCmd.csproj",
+                                        "src/ImeWlConverterCoreTest/ImeWlConverterCoreTest.csproj",
+                                        "src/ImeWlConverterMac/ImeWlConverterMac.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "bilibilitoolpro",
+                        "repository":  "https://github.com/RayWangQvQ/BiliBiliToolPro",
+                        "commit":  "b7fa477e547f82fd29ef5671da6ec74ffec3df65",
+                        "sdk":  "10.0.300",
+                        "sdkDigest":  "sha256:c0790639332692a0d56cdd81ed581cfd24d040d9839764c138994866df89a3b6",
+                        "targets":  [
+                                        "src/BlazingQuartz.Core/BlazingQuartz.Core.csproj",
+                                        "src/BlazingQuartz.Jobs/BlazingQuartz.Jobs.csproj",
+                                        "src/Ray.BiliBiliTool.Web/Ray.BiliBiliTool.Web.csproj",
+                                        "src/Ray.BiliBiliTool.Agent/Ray.BiliBiliTool.Agent.csproj",
+                                        "src/Ray.BiliBiliTool.Config/Ray.BiliBiliTool.Config.csproj",
+                                        "src/Ray.BiliBiliTool.Domain/Ray.BiliBiliTool.Domain.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "markovjunior",
+                        "repository":  "https://github.com/mxgmn/MarkovJunior",
+                        "commit":  "42aaf24bcf54ae164fba49c0a59348297904a676",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "MarkovJunior.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "aspnetcorediagnosticscenarios",
+                        "repository":  "https://github.com/davidfowl/AspNetCoreDiagnosticScenarios",
+                        "commit":  "bcc7ca394eeb7113da6b3071f738ee5361b67db3",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "AspNetCoreDiagnosticScenarios.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "electron-net",
+                        "repository":  "https://github.com/ElectronNET/Electron.NET",
+                        "commit":  "33846107c8f4380881f9f87a4b6a67783eeda1dc",
+                        "sdk":  "10.0.100",
+                        "sdkDigest":  "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
+                        "targets":  [
+                                        "src/ElectronNET.Lean.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "gezi-downloader",
+                        "repository":  "https://github.com/huaotem-bot/GeZi-downloader",
+                        "commit":  "3fbdc862637c6de8da2e3d5fd22b66d237721ec8",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/GeZi.Application/GeZi.Application.csproj",
+                                        "src/GeZi.Core/GeZi.Core.csproj",
+                                        "src/GeZi.DownloadEngine/GeZi.DownloadEngine.csproj",
+                                        "src/GeZi.Providers/GeZi.Providers.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "dotnet-starter-kit",
+                        "repository":  "https://github.com/fullstackhero/dotnet-starter-kit",
+                        "commit":  "7d4ba8fb6d86f9c20b6419e6b48ff47f94a9cdb7",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "templates/FullStackHero.NET.StarterKit.csproj",
+                                        "src/BuildingBlocks/Web/Web.csproj",
+                                        "src/BuildingBlocks/Core/Core.csproj",
+                                        "src/BuildingBlocks/Jobs/Jobs.csproj",
+                                        "src/BuildingBlocks/Quota/Quota.csproj",
+                                        "src/BuildingBlocks/Shared/Shared.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "scottplot",
+                        "repository":  "https://github.com/ScottPlot/ScottPlot",
+                        "commit":  "fb3f5aae90db568a51a0d2c90f3c570659b517a2",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "dev/BlazorTweaker/BlazorTweaker.csproj",
+                                        "dev/BuildTimeTester/BuildTimeTester.csproj",
+                                        "dev/BumpVersion/BumpVersion.csproj",
+                                        "dev/ChangelogAnalyzer/ChangelogAnalyzer.csproj",
+                                        "dev/CodeAnalysis/CodeAnalysis.csproj",
+                                        "src/ScottPlot5/ScottPlot5/ScottPlot.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "equinoxproject",
+                        "repository":  "https://github.com/EduardoPires/EquinoxProject",
+                        "commit":  "fde9a953eb31a31217e1c9d35b385b73adb5e1d3",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Equinox.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "libation",
+                        "repository":  "https://github.com/LibationOrg/Libation",
+                        "commit":  "b3946e9c4f8c062424107257b5993e35b5bcf23c",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Source/DataLayer/DataLayer.csproj",
+                                        "Source/LibationCli/LibationCli.csproj",
+                                        "Source/FileManager/FileManager.csproj",
+                                        "Source/AaxDecrypter/AaxDecrypter.csproj",
+                                        "Source/HangoverBase/HangoverBase.csproj",
+                                        "Source/FileLiberator/FileLiberator.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "moq",
+                        "repository":  "https://github.com/devlooped/moq",
+                        "commit":  "c54ca72575f6393e35e59a2b02a434a6cff75aae",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Moq/Moq.csproj",
+                                        "src/Moq.Sdk/Moq.Sdk.csproj",
+                                        "src/Moq.CodeFixes/Moq.CodeFixes.csproj",
+                                        "src/Moq.Extensions/Moq.Extensions.csproj",
+                                        "src/Moq.CodeAnalysis/Moq.CodeAnalysis.csproj",
+                                        "src/Moq.DynamicProxy/Moq.DynamicProxy.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "naudio",
+                        "repository":  "https://github.com/naudio/NAudio",
+                        "commit":  "8c93d47f5821bf3a653f192c1a1ca8f75d3ed3c7",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/NAudio/NAudio.csproj",
+                                        "src/NAudio.Dmo/NAudio.Dmo.csproj",
+                                        "src/NAudio.Nam/NAudio.Nam.csproj",
+                                        "src/NAudio.Alsa/NAudio.Alsa.csproj",
+                                        "src/NAudio.Asio/NAudio.Asio.csproj",
+                                        "src/NAudio.Core/NAudio.Core.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "masuit-tools",
+                        "repository":  "https://github.com/ldqk/Masuit.Tools",
+                        "commit":  "4831a0e789638d06f90b1a9eaf99f5b730e49575",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "NetCoreTest/NetCoreTest.csproj",
+                                        "BenchmarkTest/BenchmarkTest.csproj",
+                                        "Masuit.Tools/Masuit.Tools.Net.csproj",
+                                        "Masuit.Tools.Core/Masuit.Tools.Core.csproj",
+                                        "Masuit.Tools.Excel/Masuit.Tools.Excel.csproj",
+                                        "Masuit.Tools.Net45/Masuit.Tools.Net45.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "c-sharp-algorithms",
+                        "repository":  "https://github.com/aalhour/C-Sharp-Algorithms",
+                        "commit":  "8f9dee298a79ad44e67b0a9dcfded9ef7ce0d9c0",
+                        "sdk":  "10.0.102",
+                        "sdkDigest":  "sha256:6ba533cc61a5d8c5e7d4b3a3e33e2ddc2efef200b112e4d658303516bfd24255",
+                        "targets":  [
+                                        "C-Sharp-Algorithms.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "workflow-core",
+                        "repository":  "https://github.com/danielgerlag/workflow-core",
+                        "commit":  "73cd7980b90a11bcd9ac8853d74c293685ed4ce3",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/WorkflowCore/WorkflowCore.csproj",
+                                        "src/WorkflowCore.DSL/WorkflowCore.DSL.csproj",
+                                        "src/WorkflowCore.Testing/WorkflowCore.Testing.csproj",
+                                        "src/extensions/WorkflowCore.AI/WorkflowCore.AI.csproj",
+                                        "src/extensions/WorkflowCore.Users/WorkflowCore.Users.csproj",
+                                        "src/extensions/WorkflowCore.WebAPI/WorkflowCore.WebAPI.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "example-voting-app",
+                        "repository":  "https://github.com/dockersamples/example-voting-app",
+                        "commit":  "63e9150ca17af4ed05880d4245e486481f73fcb4",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "worker/Worker.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "closedxml",
+                        "repository":  "https://github.com/ClosedXML/ClosedXML",
+                        "commit":  "057f5976c788d97e8eac86d1a528bd5411d9386e",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "ClosedXML.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "pythonnet",
+                        "repository":  "https://github.com/pythonnet/pythonnet",
+                        "commit":  "89170a4aedc9d68fb65269785220bdee7b944def",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "pythonnet.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "anglesharp",
+                        "repository":  "https://github.com/AngleSharp/AngleSharp",
+                        "commit":  "b1842dd0f88cd1a9f707e7061dd931a696886b53",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/AngleSharp.Core.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "galaxybudsclient",
+                        "repository":  "https://github.com/timschneeb/GalaxyBudsClient",
+                        "commit":  "b5906c4f0346f74a0c8ba65056c89c5225ae1d62",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "GalaxyBudsClient.Generators/GalaxyBudsClient.Generators.csproj",
+                                        "GalaxyBudsClient.Platform/GalaxyBudsClient.Platform.csproj",
+                                        "GalaxyBudsClient.Platform.Linux/GalaxyBudsClient.Platform.Linux.csproj",
+                                        "GalaxyBudsClient.Platform.OSX/GalaxyBudsClient.Platform.OSX.csproj",
+                                        "GalaxyBudsClient.Platform.Windows/GalaxyBudsClient.Platform.Windows.csproj",
+                                        "InTheHand.Net.Personal.Core/InTheHand.Net.Personal.Core.csproj",
+                                        "ThePBone.BlueZNet/ThePBone.BlueZNet.csproj",
+                                        "ThePBone.MprisClient/ThePBone.MprisClient.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "markdig",
+                        "repository":  "https://github.com/xoofx/markdig",
+                        "commit":  "cb5bff386939a02c506417748a911e92a929890f",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/mdtoc/mdtoc.csproj",
+                                        "src/Markdig/Markdig.csproj",
+                                        "src/SpecFileGen/SpecFileGen.csproj",
+                                        "src/Markdig.Signed/Markdig.Signed.csproj",
+                                        "src/Markdig.WebApp/Markdig.WebApp.csproj",
+                                        "src/Markdig.Fuzzing/Markdig.Fuzzing.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "blog-core",
+                        "repository":  "https://github.com/anjoy8/Blog.Core",
+                        "commit":  "fc01216bcd693c129168c472b47f3e34d3efb15b",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Blog.Core.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "csvhelper",
+                        "repository":  "https://github.com/JoshClose/CsvHelper",
+                        "commit":  "85f60c5ea6c117c9473788aeb79217231921a717",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "CsvHelper.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "mapster",
+                        "repository":  "https://github.com/MapsterMapper/Mapster",
+                        "commit":  "cbc1e5f04e6e003744b04f83d4705670a85e459b",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/ExpressionDebugger.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "qrcoder",
+                        "repository":  "https://github.com/Shane32/QRCoder",
+                        "commit":  "4425d0e352e75e7d4e0e89c1b80df87144a83f6e",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "QRCoder/QRCoder.csproj",
+                                        "QRCoderTrimAnalysis/QRCoderTrimAnalysis.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "ink",
+                        "repository":  "https://github.com/inkle/ink",
+                        "commit":  "4011b8c0a01828c61dd2331613c1038a3a5f294b",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "ink.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "googletranslateipcheck",
+                        "repository":  "https://github.com/Ponderfly/GoogleTranslateIpCheck",
+                        "commit":  "cecc7dbd90e36dc5c44464efb4321776e6a22ba2",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/GoogleTranslateIpCheck/GoogleTranslateIpCheck.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "akka-net",
+                        "repository":  "https://github.com/akkadotnet/akka.net",
+                        "commit":  "af7c96117b50d1c274010a15395fd456a7e10fa4",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/core/Akka/Akka.csproj",
+                                        "src/core/Akka.Remote/Akka.Remote.csproj",
+                                        "src/core/Akka.Streams/Akka.Streams.csproj",
+                                        "src/core/Akka.Cluster/Akka.Cluster.csproj",
+                                        "src/core/Akka.TestKit/Akka.TestKit.csproj",
+                                        "src/core/Akka.Discovery/Akka.Discovery.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "cliwrap",
+                        "repository":  "https://github.com/Tyrrrz/CliWrap",
+                        "commit":  "a4788fcee81176c718ecb2b03962393fcddf7480",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "CliWrap.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "nattypetester",
+                        "repository":  "https://github.com/HMBSbige/NatTypeTester",
+                        "commit":  "1cf012a42d6b673e05cb88225aaf4deef05df359",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/STUN/STUN.csproj",
+                                        "src/STUN.Protocol/STUN.Protocol.csproj",
+                                        "src/NatTypeTester.Views/NatTypeTester.Views.csproj",
+                                        "src/NatTypeTester.Domain/NatTypeTester.Domain.csproj",
+                                        "src/NatTypeTester.Console/NatTypeTester.Console.csproj",
+                                        "src/NatTypeTester.Desktop/NatTypeTester.Desktop.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "stableswarmui",
+                        "repository":  "https://github.com/Stability-AI/StableSwarmUI",
+                        "commit":  "6071f8f685dfdde8a8cab1ae5feb06e5865d70fc",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "StableSwarmUI.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "exhyperv",
+                        "repository":  "https://github.com/Justsenger/ExHyperV",
+                        "commit":  "f7a541be44edeab994eb6fb17b3f77e6aba89260",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        ".github/build/winui-publish/WinUI.Publish.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "swarmui",
+                        "repository":  "https://github.com/mcmonkeyprojects/SwarmUI",
+                        "commit":  "2ee59f9850466876688d169b9af3083950544102",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "SwarmUI.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "distributedlock",
+                        "repository":  "https://github.com/madelson/DistributedLock",
+                        "commit":  "7dc378abe61215487335f7204e708e93ec40ffe2",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/DistributedLock/DistributedLock.csproj",
+                                        "src/DistributedLock.Core/DistributedLock.Core.csproj",
+                                        "src/DistributedLockTaker/DistributedLockTaker.csproj",
+                                        "src/DistributedLock.Azure/DistributedLock.Azure.csproj",
+                                        "src/DistributedLock.MySql/DistributedLock.MySql.csproj",
+                                        "src/DistributedLock.Redis/DistributedLock.Redis.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "peachpie",
+                        "repository":  "https://github.com/peachpiecompiler/peachpie",
+                        "commit":  "a545d44ac9dc09b843c4d15ece8ba1c72408b9cc",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "src/Peachpie.App/Peachpie.App.csproj",
+                                        "src/Peachpie.Runtime/Peachpie.Runtime.csproj",
+                                        "src/Peachpie.NET.Sdk/Peachpie.NET.Sdk.csproj",
+                                        "src/Peachpie.Library/Peachpie.Library.csproj",
+                                        "src/Peachpie.CodeAnalysis/Peachpie.CodeAnalysis.csproj",
+                                        "src/Peachpie.Library.MySql/Peachpie.Library.MySql.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "sprache",
+                        "repository":  "https://github.com/sprache/Sprache",
+                        "commit":  "9d1721bb0dea638e35b9bbb2334fea6f99bf778e",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Sprache.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "scriptcs",
+                        "repository":  "https://github.com/scriptcs/scriptcs",
+                        "commit":  "fc0f0280fe9cda4941ce8f2a1f031245ab978f48",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "ScriptCs.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "carter",
+                        "repository":  "https://github.com/CarterCommunity/Carter",
+                        "commit":  "c1b450226d95e15110ebf525026beb776f5322f7",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Carter/Carter.csproj",
+                                        "src/Carter.Analyzers/Carter.Analyzers.csproj",
+                                        "src/Carter.ResponseNegotiators.Newtonsoft/Carter.ResponseNegotiators.Newtonsoft.csproj",
+                                        "template/Template.csproj",
+                                        "template/content/CarterTemplate.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "tesseract",
+                        "repository":  "https://github.com/charlesw/tesseract",
+                        "commit":  "b5329d5be92fa670031d94c3875f879651a01f55",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Tesseract.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "smartenum",
+                        "repository":  "https://github.com/ardalis/SmartEnum",
+                        "commit":  "3a33e77dc2693c8064b79bff2414aa1bcda92529",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "SmartEnum.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "fleck",
+                        "repository":  "https://github.com/statianzo/Fleck",
+                        "commit":  "45672e0781974bb04dbad1b94320756a33c60a6d",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Fleck/Fleck.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "design-patterns-explained-with-food",
+                        "repository":  "https://github.com/wesdoyle/design-patterns-explained-with-food",
+                        "commit":  "f5d99ec6b4461bf05e52e26d63bc543683c6ac6a",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "DesignPatterns.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "cachemanager",
+                        "repository":  "https://github.com/MichaCo/CacheManager",
+                        "commit":  "7015a6bbf29e820899a1b13d0bb294623ffd5393",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/CacheManager.Core/CacheManager.Core.csproj",
+                                        "src/CacheManager.Serialization.Bond/CacheManager.Serialization.Bond.csproj",
+                                        "src/CacheManager.Serialization.Json/CacheManager.Serialization.Json.csproj",
+                                        "src/CacheManager.StackExchange.Redis/CacheManager.StackExchange.Redis.csproj",
+                                        "src/CacheManager.SystemRuntimeCaching/CacheManager.SystemRuntimeCaching.csproj",
+                                        "src/CacheManager.Serialization.ProtoBuf/CacheManager.Serialization.ProtoBuf.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "docker-dotnet",
+                        "repository":  "https://github.com/dotnet/Docker.DotNet",
+                        "commit":  "c0f44a7000221a7bc1ced1154939e19caeea067a",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Docker.DotNet.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "impostor",
+                        "repository":  "https://github.com/Impostor/Impostor",
+                        "commit":  "0f828121cb69351c00d3fcb173e574cf5f76342b",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Impostor.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "csharpier",
+                        "repository":  "https://github.com/belav/csharpier",
+                        "commit":  "f228d9aa27133c898af0c834b519d8d8aabc5ba9",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Shell/Shell.csproj",
+                                        ".github/Github.csproj",
+                                        "Src/Website/Website.csproj",
+                                        "Src/CSharpier.MsBuild/MsBuild.csproj",
+                                        "Src/SyntaxFinder/SyntaxFinder.csproj",
+                                        "Src/CSharpier.Cli/CSharpier.Cli.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "mail-archiver",
+                        "repository":  "https://github.com/s1t5/mail-archiver",
+                        "commit":  "d4d97322e521bd6df08a23b889d19653db53b83e",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "MailArchiver.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "energystar",
+                        "repository":  "https://github.com/imbushuo/EnergyStar",
+                        "commit":  "18872289ac4de7d22208f1fc5b156abaa904dff8",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "EnergyStar.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "abot",
+                        "repository":  "https://github.com/sjdirect/abot",
+                        "commit":  "0363d0195d739ecff5360b07ecfdfe885f51a125",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Abot.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "core",
+                        "repository":  "https://github.com/castleproject/Core",
+                        "commit":  "963107421f7c11dc37ce0017487a895b6bc01e4c",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Castle.Core.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "specification",
+                        "repository":  "https://github.com/ardalis/Specification",
+                        "commit":  "85d009af21e03b7e1ccaa1e68375ee37972c0b87",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Ardalis.Specification.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "netpad",
+                        "repository":  "https://github.com/tareqimbasher/NetPad",
+                        "commit":  "d55f4331a40ecc0fc47e9bab0a37ea195f1af9bd",
+                        "sdk":  "10.0.100",
+                        "sdkDigest":  "sha256:c7445f141c04f1a6b454181bd098dcfa606c61ba0bd213d0a702489e5bd4cd71",
+                        "targets":  [
+                                        "src/NetPad.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "imgui-net",
+                        "repository":  "https://github.com/ImGuiNET/ImGui.NET",
+                        "commit":  "6c558f4a3b61ccede36be59663cac73a3c55e3eb",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/ImGui.NET.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "commandlineutils",
+                        "repository":  "https://github.com/natemcmaster/CommandLineUtils",
+                        "commit":  "00c331e7359cf5e6e5ace82ede6984cb14d760bd",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "CommandLineUtils.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "ipban",
+                        "repository":  "https://github.com/DigitalRuby/IPBan",
+                        "commit":  "566b75100f131831b91560d4528d9ac901477c88",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "IPBan.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "dynamicexpresso",
+                        "repository":  "https://github.com/dynamicexpresso/DynamicExpresso",
+                        "commit":  "e99f8b1f04dee31d35c99900eee0eb27e4b9cdd8",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "DynamicExpresso.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "consoleappframework",
+                        "repository":  "https://github.com/Cysharp/ConsoleAppFramework",
+                        "commit":  "6733eea206609bb738372241a46f48be066ea205",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "ConsoleAppFramework.slnx"
+                                    ]
+                    },
+                    {
+                        "id":  "kernel-memory",
+                        "repository":  "https://github.com/dluc/kernel-memory",
+                        "commit":  "8fc4e16f31257faa34c5e368f8e99b45df7e4049",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "service/Core/Core.csproj",
+                                        "service/Service/Service.csproj",
+                                        "extensions/Anthropic/Anthropic.csproj",
+                                        "extensions/AzureBlobs/AzureBlobs.csproj",
+                                        "service/Abstractions/Abstractions.csproj",
+                                        "applications/evaluation/Evaluation.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "magicodes-ie",
+                        "repository":  "https://github.com/dotnetcore/Magicodes.IE",
+                        "commit":  "2f3f19a1769172f87a62830ef22bdf9ff7d009f7",
+                        "sdk":  "10.0.404",
+                        "sdkDigest":  "sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d",
+                        "targets":  [
+                                        "Magicodes.IE.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "recyclarr",
+                        "repository":  "https://github.com/recyclarr/recyclarr",
+                        "commit":  "ad8e7088bcc71dd4fa8a26e071636ea7e1be76aa",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Recyclarr.slnx"
+                                    ],
+                        "prepare":  "git-snapshot"
+                    },
+                    {
+                        "id":  "piranha-core",
+                        "repository":  "https://github.com/PiranhaCMS/piranha.core",
+                        "commit":  "90f9636b10f9e80b2bfaf7c45daa61d01d012f5a",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Piranha.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "jwt",
+                        "repository":  "https://github.com/jwt-dotnet/jwt",
+                        "commit":  "ee1e3c8a50b1fd5f993b7cbe5345cdcf70cac457",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/JWT/JWT.csproj",
+                                        "src/JWT.Extensions.AspNetCore/JWT.Extensions.AspNetCore.csproj",
+                                        "src/JWT.Extensions.DependencyInjection/JWT.Extensions.DependencyInjection.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "m-r",
+                        "repository":  "https://github.com/gregoryyoung/m-r",
+                        "commit":  "b6a7b67961f3157038499335f1868795e2f6d33a",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "SimplestPossibleThing.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "stryker-net",
+                        "repository":  "https://github.com/stryker-mutator/stryker-net",
+                        "commit":  "ce3b7be580aaa23a16e1a9626ed1fdfb7581ede9",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/Stryker.Utilities/Stryker.Utilities.csproj",
+                                        "src/Stryker.Solutions/Stryker.Solutions.csproj",
+                                        "src/Stryker.TestRunner/Stryker.TestRunner.csproj",
+                                        "src/Stryker.Abstractions/Stryker.Abstractions.csproj",
+                                        "src/Stryker.DataCollector/Stryker.DataCollector.csproj",
+                                        "src/Stryker.Configuration/Stryker.Configuration.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "razorengine",
+                        "repository":  "https://github.com/Antaris/RazorEngine",
+                        "commit":  "4eec5655538b16ec0615fb4b75a8a25cfcf3f73b",
+                        "sdk":  "8.0.403",
+                        "sdkDigest":  "sha256:b38da1961b1358940c634560747e09ef8047234e66c71033f19ac2e777f60240",
+                        "targets":  [
+                                        "RazorEngine.Core.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "petapoco",
+                        "repository":  "https://github.com/CollaboratingPlatypus/PetaPoco",
+                        "commit":  "86b10d9ec36e81924cd225b9d0c6193f049e5e0a",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "PetaPoco/PetaPoco.csproj"
+                                    ]
+                    },
+                    {
+                        "id":  "designpatternslibrary",
+                        "repository":  "https://github.com/nemanjarogic/DesignPatternsLibrary",
+                        "commit":  "aae9bbd5d72bf0488950d55e19de7006786533fa",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "src/DesignPatternsLibrary.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "webapiclient",
+                        "repository":  "https://github.com/dotnetcore/WebApiClient",
+                        "commit":  "54623ed1593db16d401d0f6a1fe44036df3d369d",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "WebApiClientCore.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "jil",
+                        "repository":  "https://github.com/kevin-montrose/Jil",
+                        "commit":  "9276eaa6a0aaea41d280ff01abeed56214f782df",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "Jil.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "ffmpegcore",
+                        "repository":  "https://github.com/rosenbjerg/FFMpegCore",
+                        "commit":  "510b77985ae3e9f7c2351681c12edcaf91f1de78",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "FFMpegCore.sln"
+                                    ]
+                    },
+                    {
+                        "id":  "error-or",
+                        "repository":  "https://github.com/error-or/error-or",
+                        "commit":  "96aacd41d557ddfbd834e066ad6fe875d2209c91",
+                        "sdk":  "11.0.100",
+                        "sdkDigest":  "sha256:2794448a07118a6eaf00f29ab5d2bf44928517ce5ff86505a63a69230374f599",
+                        "targets":  [
+                                        "ErrorOr.slnx"
+                                    ]
+                    }
+                ]
 }

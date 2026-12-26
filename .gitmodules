@@ -646,10 +646,6 @@
 	path = tests/oss-corpus/repos/consoleappframework
 	url = https://github.com/Cysharp/ConsoleAppFramework.git
 	shallow = true
-[submodule "tests/oss-corpus/repos/fluent-search"]
-	path = tests/oss-corpus/repos/fluent-search
-	url = https://github.com/adirh3/Fluent-Search.git
-	shallow = true
 [submodule "tests/oss-corpus/repos/kernel-memory"]
 	path = tests/oss-corpus/repos/kernel-memory
 	url = https://github.com/dluc/kernel-memory.git
@@ -665,10 +661,6 @@
 [submodule "tests/oss-corpus/repos/piranha-core"]
 	path = tests/oss-corpus/repos/piranha-core
 	url = https://github.com/PiranhaCMS/piranha.core.git
-	shallow = true
-[submodule "tests/oss-corpus/repos/myunityframework"]
-	path = tests/oss-corpus/repos/myunityframework
-	url = https://github.com/kisence-mian/MyUnityFrameWork.git
 	shallow = true
 [submodule "tests/oss-corpus/repos/jwt"]
 	path = tests/oss-corpus/repos/jwt
