@@ -60,6 +60,13 @@ internal sealed class TypeInitializerEffectTests
     [TestCase("private static readonly System.Text.Encoding Utf8 = System.Text.Encoding.UTF8;")]
     [TestCase("private static readonly System.Text.UTF8Encoding Utf8 = new();")]
     [TestCase("private static readonly System.Threading.Lock Guard = new();")]
+    [TestCase("private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.InvariantCulture;")]
+    [TestCase("private static readonly System.TimeSpan Zero = System.TimeSpan.Zero;")]
+    [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new(() => 1);")]
+    [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(16);")]
+    [TestCase("private static readonly System.Collections.Generic.List<int> Empty = [];")]
+    [TestCase("private static readonly System.Collections.ObjectModel.ReadOnlyDictionary<int, int> Map = new(new System.Collections.Generic.Dictionary<int, int> { { 1, 2 } });")]
+    [TestCase("private static readonly System.Collections.Immutable.ImmutableHashSet<string> Names = System.Collections.Immutable.ImmutableHashSet.Create(System.StringComparer.Ordinal, \"a\");")]
     public async Task FreshValuesProvePurityAndCapabilities(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
@@ -127,6 +134,9 @@ internal sealed class TypeInitializerEffectTests
         "private static readonly System.Type Key = typeof(BadLayout);")]
     // A synchronized getter takes a lock.
     [TestCase("private static readonly int[] Copy = LockedTable.Table;")]
+    [TestCase("private static readonly System.Globalization.CultureInfo Culture = System.Globalization.CultureInfo.CurrentCulture;")]
+    [TestCase("private static readonly System.Threading.ThreadLocal<int> Local = new((System.Func<int>)null);")]
+    [TestCase("private static readonly byte[] Buffer = System.GC.AllocateUninitializedArray<byte>(16, true);")]
     public async Task OtherInitializersLeavePurityUnknown(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);
