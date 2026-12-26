@@ -1,0 +1,51 @@
+# Opt-in hybrid workflow: keep source files directly editable on the host while
+# storing build intermediates (artifacts/bin, artifacts/obj, toolset, tmp) on a
+# per-worktree native Linux Docker volume. Combine with eng/dev/compose.ram.yaml
+# to place that volume in Linux tmpfs (RAM) with zero SSD write churn, and with
+# eng/dev/compose.shared-cache.yaml to share the NuGet package store across
+# worktrees.
+services:
+  hybrid:
+    image: ${SHARPPROOF_TOOLING_IMAGE:-${COMPOSE_PROJECT_NAME}-tooling:local}
+    build:
+      context: .
+      dockerfile: eng/container/Dockerfile
+      target: toolchain
+      args:
+        USER_UID: ${SHARPPROOF_USER_UID:-1000}
+        USER_GID: ${SHARPPROOF_USER_GID:-1000}
+    platform: linux/amd64
+    # Start as root only long enough for entrypoint.sh to normalize ownership of
+    # the native artifacts volume, then exec as sharpproof.
+    user: "0:0"
+    init: true
+    network_mode: bridge
+    environment:
+      GITHUB_ACTIONS: ${GITHUB_ACTIONS:-}
+      GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-}
+      SHARPPROOF_CI_PACKAGE_VERSION: ${SHARPPROOF_CI_PACKAGE_VERSION:-}
+      NUGET_PACKAGES: /home/sharpproof/.nuget/packages
+      NUGET_SCRATCH: ${SHARPPROOF_NUGET_SCRATCH:-/home/sharpproof/.nuget/packages/.scratch}
+      NUGET_HTTP_CACHE_PATH: /tmp/nuget-http
+      NUGET_PLUGINS_CACHE_PATH: /tmp/nuget-plugins
+      DOTNET_CLI_HOME: /tmp/dotnet-home
+      DOTNET_CLI_USE_MSBUILD_SERVER: ${SHARPPROOF_USE_MSBUILD_SERVER:-0}
+      DOTNET_USE_POLLING_FILE_WATCHER: ${SHARPPROOF_POLLING_FILE_WATCHER:-1}
+      SHARPPROOF_REPO_ROOT: /workspace/SharpProof
+      SHARPPROOF_HYBRID_ARTIFACTS_ROOT: /workspace/HybridArtifacts
+      SHARPPROOF_INCREMENTAL_RESTORE: ${SHARPPROOF_INCREMENTAL_RESTORE:-1}
+      SHARPPROOF_MSBUILD_MAX_CPU_COUNT: ${SHARPPROOF_MSBUILD_MAX_CPU_COUNT:-}
+      SHARPPROOF_TEST_PROJECT_PARALLELISM: ${SHARPPROOF_TEST_PROJECT_PARALLELISM:-}
+    volumes:
+      - .:/workspace/SharpProof
+      - sharpproof-hybrid-artifacts:/workspace/SharpProof/artifacts
+      - ./artifacts:/workspace/HybridArtifacts
+      - sharpproof-nuget:/home/sharpproof/.nuget/packages
+    tmpfs:
+      - /tmp:rw,exec,size=${SHARPPROOF_TMPFS_SIZE:-8g}
+    mem_limit: ${SHARPPROOF_CONTAINER_MEMORY_LIMIT:-40g}
+    cpus: ${SHARPPROOF_CONTAINER_CPU_LIMIT:-0}
+    command: ["dev", "-lc", "while sleep 1000; do :; done"]
+
+volumes:
+  sharpproof-hybrid-artifacts:

@@ -234,15 +234,6 @@ internal sealed class PassiveCallableVcPlan
             ProofDiagnosticKind.EffectContract, new SourceLocationId(0)), _model);
     }
 
-    // Replay runs the original program, but a loop plan encodes a cut copy with
-    // new instruction ids. The source site survives the cut.
-    internal bool IsReceiverWrite(OperationId site)
-    {
-        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
-        var matches = _writes.Where(write => write.Site == site).ToImmutableArray();
-        return matches.Length != 0 && matches.All(write => write.Receiver);
-    }
-
     private IEnumerable<IrTerm> OpaqueCalls(Func<IrOpaqueCallEffects, bool> selected)
     { return _opaqueCalls.Where(call => selected(call.Effects)).Select(call => call.Reach); }
 
@@ -288,12 +279,13 @@ internal sealed class PassiveCallableVcPlan
         Action<IrLockInstruction>? lockObserver = null,
         Action<IrAllocationInstruction, bool>? allocationPrefixObserver = null,
         Action<IrWriteInstruction, bool>? writePrefixObserver = null,
-        Action<IrLockInstruction, bool>? lockPrefixObserver = null)
+        Action<IrLockInstruction, bool>? lockPrefixObserver = null,
+        Action<IrAssignInstruction, IrValue, bool>? assignmentObserver = null)
     {
         System.ArgumentNullException.ThrowIfNull(inputs);
         return ReplayWithOptions(inputs, initial => ReplayOptions(
             allocationObserver, writeObserver, lockObserver, initial,
-            allocationPrefixObserver, writePrefixObserver, lockPrefixObserver), cancellationToken);
+            allocationPrefixObserver, writePrefixObserver, lockPrefixObserver, assignmentObserver), cancellationToken);
     }
 
     internal IrProgramExecutionResult ReplayResources(ImmutableDictionary<IrVarId, IrValue> inputs,
@@ -329,15 +321,17 @@ internal sealed class PassiveCallableVcPlan
     // general effect replay continues to observe every successful store.
     internal IrProgramExecutionResult ReplayPurityEffects(ImmutableDictionary<IrVarId, IrValue> inputs,
         Action<IrWriteInstruction, bool> writeObserver, Action<IrLockInstruction, bool> lockObserver,
-        CancellationToken cancellationToken)
+        Action<IrAssignInstruction, IrValue, bool> assignmentObserver, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(inputs);
         ArgumentNullGuard.NotNull(writeObserver, nameof(writeObserver));
         ArgumentNullGuard.NotNull(lockObserver, nameof(lockObserver));
+        ArgumentNullGuard.NotNull(assignmentObserver, nameof(assignmentObserver));
         return ReplayWithOptions(inputs, initial =>
         {
             System.ArgumentNullException.ThrowIfNull(initial);
-            return ReplayOptions(initial: initial, lockPrefixObserver: lockObserver, nonFreshWritePrefixObserver: writeObserver);
+            return ReplayOptions(initial: initial, lockPrefixObserver: lockObserver,
+                nonFreshWritePrefixObserver: writeObserver, assignmentObserver: assignmentObserver);
         }, cancellationToken);
     }
 

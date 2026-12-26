@@ -6,6 +6,22 @@ namespace SharpProof.Worker;
 // instruction, and every predecessor equation is guarded by its own edge.
 internal sealed class PassiveCallableVcBuilder
 {
+    // A successful dereference cannot have used the null arm of an "as"
+    // conversion. Both verification and replay follow the non-null owner.
+    internal static IrTerm WriteOwner(IrTerm value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        while (true)
+        {
+            if (value is IrCastTerm cast)
+            { value = cast.Operand; }
+            else if (value is IrConditionalTerm { WhenFalse: IrNullTerm } conditional)
+            { value = conditional.WhenTrue; }
+            else
+            { return value; }
+        }
+    }
+
     internal const int MaximumSteps = 4096;
     [SuppressMessage("Design", "CA1032", Justification = "Private construction control flow has no public exception contract.")]
     private sealed class ConstructionLimitException : Exception;
@@ -248,6 +264,13 @@ internal sealed class PassiveCallableVcBuilder
         }
         var entry = program.GetBlock(program.Entry).Instructions[0].Operation;
         var initial = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm>();
+        // Effect ownership follows the path by which the target was obtained.
+        // An argument can equal this at run time and still be an argument write.
+        var origins = ImmutableDictionary.CreateBuilder<IrId, (IrTerm? ReceiverPath, bool OnlyInputs)>();
+        (IrTerm? ReceiverPath, bool OnlyInputs) Origin(IrTerm owner)
+        {
+            return origins.GetValueOrDefault(WriteOwner(owner).Id);
+        }
         foreach (var parameter in _candidate.Parameters)
         {
             Spend();
@@ -255,6 +278,11 @@ internal sealed class PassiveCallableVcBuilder
             { return null; }
             initial[parameter.Entry] = _factory.Variable(parameter.Entry);
             initial[parameter.Current] = _factory.Variable(parameter.Entry);
+            if (_factory.GetTypeInfo(initial[parameter.Entry].Type).Kind == IrTypeKind.Reference)
+            {
+                var receiver = _candidate.HasReceiver && parameter.Entry == _candidate.Parameters[^1].Entry;
+                origins.AddUnique(initial[parameter.Entry].Id, (receiver ? _factory.Boolean(true) : null, true));
+            }
             _oldInputs.AddUnique(parameter.Old, parameter.Entry);
             _inputBindings.AddUnique(parameter.Entry, parameter.Entry);
             _inputBindings.AddUnique(parameter.Current, parameter.Entry);
@@ -310,8 +338,22 @@ internal sealed class PassiveCallableVcBuilder
                     continue;
                 }
                 var phi = Fresh(_factory.GetVariableInfo(variable).Type);
+                IrTerm? receiverPath = null;
+                var onlyInputs = true;
                 foreach (var predecessor in predecessors)
-                { Fact(Guard(predecessor.Reach, Equal(phi, predecessor.State[variable])), site, "phi"); }
+                {
+                    var incoming = predecessor.State[variable];
+                    Fact(Guard(predecessor.Reach, Equal(phi, incoming)), site, "phi");
+                    var origin = Origin(incoming);
+                    onlyInputs &= origin.OnlyInputs;
+                    if (origin.ReceiverPath is { } path)
+                    {
+                        var viaReceiver = And(predecessor.Reach, path);
+                        receiverPath = receiverPath == null ? viaReceiver : Or(receiverPath, viaReceiver);
+                    }
+                }
+                if (receiverPath != null || onlyInputs)
+                { origins.AddUnique(phi.Id, (receiverPath, onlyInputs)); }
                 state.AddUnique(variable, phi);
                 stateOrder.Add(variable);
             }
@@ -420,13 +462,27 @@ internal sealed class PassiveCallableVcBuilder
                         _locks.Add((reach, synchronization.Operation));
                         break;
                     case IrWriteInstruction write:
-                        var receiverWrite = false;
-                        if (write is { Target: { } stored, Value: { } storedValue })
+                        IrTerm? receiverWrite = null;
+                        var region = write.Region;
+                        IrTerm? storedTarget = null;
+                        if (write.Target is { } stored && (write.IsStore || region == IrWriteRegion.Field) &&
+                            !TryRewrite(stored, state, out storedTarget))
+                        { return null; }
+                        if (storedTarget != null && region is IrWriteRegion.Field or IrWriteRegion.Parameter)
+                        {
+                            var owner = Origin(storedTarget);
+                            receiverWrite = owner.ReceiverPath;
+                            // The receiver can be known even when the field's
+                            // value is unmodeled. A callee parameter alone
+                            // cannot establish that it was an entry argument.
+                            region = owner.OnlyInputs && receiverWrite is not IrBooleanTerm { Value: true }
+                                ? IrWriteRegion.Parameter : IrWriteRegion.Field;
+                        }
+                        if (storedTarget != null && write.Value is { } storedValue)
                         {
                             IrTerm? storedPosition = null;
                             IrTerm? storedLength = null;
-                            if (!TryRewrite(stored, state, out var storedTarget) ||
-                                write.Index is { } storedIndex && !TryRewrite(storedIndex, state, out storedPosition) ||
+                            if (write.Index is { } storedIndex && !TryRewrite(storedIndex, state, out storedPosition) ||
                                 write.Length is { } rangeLength && !TryRewrite(rangeLength, state, out storedLength) ||
                                 !TryRewrite(storedValue, state, out var storedElement))
                             { return null; }
@@ -445,13 +501,6 @@ internal sealed class PassiveCallableVcBuilder
                                 _rangeGuards.Add(Guard(reach, validRange));
                                 _opaqueCalls.Add((And(reach, Not(validRange)), IrOpaqueCallEffects.All));
                             }
-                            // An inlined callee's receiver may be a caller argument.
-                            // Compare the rewritten owner with this callable's entry receiver.
-                            if ((write.Region is IrWriteRegion.Field or IrWriteRegion.Parameter) && write.Field != null && _candidate.HasReceiver)
-                            {
-                                var receiver = _factory.Variable(_candidate.Parameters[^1].Entry);
-                                receiverWrite = storedTarget.Id == _factory.Cast(_factory.ObjectType, receiver).Id;
-                            }
                             Spend(_heap.Stores.Length);
                             _heap = _heap with { Stores = _heap.Stores.Add((reach, storedTarget, storedPosition, write.Field, storedElement, false, blockId, storedLength)) };
                         }
@@ -461,9 +510,14 @@ internal sealed class PassiveCallableVcBuilder
                         { _heap = _heap with { Stores = _heap.Stores.Add((reach, null, null, null, null, false, blockId, null)) }; }
                         if (!IrWriteSites.IsLoopCell(_factory, write))
                         {
-                            _writes.Add((reach, write.Operation,
-                                IrWriteSites.IsObservable(_factory, write) ? write.Region : IrWriteRegion.Local,
-                                receiverWrite, _facts.Count));
+                            region = IrWriteSites.IsObservable(_factory, write) ? region : IrWriteRegion.Local;
+                            if (receiverWrite is null or IrBooleanTerm { Value: true })
+                            { _writes.Add((reach, write.Operation, region, receiverWrite != null, _facts.Count)); }
+                            else
+                            {
+                                _writes.Add((And(reach, receiverWrite), write.Operation, region, true, _facts.Count));
+                                _writes.Add((And(reach, Not(receiverWrite)), write.Operation, region, false, _facts.Count));
+                            }
                         }
                         break;
                     case IrCallInstruction call:
@@ -531,6 +585,12 @@ internal sealed class PassiveCallableVcBuilder
                         }
                         var assigned = Fresh(_factory.GetVariableInfo(assign.Target).Type);
                         Fact(Guard(reach, Equal(assigned, value)), assign.Operation, "write");
+                        if (value is IrCastTerm or IrConditionalTerm)
+                        {
+                            var assignedOrigin = Origin(value);
+                            if (assignedOrigin.OnlyInputs || assignedOrigin.ReceiverPath != null)
+                            { origins.AddUnique(assigned.Id, assignedOrigin); }
+                        }
                         // Rewritten array reads already denote a fixed heap snapshot.
                         // Forward those atoms and one arithmetic term of frozen operands
                         // to avoid bit-blasting duplicate arithmetic circuits. A
@@ -826,7 +886,7 @@ internal sealed class PassiveCallableVcBuilder
                 }
                 if (store.Field != field.Member && store.Value != null)
                 {
-                    if (store.Field is { } other && MayShareCollectionStorage(other, field.Member))
+                    if (store.Field is { } other && MayShareStorage(other, field.Member))
                     {
                         // Receivers of different types cannot be compared, so the model is incomplete.
                         var comparable = store.Target.Type == receiver.Type;
@@ -1045,13 +1105,15 @@ internal sealed class PassiveCallableVcBuilder
 
     // Collection contents have one member per element type, but List<T> and
     // List<int> can be one object. Two closed instantiations cannot.
-    private bool MayShareCollectionStorage(IrMemberId first, IrMemberId second)
+    private bool MayShareStorage(IrMemberId first, IrMemberId second)
     {
         RepositoryParameterGuard.ThrowIfInvalid(first.IsDefault, nameof(first));
         RepositoryParameterGuard.ThrowIfInvalid(second.IsDefault, nameof(second));
         var left = _factory.GetMemberInfo(first);
         var right = _factory.GetMemberInfo(second);
-        return left.Name == right.Name && IrFieldSites.IsCollectionStorage(_factory, first) &&
+        // A generic declaration can have distinct IR value types that
+        // coincide at run time. Forget the value on the aliasing path.
+        return (left.Identity == right.Identity || left.Name == right.Name && IrFieldSites.IsCollectionStorage(_factory, first)) &&
             left.ParameterTypes.Length == right.ParameterTypes.Length && MayUnify(left.ReturnType, right.ReturnType) &&
             left.ParameterTypes.Zip(right.ParameterTypes).All(pair => MayUnify(pair.First, pair.Second));
     }

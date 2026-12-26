@@ -45,7 +45,7 @@ internal static partial class AnonymousFunctionCreation
             spend();
             if (--remaining < 0)
             { return default; }
-            hasFunction |= node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax;
+            hasFunction |= node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or QueryExpressionSyntax;
         }
         if (!hasFunction)
         { return []; }
@@ -220,17 +220,24 @@ internal static partial class AnonymousFunctionCreation
                     spend?.Invoke();
                     if (--remaining < 0)
                     { return false; }
-                    // Names come in text order, so the first match is the first read.
+                    // Retain the first ordinary read, but a later filter can
+                    // run before that read when it is in a finally block.
                     if (name.Identifier.ValueText == holder.Name &&
                         SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, holder))
                     {
-                        at = name;
-                        break;
+                        if (name.FirstAncestorOrSelf<CatchFilterClauseSyntax>() != null)
+                        { return false; }
+                        if (at == body)
+                        { at = name; }
                     }
                 }
                 if (at == body)
                 { continue; }
             }
+            // A filter runs during exception search. It can expose a captured
+            // reference before a lexically earlier finally reads that reference.
+            if (at.FirstAncestorOrSelf<CatchFilterClauseSyntax>() != null)
+            { return false; }
             if (at.SpanStart < exposure)
             {
                 exposure = at.SpanStart;
@@ -320,14 +327,14 @@ internal static partial class AnonymousFunctionCreation
         newShape = false;
         writesCaptures = false;
         unreadWrites = ImmutableArray<ISymbol>.Empty;
-        var (symbol, syntax) = creation.Target switch
+        var (symbol, syntax, original) = creation.Target switch
         {
-            IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
-            IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
-            _ => default((IMethodSymbol?, SyntaxNode?))
+            IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, anonymous),
+            IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, (IAnonymousFunctionOperation?)null),
+            _ => default
         };
         return creation.Type is { TypeKind: TypeKind.Delegate } delegateType
-            ? Captures(symbol, syntax, delegateType, compilation, cancellationToken, ref newShape, ref writesCaptures, ref unreadWrites)
+            ? Captures(symbol, syntax, original, delegateType, compilation, cancellationToken, ref newShape, ref writesCaptures, ref unreadWrites)
             : null;
     }
 
@@ -338,28 +345,32 @@ internal static partial class AnonymousFunctionCreation
     internal static bool? Captures(IConversionOperation tree, Compilation? compilation, CancellationToken cancellationToken)
     {
         tree = RepositoryParameterGuard.NotNull(tree, nameof(tree));
-        var (symbol, syntax) = tree.Operand switch
+        var (symbol, syntax, original) = tree.Operand switch
         {
-            IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
-            IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax),
-            _ => default((IMethodSymbol?, SyntaxNode?))
+            IAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, anonymous),
+            IFlowAnonymousFunctionOperation anonymous => (anonymous.Symbol, anonymous.Syntax, (IAnonymousFunctionOperation?)null),
+            _ => default
         };
         if (tree.OperatorMethod != null || !SourceBodyGraphs.IsExpressionType(tree.Type))
         { return null; }
         var newShape = false;
         var writesCaptures = false;
         var unreadWrites = ImmutableArray<ISymbol>.Empty;
-        var captures = Captures(symbol, syntax, delegateType: null, compilation, cancellationToken, ref newShape, ref writesCaptures, ref unreadWrites);
+        var captures = Captures(symbol, syntax, original, delegateType: null, compilation, cancellationToken, ref newShape, ref writesCaptures, ref unreadWrites);
         // An expression tree cannot assign, and a write by other code of the
         // method to a capture is not one the tree makes.
         return writesCaptures ? null : captures;
     }
 
     // delegateType is null for an expression tree.
-    private static bool? Captures(IMethodSymbol? symbol, SyntaxNode? syntax, ITypeSymbol? delegateType, Compilation? compilation,
+    private static bool? Captures(IMethodSymbol? symbol, SyntaxNode? syntax, IAnonymousFunctionOperation? original,
+        ITypeSymbol? delegateType, Compilation? compilation,
         CancellationToken cancellationToken, ref bool newShape, ref bool writesCaptures, ref ImmutableArray<ISymbol> unreadWrites)
     {
-        if (symbol == null || syntax is not AnonymousFunctionExpressionSyntax expression ||
+        ExpressionSyntax? expression = syntax is AnonymousFunctionExpressionSyntax anonymousSyntax
+            ? anonymousSyntax
+            : syntax == null ? null : OutermostQuery(syntax);
+        if (symbol == null || expression == null ||
             compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree) ||
             symbol.ContainingSymbol is not IMethodSymbol owner || !IsAdmittedOwner(owner) ||
             owner.DeclaringSyntaxReferences.Length != 1)
@@ -367,8 +378,32 @@ internal static partial class AnonymousFunctionCreation
         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
         var remaining = MaximumWork;
         var usesThis = false;
-        // The creation's own syntax always has an operation.
-        var function = model.GetOperation(expression, cancellationToken)!;
+        var isQuery = expression is QueryExpressionSyntax;
+        // An explicit lambda's syntax always has an operation. A query-synthesized
+        // flow anonymous function is matched by symbol in its query's tree.
+        IOperation function;
+        if (!isQuery)
+        {
+            function = model.GetOperation(expression, cancellationToken)!;
+        }
+        else if (original != null)
+        {
+            function = original;
+        }
+        else
+        {
+            IAnonymousFunctionOperation? found = null;
+            foreach (var operation in model.GetOperation(expression, cancellationToken)!.Descendants())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (--remaining < 0)
+                { return null; }
+                if (operation is IAnonymousFunctionOperation anonymous && SymbolEqualityComparer.Default.Equals(anonymous.Symbol, symbol))
+                { found = anonymous; break; }
+            }
+            function = found!;
+        }
+        HashSet<ISymbol>? queryReferenced = null;
         foreach (var operation in function.Descendants())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -388,6 +423,13 @@ internal static partial class AnonymousFunctionCreation
             { newShape = true; }
             if (operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
             { usesThis = true; }
+            if (isQuery && !IsInsideNameOf(operation, function))
+            {
+                if (operation is ILocalReferenceOperation { Local.IsConst: false } local)
+                { (queryReferenced ??= new(SymbolEqualityComparer.Default)).Add(local.Local); }
+                else if (operation is IParameterReferenceOperation parameter)
+                { (queryReferenced ??= new(SymbolEqualityComparer.Default)).Add(parameter.Parameter); }
+            }
         }
         var flow = RegionDataFlow.Analyze(model, expression)!;
         var captured = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -396,6 +438,8 @@ internal static partial class AnonymousFunctionCreation
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (DeclaredWithin(capture, symbol))
+            { continue; }
+            if (isQuery && (capture is IParameterSymbol { IsThis: true } || queryReferenced?.Contains(capture) != true))
             { continue; }
             if (capture is IParameterSymbol { IsThis: true })
             { usesThis = true; continue; }
@@ -517,8 +561,9 @@ internal static partial class AnonymousFunctionCreation
                     MayExposeLocalFrame())
                 { return model.GetOperation(local, cancellationToken) ?? body; }
             }
-            if (!includeAnonymous || node is not AnonymousFunctionExpressionSyntax expression)
+            if (!includeAnonymous || node is not (AnonymousFunctionExpressionSyntax or QueryExpressionSyntax))
             { continue; }
+            var expression = (ExpressionSyntax)node;
             spend?.Invoke();
             if (--remaining < 0)
             { return body; }
@@ -603,7 +648,7 @@ internal static partial class AnonymousFunctionCreation
                 capturesFrame = true;
                 (functions ??= ImmutableArray.CreateBuilder<SyntaxNode>()).Add(node);
             }
-            else if (node is AnonymousFunctionExpressionSyntax)
+            else if (node is AnonymousFunctionExpressionSyntax or QueryExpressionSyntax)
             {
                 anonymous = true;
                 (functions ??= ImmutableArray.CreateBuilder<SyntaxNode>()).Add(node);
@@ -617,6 +662,27 @@ internal static partial class AnonymousFunctionCreation
             CapturesFrame = capturesFrame,
             Anonymous = anonymous
         };
+    }
+
+    private static QueryExpressionSyntax? OutermostQuery(SyntaxNode syntax)
+    {
+        QueryExpressionSyntax? query = null;
+        for (SyntaxNode? current = syntax; current is not (null or AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or MemberDeclarationSyntax); current = current.Parent)
+        {
+            if (current is QueryExpressionSyntax candidate)
+            { query = candidate; }
+        }
+        return query;
+    }
+
+    private static bool IsInsideNameOf(IOperation operation, IOperation root)
+    {
+        for (var parent = operation.Parent; parent != null && !ReferenceEquals(parent, root); parent = parent.Parent)
+        {
+            if (parent is INameOfOperation)
+            { return true; }
+        }
+        return false;
     }
 
     private static bool IsAdmittedOwner(IMethodSymbol owner)

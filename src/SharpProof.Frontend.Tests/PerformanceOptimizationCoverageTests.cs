@@ -219,6 +219,37 @@ public sealed class PerformanceOptimizationCoverageTests
     }
 
     [Test]
+    public void CapturedThisRequiresAModeledReceiver()
+    {
+        var compilation = CreateCompilation("""
+            public sealed class Box {
+                static Box Pick(Box box, int value) => box;
+                public Box Target(bool flag) => Pick(this, flag ? 1 : 2);
+            }
+            """);
+        var tree = compilation.SyntaxTrees.Single();
+        var model = compilation.GetSemanticModel(tree);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(item => item.Identifier.ValueText == "Target");
+        var graph = ControlFlowGraph.Create(method, model)!;
+        var capture = graph.Blocks.SelectMany(block => block.Operations).OfType<IFlowCaptureOperation>()
+            .Single(item => item.Value is IInstanceReferenceOperation);
+        var reference = graph.Blocks.Select(block => block.BranchValue).OfType<IInvocationOperation>()
+            .Single().Descendants().OfType<IFlowCaptureReferenceOperation>().Single(item => item.Id.Equals(capture.Id));
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, model.GetDeclaredSymbol(method)!);
+        context.RecordThisCapture(capture.Id);
+        var builder = new IrProgramBuilder(factory);
+        var entry = builder.CreateBlock();
+        var lowerer = new RoslynTotalExpressionLowerer(context, builder);
+        Assert.That(lowerer.LowerBodyValue(reference, entry).Classification.IsExact, Is.False);
+        context.ModelReceiver();
+        var result = lowerer.LowerBodyValue(reference, entry);
+        Assert.That(result.Classification.IsExact, Is.True);
+        Assert.That(result.Value, Is.SameAs(context.ThisValue()));
+    }
+
+    [Test]
     public void ExtensionReceiverModelsImplicitExtensionParameter()
     {
         const string source = """

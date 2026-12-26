@@ -19,7 +19,40 @@ public sealed class ResultTypeCodeFixProvider : CodeFixProvider
 
     public override FixAllProvider GetFixAllProvider()
     {
-        return WellKnownFixAllProviders.BatchFixer;
+        return ValidatedBatchFixer.Instance;
+    }
+
+    private sealed class ValidatedBatchFixer : FixAllProvider
+    {
+        internal static readonly FixAllProvider Instance = new ValidatedBatchFixer();
+
+        public override IEnumerable<FixAllScope> GetSupportedFixAllScopes()
+        {
+            return WellKnownFixAllProviders.BatchFixer.GetSupportedFixAllScopes();
+        }
+
+        public override async Task<CodeAction?> GetFixAsync(FixAllContext fixAllContext)
+        {
+            fixAllContext = fixAllContext ?? throw new ArgumentNullException(nameof(fixAllContext));
+            var action = await WellKnownFixAllProviders.BatchFixer.GetFixAsync(fixAllContext).ConfigureAwait(false);
+            if (action == null)
+            { return null; }
+
+            // Two individually legal corrections can jointly change overload
+            // resolution or invalidate an operator in the enclosing expression.
+            var token = fixAllContext.CancellationToken;
+            var operations = await action.GetOperationsAsync(token).ConfigureAwait(false);
+            foreach (var edit in operations.OfType<ApplyChangesOperation>())
+            {
+                foreach (var change in edit.ChangedSolution.GetChanges(fixAllContext.Solution).GetProjectChanges())
+                {
+                    if (await CodeFixCompilationValidation.HasNewErrorsAsync(change.OldProject, change.NewProject, token).ConfigureAwait(false))
+                    { return null; }
+                }
+            }
+
+            return action;
+        }
     }
 
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)

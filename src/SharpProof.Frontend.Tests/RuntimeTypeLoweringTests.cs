@@ -13,6 +13,8 @@ public sealed class RuntimeTypeLoweringTests
     private const string Types =
         " readonly struct Span { private readonly long ticks; public Span(long ticks) { this.ticks = ticks; } public long Ticks => ticks; }";
 
+    [TestCase("int Target(int x) => x.CompareTo(0) + (x = 0);")]
+    [TestCase("int Target(int x) => x.CompareTo(x = 0);")]
     [TestCase("int Target(int x) { object o = x; return o is int ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x; return o is long ? 1 : 0; }")]
     [TestCase("int Target(int x) { object o = x; return (int)o + 1; }")]

@@ -34,7 +34,9 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             return;
         }
 
-        var requiresStatement = ContractPrologueRefactoringProvider.CreateContractCallStatement("Requires", condition);
+        var marker = new SyntaxAnnotation();
+        var requiresStatement = ContractPrologueRefactoringProvider.CreateContractCallStatement("Requires", condition)
+            .WithAdditionalAnnotations(marker);
         var insertIndex = 0;
         while (insertIndex < block.Statements.Count &&
                MoveContractClauseToPrologueCodeFixProvider.IsContractClauseStatement(block.Statements[insertIndex], model, context.CancellationToken))
@@ -47,14 +49,15 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         var guardIndex = block.Statements.IndexOf(statement);
         for (var index = insertIndex; index < guardIndex; index++)
         {
-            if (TryExtractRequiresCondition(block.Statements[index], model, context.CancellationToken) == null)
+            var prior = block.Statements[index];
+            if (TryExtractRequiresCondition(prior, model, context.CancellationToken) == null)
             { return; }
         }
 
         var updatedBlock = block.WithStatements(block.Statements.Insert(insertIndex, requiresStatement));
         var updatedRoot = ContractPrologueRefactoringProvider.EnsureSharpProofUsing(compilationUnit.ReplaceNode(block, updatedBlock));
         var changedDocument = context.Document.WithSyntaxRoot(updatedRoot);
-        if (await CodeFixCompilationValidation.HasNewErrorsAsync(context.Document.Project, changedDocument.Project, context.CancellationToken).ConfigureAwait(false))
+        if (!await ContractPrologueRefactoringProvider.BindsContractClausesAsync(context.Document.Project, changedDocument, marker, context.CancellationToken).ConfigureAwait(false))
         {
             return;
         }
@@ -70,16 +73,22 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         statement = statement ?? throw new ArgumentNullException(nameof(statement));
         model = model ?? throw new ArgumentNullException(nameof(model));
 
+        // Mirroring across a conditional directive can make a guard unconditional.
+        if (statement.ContainsDirectives)
+        { return null; }
+
         if (statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax invocation } &&
             model.GetOperation(invocation, cancellationToken) is IInvocationOperation { TargetMethod: { IsStatic: true } method } call &&
             method.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
             SymbolEqualityComparer.Default.Equals(method.ContainingAssembly,
                 model.Compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly))
         {
-            // A named paramName can precede the value being checked.
+            // A named paramName can run before the value is read and mutate
+            // the storage of a ref parameter through an alias.
             var guarded = call.Arguments.FirstOrDefault(static argument => argument.Parameter?.Ordinal == 0);
             if (guarded?.Syntax is not ArgumentSyntax argument ||
                 model.GetSymbolInfo(argument.Expression, cancellationToken).Symbol is not IParameterSymbol parameter ||
+                !CanRepeatGuard(call.Descendants(), method.ContainingAssembly) ||
                 model.AnalyzeDataFlow(invocation) is not { Succeeded: true, WrittenInside.IsEmpty: true })
             {
                 return null;
@@ -118,10 +127,46 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
                 return null;
             }
 
+            // Negating a truthy value could bind a user-defined ! instead of
+            // negating the Boolean that the original condition tested.
+            if (model.GetTypeInfo(ifStatement.Condition, cancellationToken).Type?.SpecialType != SpecialType.System_Boolean ||
+                model.GetOperation(ifStatement, cancellationToken) is not IConditionalOperation conditional ||
+                !CanRepeatGuard(conditional.Condition.DescendantsAndSelf(),
+                    model.Compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly))
+            { return null; }
+
             return NegateCondition(ifStatement.Condition, model, cancellationToken);
         }
 
         return null;
+    }
+
+    // Apply the same rule to the selected guard and the guards it crosses.
+    // Data flow alone cannot see writes made by an indexer, operator or helper.
+    private static bool CanRepeatGuard(IEnumerable<IOperation> parts, IAssemblySymbol core)
+    {
+        return parts.All(part => part.Type?.TypeKind != TypeKind.Dynamic &&
+            (part is IParameterReferenceOperation or ILiteralOperation or IArgumentOperation or
+                IFieldReferenceOperation { Field.IsConst: true } or IArrayElementReferenceOperation or
+                IParenthesizedOperation or IDefaultValueOperation or INameOfOperation or ITypeOfOperation or
+                // Interface tests and casts can invoke IDynamicInterfaceCastable.
+                IIsTypeOperation { TypeOperand.TypeKind: not (TypeKind.Interface or TypeKind.TypeParameter) } or
+                ITypePatternOperation { MatchedType.TypeKind: not (TypeKind.Interface or TypeKind.TypeParameter) } or
+                IIsPatternOperation or IConstantPatternOperation or
+                INegatedPatternOperation or IBinaryPatternOperation or IRelationalPatternOperation or
+                // Even built-in string concatenation can invoke an object's ToString.
+                IBinaryOperation { OperatorMethod: null, Type.SpecialType: not SpecialType.System_String } or
+                IUnaryOperation { OperatorMethod: null } or
+                IConversionOperation { OperatorMethod: null, Type.TypeKind: not (TypeKind.Interface or TypeKind.TypeParameter) } ||
+             part is IBinaryOperation { OperatorMethod.ContainingType: { } type } && IsFrameworkNumber(type) ||
+             part is IPropertyReferenceOperation { Property: { IsStatic: true, Name: "Zero", ContainingType: { } owner } } &&
+                IsFrameworkNumber(owner)));
+
+        bool IsFrameworkNumber(INamedTypeSymbol type)
+        {
+            return type.SpecialType == SpecialType.System_Decimal || IsIntegral(type, core) ||
+                type.Name == "Half" && SymbolEqualityComparer.Default.Equals(type, core.GetTypeByMetadataName("System.Half"));
+        }
     }
 
     private static bool IsThrowOnly(StatementSyntax statement)

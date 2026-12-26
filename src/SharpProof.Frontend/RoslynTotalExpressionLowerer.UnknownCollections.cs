@@ -9,7 +9,8 @@ namespace SharpProof.Frontend;
 // from them is a value the model does not know.
 //
 // An array, or an interface, for which the compiler picks the type (a List<T>, an
-// array or a type of its own), is a fresh object. Each element is handed to an
+// array or a type of its own), is normally fresh. Empty spreads can share
+// a cached array. Each element is handed to an
 // unknown call that writes, so a reference it holds escapes into that object. A
 // class runs its constructor as an unknown call first, then one unknown call per
 // element for Add. A spread is one unknown call after its operand: enumerating it
@@ -64,7 +65,19 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         // A store into the new array, whose value is not kept, forgets its contents.
         else if (collection.Type is IArrayTypeSymbol)
-        { ElementWrite(block, _context.FreshWriteSite(collection), result); }
+        {
+            ElementWrite(block, _context.FreshWriteSite(collection), result);
+            if (collection.Elements.All(static element => element is ISpreadOperation))
+            {
+                // An empty enumeration can reuse an array across evaluations.
+                // Keep the construction effects, but do not promise fresh identity.
+                var possibleCache = _context.Temporary(type);
+                _builder!.Havoc(block, _context.Site(collection), IrHavocKind.Variables, IrHavocOrigin.Approximation, possibleCache);
+                var shared = _factory.Variable(possibleCache);
+                return new(_factory.Conditional(_factory.Binary(IrBinaryOperator.Equal, shared, _factory.Null(type)), result, shared),
+                    block, FrontendSubsetClassification.Exact);
+            }
+        }
         return new(result, block, FrontendSubsetClassification.Exact);
     }
 

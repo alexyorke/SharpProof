@@ -53,10 +53,37 @@ public sealed class StringAllocationIdentityTests
     [TestCase("public static bool M(string a) { Contract.Requires((object)(a + a) != (object)(a + a)); Contract.Ensures(Contract.Result<bool>()); return false; }", false)]
     [TestCase("public static void M(string a) { Contract.Ensures((object)(a + a) != null); }", true)]
     [TestCase("public static void M(string a) { Contract.Ensures(a + a == a + a); }", true)]
+    [TestCase("public static void M(string a, object x, object y) { Contract.Requires(a != null && a.Length == 1); Contract.Ensures(object.ReferenceEquals((a + a).Length == 2 ? x : y, x)); }", true)]
+    [TestCase("public static void M(string a) { Contract.Ensures((a + a.Trim()).Length >= 0); }", false)]
     public async Task ClauseConcatenationsHaveNoComparableIdentity(string member, bool proven)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         Assert.That(await OutcomeAsync(member), proven ? Is.EqualTo(WorkerClaimOutcome.Proven) : Is.EqualTo(WorkerClaimOutcome.Unknown));
+    }
+
+    [TestCase("a + \"\"", "a", "Proven")]
+    [TestCase("\"\" + a", "a", "Proven")]
+    [TestCase("a + \"\"", "\"\"", "Refuted")]
+    [TestCase("\"\" + a", "\"\"", "Refuted")]
+    public async Task SingleOperandClauseConcatenationKeepsTheOriginalString(string concat, string other, string expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(concat);
+        System.ArgumentNullException.ThrowIfNull(other);
+        var member = "public static void M(string a) { Contract.Requires(a != null && a.Length == 0); " +
+            "Contract.Ensures(object.ReferenceEquals(" + concat + ", " + other + ")); }";
+        Assert.That(await OutcomeAsync(member), Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(expected)));
+    }
+
+    [Test]
+    public async Task BufferedClauseConcatenationCannotProveOperandIdentity()
+    {
+        const string member = """
+            public static void M(string a, string b) {
+                Contract.Requires(a != null && a.Length == 1 && b != null && b.Length == 0);
+                Contract.Ensures(object.ReferenceEquals(a + b + b + b + b, a));
+            }
+            """;
+        Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
     }
 
     private static async Task<WorkerClaimOutcome> OutcomeAsync(string member)

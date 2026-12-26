@@ -305,7 +305,10 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
             ControlFlowBranch? branch;
             if (block.ConditionalSuccessor is { } conditional && block.BranchValue != null)
             {
-                if (!Evaluate(block.BranchValue, frame, out var condition) || condition is not bool taken)
+                // Roslyn can split the arguments of an omitted conditional call
+                // across blocks. Running even its branch test can mutate locals.
+                if (_emission.IsElided(block.BranchValue) ||
+                    !Evaluate(block.BranchValue, frame, out var condition) || condition is not bool taken)
                 { return false; }
                 branch = taken == (block.ConditionKind == ControlFlowConditionKind.WhenTrue) ? conditional : block.FallThroughSuccessor;
             }
@@ -333,10 +336,17 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
 
     private bool Statement(IOperation operation, Frame frame)
     {
+        // A collection initializer has no invocation syntax linking an
+        // implicit Add to arguments already evaluated in preceding blocks.
+        // Do not retain their effects when the compiler can omit the call.
+        var expression = operation is IExpressionStatementOperation wrapper ? wrapper.Operation : operation;
+        if (expression is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "Add" } add &&
+            _emission.IsInvocationElided(add))
+        { return false; }
         switch (operation)
         {
             case IFlowCaptureOperation capture:
-                if (!Evaluate(capture.Value, frame, out var captured))
+                if (_emission.IsElided(capture.Value) || !Evaluate(capture.Value, frame, out var captured))
                 { return false; }
                 frame.Captures[capture.Id] = captured;
                 return true;

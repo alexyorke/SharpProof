@@ -542,7 +542,7 @@ internal static class TypeInitialization
                     return InitializationEffect.None;
                 case IArrayCreationOperation array when !immutableValues:
                     return Array(array, owner, constructor);
-                case ITupleOperation { Type: INamedTypeSymbol { IsTupleType: true } } tuple when !immutableValues:
+                case ITupleOperation tuple when !immutableValues && CSharpOperationSemantics.FrameworkTupleLiteral(tuple) != null:
                     return Tuple(tuple, owner, constructor);
                 case ICollectionExpressionOperation collection when !immutableValues &&
                     CSharpOperationSemantics.IsCallbackFreeEmptyCollectionExpression(collection):
