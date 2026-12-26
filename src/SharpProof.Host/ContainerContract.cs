@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace SharpProof.Host;
@@ -322,52 +321,12 @@ internal static class ContainerContract
         }
         var library = ResolveZ3LibraryPath(contract, OperatingSystem.IsWindows(),
             typeof(ContainerContract).Assembly.Location, nativeRoot);
-        FileStream? stream = null;
-        try
-        {
-            stream = new FileStream(
-                library,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.Read,
-                bufferSize: 4096,
-                options: FileOptions.SequentialScan);
-            if (stream.Length != contract.Z3LibraryBytes)
-            {
-                throw new InvalidDataException(
-                    "The SharpProof Z3 native payload is missing or has the wrong size.");
-            }
-            using var sha = SHA256.Create();
-            var digest = Convert.ToHexString(sha.ComputeHash(stream));
-            if (!string.Equals(
-                    digest,
-                    contract.Z3LibrarySha256.ToUpperInvariant(),
-                    StringComparison.Ordinal))
-            {
-                throw new InvalidDataException(
-                    "The SharpProof Z3 native payload has the wrong SHA-256 digest.");
-            }
-            stream.Position = 0;
-            var verifiedStream = stream;
-            stream = null;
-            return verifiedStream;
-        }
-        catch (FileNotFoundException exception)
-        {
-            throw new InvalidDataException(
-                "The SharpProof Z3 native payload is missing or has the wrong size.",
-                exception);
-        }
-        catch (DirectoryNotFoundException exception)
-        {
-            throw new InvalidDataException(
-                "The SharpProof Z3 native payload is missing or has the wrong size.",
-                exception);
-        }
-        finally
-        {
-            stream?.Dispose();
-        }
+        return NativePayloadCache.OpenVerifiedNativeLibrary(
+            library,
+            contract.Z3LibraryBytes,
+            contract.Z3LibrarySha256,
+            missingMessage: "The SharpProof Z3 native payload is missing or has the wrong size.",
+            digestMismatchMessage: "The SharpProof Z3 native payload has the wrong SHA-256 digest.");
     }
 
     internal static string ResolveZ3LibraryPath(

@@ -139,6 +139,20 @@ public sealed class FreeBsdHostContractTests
             () => new MemoryStream(Encoding.UTF8.GetBytes(toolchainJson)));
         Assert.Throws<InvalidDataException>((Action)(() => validContract.ResolveZ3LibraryRequired()));
 
+        // Missing managed file when native is valid
+        File.WriteAllBytes(nativePath, nativeBytes);
+        Assert.Throws<InvalidDataException>((Action)(() => validContract.ResolveZ3LibraryRequired()));
+
+        // Tampered managed file (wrong size and wrong digest) when native is valid
+        File.WriteAllBytes(managedPath, Encoding.UTF8.GetBytes("short"));
+        var managedSizeMismatch = Assert.Throws<InvalidDataException>((Action)(() => validContract.ResolveZ3LibraryRequired()));
+        Assert.That(managedSizeMismatch!.Message, Does.Contain("pinned digest"));
+        var alteredManaged = (byte[])managedBytes.Clone();
+        alteredManaged[0] ^= 1;
+        File.WriteAllBytes(managedPath, alteredManaged);
+        var managedDigestMismatch = Assert.Throws<InvalidDataException>((Action)(() => validContract.ResolveZ3LibraryRequired()));
+        Assert.That(managedDigestMismatch!.Message, Does.Contain("pinned digest"));
+
         // Tampered native file
         File.WriteAllBytes(nativePath, Encoding.UTF8.GetBytes("tampered"));
         File.WriteAllBytes(managedPath, managedBytes);

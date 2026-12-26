@@ -15,9 +15,12 @@ internal static class TrustedChildEnvironment
         "TEMP",
         "TMP",
         "USERPROFILE",
+        HostEnvironmentVariables.LocalAppData,
+        HostEnvironmentVariables.XdgCacheHome,
         HostEnvironmentVariables.Container,
         HostEnvironmentVariables.ContainerContract,
         HostEnvironmentVariables.NativeRoot,
+        HostEnvironmentVariables.NativeCacheDir,
         "DOTNET_CLI_TELEMETRY_OPTOUT"
     ];
 

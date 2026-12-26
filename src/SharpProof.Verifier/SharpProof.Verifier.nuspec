@@ -111,14 +111,11 @@
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\tr\SharpProof.BuildTasks.resources.dll" target="tools\net472\tr" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\zh-Hans\SharpProof.BuildTasks.resources.dll" target="tools\net472\zh-Hans" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net472\zh-Hant\SharpProof.BuildTasks.resources.dll" target="tools\net472\zh-Hant" />
-    <file src="$nativeroot$/z3/4.12.2/linux-x64/Microsoft.Z3.dll" target="tools/net6" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.*.pdb" target="tools\net6" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.CompilerArtifact.dll" target="tools\net6" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Ir.dll" target="tools\net6" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Host.dll" target="tools\net6" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Smt.dll" target="tools\net6" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Specs.dll" target="tools\net6" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Worker.Protocol.dll" target="tools\net6" />
+    <file src="$nativeroot$/z3/4.12.2/linux-x64/Microsoft.Z3.dll" target="tools\shared\worker" />
+    <file src="..\..\artifacts\bin\SharpProof.Smt\$configuration$\netstandard2.0\SharpProof.Smt.dll" target="tools\shared\worker" />
+    <file src="..\..\artifacts\bin\SharpProof.Smt\$configuration$\netstandard2.0\SharpProof.Smt.pdb" target="tools\shared\worker" />
+    <file src="..\..\artifacts\bin\SharpProof.Host\$configuration$\net6.0\SharpProof.Host.dll" target="tools\net6" />
+    <file src="..\..\artifacts\bin\SharpProof.Host\$configuration$\net6.0\SharpProof.Host.pdb" target="tools\net6" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\SharpProof.BuildTasks.dll" target="tools\net6" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\SharpProof.BuildTasks.pdb" target="tools\net6" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\SharpProof.BuildTasks.deps.json" target="tools\net6" />
@@ -136,16 +133,11 @@
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\zh-Hans\SharpProof.BuildTasks.resources.dll" target="tools\net6\zh-Hans" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net6.0\zh-Hant\SharpProof.BuildTasks.resources.dll" target="tools\net6\zh-Hant" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Worker.dll" target="tools\net6" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Worker.pdb" target="tools\net6" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Worker.deps.json" target="tools\net6" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net6.0\SharpProof.Worker.runtimeconfig.json" target="tools\net6" />
-    <file src="$nativeroot$/z3/4.12.2/linux-x64/Microsoft.Z3.dll" target="tools/net8" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.*.pdb" target="tools\net8" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.CompilerArtifact.dll" target="tools\net8" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Ir.dll" target="tools\net8" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Host.dll" target="tools\net8" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Smt.dll" target="tools\net8" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Specs.dll" target="tools\net8" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.Protocol.dll" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Host\$configuration$\net8.0\SharpProof.Host.dll" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Host\$configuration$\net8.0\SharpProof.Host.pdb" target="tools\net8" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\SharpProof.BuildTasks.dll" target="tools\net8" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\SharpProof.BuildTasks.pdb" target="tools\net8" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\SharpProof.BuildTasks.deps.json" target="tools\net8" />
@@ -163,16 +155,11 @@
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\zh-Hans\SharpProof.BuildTasks.resources.dll" target="tools\net8\zh-Hans" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net8.0\zh-Hant\SharpProof.BuildTasks.resources.dll" target="tools\net8\zh-Hant" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.dll" target="tools\net8" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.pdb" target="tools\net8" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.deps.json" target="tools\net8" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net8.0\SharpProof.Worker.runtimeconfig.json" target="tools\net8" />
-    <file src="$nativeroot$/z3/4.12.2/linux-x64/Microsoft.Z3.dll" target="tools/net10" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.*.pdb" target="tools\net10" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.CompilerArtifact.dll" target="tools\net10" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Ir.dll" target="tools\net10" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Host.dll" target="tools\net10" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Smt.dll" target="tools\net10" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Specs.dll" target="tools\net10" />
-    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Worker.Protocol.dll" target="tools\net10" />
+    <file src="..\..\artifacts\bin\SharpProof.Host\$configuration$\net10.0\SharpProof.Host.dll" target="tools\net10" />
+    <file src="..\..\artifacts\bin\SharpProof.Host\$configuration$\net10.0\SharpProof.Host.pdb" target="tools\net10" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\SharpProof.BuildTasks.dll" target="tools\net10" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\SharpProof.BuildTasks.pdb" target="tools\net10" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\SharpProof.BuildTasks.deps.json" target="tools\net10" />
@@ -190,18 +177,19 @@
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\zh-Hans\SharpProof.BuildTasks.resources.dll" target="tools\net10\zh-Hans" />
     <file src="..\..\artifacts\bin\SharpProof.BuildTasks\$configuration$\net10.0\zh-Hant\SharpProof.BuildTasks.resources.dll" target="tools\net10\zh-Hant" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Worker.dll" target="tools\net10" />
+    <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Worker.pdb" target="tools\net10" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Worker.deps.json" target="tools\net10" />
     <file src="..\..\artifacts\bin\SharpProof.Worker\$configuration$\net10.0\SharpProof.Worker.runtimeconfig.json" target="tools\net10" />
-    <file src="$nativeroot$/z3/4.12.2/linux-x64/libz3.so" target="tools/native/linux-x64" />
-    <file src="$nativeroot$/z3/4.12.2/linux-arm64/libz3.so" target="tools/native/linux-arm64" />
-    <file src="$nativeroot$/z3/4.12.2/linux-musl-x64/libz3.so" target="tools/native/linux-musl-x64" />
-    <file src="$nativeroot$/z3/4.12.2/linux-musl-arm64/libz3.so" target="tools/native/linux-musl-arm64" />
-    <file src="$nativeroot$/z3/4.12.2/freebsd-x64/libz3.so" target="tools/native/freebsd-x64" />
-    <file src="$nativeroot$/z3/4.12.2/freebsd-arm64/libz3.so" target="tools/native/freebsd-arm64" />
-    <file src="$nativeroot$/z3/4.12.2/win-x64/libz3.dll" target="tools/native/win-x64" />
-    <file src="$nativeroot$/z3/4.12.2/win-arm64/libz3.dll" target="tools/native/win-arm64" />
-    <file src="$nativeroot$/z3/4.12.2/win-x86/libz3.dll" target="tools/native/win-x86" />
-    <file src="$nativeroot$/z3/4.12.2/osx-arm64/libz3.dylib" target="tools/native/osx-arm64" />
-    <file src="$nativeroot$/z3/4.12.2/osx-x64/libz3.dylib" target="tools/native/osx-x64" />
+    <file src="$nativebrroot$/linux-x64/libz3.so.br" target="tools/native/linux-x64" />
+    <file src="$nativebrroot$/linux-arm64/libz3.so.br" target="tools/native/linux-arm64" />
+    <file src="$nativebrroot$/linux-musl-x64/libz3.so.br" target="tools/native/linux-musl-x64" />
+    <file src="$nativebrroot$/linux-musl-arm64/libz3.so.br" target="tools/native/linux-musl-arm64" />
+    <file src="$nativebrroot$/freebsd-x64/libz3.so.br" target="tools/native/freebsd-x64" />
+    <file src="$nativebrroot$/freebsd-arm64/libz3.so.br" target="tools/native/freebsd-arm64" />
+    <file src="$nativebrroot$/win-x64/libz3.dll.br" target="tools/native/win-x64" />
+    <file src="$nativebrroot$/win-arm64/libz3.dll.br" target="tools/native/win-arm64" />
+    <file src="$nativebrroot$/win-x86/libz3.dll.br" target="tools/native/win-x86" />
+    <file src="$nativebrroot$/osx-arm64/libz3.dylib.br" target="tools/native/osx-arm64" />
+    <file src="$nativebrroot$/osx-x64/libz3.dylib.br" target="tools/native/osx-x64" />
   </files>
 </package>

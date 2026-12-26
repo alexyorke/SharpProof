@@ -24,6 +24,46 @@ public sealed class WorkerBinaryIdentityTests
     }
 
     [Test]
+    public void WorkerIdentityMatchesBetweenFlatAndDeduplicatedPackageLayouts()
+    {
+        using var flatRoot = new TempDirectory("SharpProof.FlatIdentity.");
+        using var dedupRoot = new TempDirectory("SharpProof.DedupIdentity.");
+
+        var flatNet10 = Path.Combine(flatRoot.FullName, "tools", "net10");
+        var dedupNet10 = Path.Combine(dedupRoot.FullName, "tools", "net10");
+        var dedupSharedWorker = Path.Combine(dedupRoot.FullName, "tools", "shared", "worker");
+        var dedupSharedNetStandard = Path.Combine(dedupRoot.FullName, "tools", "shared", "netstandard2.0");
+        Directory.CreateDirectory(flatNet10);
+        Directory.CreateDirectory(dedupNet10);
+        Directory.CreateDirectory(dedupSharedWorker);
+        Directory.CreateDirectory(dedupSharedNetStandard);
+
+        var assemblies = new (string Name, byte[] Bytes, string DedupDir)[]
+        {
+            ("SharpProof.Worker.dll", [1, 2, 3], dedupNet10),
+            ("SharpProof.Host.dll", [4, 5, 6], dedupNet10),
+            ("SharpProof.BuildTasks.dll", [7, 8, 9], dedupNet10),
+            ("Microsoft.Z3.dll", [10, 11, 12], dedupSharedWorker),
+            ("SharpProof.Smt.dll", [13, 14, 15], dedupSharedWorker),
+            ("SharpProof.CompilerArtifact.dll", [16, 17, 18], dedupSharedNetStandard),
+            ("SharpProof.Ir.dll", [19, 20, 21], dedupSharedNetStandard),
+            ("SharpProof.Specs.dll", [22, 23, 24], dedupSharedNetStandard),
+            ("SharpProof.Worker.Protocol.dll", [25, 26, 27], dedupSharedNetStandard)
+        };
+        foreach (var (name, bytes, dedupDir) in assemblies)
+        {
+            File.WriteAllBytes(Path.Combine(flatNet10, name), bytes);
+            File.WriteAllBytes(Path.Combine(dedupDir, name), bytes);
+        }
+        // Analyzer-only assemblies in tools/shared/netstandard2.0 must not alter worker identity.
+        File.WriteAllBytes(Path.Combine(dedupSharedNetStandard, "SharpProof.Frontend.dll"), [99, 98, 97]);
+
+        var flatDigest = WorkerBinaryIdentity.ComputeSha256(Path.Combine(flatNet10, "SharpProof.Worker.dll"), "z3-sha");
+        var dedupDigest = WorkerBinaryIdentity.ComputeSha256(Path.Combine(dedupNet10, "SharpProof.Worker.dll"), "z3-sha");
+        Assert.That(dedupDigest, Is.EqualTo(flatDigest));
+    }
+
+    [Test]
     public void WorkerIdentityIncludesThePinnedNativeLibraryDigest()
     {
         var worker = typeof(SharpProofWorker).Assembly.Location;
