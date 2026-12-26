@@ -31,6 +31,7 @@ public sealed class PropertyPatternTests
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w is { Seen: 0 } || w is { Seen: 1 }; return w.Sink.Reads; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var a = new int[1]; return a switch { { Length: 0 } => 0, { Length: 1 } => 1, _ => 2 }; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w switch { { Seen: 1 } => 1, _ => 2 }; return w.Sink.Reads; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var w = new Watched { Sink = new Log(), Count = 1 }; var hit = w switch { { Seen: 0 } => 0, { Count: 1 } => 1, _ => 2 }; return w.Sink.Reads; }")]
     public async Task AnAllocatedObjectDecidesTheClaim(string member)
     {
         var result = await ResultAsync(member);

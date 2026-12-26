@@ -55,16 +55,23 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (arms == null)
         { return false; }
         var guarded = false;
-        var tests = 0;
+        var reads = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (arm, guard) in arms)
         {
             Spend?.Invoke();
             guarded |= guard != null;
-            if (arm.DescendantNodesAndSelf().Any(static node => node is PropertyPatternClauseSyntax))
-            { tests++; }
+            if (arm.Span.Contains(pattern.Syntax.Span))
+            { continue; }
+            foreach (var subpattern in arm.DescendantNodes().OfType<SubpatternSyntax>())
+            {
+                Spend?.Invoke();
+                if (subpattern.ExpressionColon is { } colon)
+                { reads.Add(colon.Expression.GetFirstToken().ValueText); }
+            }
         }
-        return tests > 1 && recursive.PropertySubpatterns.Any(part =>
-            part.Member is IPropertyReferenceOperation property ? !CSharpOperationSemantics.IsLength(property) : guarded);
+        return recursive.PropertySubpatterns.Any(part => part.Member is IMemberReferenceOperation member &&
+            reads.Contains(member.Member.Name) &&
+            (member is IPropertyReferenceOperation property ? !CSharpOperationSemantics.IsLength(property) : guarded));
     }
 
     private TotalBodyValue? PropertyPattern(IOperation operation, IIsPatternOperation pattern, IOperation input, IrBlockId block, int depth)
