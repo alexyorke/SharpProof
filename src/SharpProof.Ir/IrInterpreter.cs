@@ -701,7 +701,11 @@ internal sealed class IrInterpreter(IrFactory factory)
         }
         if (target.Kind == IrTypeKind.Integer)
         {
-            ulong? bits = (target.Width, target.Signed, operand.Value.Reference) switch
+            // The CLR permits unboxing an enum as its exact underlying integer type.
+            var payload = operand.Value.Reference is System.Enum enumeration
+                ? System.Convert.ChangeType(enumeration, System.Enum.GetUnderlyingType(enumeration.GetType()), CultureInfo.InvariantCulture)
+                : operand.Value.Reference;
+            ulong? bits = (target.Width, target.Signed, payload) switch
             {
                 (8, true, sbyte integer) => unchecked((ulong)integer) & 0xff,
                 (8, false, byte integer) => integer,
