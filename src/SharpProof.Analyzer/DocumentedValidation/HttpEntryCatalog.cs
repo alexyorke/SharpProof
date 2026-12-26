@@ -184,11 +184,12 @@ internal static class HttpEntryCatalog
     }
 
     // A controller derives from an ASP.NET Core or Web API 2 controller base.
-    private static bool IsControllerClass(INamedTypeSymbol type)
+    private static bool IsControllerClass(INamedTypeSymbol type, bool coreOnly = false)
     {
         for (var current = type; current is not null; current = current.BaseType)
         {
-            if (IsControllerNamespace(NamespaceNames.Of(current.ContainingNamespace)))
+            var name = NamespaceNames.Of(current.ContainingNamespace);
+            if (coreOnly ? name.StartsWith("Microsoft.AspNetCore.Mvc", StringComparison.Ordinal) : IsControllerNamespace(name))
             {
                 return true;
             }
@@ -197,31 +198,44 @@ internal static class HttpEntryCatalog
         return false;
     }
 
-    // An ordinary MVC controller binds a complex argument from named inputs
-    // unless the action explicitly requests a body. API controllers infer a body.
+    // Web API 2 binds complex objects from the body. ASP.NET Core MVC only
+    // infers a body on an API controller without property binding metadata.
     internal static DeclarationScope ObjectParameterScope(IMethodSymbol handler, IParameterSymbol parameter)
     {
         handler = RepositoryParameterGuard.NotNull(handler, nameof(handler));
         parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
-        return IsControllerClass(handler.ContainingType) && !HasApiControllerAttribute(handler.ContainingType) &&
-            !parameter.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "FromBodyAttribute")
-            ? DeclarationScope.Parameters : DeclarationScope.Body;
+        if (!IsControllerClass(handler.ContainingType, coreOnly: true) ||
+            parameter.GetAttributes().Any(static attribute => attribute.AttributeClass?.Name == "FromBodyAttribute"))
+        { return DeclarationScope.Body; }
+        if (!HasApiControllerAttribute(handler.ContainingType))
+        { return DeclarationScope.Parameters; }
+        for (var type = parameter.Type as INamedTypeSymbol; type != null; type = type.BaseType)
+        {
+            if (type.GetMembers().OfType<IPropertySymbol>().Any(static property =>
+                !property.IsStatic && !property.IsIndexer && property.DeclaredAccessibility == Accessibility.Public &&
+                property.GetAttributes().Any(static attr => attr.AttributeClass is { } binding &&
+                    binding.Name is "FromQueryAttribute" or "FromRouteAttribute" or "FromHeaderAttribute" or "FromFormAttribute" &&
+                    NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc")))
+            { return DeclarationScope.Parameters; }
+        }
+        return DeclarationScope.Body;
     }
 
-    // [ApiController] applies to its class and to the classes that derive from it.
+    // [ApiController] applies to a controller assembly, a class or a base class.
     private static bool HasApiControllerAttribute(INamedTypeSymbol type)
     {
+        static bool IsApiController(AttributeData attribute) =>
+            attribute.AttributeClass is { Name: "ApiControllerAttribute" } attributeClass &&
+            NamespaceNames.Of(attributeClass.ContainingNamespace) == "Microsoft.AspNetCore.Mvc";
         for (var current = type; current is not null; current = current.BaseType)
         {
-            if (current.GetAttributes().Any(static attribute =>
-                    attribute.AttributeClass is { Name: "ApiControllerAttribute" } attributeClass &&
-                    NamespaceNames.Of(attributeClass.ContainingNamespace) == "Microsoft.AspNetCore.Mvc"))
+            if (current.GetAttributes().Any(IsApiController))
             {
                 return true;
             }
         }
 
-        return false;
+        return type.ContainingAssembly.GetAttributes().Any(IsApiController);
     }
 
     // Per compilation, whether the framework switches a handler's validation depends on are set. They
