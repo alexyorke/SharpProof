@@ -205,6 +205,24 @@ internal static class OpenSourceCorpusRunner
         return PrepareExceptionProbes(document, cancellationToken, allocations, purity, capabilities, summary)[0].Compilation;
     }
 
+    internal static CSharpCompilation PrepareExceptionProbe(
+        OpenSourceCorpusDocument document,
+        OpenSourceCorpusDocument loaded,
+        CancellationToken cancellationToken,
+        bool allocations = false, bool purity = false, bool capabilities = false, bool summary = false)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(loaded);
+        var sources = SplitBySource(document);
+        if (sources.Length != 1)
+        {
+            throw new ArgumentException("A single probe compilation needs a single-source document; use PrepareExceptionProbes.", nameof(document));
+        }
+
+        var attribute = EffectProbeAttribute(allocations, purity, capabilities, summary);
+        return Prepare(sources[0], attribute, cancellationToken, includeExternalEffectsFixture: purity || capabilities || summary, loaded: loaded).Compilation;
+    }
+
     // The document's source compiled with no method instrumented, under the same
     // fixtures as the purity probes, so non-method entries classify as the methods do.
     internal static CSharpCompilation PrepareUninstrumented(OpenSourceCorpusDocument document, CancellationToken cancellationToken)
@@ -219,15 +237,20 @@ internal static class OpenSourceCorpusRunner
         bool allocations = false, bool purity = false, bool capabilities = false, bool summary = false)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var attribute = summary
+        var attribute = EffectProbeAttribute(allocations, purity, capabilities, summary);
+        return [.. SplitBySource(document).Select(source => (
+            Prepare(source, attribute, cancellationToken, includeExternalEffectsFixture: purity || capabilities || summary, loaded: document).Compilation,
+            source.Methods.Select(static method => method.Id).ToImmutableArray()))];
+    }
+
+    private static string EffectProbeAttribute(bool allocations, bool purity, bool capabilities, bool summary)
+    {
+        return summary
             ? "global::SharpProof.Attributes.EffectContract(global::SharpProof.Attributes.SharpProofEffect.None)"
             : capabilities
             ? "global::SharpProof.Attributes.AllowedCapabilities(global::SharpProof.Attributes.SharpProofCapability.None)"
             : purity ? "global::SharpProof.Attributes.EnforcePure" : allocations
             ? "global::SharpProof.Attributes.ZeroAllocations" : "global::SharpProof.Attributes.DoesNotThrow";
-        return [.. SplitBySource(document).Select(source => (
-            Prepare(source, attribute, cancellationToken, includeExternalEffectsFixture: purity || capabilities || summary, loaded: document).Compilation,
-            source.Methods.Select(static method => method.Id).ToImmutableArray()))];
     }
 
     // A single-source compilation with no effect attribute: the selected

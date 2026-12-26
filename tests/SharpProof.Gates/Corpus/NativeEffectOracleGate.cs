@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Microsoft.CodeAnalysis.CSharp;
 using SharpProof.CompilerArtifact;
 using SharpProof.CompilerCollector;
@@ -43,7 +45,7 @@ internal sealed record NativeEffectOracleReport(string UniverseSha256, int Unive
 // each refutation's witness. It never publishes worker authority.
 internal static class NativeEffectOracleGate
 {
-    private const int WholeSourceBatchSize = 250;
+    private const int WholeSourceBatchSize = 100;
 
     internal static async Task<NativeEffectOracleReport> RunAsync(string root, CancellationToken cancellationToken, int maximumMethods = 0,
         bool allocations = false, bool purity = false, bool capabilities = false, bool summary = false, string? wholeSource = null)
@@ -65,15 +67,31 @@ internal static class NativeEffectOracleGate
         // Each source is its own assembly; merge the per-source reports.
         var reports = ImmutableArray.CreateBuilder<NativeEffectOracleReport>();
         // Claims on every method of a whole source can exceed the compiler
-        // manifest's size limit, so a whole source is verified in batches.
+        // manifest's size limit, so a whole source is verified in batches and
+        // adaptively split if lowered evidence still outgrows the 32 MiB cap.
         var batches = wholeSource == null
             ? [selected]
             : selected.Methods.Chunk(WholeSourceBatchSize).Select(batch => selected with { Methods = [.. batch] }).ToImmutableArray();
-        foreach (var (compilation, methodIds) in batches.SelectMany(batch => OpenSourceCorpusRunner.PrepareExceptionProbes(
-                     batch, cancellationToken, allocations, purity, capabilities, summary)))
+        foreach (var batch in batches)
         {
-            reports.Add(await ObserveAsync(compilation, methodIds, root, universeSha256, document.Methods.Length,
-                cancellationToken, allocations, purity, capabilities, summary).ConfigureAwait(false));
+            foreach (var source in OpenSourceCorpusRunner.SplitBySource(batch))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await ObserveSourceAdaptiveAsync(
+                    source,
+                    document,
+                    root,
+                    universeSha256,
+                    document.Methods.Length,
+                    reports,
+                    allocations,
+                    purity,
+                    capabilities,
+                    summary,
+                    allowAdaptiveSplit: wholeSource != null,
+                    maximumManifestBytes: CompilerManifestArtifactFile.MaximumBytes,
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
         var rows = reports.SelectMany(static report => report.Rows).OrderBy(static row => row.MethodId, StringComparer.Ordinal).ToImmutableArray();
         return Summarize(universeSha256, document.Methods.Length, rows, wall.Elapsed.TotalSeconds) with
@@ -83,6 +101,89 @@ internal static class NativeEffectOracleGate
             ReachableSourceMayDivergeCount = reports.Sum(static report => report.ReachableSourceMayDivergeCount),
             ReachableSourceUnknownEffectCount = reports.Sum(static report => report.ReachableSourceUnknownEffectCount)
         };
+    }
+
+    internal static async Task ObserveSourceAdaptiveAsync(
+        OpenSourceCorpusDocument sourceBatch,
+        OpenSourceCorpusDocument loaded,
+        string root,
+        string universeSha256,
+        int universeMethodCount,
+        ImmutableArray<NativeEffectOracleReport>.Builder reports,
+        bool allocations,
+        bool purity,
+        bool capabilities,
+        bool summary,
+        bool allowAdaptiveSplit,
+        int maximumManifestBytes,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(sourceBatch);
+        ArgumentNullException.ThrowIfNull(loaded);
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(universeSha256);
+        ArgumentNullException.ThrowIfNull(reports);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumManifestBytes);
+        cancellationToken.ThrowIfCancellationRequested();
+        var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(
+            sourceBatch, loaded, cancellationToken, allocations, purity, capabilities, summary);
+        var methodIds = sourceBatch.Methods.Select(static method => method.Id).ToImmutableArray();
+        var canSplit = allowAdaptiveSplit && sourceBatch.Methods.Length > 1;
+        var report = await TryObserveAsync(
+            compilation,
+            methodIds,
+            root,
+            universeSha256,
+            universeMethodCount,
+            allocations,
+            purity,
+            capabilities,
+            summary,
+            canSplit,
+            maximumManifestBytes,
+            cancellationToken).ConfigureAwait(false);
+        if (report is not null)
+        {
+            reports.Add(report);
+            return;
+        }
+
+        var midpoint = sourceBatch.Methods.Length / 2;
+        await ObserveSourceAdaptiveAsync(
+            sourceBatch with { Methods = [.. sourceBatch.Methods.Take(midpoint)] },
+            loaded,
+            root,
+            universeSha256,
+            universeMethodCount,
+            reports,
+            allocations,
+            purity,
+            capabilities,
+            summary,
+            allowAdaptiveSplit: true,
+            maximumManifestBytes,
+            cancellationToken).ConfigureAwait(false);
+        await ObserveSourceAdaptiveAsync(
+            sourceBatch with { Methods = [.. sourceBatch.Methods.Skip(midpoint)] },
+            loaded,
+            root,
+            universeSha256,
+            universeMethodCount,
+            reports,
+            allocations,
+            purity,
+            capabilities,
+            summary,
+            allowAdaptiveSplit: true,
+            maximumManifestBytes,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static bool IsCompilerManifestByteLimitError(JsonException exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return exception.Message.Contains("The compiler manifest is ", StringComparison.Ordinal) &&
+            exception.Message.Contains("byte limit", StringComparison.Ordinal);
     }
 
     // The universe of one pinned source alone, widened from its selected
@@ -121,6 +222,40 @@ internal static class NativeEffectOracleGate
         ImmutableArray<string> methodIds, string root, string universeSha256, int universeMethodCount, CancellationToken cancellationToken,
         bool allocations = false, bool purity = false, bool capabilities = false, bool summary = false)
     {
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(universeSha256);
+        if (methodIds.IsDefault)
+        { throw new ArgumentException("An oracle universe must be initialized.", nameof(methodIds)); }
+        return (await TryObserveAsync(
+            compilation,
+            methodIds,
+            root,
+            universeSha256,
+            universeMethodCount,
+            allocations,
+            purity,
+            capabilities,
+            summary,
+            returnNullWhenManifestExceedsLimit: false,
+            maximumManifestBytes: CompilerManifestArtifactFile.MaximumBytes,
+            cancellationToken).ConfigureAwait(false))!;
+    }
+
+    private static async Task<NativeEffectOracleReport?> TryObserveAsync(
+        CSharpCompilation compilation,
+        ImmutableArray<string> methodIds,
+        string root,
+        string universeSha256,
+        int universeMethodCount,
+        bool allocations,
+        bool purity,
+        bool capabilities,
+        bool summary,
+        bool returnNullWhenManifestExceedsLimit,
+        int maximumManifestBytes,
+        CancellationToken cancellationToken)
+    {
         System.ArgumentNullException.ThrowIfNull(universeSha256);
         var wall = Stopwatch.StartNew();
         ArgumentNullException.ThrowIfNull(compilation);
@@ -139,7 +274,19 @@ internal static class NativeEffectOracleGate
         { throw new InvalidDataException("The declared exception probes do not equal the selected corpus universe."); }
         var artifact = CompilerManifestArtifactProducer.Create(compilation, root, "net9.0", WorkerFeatureSet.Effects,
             discovery, WorkerBudgets.DefaultMaximumExpressionDepth, cancellationToken);
-        var json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken);
+        string json;
+        try
+        {
+            json = CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken);
+        }
+        catch (JsonException exception) when (returnNullWhenManifestExceedsLimit && IsCompilerManifestByteLimitError(exception))
+        {
+            return null;
+        }
+        if (returnNullWhenManifestExceedsLimit && Encoding.UTF8.GetByteCount(json) > maximumManifestBytes)
+        {
+            return null;
+        }
         var validatedArtifact = CompilerManifestArtifactJson.DeserializePrepared(json, out var preparations, cancellationToken);
         var sourceSummaries = validatedArtifact.ReachableSource is { } source
             ? EffectSummaryFixpoint.ComputeValidated(source, cancellationToken)
@@ -147,8 +294,7 @@ internal static class NativeEffectOracleGate
         var owned = preparations.ToImmutableDictionary(preparation => preparation.Entry.CallableId, StringComparer.Ordinal);
         ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
         var orderedIds = methodIds.OrderBy(static id => id, StringComparer.Ordinal).ToImmutableArray();
-        var parallelism = Math.Min(orderedIds.Length, Math.Min(4, Math.Max(1, Environment.ProcessorCount)));
-        using var slots = new SemaphoreSlim(Math.Max(1, parallelism));
+        var slots = CorpusExecutionDefaults.OracleVerificationSlots;
         var verifiedEntries = await Task.WhenAll(orderedIds.Select(async id =>
         {
             await slots.WaitAsync(cancellationToken).ConfigureAwait(false);
