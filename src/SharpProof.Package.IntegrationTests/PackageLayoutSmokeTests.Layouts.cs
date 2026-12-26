@@ -465,7 +465,7 @@ public sealed partial class PackageLayoutSmokeTests
         startInfo.Environment.Remove("SHARPPROOF_CONTAINER_CONTRACT");
         startInfo.Environment.Remove("SHARPPROOF_NATIVE_ROOT");
         startInfo.Environment["SHARPPROOF_NATIVE_CACHE_DIR"] = nativeCache.FullName;
-        startInfo.Environment["SharedCompilationId"] = GetSharedCompilationServerId(workspace.ConsumerDirectory);
+        startInfo.Environment["SharedCompilationId"] = s_sharedCompilationServerId;
 
         var build = await ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
         Assert.That(build.ExitCode, Is.Zero, build.CombinedOutput);
@@ -503,7 +503,7 @@ public sealed partial class PackageLayoutSmokeTests
         rebuildInfo.Environment.Remove("SHARPPROOF_CONTAINER_CONTRACT");
         rebuildInfo.Environment.Remove("SHARPPROOF_NATIVE_ROOT");
         rebuildInfo.Environment["SHARPPROOF_NATIVE_CACHE_DIR"] = nativeCache.FullName;
-        rebuildInfo.Environment["SharedCompilationId"] = GetSharedCompilationServerId(workspace.ConsumerDirectory);
+        rebuildInfo.Environment["SharedCompilationId"] = s_sharedCompilationServerId;
 
         var rebuild = await ProcessRunner.RunCapturedAsync(rebuildInfo, TestContext.CurrentContext.CancellationToken);
         Assert.That(rebuild.ExitCode, Is.Zero, rebuild.CombinedOutput);

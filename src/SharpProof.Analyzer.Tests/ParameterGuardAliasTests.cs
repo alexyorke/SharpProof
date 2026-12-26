@@ -33,10 +33,11 @@ public sealed class ParameterGuardAliasTests
     [TestCase("var alias = Make(text); return alias!.Length;")]
     [TestCase("var alias = text as object; return alias!.GetHashCode();")]
     [TestCase("var alias = text; var box = new int[1]; box[0] = 1; alias = null; return alias!.Length;")]
+    [TestCase("var alias = Fallback; return alias!.Length;")]
     public async Task AnUncheckedOrUnrelatedAliasIsNotTheParameterBeingDereferenced(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
-        var diagnostics = await Analyze("public static class Sample { static string? Make(string? value) => value; public static int Read(string? text) { " + body + " } }");
+        var diagnostics = await Analyze("public static class Sample { static string? Fallback; static string? Make(string? value) => value; public static int Read(/* unrelated */ string? text) { " + body + " } }");
         Assert.That(Messages(diagnostics), Is.Empty);
     }
 

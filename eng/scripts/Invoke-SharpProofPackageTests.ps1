@@ -1037,10 +1037,9 @@ try {
         [bool]$shard.Exclusive
         $environmentBuilder = [Collections.Immutable.ImmutableDictionary]::CreateBuilder[string, object]([StringComparer]::OrdinalIgnoreCase)
         $environmentBuilder.Add('SHARPPROOF_PACKAGE_SOURCE', $feed)
-        # Consumer workspaces use distinct compiler pipes. Bound their lifetime
-        # to each compilation instead of retaining one idle server per workspace
-        # across the package campaign, including uninstrumented runs.
-        $environmentBuilder.Add('UseSharedCompilation', 'false')
+        # Each fixture reuses a single per-process VBCSCompiler pipe and shuts
+        # it down deterministically in PackagedProductFeedLifecycle teardown,
+        # avoiding both cold compiler startups and lingering per-workspace servers.
         $isolatedOutput = ''
         if ($coverageEnabled) {
             $isolatedOutput = New-SharpProofIsolatedTestOutput `

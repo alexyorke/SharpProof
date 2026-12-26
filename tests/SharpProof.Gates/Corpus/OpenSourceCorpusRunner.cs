@@ -22,9 +22,17 @@ internal static class OpenSourceCorpusRunner
     {
         ArgumentNullException.ThrowIfNull(document);
         var bySource = ImmutableDictionary.CreateBuilder<string, CorpusObservation>(StringComparer.Ordinal);
+        // NativeCorpusVerifier already saturates WorkerBudgets.MaxParallelism
+        // solver threads per assembly; verify sources sequentially so nested
+        // solver threads do not oversubscribe CPU and trigger MethodTimeout.
         foreach (var source in SplitBySource(document))
         {
-            foreach (var observation in await ObserveSourceAsync(source, document, cancellationToken).ConfigureAwait(false))
+            var batch = await CorpusObservationCache.GetOrComputeOpenSourceAsync(
+                    source,
+                    () => ObserveSourceAsync(source, document, cancellationToken),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var observation in batch)
             {
                 bySource.Add(observation.CaseId, observation);
             }

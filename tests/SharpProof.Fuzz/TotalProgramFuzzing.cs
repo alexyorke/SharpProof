@@ -46,10 +46,12 @@ internal static class TotalProgramDifferentialOracle
 {
     internal static readonly ImmutableArray<string> Types = ["sbyte", "byte", "short", "ushort", "int", "uint", "long", "ulong", "char", "bool"];
 
-    internal static async Task<TotalProgramFuzzResult> RunAsync(int cases, int seed, CancellationToken cancellationToken)
+    internal static async Task<TotalProgramFuzzResult> RunAsync(int cases, int seed, CancellationToken cancellationToken,
+        int maximumParallelism = FuzzOptions.DefaultMaximumParallelism)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(cases, 1);
-        var replay = new TotalProgramSourceReplay(seed);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumParallelism, 1);
+        var replay = new TotalProgramSourceReplay(seed, maximumParallelism);
         var random = new Random(seed);
         var arrayReads = 0;
         var typeMask = 0;

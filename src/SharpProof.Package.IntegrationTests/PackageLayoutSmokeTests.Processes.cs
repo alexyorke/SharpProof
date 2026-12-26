@@ -52,7 +52,7 @@ public sealed partial class PackageLayoutSmokeTests
             fileName,
             arguments);
         startInfo.Environment["SharedCompilationId"] =
-            GetSharedCompilationServerId(workingDirectory);
+            s_sharedCompilationServerId;
 
         var result = await ProcessRunner.RunCapturedAsync(
             startInfo,
@@ -60,18 +60,6 @@ public sealed partial class PackageLayoutSmokeTests
         return new ProcessResult(
             result.ExitCode,
             result.Output + Environment.NewLine + result.Error);
-    }
-
-    private static string GetSharedCompilationServerId(
-        string workingDirectory)
-    {
-        System.ArgumentNullException.ThrowIfNull(workingDirectory);
-        var fullPath = Path.GetFullPath(workingDirectory);
-        return ImmutableInterlocked.GetOrAdd(
-            ref s_sharedCompilationServerIds,
-            fullPath,
-            static _ => "sharpproof-package-layout-" +
-                Guid.NewGuid().ToString("N"));
     }
 
     private static ImmutableArray<string> GetEvaluatedItemIdentities(
