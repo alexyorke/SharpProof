@@ -514,7 +514,8 @@ internal sealed partial class BvEncoder
             // an unrelated field-write witness can still replay successfully.
             if (info.Kind == IrTypeKind.Reference && type != factory.ObjectType &&
                 certifiedTypes.TryGetValue(token, out var runtimeType) &&
-                factory.GetTypeInfo(runtimeType).Kind is IrTypeKind.String or IrTypeKind.Sequence)
+                factory.GetTypeInfo(runtimeType).Kind is IrTypeKind.String or IrTypeKind.Sequence &&
+                !(factory.TryGetRuntimeConversion(runtimeType, type, out var converts) && converts))
             { token = "nominal:" + token; }
             if (factory.IsClosedSealedReferenceType(type))
             {
