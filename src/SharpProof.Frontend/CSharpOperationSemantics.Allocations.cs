@@ -546,15 +546,32 @@ internal static partial class CSharpOperationSemantics
             creation.Constructor.DeclaringSyntaxReferences.Length == 0;
     }
 
+    // A struct marked with [InterpolatedStringHandler] (such as
+    // StringBuilder.AppendInterpolatedStringHandler).
+    internal static bool IsInterpolatedStringHandler(ITypeSymbol? type)
+    {
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Struct } named &&
+            named.GetAttributes().Any(static attribute => attribute.AttributeClass is
+            {
+                MetadataName: "InterpolatedStringHandlerAttribute",
+                ContainingNamespace:
+                {
+                    Name: "CompilerServices",
+                    ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+                }
+            });
+    }
+
     // `new S(arguments)` of a struct that comes from metadata: the framework's
-    // `DateTime`, `KeyValuePair<,>` and `ValueTask<T>`, for example. Its
-    // contents are opaque, as for any other struct the IR does not model.
-    // A ref struct points at storage the caller can still write, and a
-    // nullable has its own model.
+    // `DateTime`, `KeyValuePair<,>` and `ValueTask<T>`, or a metadata
+    // interpolated string handler ref struct. Its contents are opaque, as for
+    // any other struct the IR does not model. Other ref structs point at
+    // storage the caller can still write, and a nullable has its own model.
     internal static bool IsOpaqueStructCreation(IObjectCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        return creation is { Type: { IsValueType: true, IsRefLikeType: false, TypeKind: TypeKind.Struct } type, Constructor: { } constructor } &&
+        return creation is { Type: { IsValueType: true, TypeKind: TypeKind.Struct } type, Constructor: { } constructor } &&
+            (!type.IsRefLikeType || IsInterpolatedStringHandler(type)) &&
             constructor.DeclaringSyntaxReferences.IsEmpty && type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueDomain(type) &&
             type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
     }

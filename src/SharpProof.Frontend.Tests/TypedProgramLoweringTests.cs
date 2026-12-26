@@ -260,7 +260,6 @@ public sealed class TypedProgramLoweringTests
         Assert.That(lowered.Classification.Abstention, Is.EqualTo(FrontendAbstention.UserDefinedOperator));
     }
     [TestCase("int Target(int x) => x is int k ? k : 0;")]
-    [TestCase("int Target(int x) => x is var k ? k : 0;")]
     public void TypeAndDeclarationPatternsRemainOutsideExactLowering(string members)
     {
         System.ArgumentNullException.ThrowIfNull(members);

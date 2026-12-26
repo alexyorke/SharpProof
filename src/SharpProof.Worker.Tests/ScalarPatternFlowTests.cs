@@ -53,6 +53,7 @@ internal sealed class ScalarPatternFlowTests
     [TestCase("try { switch (x) { case 1: return 10 / (x - 1); default: return 0; } } finally { x++; }", WorkerClaimOutcome.Refuted)]
     [TestCase("try { return x switch { 0 => 1, _ => 10 / x }; } catch (System.DivideByZeroException) { return 0; }", WorkerClaimOutcome.Proven)]
     [TestCase("for (int i = 0; i < 2; i++) { if (i is 1) x = 10 / (x - 7); } return x;", WorkerClaimOutcome.Refuted)]
+    [TestCase("return x is var k ? 10 / (k - k) : 0;", WorkerClaimOutcome.Refuted)]
     public async Task DoesNotThrowMatchesExecution(string body, WorkerClaimOutcome expected)
     {
         System.ArgumentNullException.ThrowIfNull(body);
@@ -84,8 +85,8 @@ internal sealed class ScalarPatternFlowTests
         Assert.That(await Verify(source), Is.EqualTo(expected));
     }
 
-    // Controls: patterns that test or bind a type are still not modeled.
-    [TestCase("return x is var k ? 10 / (k - k) : 0;")]
+    // Controls: type declaration patterns on scalar inputs are still not modeled.
+    [TestCase("return x is int k ? 10 / (k - k) : 0;")]
     public async Task TypeAndDeclarationPatternsStayUnknown(string body)
     {
         System.ArgumentNullException.ThrowIfNull(body);
