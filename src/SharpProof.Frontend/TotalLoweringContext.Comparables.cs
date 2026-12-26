@@ -78,7 +78,12 @@ internal sealed partial class TotalLoweringContext
             ? Host.CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree) : null);
         var symbol = model?.GetSymbolInfo(expression).Symbol;
         if (symbol is IParameterSymbol parameter)
-        { return parameter.RefKind is RefKind.None or RefKind.Ref or RefKind.Out; }
+        {
+            // A direct CompareTo on a readonly integer does not require a
+            // defensive copy. An aliased argument can change the location.
+            return parameter.RefKind is RefKind.None or RefKind.Ref or RefKind.Out ||
+                CSharpOperationSemantics.IsIntegerCompareTo(invocation.TargetMethod);
+        }
         if (symbol is ILocalSymbol local)
         { return local.RefKind == RefKind.None && !local.IsConst; }
         if (symbol is IFieldSymbol field)

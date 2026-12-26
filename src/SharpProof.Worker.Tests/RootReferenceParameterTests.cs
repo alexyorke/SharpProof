@@ -165,6 +165,18 @@ public sealed class RootReferenceParameterTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
+    [Test]
+    public async Task ReadonlyComparableReceiverObservesAnAliasedArgumentStore()
+    {
+        static int Compare(in int x, ref int y)
+        { return 1 / x.CompareTo(y = 0); }
+        var input = 1;
+        Assert.Throws<DivideByZeroException>(new Action(() => { _ = Compare(in input, ref input); }));
+        const string member = "[DoesNotThrow] public static int M(in int x, ref int y) { if (x != 1) return 0; return 1 / x.CompareTo(y = 0); }";
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     [TestCase("[DoesNotThrow] public static int M(int a, out int q) { q = 10 / a; return q; }")]
     [TestCase("[DoesNotThrow] public static void M(ref int[] a) { a = new int[1]; a[1] = 0; }")]
     // The callee writes a zero cell under one branch.
