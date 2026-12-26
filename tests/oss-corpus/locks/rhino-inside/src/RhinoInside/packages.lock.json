@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Grasshopper": {
+        "type": "Direct",
+        "requested": "[9.0.26300.9401, )",
+        "resolved": "9.0.26300.9401",
+        "contentHash": "k6UV+3qquVu5c1qnYXPlDY76dDicdboXZpWJxVXlN2xG+r1MOqf90hUbiclOje2GdI9GWhl7t4fSBLKPcZ2gvA==",
+        "dependencies": {
+          "RhinoCommon": "[9.0.26300.9401]"
+        }
+      },
+      "RhinoCommon": {
+        "type": "Direct",
+        "requested": "[9.0.26300.9401, )",
+        "resolved": "9.0.26300.9401",
+        "contentHash": "dHy7hJ0OffgidFZMrYmaRgirutzavd8RlE33UJwPQLKgMxclDl4Ekm1P+0Pl8IVgza01dvgE63IFb18t8R6OCw==",
+        "dependencies": {
+          "System.Drawing.Common": "8.0.0"
+        }
+      },
+      "Microsoft.Win32.SystemEvents": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "9opKRyOKMCi2xJ7Bj7kxtZ1r9vbzosMvRrdEhVhDz8j8MoBGgB+WmC94yH839NPH+BclAjtQ/pyagvi/8gDLkw=="
+      },
+      "System.Drawing.Common": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "JkbHJjtI/dWc5dfmEdJlbe3VwgZqCkZRtfuWFh5GOv0f+gGCfBtzMpIVkmdkj2AObO9y+oiOi81UGwH3aBYuqA==",
+        "dependencies": {
+          "Microsoft.Win32.SystemEvents": "8.0.0"
+        }
+      }
+    },
+    "net9.0": {
+      "Grasshopper": {
+        "type": "Direct",
+        "requested": "[9.0.26300.9401, )",
+        "resolved": "9.0.26300.9401",
+        "contentHash": "k6UV+3qquVu5c1qnYXPlDY76dDicdboXZpWJxVXlN2xG+r1MOqf90hUbiclOje2GdI9GWhl7t4fSBLKPcZ2gvA==",
+        "dependencies": {
+          "RhinoCommon": "[9.0.26300.9401]"
+        }
+      },
+      "RhinoCommon": {
+        "type": "Direct",
+        "requested": "[9.0.26300.9401, )",
+        "resolved": "9.0.26300.9401",
+        "contentHash": "dHy7hJ0OffgidFZMrYmaRgirutzavd8RlE33UJwPQLKgMxclDl4Ekm1P+0Pl8IVgza01dvgE63IFb18t8R6OCw==",
+        "dependencies": {
+          "System.Drawing.Common": "8.0.0"
+        }
+      },
+      "Microsoft.Win32.SystemEvents": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "9opKRyOKMCi2xJ7Bj7kxtZ1r9vbzosMvRrdEhVhDz8j8MoBGgB+WmC94yH839NPH+BclAjtQ/pyagvi/8gDLkw=="
+      },
+      "System.Drawing.Common": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "JkbHJjtI/dWc5dfmEdJlbe3VwgZqCkZRtfuWFh5GOv0f+gGCfBtzMpIVkmdkj2AObO9y+oiOi81UGwH3aBYuqA==",
+        "dependencies": {
+          "Microsoft.Win32.SystemEvents": "8.0.0"
+        }
+      }
+    }
+  }
+}
