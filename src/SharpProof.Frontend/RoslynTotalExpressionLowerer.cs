@@ -31,6 +31,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal Func<IInvocationOperation, IrBlockId, int, TotalBodyValue?>? SourceCall { get; init; }
     // Whether a type's initializer can run with no effect a body can observe.
     internal Func<INamedTypeSymbol, bool>? TypeInitializationFree { get; init; }
+    // Explicit static constructor of another type (no beforefieldinit) that a
+    // static access may run as an unknown call at the access site.
+    internal Func<INamedTypeSymbol, IMethodSymbol?>? UnknownStaticInitializer { get; init; }
     // Only the verifier checks a witness by replaying the reference casts of a
     // sequence widened to an interface or array base class.
     internal bool AdmitsArrayWidening { get; init; } = true;
@@ -706,7 +709,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return LowerBodyValue(capturedPropertyRead, block, depth + 1); }
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } capturedStore &&
             _context.CapturedField(capturedStore.Target) is { } capturedTarget &&
-            CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(capturedTarget.Field), _context.Target.ContainingAssembly, simpleAssignment: true))
+            (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(capturedTarget.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
+                IsInitializedStaticWrite(capturedTarget.Field, simpleAssignment: true)))
         { return FieldWrite(capturedStore, capturedTarget, block, depth, captured: true); }
         if (depth < 256 && operation is IIncrementOrDecrementOperation incrementedField &&
             (incrementedField.Target as IFieldReferenceOperation ?? _context.CapturedField(incrementedField.Target)) is { } incrementTarget &&
@@ -717,7 +721,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             StoredProperty(propertyStore) is { Arguments.Length: 0 } setProperty &&
             CSharpOperationSemantics.SetterField(setProperty.Property) is { } setField &&
             (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(setField), _context.Target.ContainingAssembly, simpleAssignment: true) ||
-                IsInitializedStaticWrite(setField)))
+                IsInitializedStaticWrite(setField, simpleAssignment: true)))
         { return FieldWrite(propertyStore, setField, setProperty.Instance, block, depth); }
         if (depth < 256 && operation is IIncrementOrDecrementOperation { Target: IPropertyReferenceOperation { Arguments.Length: 0 } incrementedProperty } &&
             CSharpOperationSemantics.SetterField(incrementedProperty.Property, readsValue: true) is { } incrementedBacking &&
@@ -742,13 +746,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IFieldReferenceOperation { Field.IsVolatile: true } volatileField &&
             VolatileFieldRead(volatileField, block, depth) is { } acquired)
         { return acquired; }
-        // A static of a type whose initializer is admitted. The read runs that
-        // initializer, which has no effect a body can observe, and then reads
-        // the static as it would in a type with no initializer.
-        if (depth < 256 && !ShadowCallSkeleton && operation is IFieldReferenceOperation { Field.IsStatic: true } initializedRead &&
-            CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializedRead.Field) &&
-            TypeInitializationFree?.Invoke(initializedRead.Field.ContainingType) == true)
-        { return FieldRead(operation, initializedRead.Field, null, block, depth); }
+        // A static of a type whose initializer is admitted, or of the caller's
+        // own type (whose entry classification covers it). When another type
+        // declares an explicit static constructor (no beforefieldinit), the
+        // read runs it no earlier than here, so an unknown call covers it.
+        if (depth < 256 && !ShadowCallSkeleton && operation is IFieldReferenceOperation { Field.IsStatic: true, Instance: null } initializedRead &&
+            CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializedRead.Field))
+        {
+            var owner = initializedRead.Field.ContainingType;
+            if (TypeInitializationFree?.Invoke(owner) == true ||
+                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner))
+            { return FieldRead(operation, initializedRead.Field, null, block, depth); }
+            if (UnknownStaticInitializer?.Invoke(owner) is { } initializer)
+            {
+                var initialized = EmitOpaqueCall(operation, initializer, [], block, null, IrOpaqueCallEffects.All);
+                return FieldRead(operation, initializedRead.Field, null, initialized.Continuation, depth);
+            }
+        }
         if (depth < 256 && operation is IPropertyReferenceOperation { Arguments.Length: 0 } propertyRead &&
             BodyGetterField(propertyRead) is { } getterField)
         { return FieldRead(operation, getterField, propertyRead.Instance, block, depth); }
@@ -871,7 +885,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 }
             case ISimpleAssignmentOperation { IsRef: false, Target: IFieldReferenceOperation field } assignment
                 when CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(field.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
-                    IsInitializedStaticWrite(field.Field) ||
+                    IsInitializedStaticWrite(field.Field, simpleAssignment: true) ||
                     CSharpOperationSemantics.IsConstructorReadOnlyStore(BoundField(field.Field), field.Instance, _context.Target,
                         _context.Target.ContainingAssembly):
                 return FieldWrite(assignment, field, block, depth);
@@ -2286,17 +2300,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (IsImplicitThis(instance) || instance is IParameterReferenceOperation or ILocalReferenceOperation);
     }
 
-    // A store into a mutable static of a type whose initializer is admitted.
-    // The store runs that initializer, which has no effect a body can
-    // observe, and then writes the static as in a type with no initializer.
+    // A store into a mutable static of a type whose initializer is admitted,
+    // or of the caller's own type (whose entry classification covers it).
     // Every read of a static, before or after, is an unknown value, so no
     // value the initializer left is assumed past the store.
-    internal bool IsInitializedStaticWrite(IFieldSymbol field)
+    internal bool IsInitializedStaticWrite(IFieldSymbol field, bool simpleAssignment = false)
     {
         field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
         return !ShadowCallSkeleton && field.IsStatic &&
-            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly) &&
-            TypeInitializationFree?.Invoke(field.ContainingType) == true;
+            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment) &&
+            (TypeInitializationFree?.Invoke(field.ContainingType) == true ||
+                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, field.ContainingType));
     }
 
     private TotalBodyValue FieldMutation(IOperation operation, IFieldReferenceOperation field, IrBlockId block, int depth,

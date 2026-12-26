@@ -11,7 +11,8 @@ public sealed class CapturedStoreReceiverLoweringTests
 {
     private const string Types = "public sealed class K { public int Q { get; set; } public int Z; public K? Next { get; set; } } " +
         "public struct Sv { public int N { get; set; } } " +
-        "public static class Held { public static K I; static Held() { I = new K(); System.Console.WriteLine(); } }";
+        "public static class Held { public static K I; static Held() { I = new K(); System.Console.WriteLine(); } } " +
+        "public static class BeforeFieldInitHeld { public static K I = Create(); private static K Create() { System.Console.WriteLine(); return new K(); } }";
 
     [TestCase("var a = new K(); var c = new K(); var p = a; p.Q = ((p = c) != null && true) ? 1 : 2; return a.Q * 10 + c.Q;")]
     [TestCase("var a = new K(); var c = new K(); var p = a; p.Z = ((p = c) != null && false) ? 1 : 2; return a.Z * 10 + c.Z;")]
@@ -40,9 +41,12 @@ public sealed class CapturedStoreReceiverLoweringTests
     [TestCase("void Target(K[] ks, bool x) { ks[0].Q = x ? 1 : 2; }", true)]
     [TestCase("void Target(K k, K c, bool x) { var p = k; p.Q = ((p = c) != null && x) ? 1 : 2; }", true)]
     // A receiver that does not lower leaves the store refused, as a static
-    // whose type runs an initializer the body cannot see does.
-    [TestCase("void Target(bool x) { Held.I.Q = x ? 1 : 2; }", false)]
-    [TestCase("void Target(bool x) { Held.I.Z = x ? 1 : 2; }", false)]
+    // whose beforefieldinit type runs an initializer the body cannot see does.
+    // A static on a type with an explicit static constructor runs it at the read.
+    [TestCase("void Target(bool x) { Held.I.Q = x ? 1 : 2; }", true)]
+    [TestCase("void Target(bool x) { Held.I.Z = x ? 1 : 2; }", true)]
+    [TestCase("void Target(bool x) { BeforeFieldInitHeld.I.Q = x ? 1 : 2; }", false)]
+    [TestCase("void Target(bool x) { BeforeFieldInitHeld.I.Z = x ? 1 : 2; }", false)]
     // An unknown call that returns it is held where it ran.
     [TestCase("void Target(System.Func<K> f, bool x) { f().Q = x ? 1 : 2; }", true)]
     [TestCase("void Target(System.Func<K> f, bool x) { f().Z = x ? 1 : 2; }", true)]

@@ -6,8 +6,8 @@
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Proven | 52 | 17 | 3 | 23 | 9 |
 | Refuted | 51 | 9 | 33 | 9 | 0 |
-| SP0002 | 299 | 145 | 46 | 45 | 63 |
-| SP0047 `Advisory:Lowering:UnsupportedOperationKind` | 82 | 22 | 15 | 23 | 22 |
+| SP0002 | 306 | 148 | 46 | 48 | 64 |
+| SP0047 `Advisory:Lowering:UnsupportedOperationKind` | 75 | 19 | 15 | 20 | 21 |
 | SP0047 `Advisory:ContractBinding:UnsupportedTarget` | 9 | 6 | 1 | 0 | 2 |
 | SP0047 `Advisory:Lowering:UnsupportedControlFlow` | 3 | 1 | 0 | 0 | 2 |
 | SP0047 `Advisory:Lowering:UnsupportedType` | 3 | 0 | 2 | 0 | 1 |
