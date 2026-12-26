@@ -598,7 +598,8 @@ internal sealed class ClosedInitializerEvaluator(CSharpCompilation compilation, 
         if (conversion.OperatorMethod is { } method)
         { return UserConversion(method, operand, source, target, out value); }
         var kind = conversion.GetConversion();
-        if (kind.IsIdentity)
+        if (kind.IsIdentity || kind.IsObjectCreation && conversion.Operand is IObjectCreationOperation &&
+            SymbolEqualityComparer.Default.Equals(conversion.Type, conversion.Operand.Type))
         {
             value = operand;
             return true;

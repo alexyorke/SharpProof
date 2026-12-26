@@ -6,29 +6,35 @@ namespace SharpProof.Frontend;
 
 internal static partial class AnonymousFunctionCreation
 {
-    // Whether an owner may read a captured reference after a delegate over it
-    // exists, because forgetting the variable after writes covers all that can
-    // replace it: a delegate run by unknown code, or reflection into its
-    // target. The object it held keeps its identity, and unknown calls already
-    // forget its contents. So the variable must be read and written by name
-    // only, nothing may keep a fact about it by symbol, and its value may not
-    // be a string, whose characters reflection can change.
-    internal static bool CapturedReferencesCanBeForgotten(IMethodSymbol owner, ImmutableArray<ISymbol> storage, Compilation compilation,
+    // Whether an owner may read captured references after a delegate over them
+    // exists, because forgetting each forgettable variable after writes covers
+    // all that can replace it (a delegate run by unknown code, or reflection
+    // into its target) while any remaining non-scalar capture (such as a
+    // string or source struct) is never read after exposure. The object a
+    // forgettable variable held keeps its identity, and unknown calls already
+    // forget its contents. So each forgotten variable must be read and written
+    // by name only, and nothing may keep a fact about it by symbol.
+    internal static HashSet<ISymbol>? ForgettableCapturedReferences(IMethodSymbol owner, ImmutableArray<ISymbol> storage, Compilation compilation,
         Func<ITypeSymbol, ITypeSymbol?> specialize, CancellationToken cancellationToken)
     {
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         specialize = RepositoryParameterGuard.NotNull(specialize, nameof(specialize));
         var references = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var unforgettables = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var symbol in storage.IsDefault ? [] : storage)
         {
             var type = symbol is ILocalSymbol local ? local.Type : ((IParameterSymbol)symbol).Type;
             if (CSharpOperationSemantics.IsScalar(type))
             { continue; }
-            if (specialize(type) is not { } actual || !IsForgettableCell(actual))
-            { return false; }
-            references.Add(symbol);
+            if (specialize(type) is { } actual && IsForgettableCell(actual))
+            { references.Add(symbol); }
+            else
+            { unforgettables.Add(symbol); }
         }
+        if (unforgettables.Count != 0 &&
+            !StorageUnreadAfterExposure(owner, unforgettables, storage, compilation, null, cancellationToken, allowDelegateLocal: true))
+        { return null; }
         var declaration = owner.DeclaringSyntaxReferences.Length == 1 ? owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) : null;
         var body = declaration switch
         {
@@ -42,13 +48,13 @@ internal static partial class AnonymousFunctionCreation
             body == null || !compilation.ContainsSyntaxTree(body.SyntaxTree) ||
             declaration is ConstructorDeclarationSyntax { Initializer: not null } ||
             declaration is BaseMethodDeclarationSyntax { Modifiers: var modifiers } && modifiers.Any(SyntaxKind.UnsafeKeyword) ||
-            body.DescendantNodesAndSelf().Any(node => --remaining < 0 ||
+            body.DescendantNodesAndSelf(node => node == body || node is not AnonymousFunctionExpressionSyntax).Any(node => --remaining < 0 ||
                 node is LocalFunctionStatementSyntax function && !function.Modifiers.Any(SyntaxKind.StaticKeyword) ||
                 node is FixedStatementSyntax or UnsafeStatementSyntax or RefExpressionSyntax or RefTypeSyntax or MakeRefExpressionSyntax or
                     RefValueExpressionSyntax or PointerTypeSyntax or FunctionPointerTypeSyntax ||
                 node.IsKind(SyntaxKind.AddressOfExpression)) ||
             CompilationModelProvider.GetSemanticModel(compilation, body.SyntaxTree).GetOperation(body, cancellationToken) is not { } root)
-        { return false; }
+        { return null; }
         foreach (var operation in root.DescendantsAndSelf())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -63,9 +69,9 @@ internal static partial class AnonymousFunctionCreation
             if (--remaining < 0 || variable != null && references.Contains(variable) &&
                 (operation.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } ||
                     operation.Syntax.Parent is ArgumentSyntax { RefKindKeyword.RawKind: not 0 }))
-            { return false; }
+            { return null; }
         }
-        return true;
+        return references;
     }
 
     // A reference other than a string, or a value from another assembly that
@@ -75,6 +81,7 @@ internal static partial class AnonymousFunctionCreation
     {
         return type.SpecialType != SpecialType.System_String &&
             (type.IsReferenceType || type.TypeKind == TypeKind.TypeParameter ||
-                type is INamedTypeSymbol { IsValueType: true, IsReadOnly: true, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: true });
+                type is INamedTypeSymbol { IsValueType: true, IsRefLikeType: false, DeclaringSyntaxReferences.IsEmpty: true } named &&
+                    (named.IsReadOnly || named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T));
     }
 }

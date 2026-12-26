@@ -401,7 +401,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             return RootClosureFrame is { } frame ? AllocateCapturedDelegate(operation, frame, block) : AllocateValue(operation, block);
         }
         if (depth < 256 && operation is IDelegateCreationOperation lambdaCreation &&
-            AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default, out var newShape, out var writesCaptures) is { } captures)
+            AnonymousFunctionCreation.Captures(lambdaCreation, _context.Compilation, default, out var newShape, out var writesCaptures, out var unreadWrites) is { } captures)
         {
             var storage = _context.OwnerCapturedStorage(Spend, Calls);
             // A delegate that captures nothing has no closure frame, so the
@@ -410,10 +410,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             // refuses every conversion, as it does for capturing delegates.
             // Otherwise every captured cell the owner reads once it is exposed
             // is forgotten after a write, or the conversion is refused. A
-            // lambda that writes a capture relies on the forgetting too.
-            if (storage.IsDefault || captures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
-                (writesCaptures || !_context.ReferenceStorageUnreadAfterExposure(storage, Spend) &&
-                    (newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(lambdaCreation, _context.Target, Spend, default))))
+            // lambda write that cannot rely on scalar forgetting requires the
+            // owner never to touch the written variable after exposure.
+            if (storage.IsDefault ||
+                !unreadWrites.IsEmpty && !_context.StorageUnreadAfterExposure(unreadWrites, storage, Spend) ||
+                captures && !AdmitsCapturedStorage(storage) && !_context.ForgetsCapturedReferences &&
+                !_context.ReferenceStorageUnreadAfterExposure(storage, Spend) &&
+                (writesCaptures || newShape || !AnonymousFunctionCreation.IsUnexposedImmediateReturn(lambdaCreation, _context.Target, Spend, default)))
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block);
         }
@@ -428,16 +431,25 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && operation is IDelegateCreationOperation delegateCreation &&
             (CSharpOperationSemantics.IsExplicitDelegateCreation(delegateCreation) ||
-                CSharpOperationSemantics.IsInstanceMethodGroupConversion(delegateCreation, _context.Target.ContainingAssembly) ||
+                CSharpOperationSemantics.IsInstanceMethodGroupConversion(delegateCreation) ||
                 CSharpOperationSemantics.IsDispatchedMethodGroupConversion(delegateCreation)))
         { return LowerExplicitDelegateCreation(operation, delegateCreation, block, depth); }
-        // A static method group of the compilation. Its type's initializer, if any, must be one that the caller admits
-        // for a static read: creating the delegate may run it.
+        // A static method group or static local function. Its type's
+        // initializer, if any, must be one that the caller admits for a static
+        // read; otherwise, or for a static abstract/virtual interface member,
+        // when unknown calls are admitted, creating the delegate is an unknown
+        // call that may run type initialization.
         if (depth < 256 && operation is IDelegateCreationOperation methodGroup &&
-            CSharpOperationSemantics.IsStaticMethodGroupConversion(methodGroup, _context.Target.ContainingAssembly) &&
-            ((IMethodReferenceOperation)methodGroup.Target).Method.ContainingType is var groupOwner &&
-            (groupOwner.StaticConstructors.Length == 0 || !ShadowCallSkeleton && TypeInitializationFree?.Invoke(groupOwner) == true))
-        { return LowerAnonymousFunctionCreation(operation, methodGroup, captures: false, block, "method-group"); }
+            CSharpOperationSemantics.IsStaticMethodGroupConversion(methodGroup) &&
+            ((IMethodReferenceOperation)methodGroup.Target).Method is var groupMethod &&
+            groupMethod.ContainingType is var groupOwner)
+        {
+            if (!groupMethod.IsAbstract && !groupMethod.IsVirtual &&
+                (groupOwner.StaticConstructors.Length == 0 || !ShadowCallSkeleton && TypeInitializationFree?.Invoke(groupOwner) == true))
+            { return LowerAnonymousFunctionCreation(operation, methodGroup, captures: false, block, "method-group"); }
+            if (AllowOpaqueCalls && !ShadowCallSkeleton)
+            { return LowerInitializingMethodGroup(operation, methodGroup, block); }
+        }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation
             {
                 IsTryCast: false, OperatorMethod: null, Conversion.IsImplicit: true, Type.SpecialType: SpecialType.System_Object,
@@ -922,7 +934,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
     // Reflection can replace reference-valued frame fields. Scalar owner cells
     // are admitted here; reference cells need the owner never to read them
-    // after exposure, or to forget them (see CapturedReferencesCanBeForgotten).
+    // after exposure, or to forget them (see ForgettableCapturedReferences).
     private static bool AdmitsCapturedStorage(ImmutableArray<ISymbol> storage)
     {
         return !storage.IsDefault && storage.All(static symbol => CSharpOperationSemantics.IsScalar(
@@ -971,6 +983,24 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             _factory.RegisterAllocationRuntimeType(site, runtimeType);
         }
         return new(_factory.Variable(target), block, FrontendSubsetClassification.Exact);
+    }
+
+    // A static method group whose owner's type initializer is not modeled:
+    // creating the delegate may run it, which is an unknown call that may do
+    // anything and throw anything, yielding an unknown delegate reference.
+    private TotalBodyValue LowerInitializingMethodGroup(IOperation operation, IDelegateCreationOperation creation, IrBlockId block)
+    {
+        const string boundary = "method-group-init";
+        var site = _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, boundary);
+        var throws = _context.Temporary(_factory.BooleanType);
+        var member = _factory.GetOrCreateMember(_factory.CreateIdentity(), _factory.ObjectType,
+            IrOpaqueCallSite.MemberName(boundary), _factory.BooleanType, true);
+        _builder!.Call(block, site, null, member, null);
+        var value = _context.Temporary(_context.Type(creation.Type));
+        _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, throws);
+        _builder.Havoc(block, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        return ApplyRule(operation, new TotalScalarRule(_factory.Variable(value), [new(IrExceptionKind.Unknown, _factory.Variable(throws))],
+            FrontendSubsetClassification.Exact), block);
     }
 
     private TotalBodyValue LowerStringConcatenation(IOperation operation, IrBlockId block, int depth)

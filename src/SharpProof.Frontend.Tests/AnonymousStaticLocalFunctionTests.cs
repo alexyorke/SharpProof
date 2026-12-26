@@ -7,6 +7,7 @@ public sealed class AnonymousStaticLocalFunctionTests
 {
     [TestCase("System.Action Target() { static void Local() { } return () => Local(); }")]
     [TestCase("System.Action Target() => () => { static void Local() { } Local(); };")]
+    [TestCase("System.Action Target() => () => { int local = 0; void Inner() { local++; } System.Action d = Inner; d(); };")]
     [TestCase("System.Func<int> Target(int value) { static int Id(int x) => x; System.Func<int> result = () => Id(value); return result; }")]
     public void StaticLocalFunctionsDoNotAddCapturedStorage(string member)
     {
@@ -16,6 +17,7 @@ public sealed class AnonymousStaticLocalFunctionTests
     }
 
     [TestCase("System.Action Target() { int value = 0; void Local() { value++; } return () => Local(); }")]
+    [TestCase("System.Action Target() { int value = 0; void Local() { value++; } return () => { System.Action d = Local; d(); }; }")]
     public void MutableOrUntrackedCapturesStillAbstain(string member)
     {
         using var subject = TypedProgramSubject.Create(member);

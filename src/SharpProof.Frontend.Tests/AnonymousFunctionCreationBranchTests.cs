@@ -168,10 +168,28 @@ public sealed class AnonymousFunctionCreationBranchTests
     public void LargeDelegateLocalSearchExhaustsItsWorkBudget()
     {
         var reads = string.Concat(Enumerable.Repeat("System.GC.KeepAlive(s); ", 1100));
-        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.Action a = () => { }; " + reads + "} }");
+        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.Action a = () => System.GC.KeepAlive(s); " + reads + "} }");
         var owner = MethodOf(compilation, tree, "Target");
         Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, ImmutableArray.Create<ISymbol>(owner.Parameters[0]), compilation,
             static () => { }, Token), Is.False);
+    }
+
+    [TestCase("using var d = new System.IO.MemoryStream(); System.Action a = () => System.GC.KeepAlive(d);")]
+    [TestCase("using (var d = new System.IO.MemoryStream()) { System.Action a = () => System.GC.KeepAlive(d); }")]
+    public void CapturedUsingLocalIsRefusedAsUnreadStorage(string body)
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target() { " + body + " } }");
+        var owner = MethodOf(compilation, tree, "Target");
+        var captured = AnonymousFunctionCreation.OwnerCapturedStorage(owner, compilation, static () => { }, Token);
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, captured, compilation, static () => { }, Token), Is.False);
+    }
+
+    [Test]
+    public void DefaultStorageIsRejectedByReferenceStorageCheck()
+    {
+        var (compilation, tree) = Compile("public static class C { public static void Target(string s) { System.GC.KeepAlive(s); } }");
+        var owner = MethodOf(compilation, tree, "Target");
+        Assert.That(AnonymousFunctionCreation.ReferenceStorageUnreadAfterExposure(owner, default, compilation, static () => { }, Token), Is.False);
     }
 
     [Test]

@@ -2,8 +2,10 @@ Set-StrictMode -Version Latest
 
 function Get-SharpProofPackageCaseSeconds {
     # Include short cases whose fixture runs many consumer builds serially.
-    # The verifier defaults alone took 36 to 61 seconds per CI partition.
-    param([Collections.IDictionary]$Seconds, [string]$Method)
+    # Renamed cases may have their own measured duration; fall back to the
+    # declaring method's average duration.
+    param([Collections.IDictionary]$Seconds, [string]$Method, [string]$Name = '')
+    if (-not [string]::IsNullOrEmpty($Name) -and $Seconds.Contains($Name)) { return [long]$Seconds[$Name] }
     if ($Seconds.Contains($Method)) { return [long]$Seconds[$Method] }
     return 1L
 }
@@ -19,7 +21,18 @@ function Get-SharpProofPackagePartitionFilters {
     $selected = [Collections.Generic.List[string]]::new()
     $units = @($Cases | Group-Object { $_.filter } -CaseSensitive | ForEach-Object {
             $size = 0L
-            foreach ($case in $_.Group) { $size += Get-SharpProofPackageCaseSeconds $Seconds $case.method }
+            foreach ($case in $_.Group) {
+                $caseName = if ($case -is [Collections.IDictionary] -and $case.Contains('name')) {
+                    [string]$case['name']
+                }
+                elseif ($case.PSObject.Properties.Name -contains 'name') {
+                    [string]$case.name
+                }
+                else {
+                    ''
+                }
+                $size += Get-SharpProofPackageCaseSeconds $Seconds $case.method $caseName
+            }
             [pscustomobject]@{ filter = $_.Name; size = $size; class = $_.Group[0].method -replace '\.[^.]+$', '' }
         } | Sort-Object class, @{ Expression = 'size'; Descending = $true }, filter -CaseSensitive)
     foreach ($unit in $units) {
@@ -51,18 +64,31 @@ function Read-SharpProofPackageDiscovery {
         $name = [string]$test.fullname
         $found.Add([pscustomobject]@{ method = $method; name = $name; renamed = $name -ne $method -and $name -match '^SharpProof\.[A-Za-z_][A-Za-z0-9_.+`]*$' })
     }
-    # Cases renamed with TestName= are partitioned one by one. NUnit matches
-    # FullyQualifiedName~Method against the method's suite and runs all of its
-    # cases, renamed ones included, so the other cases of such a method get
-    # exact filters too; every other method's cases stay together.
+    # Cases renamed with TestName= are partitioned one by one, along with their
+    # sibling parameter cases. Multi-case parameterized methods whose cases all
+    # match the safe exact-filter syntax are also partitioned individually so
+    # heavy parameterized methods spread evenly across CI partitions.
+    $safeCasePattern = '^SharpProof\.[A-Za-z0-9_.+`]*\([A-Za-z0-9_.,\- ]*\)$'
     $split = [Collections.Generic.HashSet[string]]::new([string[]]@($found | Where-Object renamed | ForEach-Object method), [StringComparer]::Ordinal)
+    foreach ($group in @($found | Group-Object method -CaseSensitive)) {
+        if ($group.Count -gt 1 -and -not $split.Contains($group.Name)) {
+            $allSafe = $true
+            foreach ($member in $group.Group) {
+                if ($member.name -notmatch $safeCasePattern) {
+                    $allSafe = $false
+                    break
+                }
+            }
+            if ($allSafe) { [void]$split.Add($group.Name) }
+        }
+    }
     $cases = [Collections.Immutable.ImmutableArray]::CreateBuilder[object]()
     foreach ($case in $found) {
         $filter = if ($case.renamed) {
             'FullyQualifiedName=' + $case.name
         }
         elseif ($split.Contains($case.method)) {
-            if ($case.name -notmatch '^SharpProof\.[A-Za-z0-9_.+`]*\([A-Za-z0-9_.,\- ]*\)$') {
+            if ($case.name -notmatch $safeCasePattern) {
                 throw "Package case $($case.name) needs a TestName to be partitioned with its renamed siblings."
             }
             'FullyQualifiedName=' + ($case.name -replace '([()])', '\$1')

@@ -591,79 +591,50 @@ internal static partial class CSharpOperationSemantics
             {
                 Method: { MethodKind: MethodKind.Ordinary, Arity: 0, ContainingType.Arity: 0 }
             } target &&
-            (target is { Instance: null, Method.IsStatic: true } ||
+            (target is { Instance: null, Method: { IsStatic: true, IsAbstract: false, IsVirtual: false } } ||
                 target is { Instance.Type.IsReferenceType: true, Method: { IsStatic: false, IsVirtual: false, IsOverride: false, IsAbstract: false } });
     }
 
-    // A conversion of `M`, `this.M` or `value.M` to a delegate, for an ordinary
-    // method of the compilation that dispatch cannot replace. The compiler
+    // A conversion of `M`, `this.M` or `value.M` to a delegate, explicit or not,
+    // for an ordinary non-dispatched instance method, generic or not, of the
+    // compilation or not, on a receiver of a reference type. The compiler
     // builds a new delegate over the receiver each time, as it does for
     // `new D(value.M)`, and the delegate constructor rejects a null receiver.
-    // A receiver other than `this` is of a class with no type parameters in its chain.
-    internal static bool IsInstanceMethodGroupConversion(IDelegateCreationOperation creation, IAssemblySymbol sourceAssembly)
+    internal static bool IsInstanceMethodGroupConversion(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
-        return !IsExplicitDelegateCreation(creation) && creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType &&
-            !MentionsTypeParameter(delegateType) &&
+        return creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
             creation.Target is IMethodReferenceOperation
             {
-                Instance: { Type: INamedTypeSymbol { IsReferenceType: true } receiverType } receiver,
-                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsExtern: false, IsAbstract: false, IsVirtual: false, IsOverride: false, Arity: 0 } method
+                Instance: { Type: { IsReferenceType: true } receiverType } receiver,
+                Method: { MethodKind: MethodKind.Ordinary, IsStatic: false, IsExtern: false, IsAbstract: false, IsVirtual: false, IsOverride: false }
             } &&
             (receiver is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
-                receiverType.TypeKind == TypeKind.Class && IsInUngenericType(receiverType)) &&
-            IsUngenericSourceMember(method, sourceAssembly);
+                receiverType.TypeKind is TypeKind.Class or TypeKind.Array or TypeKind.TypeParameter);
     }
 
-    private static bool IsUngenericSourceMember(IMethodSymbol method, IAssemblySymbol sourceAssembly)
-    {
-        if (method.DeclaringSyntaxReferences.IsEmpty || !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, sourceAssembly))
-        { return false; }
-        return IsInUngenericType(method.ContainingType);
-    }
-
-    private static bool IsInUngenericType(INamedTypeSymbol type)
-    {
-        for (var owner = type; owner != null; owner = owner.ContainingType)
-        {
-            if (owner.Arity != 0)
-            { return false; }
-        }
-        return true;
-    }
-
-    // A direct conversion of a static method group to a delegate. The target is an ordinary, concrete method of the
-    // compilation or of another assembly, generic or not, in a type with no type parameters in its chain, the conversion names no receiver,
-    // and the delegate type mentions no type parameter. An extension method is admitted only unbound: `value.Method` closes the
-    // delegate over the value, and the control flow graph's method reference no longer shows it. The compiler may
-    // reuse a delegate that an earlier evaluation cached, so the conversion's value is an unknown reference that
-    // this evaluation may have allocated. The method's body runs only when the delegate is invoked.
-    internal static bool IsStaticMethodGroupConversion(IDelegateCreationOperation creation, IAssemblySymbol sourceAssembly)
+    // A direct conversion of a static method group or static local function to
+    // a delegate. The target is an ordinary static method (including static
+    // abstract or static virtual interface members) or a static local function,
+    // generic or not, of the compilation or of another assembly, and the
+    // conversion names no receiver. An extension method is admitted only
+    // unbound: `value.Method` closes the delegate over the value, and the control
+    // flow graph's method reference no longer shows it. The compiler may reuse a
+    // delegate that an earlier evaluation cached, so the conversion's value is an
+    // unknown reference that this evaluation may have allocated. The method's
+    // body runs only when the delegate is invoked.
+    internal static bool IsStaticMethodGroupConversion(IDelegateCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
-        sourceAssembly = RepositoryParameterGuard.NotNull(sourceAssembly, nameof(sourceAssembly));
-        if (IsExplicitDelegateCreation(creation) || creation.Type is not INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType ||
-            MentionsTypeParameter(delegateType) ||
-            creation.Target is not IMethodReferenceOperation
+        return !IsExplicitDelegateCreation(creation) &&
+            creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType &&
+            creation.Target is IMethodReferenceOperation
             {
                 Instance: null,
-                Method: { MethodKind: MethodKind.Ordinary, IsStatic: true, IsExtern: false, IsAbstract: false, IsVirtual: false, ReducedFrom: null } method
-            } ||
+                Method: { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction, IsStatic: true, IsExtern: false, ReducedFrom: null } method
+            } &&
             // `value.Method` closes the delegate over the value, so it takes one parameter fewer than the method.
-            method.IsExtensionMethod && delegateType.DelegateInvokeMethod?.Parameters.Length != method.Parameters.Length)
-        { return false; }
-        return IsUngenericSourceMember(method, sourceAssembly) ||
-            method.DeclaringSyntaxReferences.IsEmpty && !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, sourceAssembly) &&
-            IsInUngenericType(method.ContainingType);
-    }
-
-    private static bool MentionsTypeParameter(ITypeSymbol type)
-    {
-        return type is ITypeParameterSymbol ||
-            type is IArrayTypeSymbol array && MentionsTypeParameter(array.ElementType) ||
-            type is INamedTypeSymbol named && (named.TypeArguments.Any(MentionsTypeParameter) ||
-                named.ContainingType != null && MentionsTypeParameter(named.ContainingType));
+            (!method.IsExtensionMethod || delegateType.DelegateInvokeMethod?.Parameters.Length == method.Parameters.Length);
     }
 
     internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrExceptionKind exception, IrTerm? mayCheckNull = null)
