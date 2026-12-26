@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
@@ -108,6 +109,37 @@ public sealed class ContractApiPolicyBoundaryTests
         var policy = ActualPolicy();
         Assert.That(policy.ExpectedAssemblyVersion, Is.EqualTo(typeof(ContractApiIdentityResolver).Assembly.GetName().Version));
         AssertPayloadAccepted(policy);
+    }
+
+    [Test]
+    public void ActualRuntimeOwnerEmbedsExactSha256MvidAndDeduplicatedAdditionalPayloads()
+    {
+        var owner = typeof(ContractApiIdentityResolver).Assembly;
+        var metadata = owner.GetCustomAttributes<AssemblyMetadataAttribute>().ToImmutableArray();
+        var shaValues = metadata.Where(static attribute => attribute.Key == ShaKey)
+            .Select(static attribute => attribute.Value).ToImmutableArray();
+        var mvidValues = metadata.Where(static attribute => attribute.Key == MvidKey)
+            .Select(static attribute => attribute.Value).ToImmutableArray();
+        Assert.That(shaValues, Has.Length.EqualTo(1));
+        Assert.That(shaValues[0], Is.EqualTo(AttributesHash()));
+        Assert.That(mvidValues, Has.Length.EqualTo(1));
+        Assert.That(mvidValues[0], Is.EqualTo(AttributesMvid()));
+        Assert.That(mvidValues[0], Is.Not.EqualTo(shaValues[0]));
+
+        var additional = metadata.Where(static attribute => attribute.Key == "SharpProof.Attributes.AdditionalPayload")
+            .Select(static attribute => attribute.Value).ToImmutableArray();
+        Assert.That(additional, Is.Unique);
+        foreach (var entry in additional)
+        {
+            Assert.That(entry, Is.Not.Null);
+            var separator = entry!.IndexOf(':', StringComparison.Ordinal);
+            Assert.That(separator, Is.EqualTo(64));
+            var shaPart = entry[..separator];
+            var mvidPart = entry[(separator + 1)..];
+            Assert.That(shaPart, Does.Match("^[0-9A-F]{64}$"));
+            Assert.That(mvidPart, Does.Match("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"));
+            Assert.That(Guid.TryParseExact(mvidPart, "D", out var parsed) && parsed != Guid.Empty, Is.True);
+        }
     }
 
     [Test]

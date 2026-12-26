@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 
 namespace SharpProof.Tool;
@@ -6,6 +7,25 @@ namespace SharpProof.Tool;
 internal static class ToolProcess
 {
     internal const int MaximumOutputCharacters = 16 * 1024 * 1024;
+
+    internal static string EscapeMsBuildPath(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var escaped = new StringBuilder(path.Length);
+        foreach (var character in path)
+        {
+            if (character is '%' or '$' or '@' or '\'' or '(' or ')' or ';' or '?' or '*')
+            {
+                escaped.Append('%').Append(((int)character).ToString("X2", CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                escaped.Append(character);
+            }
+        }
+
+        return escaped.ToString();
+    }
 
     internal static Task<(int ExitCode, string Output)> RunAsync(string command, string directory, CancellationToken cancellationToken, params string[] arguments)
     {

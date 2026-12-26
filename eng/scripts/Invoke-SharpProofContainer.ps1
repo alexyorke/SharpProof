@@ -164,6 +164,43 @@ if (-not [string]::IsNullOrWhiteSpace($Target) -and
     }
 }
 
+$incrementalRestoreEnabled =
+($env:SHARPPROOF_INCREMENTAL_RESTORE -ceq '1') -and
+($Command -in @('build', 'test', 'test-changed', 'quick', 'worker-tests', 'portable-tests'))
+$restoreFingerprint = $null
+function Get-CachedRestoreFingerprint {
+    if ($null -eq $script:restoreFingerprint) {
+        $script:restoreFingerprint = Get-SharpProofRestoreInputFingerprint -RepositoryRoot $repositoryRoot
+    }
+    return $script:restoreFingerprint
+}
+
+function Invoke-SharpProofTargetRestore([string]$RestoreTarget) {
+    $requiredOutputs = @()
+    if ($RestoreTarget.EndsWith('.csproj', [StringComparison]::OrdinalIgnoreCase)) {
+        $projectName = [IO.Path]::GetFileNameWithoutExtension($RestoreTarget)
+        $requiredOutputs = @(Join-Path $repositoryRoot "artifacts/obj/$projectName/project.assets.json")
+    }
+    $stampKey = "restore::$RestoreTarget"
+    if ($incrementalRestoreEnabled) {
+        $fingerprint = Get-CachedRestoreFingerprint
+        if (Test-SharpProofIncrementalStampUpToDate `
+                -RepositoryRoot $repositoryRoot `
+                -StampKey $stampKey `
+                -Fingerprint $fingerprint `
+                -RequiredOutputs $requiredOutputs) {
+            return
+        }
+    }
+    Invoke-SharpProofRequiredDotnet @('restore', $RestoreTarget, '--locked-mode')
+    if ($incrementalRestoreEnabled) {
+        Save-SharpProofIncrementalStamp `
+            -RepositoryRoot $repositoryRoot `
+            -StampKey $stampKey `
+            -Fingerprint (Get-CachedRestoreFingerprint)
+    }
+}
+
 # Build the repository-only analyzer once before any project builds. The
 # solution can build projects in parallel, so individual projects must not
 # race to write its bin/obj directories. Coverage shards (Semantic, Package,
@@ -176,8 +213,6 @@ $Command -notin @('help', 'doctor', 'layout', 'restore', 'dependency-audit', 'fo
 if ($needsDefensiveAnalyzer) {
     $defensiveAnalyzerProject = Join-Path $repositoryRoot `
         'src/DefensiveCodingAnalyzer/DefensiveCodingAnalyzer.csproj'
-    Invoke-SharpProofRequiredDotnet @(
-        'restore', $defensiveAnalyzerProject, '--locked-mode')
     # Only build Release in addition to Debug when a command invoked with the
     # default Debug configuration internally compiles Release projects.
     $analyzerConfigurations = if ($Configuration -ceq 'Debug' -and
@@ -187,10 +222,38 @@ if ($needsDefensiveAnalyzer) {
     else {
         @($Configuration)
     }
+    $analyzerFingerprint = $null
+    if ($incrementalRestoreEnabled) {
+        $analyzerFingerprint = Get-SharpProofRestoreInputFingerprint `
+            -RepositoryRoot $repositoryRoot `
+            -AdditionalPaths @('src/DefensiveCodingAnalyzer', 'src/Shared/ParameterGuard.cs')
+    }
+    $pendingConfigurations = [Collections.Generic.List[string]]::new()
     foreach ($analyzerConfiguration in $analyzerConfigurations) {
-        Invoke-SharpProofRequiredDotnet @(
-            'build', $defensiveAnalyzerProject, '--configuration', $analyzerConfiguration,
-            '--no-restore', '-p:RunAnalyzersDuringBuild=false')
+        $analyzerOutput = Join-Path $repositoryRoot (
+            "artifacts/bin/DefensiveCodingAnalyzer/$analyzerConfiguration/netstandard2.0/SharpProof.DefensiveCodingAnalyzer.dll")
+        if ($incrementalRestoreEnabled -and (Test-SharpProofIncrementalStampUpToDate `
+                    -RepositoryRoot $repositoryRoot `
+                    -StampKey "defensive-analyzer::$analyzerConfiguration" `
+                    -Fingerprint $analyzerFingerprint `
+                    -RequiredOutputs @($analyzerOutput))) {
+            continue
+        }
+        $pendingConfigurations.Add($analyzerConfiguration)
+    }
+    if ($pendingConfigurations.Count -gt 0) {
+        Invoke-SharpProofTargetRestore $defensiveAnalyzerProject
+        foreach ($analyzerConfiguration in $pendingConfigurations) {
+            Invoke-SharpProofRequiredDotnet @(
+                'build', $defensiveAnalyzerProject, '--configuration', $analyzerConfiguration,
+                '--no-restore', '-p:RunAnalyzersDuringBuild=false')
+            if ($incrementalRestoreEnabled) {
+                Save-SharpProofIncrementalStamp `
+                    -RepositoryRoot $repositoryRoot `
+                    -StampKey "defensive-analyzer::$analyzerConfiguration" `
+                    -Fingerprint $analyzerFingerprint
+            }
+        }
     }
 }
 
@@ -229,7 +292,7 @@ function Invoke-PipelineCommand(
 
 function Invoke-TestProject([string]$ProjectPath) {
     if (-not $NoBuild) {
-        Invoke-SharpProofRequiredDotnet @('restore', $ProjectPath, '--locked-mode')
+        Invoke-SharpProofTargetRestore $ProjectPath
         $buildArgumentBuilder = [System.Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
         $buildArgumentBuilder.AddRange([string[]]@(
                 'build', $ProjectPath, '--configuration', $Configuration,
@@ -263,7 +326,7 @@ function Invoke-PackageTests {
 
 function Invoke-SolutionTests([string]$SolutionPath) {
     if (-not $NoBuild) {
-        Invoke-SharpProofRequiredDotnet @('restore', $SolutionPath, '--locked-mode')
+        Invoke-SharpProofTargetRestore $SolutionPath
         $buildArgumentBuilder = [System.Collections.Immutable.ImmutableArray]::CreateBuilder[string]()
         $buildArgumentBuilder.AddRange([string[]]@('build', $SolutionPath, '--configuration', $Configuration, '--no-restore'))
         $buildArgumentBuilder.AddRange([string[]]@($fastBuildArguments))
@@ -630,7 +693,7 @@ SharpProof canonical container commands
         Invoke-SharpProofRequiredDotnet @('restore', $Target, '--locked-mode')
     }
     'build' {
-        Invoke-SharpProofRequiredDotnet @('restore', $Target, '--locked-mode')
+        Invoke-SharpProofTargetRestore $Target
         Invoke-SharpProofRequiredDotnet @(
             'build', $Target, '--configuration', $Configuration, '--no-restore')
         & (Join-Path $PSScriptRoot 'Export-SharpProofEmbeddedSymbols.ps1') -RepositoryRoot $repositoryRoot -Configuration $Configuration

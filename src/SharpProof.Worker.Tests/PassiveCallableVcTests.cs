@@ -573,6 +573,18 @@ internal sealed class PassiveCallableVcTests
     }
 
     [Test]
+    public void FieldEffectWithoutAnAssignedReceiverCannotEstablishAnOwner()
+    {
+        var subject = new ScalarSubject();
+        var factory = subject.Factory;
+        var block = subject.Builder.CreateBlock();
+        var receiver = factory.CreateVariable("unassigned", factory.ObjectType);
+        subject.Builder.Write(block, subject.Site, IrWriteRegion.Field, factory.Variable(receiver));
+        subject.Builder.Return(block, subject.Site, factory.Integer(0));
+        AssertClosed(subject.Candidate(factory.Boolean(true)));
+    }
+
+    [Test]
     public async Task EffectReplayIncludesApproximationReadByStore()
     {
         var subject = new ScalarSubject();

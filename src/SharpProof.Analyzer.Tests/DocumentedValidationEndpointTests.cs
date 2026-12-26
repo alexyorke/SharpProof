@@ -121,6 +121,14 @@ public sealed class DocumentedValidationEndpointTests
     }
 
     [Test]
+    public async Task NamedVersionBindsByParameter()
+    {
+        var diagnostics = await Analyze(Endpoint("Version(deprecateAt: 5, version: 2); Get(\"/items/{Id}\");"),
+            "Id", "get", "/items/{Id}/v2", 500);
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
+    [Test]
     public async Task ASuffixVersionFollowsTheRoute()
     {
         var diagnostics = await Analyze(Startup("c.Endpoints.RoutePrefix = \"api\";") + Endpoint("Version(1); Get(\"/items/{Id}\");"), "Id", "get", "/api/items/{Id}/v1", 500);

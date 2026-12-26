@@ -38,6 +38,7 @@ public sealed class UnknownCollectionExpressionTests
     [TestCase("public static int M(IEnumerable<int> s) { Contract.Ensures(Contract.Result<int>() == 0); int[] a = [.. s, 7]; return a.Length == 0 ? 1 : a[0]; }")]
     [TestCase("public static int M(IEnumerable<int> s) { Contract.Ensures(Contract.Result<int>() == 0); return Use([7, .. s]); } static int Use(int[] a) { return a.Length == 0 ? 0 : a[0]; }")]
     [TestCase("public static int M(IEnumerable<string> s) { Contract.Ensures(Contract.Result<int>() == 1); string[] a = [.. s]; return a.Length == 0 || a[0] == null ? 1 : 0; }")]
+    [TestCase("public static bool M(IEnumerable<int> s) { Contract.Ensures(Contract.Result<bool>()); int[] a = [.. s]; int[] b = [.. s]; return a != b; }")]
     public async Task NothingIsProvenAboutWhatItHoldsReadsOrRuns(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

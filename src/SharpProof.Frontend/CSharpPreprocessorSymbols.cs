@@ -108,6 +108,12 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         if (requireOwningInvocation && (sourceSyntax.SyntaxTree != invocation.Syntax.SyntaxTree ||
             sourceSyntax.Span != invocation.Syntax.Span))
         { return false; }
+        return IsInvocationElided(invocation);
+    }
+
+    internal bool IsInvocationElided(IInvocationOperation invocation)
+    {
+        invocation = ArgumentNullGuard.NotNull(invocation, nameof(invocation));
         var target = invocation.TargetMethod.ReducedFrom ??
             invocation.TargetMethod;
         var isUnimplementedPartial = GetOrAdd(
@@ -155,12 +161,23 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         // together, without crossing into an enclosing callable's body.
         var sourceSyntax = operation.Syntax;
         SyntaxNode? callSyntax = null;
+        IInvocationOperation? omittedAdd = null;
         for (var syntax = sourceSyntax; syntax != null; syntax = syntax.Parent)
         {
             if (syntax is ConditionalAccessExpressionSyntax or InvocationExpressionSyntax)
             {
                 callSyntax = syntax;
             }
+            // A collection initializer's Add has no invocation syntax. Its
+            // argument can span several CFG blocks, all of which disappear
+            // along with the call when the conditional symbol is absent.
+            if (syntax is ExpressionSyntax { Parent: InitializerExpressionSyntax initializer } element &&
+                initializer.IsKind(SyntaxKind.CollectionInitializerExpression) &&
+                SharpProof.Frontend.Host.CompilationModelProvider.GetSemanticModel(_compilation, initializer.SyntaxTree)
+                    .GetOperation(initializer) is IObjectOrCollectionInitializerOperation collection &&
+                collection.Initializers.FirstOrDefault(item => item.Syntax.Span == element.Span) is
+                    IInvocationOperation { IsImplicit: true, TargetMethod.Name: "Add" } add && IsInvocationElided(add))
+            { omittedAdd = add; }
             // A lowered delegate creation can use the lambda's own syntax;
             // only operations inside its body establish a callable boundary.
             if (syntax is StatementSyntax or MemberDeclarationSyntax ||
@@ -187,9 +204,11 @@ internal sealed class CSharpInvocationEmissionPolicy(Compilation compilation)
         }
         if (operation is not IInvocationOperation invocation)
         {
-            return null;
+            return omittedAdd;
         }
-        return invocation;
+        // An omitted enclosing call owns the whole initializer. Otherwise
+        // the omitted element still owns its nested expressions.
+        return omittedAdd != null && !IsInvocationElided(invocation) ? omittedAdd : invocation;
     }
 
     private ImmutableArray<string> GetConditionalSymbols(IMethodSymbol method)

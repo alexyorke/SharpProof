@@ -220,17 +220,24 @@ internal static partial class AnonymousFunctionCreation
                     spend?.Invoke();
                     if (--remaining < 0)
                     { return false; }
-                    // Names come in text order, so the first match is the first read.
+                    // Retain the first ordinary read, but a later filter can
+                    // run before that read when it is in a finally block.
                     if (name.Identifier.ValueText == holder.Name &&
                         SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name, cancellationToken).Symbol, holder))
                     {
-                        at = name;
-                        break;
+                        if (name.FirstAncestorOrSelf<CatchFilterClauseSyntax>() != null)
+                        { return false; }
+                        if (at == body)
+                        { at = name; }
                     }
                 }
                 if (at == body)
                 { continue; }
             }
+            // A filter runs during exception search. It can expose a captured
+            // reference before a lexically earlier finally reads that reference.
+            if (at.FirstAncestorOrSelf<CatchFilterClauseSyntax>() != null)
+            { return false; }
             if (at.SpanStart < exposure)
             {
                 exposure = at.SpanStart;

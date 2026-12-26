@@ -156,8 +156,10 @@ internal sealed class ClaimReviewSidecar
         }
 
         var kind = ReadString(fields, "kind");
-        var lower = ReadBound(fields, "lower");
-        var upper = ReadBound(fields, "upper");
+        if (!TryReadBound(fields, "lower", out var lower) || !TryReadBound(fields, "upper", out var upper))
+        {
+            return null;
+        }
         if (kind == "nonNull" && lower is null && upper is null)
         {
             return new DocumentedClaim(DocumentedClaimKind.NonNull, sourceText);
@@ -186,12 +188,21 @@ internal sealed class ClaimReviewSidecar
     }
 
     // A JSON null bound is absent. A number must be an integer that fits in long.
-    private static long? ReadBound(Dictionary<string, object?> fields, string name)
+    private static bool TryReadBound(Dictionary<string, object?> fields, string name, out long? bound)
     {
-        return fields.TryGetValue(name, out var value) &&
-            value is JsonNumber number &&
-            long.TryParse(number.Text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var bound)
-                ? bound
-                : null;
+        bound = null;
+        if (!fields.TryGetValue(name, out var value) || value is null)
+        {
+            return true;
+        }
+
+        if (value is not JsonNumber number ||
+            !long.TryParse(number.Text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var integer))
+        {
+            return false;
+        }
+
+        bound = integer;
+        return true;
     }
 }

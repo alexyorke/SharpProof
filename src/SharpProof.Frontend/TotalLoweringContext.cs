@@ -282,7 +282,14 @@ internal sealed partial class TotalLoweringContext
     internal TotalLoweringContext CreateFrame(IMethodSymbol target)
     {
         target = RepositoryParameterGuard.NotNull(target, nameof(target));
-        return new(Factory, target, _document, 0, allowGenericContainer: true, callerTypes: _types) { _sourceTypeCompilation = Compilation ?? _sourceTypeCompilation, CaptureCallFrames = CaptureCallFrames };
+        return new(Factory, target, _document, 0, allowGenericContainer: true, callerTypes: _types)
+        {
+            _sourceTypeCompilation = Compilation ?? _sourceTypeCompilation,
+            CaptureCallFrames = CaptureCallFrames,
+            // A static local function still sees its enclosing type arguments.
+            _runtimeTypeArguments = target.MethodKind == MethodKind.LocalFunction && _runtimeTypeArguments != null
+                ? new(_runtimeTypeArguments, SymbolEqualityComparer.Default) : null
+        };
     }
     internal TotalLoweringContext CreateContractFrame(IMethodSymbol target, bool omitReceiver)
     {
@@ -587,7 +594,9 @@ internal sealed partial class TotalLoweringContext
 
     internal IrTypeId Type(ITypeSymbol? type)
     {
-        return _types.GetTypeId(type);
+        // Sequence storage and its cached empty value must agree even when
+        // the element alone would be represented by an open reference.
+        return _types.GetTypeId(type is IArrayTypeSymbol && _runtimeTypeArguments != null ? RuntimeType(type) : type);
     }
 
     // An inlined local function that only reads its owner's locals and

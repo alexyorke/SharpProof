@@ -93,3 +93,105 @@ function Get-SharpProofCleanCacheSpec {
         DotNetVolume    = "${ProjectName}-clean-dotnet-${suffix}"
     }
 }
+
+function Get-SharpProofDevWorkflowPlan {
+    param(
+        [Parameter(Mandatory = $true)][string]$Command,
+        [AllowEmptyString()][string]$ExplicitMode = '',
+        [AllowEmptyString()][string]$EnvMode = '',
+        [AllowEmptyString()][string]$ExplicitStorage = '',
+        [AllowEmptyString()][string]$EnvStorage = '',
+        [AllowNull()][object]$ExplicitSharedNuGetCache = $null,
+        [AllowEmptyString()][string]$EnvSharedNuGetCache = '',
+        [AllowNull()][object]$ExplicitMsbuildMaxCpuCount = $null,
+        [AllowEmptyString()][string]$EnvMsbuildMaxCpuCount = '',
+        [bool]$CiParity = $false,
+        [bool]$CleanCache = $false,
+        [bool]$IsGithubActions = $false,
+        [bool]$UpdateGolden = $false
+    )
+
+    $isCiOrParity = $CiParity -or $IsGithubActions
+    $iterativeCommands = @('build', 'test', 'test-changed', 'quick', 'worker-tests', 'portable-tests', 'restore')
+    $inPlaceSourceCommands = @('corpus-update')
+
+    $requestedMode = if (-not [string]::IsNullOrWhiteSpace($ExplicitMode)) {
+        $ExplicitMode
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($EnvMode)) {
+        $EnvMode
+    }
+    else {
+        'auto'
+    }
+    if ($requestedMode -notin @('auto', 'tooling', 'hybrid', 'loop')) {
+        throw "Unsupported mode '$requestedMode'. Expected auto, tooling, hybrid, or loop."
+    }
+
+    if ($isCiOrParity) {
+        $effectiveMode = 'tooling'
+    }
+    elseif ($requestedMode -ne 'auto') {
+        $effectiveMode = $requestedMode
+    }
+    elseif ($Command -in $inPlaceSourceCommands) {
+        $effectiveMode = 'hybrid'
+    }
+    elseif ($Command -in $iterativeCommands) {
+        $effectiveMode = if ($UpdateGolden) { 'hybrid' } else { 'loop' }
+    }
+    else {
+        $effectiveMode = 'tooling'
+    }
+
+    $requestedStorage = if (-not [string]::IsNullOrWhiteSpace($ExplicitStorage)) {
+        $ExplicitStorage
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($EnvStorage)) {
+        $EnvStorage
+    }
+    else {
+        if ($isCiOrParity) { 'ext4' } else { 'ram' }
+    }
+    if ($requestedStorage -notin @('ext4', 'ram')) {
+        throw "Unsupported storage '$requestedStorage'. Expected ext4 or ram."
+    }
+    $effectiveStorage = if ($isCiOrParity) { 'ext4' } else { $requestedStorage }
+
+    if ($CleanCache -or $isCiOrParity) {
+        $effectiveSharedNuGet = $false
+    }
+    elseif ($null -ne $ExplicitSharedNuGetCache) {
+        $effectiveSharedNuGet = [bool]$ExplicitSharedNuGetCache
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($EnvSharedNuGetCache)) {
+        $effectiveSharedNuGet = ($EnvSharedNuGetCache -cne '0' -and $EnvSharedNuGetCache -ine 'false')
+    }
+    else {
+        $effectiveSharedNuGet = $true
+    }
+
+    $effectiveMsbuildMaxCpu = 0
+    if (-not $isCiOrParity) {
+        if ($null -ne $ExplicitMsbuildMaxCpuCount) {
+            $effectiveMsbuildMaxCpu = [int]$ExplicitMsbuildMaxCpuCount
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($EnvMsbuildMaxCpuCount)) {
+            $parsed = 0
+            if (-not [int]::TryParse($EnvMsbuildMaxCpuCount, [ref]$parsed) -or $parsed -lt 0 -or $parsed -gt 256) {
+                throw "SHARPPROOF_MSBUILD_MAX_CPU_COUNT must be an integer from 0 to 256."
+            }
+            $effectiveMsbuildMaxCpu = $parsed
+        }
+        elseif ($effectiveMode -in @('hybrid', 'loop')) {
+            $effectiveMsbuildMaxCpu = 4
+        }
+    }
+
+    return [ordered]@{
+        Mode               = $effectiveMode
+        Storage            = $effectiveStorage
+        SharedNuGetCache   = $effectiveSharedNuGet
+        MsbuildMaxCpuCount = $effectiveMsbuildMaxCpu
+    }
+}

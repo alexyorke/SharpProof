@@ -6,6 +6,198 @@ namespace SharpProof.Tool.Tests;
 [TestFixture]
 public sealed class VerifyCommandTests
 {
+    [TestCase("<!-- <PackageReference Include=\"SharpProof\" /> -->", false)]
+    [TestCase("<None Include=\"SharpProof\" />", false)]
+    [TestCase("<PackageReference Include = 'SharpProof.Verifier' Version='1.0.0' />", true)]
+    [TestCase("<PackageReference Include=\"SharpProof\" Condition=\"'$(Configuration)' == 'Debug'\" />", false)]
+    [TestCase("<PackageReference Include=\"SharpProof\" Condition=\"'$(Configuration)' == 'Release' and '$(TargetFramework)' == 'net8.0'\" />", true)]
+    public async Task VerificationUsesOnlyActivePackageReferences(string item, bool referenced)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var root = Directory.CreateTempSubdirectory("sharpproof-evaluated-verify-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            var ct = TestContext.CurrentContext.CancellationToken;
+            await File.WriteAllTextAsync(project, "<Project><ItemGroup>" + item + "</ItemGroup></Project>", ct);
+            var result = await VerifyCommand.RunAsync(project, "Release", "net8.0", null, null, false, "1.2.3",
+                (command, directory, timeout, token, args) => args[0] == "build"
+                    ? Task.FromResult((0, "Build succeeded."))
+                    : ToolProcess.RunAsync(command, directory, timeout, token, args), ct);
+            Assert.That(result.ExitCode, Is.Zero, result.Message);
+            Assert.That(result.Message, Does.Contain(referenced ? "project-referenced" : "zero-invasion"));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task InnerBuildReferencesAreEvaluatedForEveryFramework()
+    {
+        var root = Directory.CreateTempSubdirectory("sharpproof-multitarget-verify-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            var ct = TestContext.CurrentContext.CancellationToken;
+            await File.WriteAllTextAsync(project, """
+                <Project>
+                  <PropertyGroup><TargetFrameworks>net8.0;net10.0</TargetFrameworks></PropertyGroup>
+                  <ItemGroup Condition="'$(TargetFramework)' != ''">
+                    <PackageReference Include="SharpProof" Version="1.0.0" />
+                  </ItemGroup>
+                </Project>
+                """, ct);
+            var result = await VerifyCommand.RunAsync(project, null, null, null, null, false, "1.2.3",
+                (command, directory, timeout, token, args) => args[0] == "build"
+                    ? Task.FromResult((0, "Build succeeded."))
+                    : ToolProcess.RunAsync(command, directory, timeout, token, args), ct);
+            Assert.That(result.ExitCode, Is.Zero, result.Message);
+            Assert.That(result.Message, Does.Contain("project-referenced"));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [TestCase(null)]
+    [TestCase("net10.0")]
+    public async Task InjectOnlyForMissingInnerBuilds(string? framework)
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var project = Path.GetTempFileName();
+        try
+        {
+            var result = await VerifyCommand.RunAsync(project, null, framework, null, null, false, null,
+                async (_, _, _, token, args) =>
+                {
+                    if (args[0] == "msbuild")
+                    {
+                        if (args.Contains("-p:TargetFramework=net8.0"))
+                        {
+                            return (0, """{"Items":{"PackageReference":[{"Identity":"SharpProof.Verifier"}]}}""");
+                        }
+                        if (args.Contains("-p:TargetFramework=net10.0"))
+                        {
+                            return (0, """{"Properties":{"TargetFrameworks":"net8.0;net10.0"},"Items":{"PackageReference":[]}}""");
+                        }
+                        return (0, """{"Properties":{"TargetFrameworks":"net8.0;net10.0"}}""");
+                    }
+                    var props = args.Single(static arg => arg.StartsWith("-p:CustomBeforeMicrosoftCommonProps=", StringComparison.Ordinal));
+                    var content = await File.ReadAllTextAsync(props["-p:CustomBeforeMicrosoftCommonProps=".Length..], token);
+                    Assert.That(content, Does.Contain("'$(TargetFramework)' == 'net10.0'").And.Not.Contain("net8.0"));
+                    return (0, "Build succeeded.");
+                }, ct);
+            Assert.That(result.Message, Does.Contain("zero-invasion"));
+        }
+        finally
+        {
+            File.Delete(project);
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task InjectionDoesNotDuplicateAReferencedProjectsPackage(bool outerOnly)
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-graph-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            var dependency = Path.Combine(root.FullName, "Lib.csproj");
+            var props = outerOnly
+                ? """<PropertyGroup Condition="'$(TargetFramework)' == ''"><TargetFrameworks>net8.0;net10.0</TargetFrameworks></PropertyGroup>"""
+                : "<PropertyGroup><TargetFrameworks>net8.0;net10.0</TargetFrameworks></PropertyGroup>";
+            await File.WriteAllTextAsync(project, "<Project Sdk=\"Microsoft.NET.Sdk\">" + props + """
+                <ItemGroup>
+                  <PackageReference Include="SharpProof" Version="1.0.0" Condition="'$(TargetFramework)' == 'net8.0'" />
+                  <ProjectReference Include="Lib.csproj" />
+                </ItemGroup></Project>
+                """, ct);
+            await File.WriteAllTextAsync(dependency, "<Project Sdk=\"Microsoft.NET.Sdk\">" + props + """
+                <ItemGroup><PackageReference Include="SharpProof" Version="1.0.0" /></ItemGroup></Project>
+                """, ct);
+            var result = await VerifyCommand.RunAsync(project, null, "net10.0", null, null, false, "1.2.3",
+                async (command, directory, timeout, token, args) =>
+                {
+                    if (args[0] == "msbuild")
+                    { return await ToolProcess.RunAsync(command, directory, timeout, token, args); }
+                    var injection = args.Single(static arg => arg.StartsWith("-p:CustomBeforeMicrosoftCommonProps=", StringComparison.Ordinal));
+                    foreach (var (path, target) in new[] { (project, "net10.0"), (dependency, "net10.0"), (project, "net8.0") })
+                    {
+                        var query = await ToolProcess.RunAsync(command, directory, timeout, token,
+                            "msbuild", path, "-nologo", "-p:TargetFramework=" + target, injection, "-getItem:PackageReference");
+                        Assert.That(query.ExitCode, Is.Zero, query.Output);
+                        using var json = System.Text.Json.JsonDocument.Parse(query.Output);
+                        var items = json.RootElement.GetProperty("Items").GetProperty("PackageReference").EnumerateArray();
+                        Assert.That(items.Count(static item => item.GetProperty("Identity").GetString() == "SharpProof"), Is.EqualTo(1), path);
+                    }
+                    return (0, "Build succeeded.");
+                }, ct);
+            Assert.That(result.ExitCode, Is.Zero, result.Message);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
+    public async Task ExplicitFrameworkStillInjectsDuringSingleTargetRestore()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-single-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            await File.WriteAllTextAsync(project, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                </Project>
+                """, ct);
+            var result = await VerifyCommand.RunAsync(project, null, "net10.0", null, null, false, "1.2.3",
+                async (command, directory, timeout, token, args) =>
+                {
+                    if (args[0] == "msbuild")
+                    { return await ToolProcess.RunAsync(command, directory, timeout, token, args); }
+                    var injection = args.Single(static arg => arg.StartsWith("-p:CustomBeforeMicrosoftCommonProps=", StringComparison.Ordinal));
+                    var query = await ToolProcess.RunAsync(command, directory, timeout, token,
+                        "msbuild", project, "-nologo", injection, "-getItem:PackageReference");
+                    Assert.That(query.ExitCode, Is.Zero, query.Output);
+                    using var json = System.Text.Json.JsonDocument.Parse(query.Output);
+                    var items = json.RootElement.GetProperty("Items").GetProperty("PackageReference").EnumerateArray();
+                    Assert.That(items.Count(static item => item.GetProperty("Identity").GetString() == "SharpProof"), Is.EqualTo(1));
+                    return (0, "Build succeeded.");
+                }, ct);
+            Assert.That(result.ExitCode, Is.Zero, result.Message);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Test]
+    public async Task EvaluationErrorsStopBeforeBuilding()
+    {
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var project = Path.GetTempFileName();
+        try
+        {
+            foreach (var code in new[] { 0, 1 })
+            {
+                var result = await VerifyCommand.RunAsync(project, null, null, null, null, false, null,
+                    (_, _, _, _, args) =>
+                    {
+                        Assert.That(args[0], Is.EqualTo("msbuild"));
+                        return Task.FromResult((code, "bad output"));
+                    }, ct);
+                Assert.That(result.ExitCode, Is.EqualTo(1));
+            }
+        }
+        finally
+        {
+            File.Delete(project);
+        }
+    }
+
     [Test]
     public async Task ZeroInvasionModeInjectsTemporaryPropsAndCleansUp()
     {
@@ -32,6 +224,11 @@ public sealed class VerifyCommandTests
                 async (command, _, _, token, args) =>
                 {
                     Assert.That(command, Is.EqualTo("dotnet"));
+                    if (args[0] == "msbuild")
+                    {
+                        Assert.That(args, Does.Contain("-p:Configuration=Release").And.Contain("-p:TargetFramework=net8.0"));
+                        return (0, """{"Items":{"PackageReference":[]}}""");
+                    }
                     capturedArgs = args;
                     var injectArg = args.Single(a => a.StartsWith("-p:CustomBeforeMicrosoftCommonProps=", StringComparison.Ordinal));
                     capturedPropsPath = injectArg["-p:CustomBeforeMicrosoftCommonProps=".Length..];
@@ -81,6 +278,10 @@ public sealed class VerifyCommandTests
                 packageVersion: null,
                 (_, _, _, _, args) =>
                 {
+                    if (args[0] == "msbuild")
+                    {
+                        return Task.FromResult((0, """{"Items":{"PackageReference":[{"Identity":"SharpProof"}]}}"""));
+                    }
                     capturedArgs = args;
                     return Task.FromResult((2, "Verification failed."));
                 },

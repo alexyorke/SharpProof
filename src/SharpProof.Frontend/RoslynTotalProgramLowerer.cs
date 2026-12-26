@@ -37,6 +37,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Builder? _preservedSourceCalls;
     private ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Builder? _callPreconditions;
     private HashSet<IrVarId>? _sharedCapturedCells;
+    private HashSet<CaptureId>? _mergedCaptures;
 
     private void AddPreservedSourceCall(IrCallInstruction call, IMethodSymbol method)
     { (_preservedSourceCalls ??= ImmutableDictionary.CreateBuilder<IrCallInstruction, IMethodSymbol>()).AddUnique(call, method); }
@@ -145,12 +146,24 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         {
             foreach (var operation in block.Operations)
             {
+                // In Items = { ... }, Roslyn can spill the Items getter before
+                // branching on an Add argument. The same receiver syntax may
+                // serve emitted and omitted elements, so it cannot identify
+                // which getter evaluations to skip.
+                var expression = operation is IExpressionStatementOperation statement ? statement.Operation : operation;
+                if (expression is IInvocationOperation { IsImplicit: true, TargetMethod.Name: "Add" } add &&
+                    add.Syntax.Parent?.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax &&
+                    _emission?.IsInvocationElided(add) == true)
+                { throw new RegionIncompleteException(); }
+
                 if (operation is not IFlowCaptureOperation capture)
                 { continue; }
                 ISymbol? symbol = capture.Value switch
                 {
                     IParameterReferenceOperation parameter when _context.OwnsParameter(parameter.Parameter) &&
-                        (parameter.Parameter.RefKind == RefKind.None || _context.IsWritableRootReference(parameter.Parameter)) =>
+                        (parameter.Parameter.RefKind == RefKind.None || _context.IsWritableRootReference(parameter.Parameter) ||
+                         _context.IsManagedValueReceiverCapture(capture.Id) &&
+                         parameter.Parameter.RefKind is RefKind.Ref or RefKind.Out or RefKind.In or RefKind.RefReadOnlyParameter) =>
                         parameter.Parameter,
                     ILocalReferenceOperation { Local.RefKind: RefKind.None } local => local.Local,
                     _ => null
@@ -160,9 +173,13 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 {
                     storageCaptures[capture.Id] = (symbol, symbol == null);
                 }
-                else if (!existing.Conflict && (symbol == null || !SymbolEqualityComparer.Default.Equals(existing.Symbol, symbol)))
+                else
                 {
-                    storageCaptures[capture.Id] = (null, true);
+                    // A value from one arm alone cannot identify a merged
+                    // capture as the receiver or as one of its fields.
+                    (_mergedCaptures ??= []).Add(capture.Id);
+                    if (!existing.Conflict && (symbol == null || !SymbolEqualityComparer.Default.Equals(existing.Symbol, symbol)))
+                    { storageCaptures[capture.Id] = (null, true); }
                 }
             }
         }
@@ -579,8 +596,14 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return Value(implicitDeconstruction, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
+            // The location of a conditional ref store depends on the selected
+            // path. Recording one field or property would redirect every arm.
+            case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&
+                _context.IsStoreTargetCapture(merged.Id) && merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation:
+                Abstain(new(_context.Site(merged.Value), FrontendAbstention.UnsupportedControlFlow));
+                return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
-                when _expressions.IsImplicitThis(thisCapture.Value):
+                when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
             // A span element captured only as the target of an assignment: the
@@ -635,7 +658,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
                 when CSharpOperationSemantics.IsSupportedFieldRead(field.Field) && _expressions.IsImplicitThis(field.Instance) &&
-                    !_context.IsManagedValueReceiverCapture(fieldCapture.Id):
+                    !_context.IsManagedValueReceiverCapture(fieldCapture.Id) && _mergedCaptures?.Contains(fieldCapture.Id) != true:
                 _context.RecordFieldCapture(fieldCapture.Id, field);
                 return block;
             case IFlowCaptureOperation capture:
