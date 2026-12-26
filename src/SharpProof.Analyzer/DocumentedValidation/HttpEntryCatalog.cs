@@ -17,17 +17,15 @@ internal sealed class HttpEntryRoute
 }
 
 // Finds the ASP.NET Core handlers a compilation exposes: method groups passed to
-// Map{Get,Post,Put,Delete,Patch} with a literal route, and controller actions
-// with an Http{Get,Post,Put,Delete,Patch} attribute. Lambda handlers, MapGroup
-// prefixes and routes built at run time are not resolved, so their handlers are
-// left out and get no HTTP-entry checks.
+// Map{Get,Post,Put,Delete,Patch}, lambda handlers and controller actions.
+// Leave out registrations whose route or handler cannot be resolved.
 internal static class HttpEntryCatalog
 {
     // Nested MapGroup and declaration hops followed before a route is left out.
     private const int MaximumRouteGroupDepth = 16;
 
     private static readonly Regex RouteParameter = new(
-        @"\{([^{}:?]+)[^{}]*\}",
+        @"\{\*{0,2}([^{}:?=*]+)[^{}]*\}",
         RegexOptions.CultureInvariant);
 
     internal static ImmutableDictionary<IMethodSymbol, ImmutableArray<HttpEntryRoute>> Collect(
@@ -424,9 +422,9 @@ internal static class HttpEntryCatalog
         }
 
         if (model.GetOperation(invocation, cancellationToken) is not IInvocationOperation operation ||
-            AnalyzerSyntaxHelpers.FirstTwoArguments(operation) is not ({ Syntax: ArgumentSyntax route }, { Syntax: ArgumentSyntax target }) ||
+            AnalyzerSyntaxHelpers.FirstTwoArguments(operation) is not ({ Syntax: ArgumentSyntax route }, { } target) ||
             model.GetConstantValue(route.Expression, cancellationToken).Value is not string pattern ||
-            HandlerSymbol(model, target.Expression, cancellationToken) is not { } handler)
+            HandlerSymbol(target.Value) is not { } handler)
         {
             return null;
         }
@@ -457,25 +455,20 @@ internal static class HttpEntryCatalog
         };
     }
 
-    // The method a handler argument names. A method group converted to System.Delegate,
-    // the handler type of the real MapGet overloads, has no symbol of its own: the
-    // semantic model reports the one method it names as the only overload candidate.
-    // A lambda handler is its own anonymous function, which the model names the same way
-    // whether or not it is converted to a delegate type.
-    private static IMethodSymbol? HandlerSymbol(
-        SemanticModel model,
-        ExpressionSyntax expression,
-        CancellationToken cancellationToken)
+    // Only the target of a delegate runs per request. In particular, an
+    // invocation producing a delegate is a factory that runs at startup.
+    private static IMethodSymbol? HandlerSymbol(IOperation value)
     {
-        var info = model.GetSymbolInfo(expression, cancellationToken);
-        var symbol = info.Symbol ??
-            (info.CandidateReason == CandidateReason.OverloadResolutionFailure && info.CandidateSymbols.Length == 1
-                ? info.CandidateSymbols[0]
-                : null);
-        return symbol is IMethodSymbol method && (method.MethodKind == MethodKind.Ordinary ||
-                method.MethodKind == MethodKind.AnonymousFunction && expression is AnonymousFunctionExpressionSyntax)
-            ? method
-            : null;
+        while (value is IConversionOperation { OperatorMethod: null } conversion)
+        { value = conversion.Operand; }
+        if (value is IDelegateCreationOperation creation)
+        { value = creation.Target; }
+        return value switch
+        {
+            IMethodReferenceOperation { Method.MethodKind: MethodKind.Ordinary } reference => reference.Method,
+            IAnonymousFunctionOperation lambda => lambda.Symbol,
+            _ => null
+        };
     }
 
     // The route prefix a route builder carries from the MapGroup calls that made it.
@@ -497,6 +490,10 @@ internal static class HttpEntryCatalog
         {
             case null:
                 return string.Empty;
+            case ParenthesizedExpressionSyntax parentheses:
+                return RoutePrefix(model, parentheses.Expression, depth + 1, cancellationToken);
+            case PostfixUnaryExpressionSyntax suppression when suppression.IsKind(SyntaxKind.SuppressNullableWarningExpression):
+                return RoutePrefix(model, suppression.Operand, depth + 1, cancellationToken);
             case InvocationExpressionSyntax call when model.GetOperation(call, cancellationToken) is IInvocationOperation operation &&
                 RouteReceiver(call, operation) is { } builder:
                 var parent = RoutePrefix(model, builder, depth + 1, cancellationToken);
@@ -517,7 +514,9 @@ internal static class HttpEntryCatalog
                 // A fluent call such as HasApiVersion returns the same group.
                 return parent;
             case IdentifierNameSyntax or MemberAccessExpressionSyntax:
-                var declaration = DeclaringInitializer(model, receiver, cancellationToken);
+                var declaration = DeclaringInitializer(model, receiver, cancellationToken, out var uncertain);
+                if (uncertain)
+                { return null; }
                 if (declaration is null)
                 {
                     return string.Empty;
@@ -547,13 +546,37 @@ internal static class HttpEntryCatalog
     private static ExpressionSyntax? DeclaringInitializer(
         SemanticModel model,
         ExpressionSyntax name,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        out bool uncertain)
     {
+        uncertain = false;
         var symbol = model.GetSymbolInfo(name, cancellationToken).Symbol;
         foreach (var reference in symbol?.DeclaringSyntaxReferences ?? ImmutableArray<SyntaxReference>.Empty)
         {
             if (reference.GetSyntax(cancellationToken) is VariableDeclaratorSyntax { Initializer.Value: { } value })
             {
+                // Follow straight-line reassignments before the registration.
+                // A conditional write or ref escape makes the prefix uncertain.
+                if (symbol is ILocalSymbol && value.FirstAncestorOrSelf<LocalDeclarationStatementSyntax>() is { Parent: BlockSyntax block } local)
+                {
+                    foreach (var statement in block.Statements)
+                    {
+                        if (statement.Span.End > name.SpanStart)
+                        { break; }
+                        if (statement.SpanStart <= local.SpanStart ||
+                            !statement.DescendantNodes().OfType<IdentifierNameSyntax>().Any(id => id.Identifier.ValueText == symbol.Name))
+                        { continue; }
+                        if (statement is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assignment } &&
+                            assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) &&
+                            SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(assignment.Left, cancellationToken).Symbol, symbol))
+                        { value = assignment.Right; }
+                        else if (model.AnalyzeDataFlow(statement)?.WrittenInside.Contains(symbol, SymbolEqualityComparer.Default) == true)
+                        {
+                            uncertain = true;
+                            return null;
+                        }
+                    }
+                }
                 return value;
             }
         }
@@ -613,10 +636,10 @@ internal static class HttpEntryCatalog
                 ? template.TrimStart('~')
                 : string.Join("/", new[]
                 {
-                    controllerRoute.Replace("[controller]", controllerName).Trim('/'),
+                    controllerRoute.Trim('/'),
                     template.Trim('/')
                 }.Where(static part => part.Length > 0));
-            routes.Add(new HttpEntryRoute(verb, NormalizeRoute(combined)));
+            routes.Add(new HttpEntryRoute(verb, NormalizeRoute(combined.Replace("[controller]", controllerName))));
         }
 
         return routes.ToImmutable();
@@ -716,6 +739,20 @@ internal static class HttpEntryCatalog
         return attribute.NamedArguments.Where(argument => argument.Key == name)
             .Select(static argument => argument.Value is { Kind: TypedConstantKind.Primitive, Value: string text } ? text : null)
             .FirstOrDefault(static text => text is not null);
+    }
+
+    internal static string RequestName(ISymbol symbol)
+    {
+        symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
+        var attributes = symbol is IPropertySymbol property ? PropertyAnnotations(property) : symbol.GetAttributes();
+        foreach (var attribute in attributes)
+        {
+            if (attribute.AttributeClass is { Name: "FromRouteAttribute" or "FromQueryAttribute" or "FromHeaderAttribute" } binding &&
+                NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc" &&
+                NamedString(attribute, "Name") is { Length: > 0 } name)
+            { return name; }
+        }
+        return symbol.Name;
     }
 
     private static bool IsMvcQueryParameter(IParameterSymbol parameter)

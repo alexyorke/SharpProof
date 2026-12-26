@@ -12,6 +12,73 @@ public sealed class DocumentedValidationRouteTests
 {
     private const string OpenApiRule = "SP0062";
 
+    [TestCase("[controller]/{id}")]
+    [TestCase("~/[controller]/{id}")]
+    public async Task ControllerTokenInActionTemplateIsExpanded(string pattern)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        await AssertController("", "[Microsoft.AspNetCore.Mvc.HttpGet(\"" + pattern + "\")]", "get", "/items/{id}", "GET /Items/{id}");
+    }
+
+    [Test]
+    public async Task DelegateFactoryIsNotTheRegisteredHandler()
+    {
+        var diagnostics = await Analyze(Stubs +
+            "public static class Factory { public static Func<int,object> Make(int id) => x => x; }" +
+            Program("app.MapGet(\"/items/{id}\", Factory.Make(42));"), "get", "/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [TestCase("(Func<int, object>)Handlers.Act")]
+    [TestCase("new Func<int, object>(Handlers.Act)")]
+    public async Task ExplicitDelegateBindsItsTarget(string handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        await AssertRoute("app.MapGet(\"/items/{id}\", " + handler + ");", "get", "/items/{id}", "GET /items/{id}");
+    }
+
+    [TestCase("(app.MapGroup(\"api\"))")]
+    [TestCase("app.MapGroup(\"api\")!")]
+    public async Task TransparentExpressionsKeepTheGroupPrefix(string builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        await AssertRoute(builder + ".MapGet(\"/items/{id}\", Handlers.Act);", "get", "/api/items/{id}", "GET /api/items/{id}");
+    }
+
+    [Test]
+    public async Task ReassignedGroupDoesNotUseThePreviousRoute()
+    {
+        const string registration = "object g = app.MapGroup(\"old\"); g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act);";
+        await AssertSilent(registration, "get", "/old/items/{id}");
+        await AssertRoute(registration, "get", "/new/items/{id}", "GET /new/items/{id}");
+        await AssertSilent("object g = app.MapGroup(\"old\"); if (app != null) g = app.MapGroup(\"new\"); g.MapGet(\"/items/{id}\", Handlers.Act);",
+            "get", "/old/items/{id}");
+    }
+
+    [TestCase("{id=1}")]
+    [TestCase("{**id}")]
+    [TestCase("{*id}")]
+    public async Task ParameterModifiersAreNotPartOfTheOpenApiName(string segment)
+    {
+        ArgumentNullException.ThrowIfNull(segment);
+        await AssertRoute("app.MapGet(\"/items/" + segment + "\", Handlers.Act);", "get", "/items/{id}", "GET /items/{id}");
+    }
+
+    [Test]
+    public async Task RouteBindingUsesTheWireName()
+    {
+        var diagnostics = await Analyze(ControllerStubs + """
+            namespace Microsoft.AspNetCore.Mvc {
+                public sealed class FromRouteAttribute : System.Attribute { public string Name { get; set; } = ""; }
+            }
+            public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
+                [Microsoft.AspNetCore.Mvc.HttpGet("items/{id}")]
+                public int Get([Microsoft.AspNetCore.Mvc.FromRoute(Name = "id")] int key) => key;
+            }
+            """, "get", "/items/{id}");
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+    }
+
     private const string Stubs = """
         using System;
         using Microsoft.AspNetCore.Builder;

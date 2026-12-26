@@ -201,7 +201,7 @@ internal static class DocumentedValidationAnalyzer
                 .And(rules.ForProperty(property.Name));
             var location = FirstLocation(property.Locations);
             CompareOpenApi(
-                property.Name,
+                scope == DeclarationScope.Parameters ? HttpEntryCatalog.RequestName(property) : property.Name,
                 property.Type,
                 routes,
                 ImmutableArray<DocumentedClaim>.Empty,
@@ -253,7 +253,7 @@ internal static class DocumentedValidationAnalyzer
                 .And(annotated ? HttpEntryCatalog.DeclaredFrameworkValidation(parameter) : DeclaredValidation.None)
                 .And(HttpEntryCatalog.IsRequestBound(parameter) ? RequiredFact : DeclaredValidation.None);
             CompareOpenApi(
-                parameter.Name,
+                HttpEntryCatalog.RequestName(parameter),
                 parameter.Type,
                 routes,
                 ImmutableArray<DocumentedClaim>.Empty,
@@ -416,7 +416,7 @@ internal static class DocumentedValidationAnalyzer
                 ReportUndocumented(parameter, parameterClaims, bounds, location, report);
                 if (openApi is not null)
                 {
-                    CompareOpenApi(parameter.Name, parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Parameters, location, report);
+                    CompareOpenApi(HttpEntryCatalog.RequestName(parameter), parameter.Type, routes, parameterClaims, evidence, openApi, DeclarationScope.Parameters, location, report);
                     if (HttpEntryCatalog.IsObjectParameter(parameter, method))
                     {
                         CompareObjectProperties(compilation, method, parameter, routes, openApi, annotated, FluentRules.None,
