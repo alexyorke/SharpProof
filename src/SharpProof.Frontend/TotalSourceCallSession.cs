@@ -72,17 +72,50 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         return type.StaticConstructors.First(static constructor => !constructor.IsImplicitlyDeclared);
     }
 
+    private static bool MayBeRefLike(ITypeSymbol type)
+    {
+        return type.IsRefLikeType || type is ITypeParameterSymbol { AllowsRefLikeType: true };
+    }
+
+    // A ref-like receiver has caller lifetime only at the root, when it is
+    // `this`, an unscoped parameter of the root, or a non-static field chain
+    // rooted in one of those: C# ref-safety forbids storing a local address
+    // into any of them.
+    private bool HasCallerLifetimeReceiver(IOperation? instance, TotalLoweringContext caller, bool callerStorageOnly = false)
+    {
+        if (instance == null || !SymbolEqualityComparer.Default.Equals(caller.Target, Root))
+        { return false; }
+        var current = instance;
+        while (current is IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None }, Instance: { } owner })
+        { current = owner; }
+        return current is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } ||
+            current is IParameterReferenceOperation { Parameter.ScopedKind: ScopedKind.None } input &&
+            SymbolEqualityComparer.Default.Equals(input.Parameter.ContainingSymbol, Root) &&
+            (!callerStorageOnly || input.Parameter.RefKind is RefKind.Ref or RefKind.In);
+    }
+
+    private bool HasNonLocalReturnReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
+    {
+        return HasCallerLifetimeReceiver(instance, caller, callerStorageOnly: true) ||
+            !method.ContainingType.IsRefLikeType &&
+            !method.GetAttributes().Any(static a => a.AttributeClass?.Name == "UnscopedRefAttribute");
+    }
+
     // Without a model for the receiver there is no value to write back.
     // Only the verifier's ordinary unknown-call retry may bind this contract.
     // Keep computing field getters on their separate initialization path.
-    private bool CanOmitStructReceiver(IMethodSymbol method)
+    private bool CanOmitStructReceiver(IMethodSymbol method, IOperation? instance, TotalLoweringContext caller)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return UnknownInitializerCalls && method.ContainingType.TypeKind == TypeKind.Struct && method.IsReadOnly &&
-            method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet &&
-            !CSharpOperationSemantics.IsComputingFieldGetter(method) &&
-            method.Parameters.All(static p => p.RefKind == RefKind.None &&
-                p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true });
+        caller = RepositoryParameterGuard.NotNull(caller, nameof(caller));
+        return UnknownInitializerCalls && method.ContainingType.TypeKind == TypeKind.Struct &&
+            (method.MethodKind == MethodKind.Ordinary
+                ? !method.ContainingType.IsRefLikeType || HasCallerLifetimeReceiver(instance, caller)
+                : method.MethodKind == MethodKind.PropertyGet && method.IsReadOnly &&
+                    !method.ContainingType.IsRefLikeType &&
+                    !CSharpOperationSemantics.IsComputingFieldGetter(method) &&
+                    method.Parameters.All(static p => p.RefKind == RefKind.None &&
+                        p.Type is not ITypeParameterSymbol { AllowsRefLikeType: true }));
     }
 
     // TryPrepare checks for yield in an iterator's own body. A ValueTask
@@ -170,10 +203,14 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         // the unchecked dispatch path with validated caller storage.
         var invokesDelegate = dispatchedReferences && writesReferences &&
             method is { MethodKind: MethodKind.DelegateInvoke, ContainingType.TypeKind: TypeKind.Delegate };
-        if (!OpaqueCalls || method.IsAsync && !CanBindOpaqueAsync(method) || method.ContainingType.IsRefLikeType ||
-            method.ReturnType.IsRefLikeType && !ReturnsCallerSpan(method, instance) &&
-                (method.MethodKind != MethodKind.Ordinary || method.ContainingType.TypeKind != TypeKind.Class ||
-                method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })) ||
+        var structInstance = instance != null && method.ContainingType.TypeKind == TypeKind.Struct &&
+            method.MethodKind == MethodKind.Ordinary;
+        if (!OpaqueCalls || method.IsAsync && !CanBindOpaqueAsync(method) ||
+            method.ContainingType.IsRefLikeType && !(structInstance && HasCallerLifetimeReceiver(instance, caller)) ||
+            MayBeRefLike(method.ReturnType) && !ReturnsCallerSpan(method, instance) &&
+                (method.MethodKind != MethodKind.Ordinary ||
+                method.ContainingType.TypeKind != TypeKind.Class && !(structInstance && HasNonLocalReturnReceiver(method, instance, caller)) ||
+                method.Parameters.Any(static p => p.RefKind != RefKind.None || MayBeRefLike(p.Type))) ||
             !invokesDelegate && method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet or
                 MethodKind.UserDefinedOperator or MethodKind.Conversion))
         { return false; }
@@ -186,11 +223,12 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
                 : writesReferences && method.Parameters.Any(static p => p.RefKind == RefKind.In))
         { return false; }
         if ((writesReferences || readsReferences) && (!invokesDelegate && (method.MethodKind != MethodKind.Ordinary ||
-            method.ContainingType.TypeKind != TypeKind.Class && (instance == null || !RoslynVersionCompatibility.IsExtension(method.ContainingType)) &&
+            method.ContainingType.TypeKind != TypeKind.Class && !structInstance &&
+                (instance == null || !RoslynVersionCompatibility.IsExtension(method.ContainingType)) &&
                 !(dispatchedReferences && method.ContainingType.TypeKind == TypeKind.Interface)) ||
-            method.DeclaringSyntaxReferences.IsEmpty || method.Parameters.Any(static p => p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })))
+            method.DeclaringSyntaxReferences.IsEmpty))
         { return false; }
-        if (method.Parameters.Any(static parameter => parameter.Type.IsRefLikeType))
+        if (method.Parameters.Any(static parameter => MayBeRefLike(parameter.Type)))
         {
             // An unscoped ref-like input of the root has caller lifetime. It
             // cannot contain a reference to this frame's locals. Anything it
@@ -198,15 +236,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             // invalidated by the opaque call. A scoped input, local, or value
             // supplied by an inlined caller has no such guarantee.
             if (!writesReferences && (readsReferences || method.MethodKind != MethodKind.Ordinary ||
-                method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
-                method.Parameters.Any(static p => p.RefKind != RefKind.None || p.Type is ITypeParameterSymbol { AllowsRefLikeType: true })) ||
-                arguments.Any(argument => argument.Parameter is { Type.IsRefLikeType: true } parameter &&
+                method.ContainingType.TypeKind != TypeKind.Class && !structInstance ||
+                MayBeRefLike(method.ReturnType) ||
+                method.Parameters.Any(static p => p.RefKind != RefKind.None)) ||
+                arguments.Any(argument => argument.Parameter is { } parameter && MayBeRefLike(parameter.Type) &&
                     !HasCallerLifetime(argument.Value, parameter.RefKind)))
             { return false; }
         }
         if (RefusesExpansion && (!RefusesOnlyPlainCalls ||
             !readsReferences && !(method.IsAsync && method.ReturnType.IsValueType && !method.ReturnsVoid) &&
-            !method.Parameters.Any(static parameter => parameter.Type.IsRefLikeType)))
+            !method.Parameters.Any(static parameter => MayBeRefLike(parameter.Type))))
         { return true; }
         BoundExpansion = true;
         return false;
@@ -743,8 +782,10 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             !HasNoTypeInitialization(extensionClass)))
         { return false; }
         var referenceCopy = opaqueMethod && copyResult && (method.ReturnsByRef || method.ReturnsByRefReadonly) &&
-            method.IsStatic && !method.IsExtern &&
-            method.ContainingType.TypeKind == TypeKind.Class && !method.ReturnType.IsRefLikeType;
+            !method.IsExtern &&
+            (method.IsStatic && method.ContainingType.TypeKind == TypeKind.Class ||
+                !method.IsStatic && method.ContainingType.TypeKind == TypeKind.Struct) &&
+            !method.ReturnType.IsRefLikeType;
         if (!contractOnly && IsActive(method))
         {
             SawActiveRecursion = true;
@@ -761,7 +802,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             instance != null && !extension && (instance.Type?.IsReferenceType != true || !method.ContainingType.IsReferenceType) &&
                 !(SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType) &&
                     (CSharpOperationSemantics.IsModeledStruct(method.ContainingType) ||
-                     contractOnly && unexpanded && CanOmitStructReceiver(method))) ||
+                     contractOnly && unexpanded && CanOmitStructReceiver(method, instance, caller))) ||
             // A dispatched member runs this body only when the caller resolved
             // it as the call's exact target.
             !exactTarget && (method.IsVirtual || method.IsOverride) || method.IsAbstract ||
