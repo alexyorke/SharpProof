@@ -216,8 +216,11 @@ internal static class NUnitExporter
             string.Join("\n", variables) + "\n" + resultType + " result = " + call + ";\n} }", cancellationToken: cancellationToken);
         // An extern alias disambiguates types, but the two assemblies must
         // also have distinct identities when the test host loads them.
-        var replayAssembly = string.Equals(snapshot.AssemblyName, "SharpProof.Regression", StringComparison.OrdinalIgnoreCase)
-            ? "SharpProof.Regression.Tests" : "SharpProof.Regression";
+        var reserved = compilation.ReferencedAssemblyNames.Select(static identity => identity.Name)
+            .Append(snapshot.AssemblyName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var replayAssembly = "SharpProof.Regression";
+        for (var suffix = 1; reserved.Contains(replayAssembly); suffix++)
+        { replayAssembly = "SharpProof.Regression.Tests" + suffix.ToString(CultureInfo.InvariantCulture); }
         var consumer = CSharpCompilation.Create(replayAssembly, [probe],
             compilation.References.Append(compilation.ToMetadataReference(aliases: [ConsumerAlias])),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));

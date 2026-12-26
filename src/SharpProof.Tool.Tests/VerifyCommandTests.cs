@@ -6,6 +6,31 @@ namespace SharpProof.Tool.Tests;
 [TestFixture]
 public sealed class VerifyCommandTests
 {
+    [TestCase("build")]
+    [TestCase("All")]
+    public async Task ExcludedVerifierAssetsCannotReportSuccess(string excluded)
+    {
+        ArgumentNullException.ThrowIfNull(excluded);
+        var ct = TestContext.CurrentContext.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("sharpproof-excluded-");
+        try
+        {
+            var project = Path.Combine(root.FullName, "App.csproj");
+            await File.WriteAllTextAsync(project, $"""
+                <Project>
+                  <ItemGroup><PackageReference Include="SharpProof.Verifier" ExcludeAssets="{excluded}" /></ItemGroup>
+                </Project>
+                """, ct);
+            var result = await VerifyCommand.RunAsync(project, null, null, null, null, false, null,
+                (command, directory, timeout, token, args) => args[0] == "build"
+                    ? Task.FromResult((0, "Build succeeded."))
+                    : ToolProcess.RunAsync(command, directory, timeout, token, args), ct);
+            Assert.That(result.ExitCode, Is.EqualTo(1), result.Message);
+            Assert.That(result.Message, Does.Contain("build"));
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     [Test]
     public async Task NoRestoreCannotVerifyWithMissingVerifierAssets()
     {
@@ -188,9 +213,10 @@ public sealed class VerifyCommandTests
         finally { root.Delete(recursive: true); }
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task ExplicitFrameworkStillInjectsDuringSingleTargetRestore(bool central)
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public async Task ExplicitFrameworkStillInjectsDuringSingleTargetRestore(bool central, bool pinned)
     {
         var ct = TestContext.CurrentContext.CancellationToken;
         var root = Directory.CreateTempSubdirectory("sharpproof-single-");
@@ -199,7 +225,9 @@ public sealed class VerifyCommandTests
             if (central)
             {
                 await File.WriteAllTextAsync(Path.Combine(root.FullName, "Directory.Packages.props"),
-                    "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>", ct);
+                    "<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>" +
+                    (pinned ? "<PropertyGroup><CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled></PropertyGroup>" +
+                        "<ItemGroup><PackageVersion Include=\"SharpProof\" Version=\"1.2.3\" /></ItemGroup>" : "") + "</Project>", ct);
             }
             var project = Path.Combine(root.FullName, "App.csproj");
             await File.WriteAllTextAsync(project, """
@@ -221,7 +249,10 @@ public sealed class VerifyCommandTests
                     Assert.That(items.Count(static item => item.GetProperty("Identity").GetString() == "SharpProof"), Is.EqualTo(1));
                     var package = items.Single(static item => item.GetProperty("Identity").GetString() == "SharpProof");
                     Assert.That(package.TryGetProperty("Version", out _), Is.EqualTo(!central));
-                    Assert.That(package.GetProperty(central ? "VersionOverride" : "Version").GetString(), Is.EqualTo("1.2.3"));
+                    if (pinned)
+                    { Assert.That(package.TryGetProperty("VersionOverride", out _), Is.False); }
+                    else
+                    { Assert.That(package.GetProperty(central ? "VersionOverride" : "Version").GetString(), Is.EqualTo("1.2.3")); }
                     return (0, "Build succeeded.");
                 }, ct);
             Assert.That(result.ExitCode, Is.Zero, result.Message);

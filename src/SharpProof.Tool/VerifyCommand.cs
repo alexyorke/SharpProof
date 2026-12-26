@@ -88,7 +88,7 @@ internal static class VerifyCommand
             // Evaluate imports and conditions under the same properties as the build.
             // A comment or an unrelated item named SharpProof does not activate verification.
             var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference",
-                "-getProperty:TargetFrameworks,SharpProofProfile,_SharpProofToolsDirectory,ManagePackageVersionsCentrally" };
+                "-getProperty:TargetFrameworks,SharpProofProfile,_SharpProofToolsDirectory,ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled" };
             query.AddRange(arguments.Where(static argument => argument.StartsWith("-p:", StringComparison.Ordinal)));
             if (!string.IsNullOrWhiteSpace(configuration))
             {
@@ -96,7 +96,7 @@ internal static class VerifyCommand
             }
             var targets = new Queue<string>();
             targets.Enqueue(framework?.Trim() ?? string.Empty);
-            var missing = new List<(string Framework, bool Central)>();
+            var missing = new List<(string Framework, string? VersionAttribute)>();
             var multiTarget = false;
             try
             {
@@ -142,18 +142,25 @@ internal static class VerifyCommand
                     {
                         return (1, "SharpProof verifier targets are missing. Run verify without --no-restore to restore them.");
                     }
-                    if (!root.GetProperty("Items").GetProperty("PackageReference").EnumerateArray().Any(static item =>
+                    var references = root.GetProperty("Items").GetProperty("PackageReference").EnumerateArray().Where(static item =>
                     {
                         global::SharpProof.Internal.InputValidation.Require(item, nameof(item));
                         var id = item.GetProperty("Identity").GetString();
                         return string.Equals(id, "SharpProof", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(id, "SharpProof.Verifier", StringComparison.OrdinalIgnoreCase);
-                    }))
+                    }).ToArray();
+                    if (references.Length == 0)
                     {
                         var central = properties.ValueKind == JsonValueKind.Object &&
                             properties.TryGetProperty("ManagePackageVersionsCentrally", out var managed) &&
                             string.Equals(managed.GetString(), "true", StringComparison.OrdinalIgnoreCase);
-                        missing.Add((target, central));
+                        var pinned = central && properties.TryGetProperty("CentralPackageVersionOverrideEnabled", out var enabled) &&
+                            string.Equals(enabled.GetString(), "false", StringComparison.OrdinalIgnoreCase);
+                        missing.Add((target, !central ? "Version" : pinned ? null : "VersionOverride"));
+                    }
+                    else if (!references.Any(IncludesBuildAssets))
+                    {
+                        return (1, "SharpProof package references exclude build assets. Include the verifier targets before running verify.");
                     }
                 }
             }
@@ -170,10 +177,10 @@ internal static class VerifyCommand
                 Directory.CreateDirectory(temporaryDirectory);
                 var injectProps = Path.Combine(temporaryDirectory, "SharpProof.ZeroInvasion.props");
                 var references = new List<XElement>();
-                foreach (var group in missing.GroupBy(static item => item.Central))
+                foreach (var group in missing.GroupBy(static item => item.VersionAttribute))
                 {
                     var reference = new XElement("PackageReference", new XAttribute("Include", "SharpProof"),
-                        new XAttribute(group.Key ? "VersionOverride" : "Version", version), new XAttribute("PrivateAssets", "all"));
+                        group.Key == null ? null : new XAttribute(group.Key, version), new XAttribute("PrivateAssets", "all"));
                     if (multiTarget || !string.IsNullOrWhiteSpace(framework))
                     {
                         // A single-target restore can import this before the
@@ -211,6 +218,20 @@ internal static class VerifyCommand
             {
                 Directory.Delete(temporaryDirectory, recursive: true);
             }
+        }
+    }
+
+    private static bool IncludesBuildAssets(JsonElement item)
+    {
+        global::SharpProof.Internal.InputValidation.Require(item, nameof(item));
+        return (!item.TryGetProperty("IncludeAssets", out var include) || HasBuild(include.GetString())) &&
+            (!item.TryGetProperty("ExcludeAssets", out var exclude) || !HasBuild(exclude.GetString()));
+
+        static bool HasBuild(string? assets)
+        {
+            return assets?.Split(';', StringSplitOptions.TrimEntries).Any(static value =>
+                string.Equals(value, "build", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(value, "all", StringComparison.OrdinalIgnoreCase)) == true;
         }
     }
 

@@ -20,6 +20,26 @@ public sealed class NUnitExportCoverageTests
 {
     private const string DefaultSource = "using SharpProof.Attributes; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > value); return value; } }";
 
+    [Test]
+    public async Task ReplayAvoidsDependencyAssemblyNames()
+    {
+        using var fixture = new ExportFixture();
+        var path = Path.Combine(fixture.Root, "SharpProof.Regression.dll");
+        var library = CSharpCompilation.Create("SharpProof.Regression", [CSharpSyntaxTree.ParseText("public class Dependency { }")],
+            fixture.Compilation.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(library.Emit(path).Success, Is.True);
+        var bytes = await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken);
+        var reference = new CompilerReferenceSnapshot
+        {
+            Aliases = ["global"],
+            Modules = [new() { Path = path, Name = Path.GetFileName(path), SizeBytes = bytes.Length, Sha256 = Convert.ToHexString(SHA256.HashData(bytes)) }]
+        };
+        fixture.Snapshot = fixture.Snapshot with { References = fixture.Snapshot.References.Add(reference) };
+        await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
+        var replay = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
+        Assert.That(replay.Descendants("AssemblyName").Single().Value, Is.Not.EqualTo("SharpProof.Regression").IgnoreCase);
+    }
+
     [TestCase("SharpProof.Regression")]
     [TestCase("sharpproof.regression")]
     public async Task ReplayAssemblyIsDistinctFromTheConsumer(string assemblyName)

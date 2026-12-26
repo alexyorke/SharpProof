@@ -97,7 +97,8 @@ internal static class DeveloperCommands
                     options.Allow("result", "request", "compiler-manifest", "claim", "outcome", "only-failures", "method", "format");
                     var explainResultPath = options.Get("result") ?? DiscoverUniqueResultPath(Directory.GetCurrentDirectory());
                     var outcomes = ExplainFilter.ParseOutcomes(options.Get("outcome"), options.Has("only-failures"));
-                    var filter = new ExplainFilter(options.Get("claim"), outcomes.IsEmpty ? null : outcomes, options.Get("method"));
+                    var filter = new ExplainFilter(options.Has("claim") ? options.Required("claim") : null,
+                        outcomes.IsEmpty ? null : outcomes, options.Has("method") ? options.Required("method") : null);
                     var explained = EvidenceSet.LoadExplainable(explainResultPath, options.Get("request"), options.Get("compiler-manifest"), cancellationToken);
                     VerificationReport.Write(rendered, explained, filter);
                     exitCode = 0;
