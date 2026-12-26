@@ -147,20 +147,28 @@ tooling_tag() {
   git ls-files --stage eng/container | sha256sum | cut -c1-64
 }
 
-pull_image() {
-  local registry="${SHARPPROOF_IMAGE_REGISTRY:-}" remote digest version
+lint_tag() {
+  git ls-files --stage eng/container eng/lint | sha256sum | cut -c1-64
+}
+
+verify_and_pull_image() {
+  local registry="$1" tag="$2" destination="$3" remote digest version
   [[ -n "$registry" ]] || return 1
-  remote="$registry:$(tooling_tag)" || return 1
+  remote="$registry:$tag" || return 1
   digest="$(docker buildx imagetools inspect "$remote" --format '{{.Manifest.Digest}}' 2> /dev/null || true)"
   version="$(gh --version 2> /dev/null | head -1 | awk '{print $3}' || true)"
   # CLI 2.102 fixes workflow-prefix and case-insensitive source-ref matching.
   [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
     [[ "$(printf '%s\n' 2.102.0 "$version" | sort -V | head -1)" == 2.102.0 ]] &&
-    gh attestation verify "oci://$registry@$digest" --repo alexyorke/SharpProof \
+    GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}" gh attestation verify "oci://$registry@$digest" --repo alexyorke/SharpProof \
       --signer-workflow alexyorke/SharpProof/.github/workflows/ci.yml \
       --source-ref refs/heads/master --deny-self-hosted-runners &&
     docker pull --quiet --platform linux/amd64 "$registry@$digest" &&
-    docker tag "$registry@$digest" "$image"
+    docker tag "$registry@$digest" "$destination"
+}
+
+pull_image() {
+  verify_and_pull_image "${SHARPPROOF_IMAGE_REGISTRY:-}" "$(tooling_tag)" "$image"
 }
 
 # SHARPPROOF_IMAGE_PUSH=1 always builds a fresh image for attestation.
@@ -181,14 +189,40 @@ pull_or_build_image() {
   fi
 }
 
+build_lint_image() {
+  docker buildx build --platform linux/amd64 --file eng/lint/Dockerfile --load \
+    --tag "${project}-lint:local" --build-context "canonical_tooling=docker-image://$image" \
+    --progress plain .
+}
+
+pull_lint_image() {
+  verify_and_pull_image "${SHARPPROOF_LINT_IMAGE_REGISTRY:-}" "$(lint_tag)" "${project}-lint:local"
+}
+
+# SHARPPROOF_LINT_IMAGE_PUSH=1 always builds a fresh lint image for attestation.
+pull_or_build_lint_image() {
+  local registry="${SHARPPROOF_LINT_IMAGE_REGISTRY:-}" remote digest
+  if [[ -n "$registry" && "${SHARPPROOF_LINT_IMAGE_PUSH:-}" != 1 ]]; then
+    if pull_lint_image; then return; fi
+    echo "::notice::No verified lint image cache available. Building from tooling image."
+  fi
+  build_lint_image
+  if [[ -n "$registry" && "${SHARPPROOF_LINT_IMAGE_PUSH:-}" == 1 ]]; then
+    remote="$registry:$(lint_tag)"
+    docker tag "${project}-lint:local" "$remote"
+    docker push --quiet "$remote"
+    digest="$(docker buildx imagetools inspect "$remote" --format '{{.Manifest.Digest}}')"
+    [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+    printf 'lint-image-name=%s\nlint-image-digest=%s\n' "$registry" "$digest" >> "$GITHUB_OUTPUT"
+  fi
+}
+
 # Lint runs on the prepared tooling image; `docker compose build lint` would
 # rebuild tooling through its service:tooling context. `compose run lint` would
 # too, so the run uses an override that drops the lint service's build.
 lint() {
   local compose_files=(-f compose.yaml -f eng/ci/compose.prebuilt-lint.yaml)
-  docker buildx build --platform linux/amd64 --file eng/lint/Dockerfile --load \
-    --tag "${project}-lint:local" --build-context "canonical_tooling=docker-image://$image" \
-    --progress plain . &&
+  pull_or_build_lint_image &&
     compose_run -e GITHUB_TOKEN lint
 }
 
@@ -369,17 +403,17 @@ layout() { tooling layout; }
 tooling_regressions() { bash tests/tooling/run.sh -v; }
 # The consumer workflow's baseline helper; nothing else runs its tests.
 consumer_baseline() { bash eng/scripts/Test-SharpProofConsumerBaseline.sh; }
-isolated_coverage() { tooling coverage -CoveragePart Isolated; }
-security_format() { tooling security -Configuration Release && tooling format-check; }
+security_isolated() { tooling security -Configuration Release -IncludeIsolatedCoverage; }
+format_check() { tooling format-check; }
 self_apply_check() { tooling self-apply -Configuration Release; }
 gates_corpus_a() { coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusA; }
 
 run_lane() {
   case "$1" in
     # Dependency audit, the full analyzer build with -warnaserror (which
-    # format-check relies on for everything beyond whitespace), and the
-    # isolated Attributes/Fuzz-console coverage hosts.
-    build) all_of security_format isolated_coverage ;;
+    # format-check relies on for everything beyond whitespace), the isolated
+    # Attributes/Fuzz-console coverage hosts over that build, and format-check.
+    build) all_of security_isolated format_check ;;
     # Semantic coverage groups and package partitions, balanced near 5-6 minutes.
     worker-a4) coverage_shard -CoveragePart Semantic -TaskGroup WorkerA4 ;;
     worker-b) coverage_shard -CoveragePart Semantic -TaskGroup WorkerB ;;
@@ -413,13 +447,15 @@ run_lane() {
     consumer-image) consumer_image ;;
     image) pull_or_build_image ;;
     image-pull) pull_image ;;
+    lint-image) pull_or_build_lint_image ;;
+    lint-image-pull) pull_lint_image ;;
     image-key) image_key ;;
     musl-image-key) musl_image_key ;;
     freebsd-image-key) freebsd_image_key ;;
     # The floor applies to the merged total only; a single shard never sees it.
     coverage) pwsh -NoLogo -NoProfile -File eng/scripts/Invoke-SharpProofCoverage.ps1 -Part Merge -MinimumLinePercent 100 ;;
     *)
-      echo "Unknown lane '$1'. Lanes: ${lanes[*]} coverage nightly oss-census oss-audit fuzz-<n> release-packages consumer-image image image-pull image-key" >&2
+      echo "Unknown lane '$1'. Lanes: ${lanes[*]} coverage nightly oss-census oss-audit fuzz-<n> release-packages consumer-image image image-pull lint-image lint-image-pull image-key" >&2
       return 2
       ;;
   esac
