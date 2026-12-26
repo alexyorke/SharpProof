@@ -1,0 +1,159 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+using SharpProof.Ir;
+
+namespace SharpProof.Frontend;
+
+// `receiver[^n]`, `receiver[index]`, `receiver[a..b]` and `receiver[range]`
+// on spans, memories, lists, arrays and other indexable/sliceable types in the
+// verified body. String indexing/slicing stays with StringSlices.cs.
+internal sealed partial class RoslynTotalExpressionLowerer
+{
+    private TotalBodyValue? ImplicitIndexerRead(IImplicitIndexerReferenceOperation access, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            access.Type is not { } resultType || access.Instance.Type is not { } instanceType ||
+            instanceType.SpecialType == SpecialType.System_String ||
+            !CSharpOperationSemantics.IsValueDomain(resultType) ||
+            !CSharpOperationSemantics.IsValueDomain(instanceType) ||
+            access.LengthSymbol is not IPropertySymbol { IsStatic: false, Parameters.IsEmpty: true, GetMethod: { } lengthGetter } ||
+            IsSharpProofApi(lengthGetter.ContainingNamespace) ||
+            MayMutateStructPlace(lengthGetter, access.Instance))
+        { return null; }
+
+        var indexerMethod = access.IndexerSymbol switch
+        {
+            IMethodSymbol { IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 2 } sliceMethod => sliceMethod,
+            IPropertySymbol { IsStatic: false, Parameters.Length: 1, GetMethod: { } indexerGetter }
+                when !(indexerGetter.ReturnsByRef || indexerGetter.ReturnsByRefReadonly) || IsElementValueUse(access) => indexerGetter,
+            _ => null
+        };
+        if (indexerMethod == null || IsSharpProofApi(indexerMethod.ContainingNamespace) ||
+            MayMutateStructPlace(indexerMethod, access.Instance))
+        { return null; }
+
+        var receiver = LowerBodyValue(access.Instance, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
+        receiver = Pin(access.Instance, receiver);
+        block = receiver.Continuation;
+
+        var argValues = ImmutableArray.CreateBuilder<IrTerm>();
+        if (!LowerImplicitIndexerArgument(access.Argument, argValues, ref block, depth, out var abstention))
+        { return Approximate(access, block, abstention); }
+
+        var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
+        var spanOrMemory = IsFrameworkSpanOrMemory(instanceType, compilation);
+        if (!spanOrMemory)
+        {
+            if (instanceType.IsReferenceType)
+            { block = CheckReceiver(access, receiver.Value, block); }
+            block = EmitOpaqueCall(access, lengthGetter, [receiver.Value], block, null, IrOpaqueCallEffects.All).Continuation;
+        }
+        var callArgs = ImmutableArray.CreateBuilder<IrTerm>(argValues.Count + 1);
+        callArgs.Add(receiver.Value);
+        callArgs.AddRange(argValues);
+        var effects = spanOrMemory ? IrOpaqueCallEffects.Reads | IrOpaqueCallEffects.Throws : IrOpaqueCallEffects.All;
+        return EmitOpaqueCall(access, indexerMethod, callArgs.MoveToImmutable(), block, null, effects);
+    }
+
+    // `array[^n]` and `array[index]` on a one-dimensional array, where Roslyn
+    // represents the element read as an IArrayElementReferenceOperation with a
+    // System.Index operand.
+    private TotalBodyValue? ArrayIndexRead(IArrayElementReferenceOperation access, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
+        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            access.Indices.Length != 1 ||
+            access.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } arrayType ||
+            !CSharpOperationSemantics.IsValueDomain(arrayType.ElementType) ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Index", compilation) ||
+            !IsElementValueUse(access))
+        { return null; }
+
+        var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
+        receiver = Pin(access.ArrayReference, receiver);
+        block = receiver.Continuation;
+
+        IrTerm? index = null;
+        IrTerm? outside = null;
+        var argument = access.Indices[0];
+        if (SliceBound(argument) is { } bound)
+        {
+            var lowered = LowerBodyValue(bound.Value, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            if (bound.FromEnd)
+            { outside = Outside(lowered.Value, _factory.Integer(1), _factory.Length(receiver.Value)); }
+            else
+            { index = lowered.Value; }
+        }
+        else
+        {
+            var lowered = LowerBodyValue(argument, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            outside = Unknown(access, block);
+        }
+
+        var guard = CSharpOperationSemantics.ElementGuard(_factory, receiver.Value, index, outside);
+        block = ApplyRule(access, guard, block).Continuation;
+        return new(Unknown(access, block, _context.Type(access.Type)), block, FrontendSubsetClassification.Exact);
+    }
+
+    private bool LowerImplicitIndexerArgument(IOperation argument, ImmutableArray<IrTerm>.Builder destination, ref IrBlockId block,
+        int depth, out FrontendAbstention abstention)
+    {
+        abstention = FrontendAbstention.None;
+        if (argument is IRangeOperation range)
+        {
+            return LowerImplicitIndexerEnd(range.LeftOperand, destination, ref block, depth, out abstention) &&
+                LowerImplicitIndexerEnd(range.RightOperand, destination, ref block, depth, out abstention);
+        }
+        return LowerImplicitIndexerEnd(argument, destination, ref block, depth, out abstention);
+    }
+
+    private bool LowerImplicitIndexerEnd(IOperation? end, ImmutableArray<IrTerm>.Builder destination, ref IrBlockId block,
+        int depth, out FrontendAbstention abstention)
+    {
+        abstention = FrontendAbstention.None;
+        if (end == null)
+        { return true; }
+        var source = SliceBound(end) is { } bound ? bound.Value : end;
+        var lowered = LowerBodyValue(source, block, depth + 1);
+        block = lowered.Continuation;
+        if (!lowered.Classification.IsExact)
+        {
+            abstention = lowered.Classification.Abstention;
+            return false;
+        }
+        destination.Add(Pin(source, lowered.Value, block));
+        return true;
+    }
+
+    private bool IsElementValueUse(IOperation access)
+    {
+        var parent = access.Parent;
+        var keepsReference = parent is IArgumentOperation { Parameter.RefKind: not RefKind.None } or
+                ISimpleAssignmentOperation { IsRef: true } or IAddressOfOperation ||
+            parent is null or IReturnOperation && (_context.Target.ReturnsByRef || _context.Target.ReturnsByRefReadonly);
+        return !keepsReference && (access.Type!.IsReferenceType || CSharpOperationSemantics.IsScalar(access.Type) ||
+            CSharpOperationSemantics.IsFloatingPoint(access.Type) ||
+            parent is null or IArgumentOperation or IReturnOperation ||
+            parent is ISimpleAssignmentOperation assignment && assignment.Value == access);
+    }
+
+    private static bool IsFrameworkSpanOrMemory(ITypeSymbol type, Compilation? compilation)
+    {
+        return CSharpOperationSemantics.IsBoundFrameworkType(type, "System.Span`1", compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(type, "System.ReadOnlySpan`1", compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(type, "System.Memory`1", compilation) ||
+            CSharpOperationSemantics.IsBoundFrameworkType(type, "System.ReadOnlyMemory`1", compilation);
+    }
+}

@@ -237,7 +237,8 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             // invalidated by the opaque call. A scoped input, local, or value
             // supplied by an inlined caller has no such guarantee.
             if (!writesReferences && (readsReferences || method.MethodKind != MethodKind.Ordinary ||
-                method.ContainingType.TypeKind != TypeKind.Class && !structInstance ||
+                method.ContainingType.TypeKind != TypeKind.Class && !structInstance &&
+                    !(method.IsStatic && method.ContainingType.TypeKind == TypeKind.Struct) ||
                 MayBeRefLike(method.ReturnType) ||
                 method.Parameters.Any(static p => p.RefKind != RefKind.None)) ||
                 arguments.Any(argument => argument.Parameter is { } parameter && MayBeRefLike(parameter.Type) &&
@@ -339,10 +340,15 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         if (kind == RefKind.None && value is IPropertyReferenceOperation { Property.GetMethod: { } getter } read &&
             ReturnsCallerSpan(getter, read.Instance))
         { return true; }
-        // A span over a string refers to characters nothing can write, so it
-        // does not matter what the callee reaches through it or keeps.
-        if (kind == RefKind.None && CSharpOperationSemantics.IsStringSpan(value, _compilation))
+        // A span over a string or heap array cannot contain a reference to this
+        // frame's locals. Anything reachable in the heap is invalidated by the
+        // opaque call.
+        if (kind == RefKind.None && (CSharpOperationSemantics.IsStringSpan(value, _compilation) ||
+                CSharpOperationSemantics.IsArraySpan(value, _compilation)))
         { return true; }
+        if (kind == RefKind.None && value is IConversionOperation spanToReadOnly &&
+            CSharpOperationSemantics.IsSpanToReadOnlySpan(spanToReadOnly, _compilation))
+        { value = spanToReadOnly.Operand; }
         // A slice of the caller's span still refers to caller storage.
         // Evaluate the call and its indices normally, including faults.
         if (kind == RefKind.None && value is IInvocationOperation
@@ -354,6 +360,14 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             (CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.ReadOnlySpan`1", _compilation) ||
                 CSharpOperationSemantics.IsBoundFrameworkType(slice.ContainingType, "System.Span`1", _compilation)))
         { value = source; }
+        if (kind == RefKind.None && value is IImplicitIndexerReferenceOperation
+            {
+                Instance: IParameterReferenceOperation implicitSource,
+                IndexerSymbol: IMethodSymbol { Name: "Slice", IsStatic: false, ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 2 } implicitSlice
+            } &&
+            (CSharpOperationSemantics.IsBoundFrameworkType(implicitSlice.ContainingType, "System.ReadOnlySpan`1", _compilation) ||
+                CSharpOperationSemantics.IsBoundFrameworkType(implicitSlice.ContainingType, "System.Span`1", _compilation)))
+        { value = implicitSource; }
         return value is IParameterReferenceOperation { Parameter.ScopedKind: ScopedKind.None } input &&
             SymbolEqualityComparer.Default.Equals(input.Parameter.ContainingSymbol, Root) &&
             (kind == RefKind.None || kind == RefKind.Ref && input.Parameter.RefKind == RefKind.Ref);
