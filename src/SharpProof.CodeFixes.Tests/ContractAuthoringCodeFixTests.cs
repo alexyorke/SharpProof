@@ -147,6 +147,9 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("ArgumentOutOfRangeException.ThrowIfEqual(count, 0);", "Contract.Requires(count != 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNotEqual(count, 1);", "Contract.Requires(count == 1);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfEqual(flag, true);", "Contract.Requires(flag != true);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfEqual(flag, false || true);", "Contract.Requires(flag != (false || true));")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfLessThan(count, 1 | 2);", "Contract.Requires(count >= (1 | 2));")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNotEqual(count, true ? 2 : 3);", "Contract.Requires(count == (true ? 2 : 3));")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNotEqual(flag, false);", "Contract.Requires(flag == false);")]
     [TestCase("ArgumentException.ThrowIfNullOrEmpty(text);", "Contract.Requires(text != null && text.Length > 0);")]
     [TestCase("ObjectDisposedException.ThrowIf(flag, typeof(Sample));", "Contract.Requires(!flag);")]
@@ -201,11 +204,16 @@ public sealed class ContractAuthoringCodeFixTests
         var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
         var updatedText = (await changed.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString();
         Assert.That(updatedText, Does.Contain("using SharpProof.Attributes;").And.Contain(expectedRequires).And.Contain(guardStatement));
-        var compilation = await changed.Project.GetCompilationAsync(TestContext.CurrentContext.CancellationToken);
+        // Saving and reopening reparses the text. Roslyn can otherwise retain
+        // a generated expression tree that does not match operator precedence.
+        var reopened = document.WithText(Microsoft.CodeAnalysis.Text.SourceText.From(updatedText));
+        var compilation = await reopened.Project.GetCompilationAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(compilation!.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 
     [TestCase("x = 4;", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfLessThan<float>(x, 16777217);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfEqual<float>(x, 16777217);", 0)]
     [TestCase("if (x < 0) return 0;", "if (x < 0) throw new ArgumentException();", 0)]
     [TestCase("", "if (x++ < 0) throw new ArgumentException();", 0)]
     [TestCase("", "if (g) throw new ArgumentException();", 0)]
@@ -415,6 +423,121 @@ public sealed class ContractAuthoringCodeFixTests
         await prologueProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(bareDoc, bareMethod.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
         await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(bareDoc, bareMethod.Body!.Statements[0].Span, actions.Add, TestContext.CurrentContext.CancellationToken));
         Assert.That(actions, Is.Empty);
+    }
+
+    [TestCase("static class Contract { public static void Requires(bool value) => throw new System.Exception(); }", "int x", "return F(x);", null)]
+    [TestCase("", "int x", "int Local(int x) { return F(x); } return Local(-1);", null)]
+    [TestCase("", "int x", "x = 0; return F(x);", null)]
+    [TestCase("", "\n#if !DEBUG\nint x\n#endif\n", "\n#if !DEBUG\nreturn F(x);\n#else\nreturn 0;\n#endif\n", null)]
+    [TestCase("", "int @class", "return F(@class);", "Contract.Requires(@class > 0);")]
+    [TestCase("static int Requires(int n) => n;", "int x", "return F(x);", "Contract.Requires(x > 0);", "bool trace = false", "Requires(n)")]
+    [TestCase("static int Helper(int n) => n;", "int x", "return F(x);", "Contract.Requires(x > 0);", "bool trace = false", "Helper(n)")]
+    [TestCase("", "int x", "return F(x);", "Contract.Requires(x > 0);", "[ResourceBooleanInput(1, 1)] bool trace = false", "n")]
+    public async Task PropagationRequiresAnUnchangedParameterAndTheRealContract(string members, string parameter, string body, string? expected,
+        string optional = "bool trace = false", string expression = "n")
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        ArgumentNullException.ThrowIfNull(parameter);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(optional);
+        ArgumentNullException.ThrowIfNull(expression);
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, $$"""
+            using SharpProof.Attributes;
+            static class C {
+                {{members}}
+                static int F([Positive] int n, {{optional}}) => {{expression}};
+                static int M({{parameter}}) { {{body}} }
+            }
+            """);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var root = (await document.GetSyntaxRootAsync(token))!;
+        var call = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .Single(static invocation => invocation.Expression.ToString() == "F");
+        var descriptor = new DiagnosticDescriptor("SP0027", "Precondition", "Violated", "Contracts", DiagnosticSeverity.Warning, true);
+        var fixes = new List<CodeAction>();
+        await new PropagateCalleePreconditionCodeFixProvider().RegisterCodeFixesAsync(
+            new CodeFixContext(document, Diagnostic.Create(descriptor, call.GetLocation()), (action, _) => fixes.Add(action), token));
+        Assert.That(fixes, Has.Count.EqualTo(expected == null ? 0 : 1));
+        if (expected == null)
+        { return; }
+        var operations = await fixes[0].GetOperationsAsync(token);
+        var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
+        var text = (await changed.GetTextAsync(token)).ToString();
+        Assert.That(text, Does.Contain(expected));
+        var reopened = document.WithText(Microsoft.CodeAnalysis.Text.SourceText.From(text));
+        var compilation = await reopened.Project.GetCompilationAsync(token);
+        Assert.That(compilation!.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+    }
+
+    [Test]
+    public async Task PropagationRequiresNullIdentityWithOverloadedOperatorsOnCSharp8()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, """
+            using SharpProof.Attributes;
+            sealed class Token {
+                public static bool operator ==(Token a, Token b) => true;
+                public static bool operator !=(Token a, Token b) => false;
+                static int F([NonNull] Token value) => 1;
+                static int M(Token t) { return F(t); }
+            }
+            """, LanguageVersion.CSharp8);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var root = (await document.GetSyntaxRootAsync(token))!;
+        var call = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+        var descriptor = new DiagnosticDescriptor("SP0027", "Precondition", "Violated", "Contracts", DiagnosticSeverity.Warning, true);
+        var fixes = new List<CodeAction>();
+        await new PropagateCalleePreconditionCodeFixProvider().RegisterCodeFixesAsync(
+            new CodeFixContext(document, Diagnostic.Create(descriptor, call.GetLocation()), (action, _) => fixes.Add(action), token));
+        var operations = await fixes.Single().GetOperationsAsync(token);
+        var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
+        Assert.That((await changed.GetTextAsync(token)).ToString(), Does.Contain("Contract.Requires((object)t != null);"));
+    }
+
+    [Test]
+    public async Task PartialImplementationRequirementsPrecludeUnrelatedAttributePropagation()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, """
+            using SharpProof.Attributes;
+            public static partial class C {
+                private static partial int F([Positive] int n);
+                private static partial int F(int n) { Contract.Requires(false); return n; }
+                public static int M(int x) { return F(x); }
+            }
+            """);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var root = (await document.GetSyntaxRootAsync(token))!;
+        var call = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .Single(static invocation => invocation.Expression.ToString() == "F");
+        var descriptor = new DiagnosticDescriptor("SP0051", "Precondition", "Violated", "Contracts", DiagnosticSeverity.Error, true);
+        var fixes = new List<CodeAction>();
+        await new PropagateCalleePreconditionCodeFixProvider().RegisterCodeFixesAsync(
+            new CodeFixContext(document, Diagnostic.Create(descriptor, call.GetLocation()), (action, _) => fixes.Add(action), token));
+        Assert.That(fixes, Is.Empty);
+    }
+
+    [TestCase("static int F([Positive] int a, [Positive] int b) => a;", "F(-1, x)")]
+    [TestCase("static int F([Positive] int a, int b) { Contract.Requires(b > 0); return a; }", "F(x, -1)")]
+    [TestCase("static int F([Positive] int a) { Contract.Requires(false); return a; }", "F(x)")]
+    public async Task PropagationRequiresTheViolatedArgumentToBeForwarded(string callee, string call)
+    {
+        ArgumentNullException.ThrowIfNull(callee);
+        ArgumentNullException.ThrowIfNull(call);
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, $$"""
+            using SharpProof.Attributes;
+            public static class C {
+                {{callee}}
+                public static int M(int x) { return {{call}}; }
+            }
+            """);
+        var diagnostic = (await AnalyzeAsync(document)).Single(static item => item.Id == "SP0027");
+        var fixes = new List<CodeAction>();
+        await new PropagateCalleePreconditionCodeFixProvider().RegisterCodeFixesAsync(
+            new CodeFixContext(document, diagnostic, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken));
+        Assert.That(fixes, Is.Empty);
     }
 
     [Test]

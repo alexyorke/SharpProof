@@ -270,6 +270,74 @@ public sealed class MetadataCallPreconditionTests
     }
 
     [Test]
+    public async Task ModeledFrameworkCallsStillCheckCallerDeclaredCompanions()
+    {
+        using var directory = new TempDirectory("sharpproof-modeled-call-");
+        const string source = """
+            #nullable enable
+            using SharpProof.Attributes;
+            [ContractFor(typeof(System.ArgumentException))]
+            public static class GuardContracts {
+                public static void ThrowIfNullOrEmpty(string? argument, string? paramName = null) { Contract.Requires(false); }
+            }
+            [ContractFor(typeof(System.Math))]
+            public static class MathContracts {
+                public static int Abs(int value) { Contract.Requires(value >= 0); return 0; }
+            }
+            [ContractFor(typeof(System.Convert))]
+            public static class ConvertContracts {
+                public static long ToInt64(int value) { Contract.Requires(value >= 0); return 0; }
+            }
+            [ContractFor(typeof(object))]
+            public static class ObjectContracts {
+                public static new bool ReferenceEquals(object? objA, object? objB) { Contract.Requires(false); return false; }
+            }
+            public static class Consumer {
+                public static bool Identity() {
+                    Contract.Ensures(Contract.Result<bool>());
+                    return object.ReferenceEquals(null, null);
+                }
+                public static long ConvertValue() {
+                    Contract.Ensures(Contract.Result<long>() == -1);
+                    return System.Convert.ToInt64(-1);
+                }
+                public static int Guard() {
+                    Contract.Ensures(Contract.Result<int>() == 0);
+                    System.ArgumentException.ThrowIfNullOrEmpty("x");
+                    return 0;
+                }
+                public static int Scalar() {
+                    Contract.Ensures(Contract.Result<int>() == 1);
+                    return System.Math.Abs(-1);
+                }
+                public static int Correct() {
+                    Contract.Ensures(Contract.Result<int>() == 1);
+                    return System.Math.Abs(1);
+                }
+            }
+            """;
+        var artifact = Artifact(source, Library(directory));
+        Assert.That(artifact.Manifest.Claims.Count(static claim => claim.CallPrecondition?.CallerDeclared == true), Is.EqualTo(5),
+            string.Join(", ", artifact.Manifest.Claims.Select(static claim => claim.CallableId + "/" + claim.Kind)));
+        Assert.That(WorkerProtocolJson.ValidateManifest(artifact.Manifest).Errors.Select(static error => error.Code), Is.Empty,
+            string.Join(", ", artifact.Manifest.Callables.Where(static entry => entry.Location.Path.Length == 0).Select(static entry => entry.CallableId)));
+        var response = await Verify(artifact);
+        using (Assert.EnterMultipleScope())
+        {
+            foreach (var method in new[] { "Guard", "Scalar", "Correct", "ConvertValue", "Identity" })
+            {
+                var calls = CallClaims(response, "Consumer." + method);
+                Assert.That(calls, Has.Length.EqualTo(1), method);
+                if (calls.Length == 1)
+                {
+                    Assert.That(calls[0].Claim.CallPrecondition!.CallerDeclared, Is.True);
+                    Assert.That(calls[0].Result.Outcome, Is.EqualTo(method == "Correct" ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted));
+                }
+            }
+        }
+    }
+
+    [Test]
     public async Task CallerDeclaredCompanionIsChecked()
     {
         using var directory = new TempDirectory("sharpproof-metadata-call-");

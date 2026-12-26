@@ -23,7 +23,7 @@ internal static class SarifExporter
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    internal static string Serialize(WorkerVerifyResponse response, string? baseDirectory = null)
+    internal static string Serialize(WorkerVerifyResponse response, string? baseDirectory = null, ExplainFilter? filter = null)
     {
         ArgumentNullException.ThrowIfNull(response);
         var claims = response.Manifest.Claims.ToDictionary(static claim =>
@@ -40,6 +40,8 @@ internal static class SarifExporter
         }, StringComparer.Ordinal))
         {
             var claim = claims[result.ClaimId];
+            if (filter != null && !filter.Matches(claim, result))
+            { continue; }
             results.Add(BuildResult(claim, result, baseDirectory));
         }
 
@@ -80,7 +82,7 @@ internal static class SarifExporter
             ImmutableArray.Create<object>(new
             {
                 tool = new { driver },
-                results = results.MoveToImmutable()
+                results = results.ToImmutable()
             }));
 
         return JsonSerializer.Serialize(document, SerializerOptions);
@@ -90,7 +92,8 @@ internal static class SarifExporter
         WorkerVerifyResponse response,
         string outputPath,
         string? baseDirectory,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ExplainFilter? filter = null)
     {
         ArgumentNullException.ThrowIfNull(response);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
@@ -103,7 +106,7 @@ internal static class SarifExporter
             Directory.CreateDirectory(directory);
         }
 
-        var json = Serialize(response, baseDirectory);
+        var json = Serialize(response, baseDirectory, filter);
         await File.WriteAllTextAsync(fullPath, json + Environment.NewLine, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
     }
 
@@ -234,7 +237,13 @@ internal static class SarifExporter
             }
         }
 
-        return normalized.Replace('\\', '/');
+        normalized = normalized.Replace('\\', '/');
+        // Escape the individual path segments. A literal # or ? in a file
+        // name must not turn the rest of the path into a fragment or query.
+        var drive = normalized.Length >= 3 && char.IsAsciiLetter(normalized[0]) && normalized[1] == ':' && normalized[2] == '/';
+        var prefix = drive ? "file:///" + normalized[..2] : string.Empty;
+        var pathPart = drive ? normalized[2..] : normalized;
+        return prefix + string.Join("/", pathPart.Split('/').Select(static segment => Uri.EscapeDataString(segment)));
     }
 
     private sealed record SarifLogDocument

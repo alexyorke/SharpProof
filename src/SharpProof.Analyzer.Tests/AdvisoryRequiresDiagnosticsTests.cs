@@ -67,6 +67,8 @@ public sealed class AdvisoryRequiresDiagnosticsTests
     }
 
     [TestCase("return Need(0);", "Call to 'Need' violates precondition 'value > 0'")]
+    [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(\" \\t\"); return Need(0);", null)]
+    [TestCase("System.ArgumentException.ThrowIfNullOrWhiteSpace(\"x\"); return Need(0);", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("var x = -3; return Need(x + 1);", "Call to 'Need' violates precondition 'value > 0'")]
     [TestCase("return Need(1);", null)]
     [TestCase("return Need(input);", null)]

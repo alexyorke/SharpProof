@@ -428,8 +428,34 @@ internal static class OpenApiDocumentReader
             unknown |= !TryExclusive(exclusiveMaximum, ref maximum, -1);
         }
 
+        // Only compare a finite schema when its allowed integers form one
+        // exact interval. Its extrema alone cannot describe gaps in the set.
+        if (schema.TryGetValue("const", out var constant) || schema.ContainsKey("enum"))
+        {
+            var allowed = new HashSet<long>();
+            var values = schema.TryGetValue("enum", out var entries) ? entries as List<object?> : [constant];
+            foreach (var entry in values ?? [])
+            {
+                if (entry is not JsonNumber number || !TryInteger(number, out var integer))
+                { unknown = true; }
+                else if ((minimum == null || integer >= minimum) && (maximum == null || integer <= maximum))
+                { allowed.Add(integer); }
+            }
+            if (allowed.Count == 0 || schema.ContainsKey("const") && schema.ContainsKey("enum"))
+            { unknown = true; }
+            else
+            {
+                minimum = allowed.Min();
+                maximum = allowed.Max();
+                unknown |= (decimal)maximum.Value - minimum.Value + 1 != allowed.Count;
+            }
+        }
+
         var nullable = (schema.TryGetValue("nullable", out var nullableFlag) && nullableFlag is true) ||
             (schema.TryGetValue("type", out var type) && type is List<object?> types && types.Contains("null"));
+        // A finite schema may exclude null even when the type permits it.
+        nullable &= (!schema.TryGetValue("const", out var literal) || literal == null) &&
+            (!schema.TryGetValue("enum", out var options) || options is List<object?> choices && choices.Contains(null));
         return new OpenApiSchema(minimum, maximum, nullable, unknown);
     }
 

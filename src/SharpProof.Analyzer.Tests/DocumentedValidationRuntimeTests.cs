@@ -299,6 +299,44 @@ public sealed class DocumentedValidationRuntimeTests
     }
 
     [Test]
+    public async Task OpenApiFiniteIntegerSchemasDoNotImplyAnUnboundedRoute()
+    {
+        const string program = AspNetStubs + """
+            public static class Handlers {
+                /// <param name="id">Must be between 1 and 3.</param>
+                public static object GetItem(int id) {
+                    if (id < 1 || id > 3) return Microsoft.AspNetCore.Http.Results.BadRequest();
+                    return id;
+                }
+            }
+            public static class Program {
+                public static void Main() {
+                    object app = new object();
+                    app.MapGet("/items/{id}", Handlers.GetItem);
+                }
+            }
+            """;
+        foreach (var (constraint, expected) in new[]
+        {
+            ("\"enum\":[3,1,2]", 0),
+            ("\"enum\":[1,2,3,4]", 2),
+            ("\"enum\":[1,3]", 0),
+            ("\"enum\":[1,2],\"minimum\":3", 0),
+            ("\"enum\":[\"x\",3]", 0),
+            ("\"const\":5", 2)
+        })
+        {
+            var api = "{\"openapi\":\"3.1.0\",\"paths\":{\"/items/{id}\":{\"get\":{\"parameters\":[" +
+                "{\"name\":\"id\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"integer\"," + constraint + "}}]}}}}";
+            var diagnostics = await AnalyzeWithOpenApi(program, api,
+                DocumentedValidationSidecar.Interval("id", "Must be between 1 and 3.", 1, 3, "Must be between 1 and 3"));
+            AnalyzerTestHost.AssertIds(diagnostics, OpenApiRule, expected);
+            if (constraint == "\"const\":5")
+            { Assert.That(diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture), Does.Not.Contain("no bound")); }
+        }
+    }
+
+    [Test]
     public async Task OpenApiBoundsMatchingTheHandlerAreConsistent()
     {
         const string openApi = """
@@ -325,13 +363,17 @@ public sealed class DocumentedValidationRuntimeTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    [Test]
-    public async Task OpenApiNullableDisagreeingWithARejectedNullIsReported()
+    [TestCase("3.0.1", """{"type":"string","nullable":true}""", true)]
+    [TestCase("3.1.0", """{"type":["string","null"],"enum":["red",null]}""", true)]
+    [TestCase("3.1.0", """{"type":["string","null"],"enum":["red"]}""", false)]
+    public async Task OpenApiNullableDisagreeingWithARejectedNullIsReported(string version, string schema, bool allowsNull)
     {
-        const string openApi = """
-            {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[
-              {"name":"name","in":"query","schema":{"type":"string","nullable":true}}]}}}}
-            """;
+        ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(schema);
+        var openApi = """
+            {"openapi":"VERSION","paths":{"/items":{"get":{"parameters":[
+              {"name":"name","in":"query","schema":SCHEMA}]}}}}
+            """.Replace("VERSION", version, StringComparison.Ordinal).Replace("SCHEMA", schema, StringComparison.Ordinal);
         var diagnostics = await AnalyzeWithOpenApi(AspNetStubs + """
 
             public static class Handlers {
@@ -347,6 +389,11 @@ public sealed class DocumentedValidationRuntimeTests
                 }
             }
             """, openApi);
+        if (!allowsNull)
+        {
+            AnalyzerTestHost.AssertIds(diagnostics, [UndocumentedRule]);
+            return;
+        }
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule, UndocumentedRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0],
             "OpenAPI declares 'name' of GET /items nullable, but the HTTP entry rejects null");
