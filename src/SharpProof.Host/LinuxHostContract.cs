@@ -72,9 +72,13 @@ internal sealed class LinuxHostContract
         var (tools, runtimeFolder) = GetPackageToolsDirectory();
         using var catalog = ReadToolchain();
         var managedPin = ReadPin(catalog.RootElement.GetProperty("z3"), "managedAssemblyBytes", "managedAssemblySha256");
-        using var managed = OpenVerifiedPayload(Path.Combine(tools, runtimeFolder, "Microsoft.Z3.dll"), managedPin, "managed");
-        return OpenVerifiedPayload(Path.Combine(tools, "native", contract.Platform, "libz3.so"),
-            (contract.Z3LibraryBytes, contract.Z3LibrarySha256), "native");
+        using var managed = OpenVerifiedPayload(PackageAssemblyResolver.ResolveManagedZ3Path(tools, runtimeFolder), managedPin, "managed");
+        return NativePayloadCache.OpenVerifiedNativeLibrary(
+            Path.Combine(tools, "native", contract.Platform, "libz3.so"),
+            contract.Z3LibraryBytes,
+            contract.Z3LibrarySha256,
+            missingMessage: "The SharpProof Linux Z3 native payload is missing.",
+            digestMismatchMessage: "The SharpProof Linux Z3 native payload does not match its pinned digest.");
     }
 
     private string RequireRuntimeIdentifier()
