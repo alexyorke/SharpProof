@@ -37,7 +37,7 @@ param(
     [string]$ComparisonRef = '',
 
     [Parameter()]
-    [ValidateSet('All', 'WorkerA', 'WorkerA1', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards')]
+    [ValidateSet('All', 'WorkerA', 'WorkerA4', 'WorkerB', 'Projects', 'ProjectsA', 'ProjectsB', 'GatesCorpus', 'GatesCorpusA', 'GatesCorpusB', 'GatesShards')]
     [string]$TaskGroup = 'All',
 
     [Parameter()]
@@ -45,7 +45,7 @@ param(
     [int]$PackagePartition = 0,
 
     [Parameter()]
-    [ValidateSet(1, 6)]
+    [ValidateSet(1, 4, 6)]
     [int]$PackagePartitionCount = 1
 )
 

@@ -21,9 +21,9 @@ image="${SHARPPROOF_TOOLING_IMAGE:-${project}-tooling:local}"
 
 lanes=(
   build
-  worker-a1 worker-a4 worker-b projects-a projects-b gates-corpus-a gates-corpus-b gates-shards
-  package-0 package-1 package-2 package-3 package-4 package-5
-  self-apply repository evidence
+  worker-a4 worker-b projects gates-corpus-b gates-shards
+  package-0 package-1 package-2 package-3
+  self-apply repository
 )
 
 # Extra `-f` Compose files for one compose_run call; lint() sets it locally.
@@ -213,7 +213,7 @@ repository_checks() {
   scan_log="$(mktemp)" || return
   scan_image > "$scan_log" 2>&1 &
   scan_pid=$!
-  all_of lint docs layout tooling_regressions consumer_baseline || status=$?
+  all_of lint gates_corpus_a || status=$?
   wait "$scan_pid" || scan_status=$?
   echo "::group::scan_image"
   cat "$scan_log"
@@ -359,37 +359,37 @@ tooling_regressions() { bash tests/tooling/run.sh -v; }
 # The consumer workflow's baseline helper; nothing else runs its tests.
 consumer_baseline() { bash eng/scripts/Test-SharpProofConsumerBaseline.sh; }
 isolated_coverage() { tooling coverage -CoveragePart Isolated; }
+security_format() { tooling security -Configuration Release && tooling format-check; }
+self_apply_check() { tooling self-apply -Configuration Release; }
+worker_b_coverage() { coverage_shard -CoveragePart Semantic -TaskGroup WorkerB; }
+gates_corpus_a() { coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusA; }
 
 run_lane() {
   case "$1" in
-    # Dependency audit, then the full analyzer build with -warnaserror, which
-    # format-check relies on for everything beyond whitespace.
-    build) tooling security -Configuration Release && tooling format-check ;;
-    # Each pair below partitions one task group, split to keep lanes near 5 minutes.
-    # worker-a1 has time to spare, so it also runs the last Gates remainder shard.
-    worker-a1) coverage_shard -CoveragePart Semantic -TaskGroup WorkerA1 ;;
+    # Dependency audit, the full analyzer build with -warnaserror (which
+    # format-check relies on for everything beyond whitespace), and the
+    # isolated Attributes/Fuzz-console coverage hosts.
+    build) all_of security_format isolated_coverage ;;
+    # Semantic coverage groups and package partitions, balanced near 5-6 minutes.
     worker-a4) coverage_shard -CoveragePart Semantic -TaskGroup WorkerA4 ;;
-    worker-b) coverage_shard -CoveragePart Semantic -TaskGroup WorkerB ;;
-    projects-a) coverage_shard -CoveragePart Semantic -TaskGroup ProjectsA ;;
-    projects-b) coverage_shard -CoveragePart Semantic -TaskGroup ProjectsB ;;
-    gates-corpus-a) coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusA ;;
+    worker-b)
+      local status=0
+      all_of worker_b_coverage api_evidence || status=$?
+      if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        cat artifacts/api-coverage/*.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
+      fi
+      return "$status"
+      ;;
+    projects) coverage_shard -CoveragePart Semantic -TaskGroup Projects ;;
     gates-corpus-b) coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusB ;;
     gates-shards) coverage_shard -CoveragePart Semantic -TaskGroup GatesShards ;;
-    package-[0-5]) coverage_shard -CoveragePart Package -PackagePartitionCount 6 -PackagePartition "${1#package-}" ;;
-    self-apply) tooling self-apply -Configuration Release ;;
+    package-[0-3]) coverage_shard -CoveragePart Package -PackagePartitionCount 4 -PackagePartition "${1#package-}" ;;
+    self-apply) all_of self_apply_check docs layout tooling_regressions consumer_baseline ;;
     repository)
       local status=0
       repository_checks || status=$?
       if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
         cat artifacts/lint/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
-      fi
-      return "$status"
-      ;;
-    evidence)
-      local status=0
-      all_of api_evidence isolated_coverage || status=$?
-      if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-        cat artifacts/api-coverage/*.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
       fi
       return "$status"
       ;;

@@ -38,6 +38,8 @@
                       LogicalName="SharpProof.Tool.compose.yaml.template" />
     <EmbeddedResource Include="../SharpProof.Templates/content/container/Directory.Build.props.template"
                       LogicalName="SharpProof.Tool.Directory.Build.props.template" />
+    <ProjectReference Include="../SharpProof.Compiler.Semantics/SharpProof.Compiler.Semantics.csproj" />
+    <ProjectReference Include="../SharpProof.CompilerCollector/SharpProof.CompilerCollector.csproj" />
     <ProjectReference Include="../SharpProof.CompilerArtifact/SharpProof.CompilerArtifact.csproj" />
     <ProjectReference Include="../SharpProof.Specs/SharpProof.Specs.csproj" />
     <ProjectReference Include="../SharpProof.Frontend/SharpProof.Frontend.csproj" />

@@ -9,7 +9,7 @@ param(
 
     [ValidateRange(0, 5)][int]$PackagePartition = 0,
 
-    [ValidateSet(1, 6)][int]$PackagePartitionCount = 1,
+    [ValidateSet(1, 4, 6)][int]$PackagePartitionCount = 1,
 
     [switch]$NoBuild,
 
@@ -691,7 +691,7 @@ try {
             [System.Collections.Immutable.ImmutableArray]::CreateRange[string]([string[]]@(
                     'CompilerCaptureFreshnessControlTests',
                     'CompilerCaptureFreshnessRegressionTests',
-                    'CompilerProbeInputConsistencyTests|CompilerProbeSnapshotTests|SarifProjectionTests|CallPreconditionReportingTests|VerifierDiagnosticTransportTests|LauncherArgumentTests|LauncherWorkflowTests|LauncherResultPresentationTests|RefutedContractDiagnosticTests|RuntimeEnvironmentIsolationTests|StampContractsExportTests|OutOfProcessTaskBridgeTests',
+                    'CompilerProbeInputConsistencyTests|CompilerProbeSnapshotTests|SarifProjectionTests|CallPreconditionReportingTests|VerifierDiagnosticTransportTests|LauncherArgumentTests|LauncherWorkflowTests|LauncherResultPresentationTests|RefutedContractDiagnosticTests|RuntimeEnvironmentIsolationTests|StampContractsExportTests|OutOfProcessTaskBridgeTests|CrossPlatformConsumerCompatibilityTests',
                     'NaNPublicBuildWorkflowAuditTests',
                     'VerifierPackageDefaultsTests',
                     'VerificationPublicationNullArgumentTests',
