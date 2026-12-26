@@ -174,6 +174,10 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("", "if (Reset(a)) throw new ArgumentException();", 0)]
     [TestCase("", "if (g[0]) throw new ArgumentException();", 0)]
     [TestCase("", "if (a[0] < 0) throw new ArgumentException();", 1)]
+    [TestCase("if (item is IDisposable) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
+    [TestCase("", "if (item is not IDisposable) throw new ArgumentException();", 0)]
+    [TestCase("", "if ((item as IDisposable) is null) throw new ArgumentException();", 0)]
+    [TestCase("", "if (item is string) throw new ArgumentException();", 1)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: Reset(a).ToString(), value: z);", 0)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: nameof(z), value: z);", 1)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: (x = 1).ToString(), value: x);", 0)]
@@ -216,7 +220,7 @@ public sealed class ContractAuthoringCodeFixTests
                     public static implicit operator bool(Gate g) { g.A[0] = 0; return false; }
                     public static bool operator !(Gate g) => false;
                 }
-                public static int Run(int x, string name, double amount, float ratio, decimal cost, int[] a, Gate g, ref int z) {
+                public static int Run(int x, string name, double amount, float ratio, decimal cost, int[] a, Gate g, ref int z, object item) {
                     {{before}}
                     {{guard}}
                     return x;

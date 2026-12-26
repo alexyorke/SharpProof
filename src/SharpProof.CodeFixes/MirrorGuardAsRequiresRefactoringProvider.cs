@@ -149,11 +149,15 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             (part is IParameterReferenceOperation or ILiteralOperation or IArgumentOperation or
                 IFieldReferenceOperation { Field.IsConst: true } or IArrayElementReferenceOperation or
                 IParenthesizedOperation or IDefaultValueOperation or INameOfOperation or ITypeOfOperation or
-                IIsTypeOperation or IIsPatternOperation or IConstantPatternOperation or ITypePatternOperation or
+                // Interface tests and casts can invoke IDynamicInterfaceCastable.
+                IIsTypeOperation { TypeOperand.TypeKind: not (TypeKind.Interface or TypeKind.TypeParameter) } or
+                ITypePatternOperation { MatchedType.TypeKind: not (TypeKind.Interface or TypeKind.TypeParameter) } or
+                IIsPatternOperation or IConstantPatternOperation or
                 INegatedPatternOperation or IBinaryPatternOperation or IRelationalPatternOperation or
                 // Even built-in string concatenation can invoke an object's ToString.
                 IBinaryOperation { OperatorMethod: null, Type.SpecialType: not SpecialType.System_String } or
-                IUnaryOperation { OperatorMethod: null } or IConversionOperation { OperatorMethod: null } ||
+                IUnaryOperation { OperatorMethod: null } or
+                IConversionOperation { OperatorMethod: null, Type.TypeKind: not (TypeKind.Interface or TypeKind.TypeParameter) } ||
              part is IBinaryOperation { OperatorMethod.ContainingType: { } type } && IsFrameworkNumber(type) ||
              part is IPropertyReferenceOperation { Property: { IsStatic: true, Name: "Zero", ContainingType: { } owner } } &&
                 IsFrameworkNumber(owner)));
