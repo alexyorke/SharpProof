@@ -90,7 +90,7 @@ internal static class CompilerTotalCallableArtifactCodec
                 (term.Kind != IrTermKind.Cast || graph.Types[graph.Terms[term.A].Type].Kind == IrTypeKind.Integer ||
                     graph.Types[term.Type] is { Kind: IrTypeKind.Reference, Name: "object" } &&
                     graph.Types[graph.Terms[term.A].Type].Kind is IrTypeKind.Reference or IrTypeKind.String or IrTypeKind.Sequence ||
-                    graph.Types[term.Type].Kind == IrTypeKind.Reference &&
+                    graph.Types[term.Type].Kind is IrTypeKind.Reference or IrTypeKind.String &&
                     graph.Types[graph.Terms[term.A].Type].Kind == IrTypeKind.Reference) &&
                 (term.Kind != IrTermKind.Binary || graph.Types[graph.Terms[term.B].Type].Kind != IrTypeKind.String ||
                     (IrBinaryOperator)term.A is IrBinaryOperator.Equal or IrBinaryOperator.NotEqual or IrBinaryOperator.StringConcat or

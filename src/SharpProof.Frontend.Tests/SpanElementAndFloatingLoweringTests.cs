@@ -39,7 +39,7 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("void Target(System.Span<string> s) { s[0] += \"a\"; }")]
     [TestCase("void Target(System.Span<double> s, bool b) { s[0] += b ? 1 : 2; }")]
     [TestCase("bool Target(decimal? x) => (double)(int)(x * x)! is > 1;")]
-    [TestCase("bool Target(double x) => x is var y;")]
+    [TestCase("bool Target(double x) => x is double v;")]
     [TestCase("void Target(System.Span<int> s) { N(s[0]); } private static void N(in int x) { }")]
     [TestCase("void Target(System.Span<int> s) { N(in s[0]); } private static void N(in int x) { }")]
     [TestCase("ref int Target(System.Span<int> s) => ref s[0];")]

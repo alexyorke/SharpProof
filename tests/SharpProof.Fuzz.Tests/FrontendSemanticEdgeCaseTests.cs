@@ -32,14 +32,14 @@ public sealed class FrontendSemanticEdgeCaseTests
             Exact("object?", "object? value", "value", [new object()]),
             Exact("long[]", "long[] value", "value", [SequenceValue.ToArray()]),
             Exact("ulong", "ulong[] value", "value[0]", [UnsupportedSequenceValue.ToArray()]),
-            // String is its own IR value domain, so object-to-string casts close.
-            Closed("string?", "object? value", "(string)value", FrontendAbstention.UnsupportedOperationKind, [(object?)null]),
-            Closed("string?", "object? value", "(string)value", FrontendAbstention.UnsupportedOperationKind, ["proof"]),
-            Closed("string?", "object? value", "(string)value", FrontendAbstention.UnsupportedOperationKind, [new object()]),
+            // Object-to-string casts lower; null and allocations of other runtime types replay directly.
+            Exact("string?", "object? value", "(string)value", [(object?)null]),
+            Exact("string?", "", "(string)(object)new int[0]", []),
+            Exact("string?", "", "((object)new int[0]) as string", []),
             Closed("long", "long[,] value", "value.LongLength", FrontendAbstention.UnsupportedOperationKind, [MultidimensionalSequenceValue]),
             Exact("long", "long value", "checked((int)value)", [long.MaxValue]),
             Exact("long", "long value", "unchecked((int)value)", [long.MaxValue]),
-            Closed("string?", "object? value", "value as string", FrontendAbstention.UnsupportedOperationKind, ["proof"]),
+            Closed("int[]?", "object? value", "value as int[]", FrontendAbstention.UnsupportedOperationKind, [(object?)null]),
             Closed("long", "long value", "(long)new SharpProofGeneratedConvertible(value)", FrontendAbstention.UnsupportedOperationKind, [1L]),
             // Nullable values are modeled; results leave through ?? or a comparison.
             Exact("long", "", "((long?)1L) ?? -1L", []),
