@@ -142,6 +142,9 @@ internal static class ContractStructuralKey
                 // between a companion receiver and an override's `this`.
                 builder.Append(" null)");
                 return;
+            case IDefaultValueOperation { Type: { } defaultType }:
+                AppendType(builder, defaultType, containingType);
+                break;
             case ITypeOfOperation typeOf:
                 AppendType(builder, typeOf.TypeOperand, containingType);
                 break;
@@ -171,9 +174,16 @@ internal static class ContractStructuralKey
                 break;
             case IMemberReferenceOperation member:
                 AppendMember(builder, member.Member, containingType);
+                // The same symbol can be invoked virtually or directly via base.
+                if (member is IMethodReferenceOperation { IsVirtual: true } ||
+                    member is IPropertyReferenceOperation { Property: { IsVirtual: true } or { IsOverride: true } or { IsAbstract: true } } &&
+                    member.Instance?.Syntax is not BaseExpressionSyntax)
+                { builder.Append(" virtual"); }
                 break;
             case IInvocationOperation invocation:
                 AppendMember(builder, invocation.TargetMethod, containingType);
+                if (invocation.IsVirtual)
+                { builder.Append(" virtual"); }
                 break;
             case IObjectCreationOperation { Constructor: { } constructor }:
                 AppendMember(builder, constructor, containingType);
@@ -186,7 +196,12 @@ internal static class ContractStructuralKey
                 builder.Append(conversion.IsTryCast ? " as " : " ");
                 if (conversion.Type != null)
                 { AppendType(builder, conversion.Type, containingType); }
-                builder.Append(conversion.IsChecked ? " checked" : string.Empty);
+                // Roslyn omits IsChecked on enum and lifted numeric casts.
+                var overflowChecked = conversion.IsChecked || (!conversion.IsImplicit &&
+                    (conversion.Conversion.IsNullable || CSharpOperationSemantics.IsEnum(conversion.Type) ||
+                     CSharpOperationSemantics.IsEnum(conversion.Operand.Type)) &&
+                    CSharpOperationSemantics.CheckedContext(conversion, conversion.SemanticModel?.Compilation.Options.CheckOverflow) == true);
+                builder.Append(overflowChecked ? " checked" : string.Empty);
                 break;
         }
         if (operation.ConstantValue is { HasValue: true } constant)

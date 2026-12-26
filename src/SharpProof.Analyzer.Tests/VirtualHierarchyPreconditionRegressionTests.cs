@@ -5,6 +5,70 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class VirtualHierarchyPreconditionRegressionTests
 {
+    [TestCase("(E)x")]
+    [TestCase("(byte?)x")]
+    public async Task ConversionPreservesTheOverflowContext(string cast)
+    {
+        System.ArgumentNullException.ThrowIfNull(cast);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public enum E : byte { Zero }
+            public class Target {
+                public virtual void Read(int x) { Contract.Requires(unchecked({{cast}}) == 0); }
+            }
+            public class Derived : Target {
+                public override void Read(int x) { Contract.Requires(checked({{cast}}) == 0); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", 1);
+    }
+
+    [TestCase("Ok(x)", "base.Ok(x)", 1)]
+    [TestCase("Enabled", "base.Enabled", 1)]
+    [TestCase("Fixed(x)", "base.Fixed(x)", 0)]
+    [TestCase("Ready", "base.Ready", 0)]
+    public async Task BaseAccessCannotBypassVirtualPreconditionDispatch(string inherited, string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual bool Ok(int x) => x > 0;
+                public virtual bool Enabled => false;
+                public bool Fixed(int x) => x > 0;
+                public bool Ready => true;
+                public virtual void Read(int x) { Contract.Requires({{inherited}}); }
+            }
+            public class Derived : Target {
+                public override bool Ok(int x) => true;
+                public override bool Enabled => true;
+                public override void Read(int x) { Contract.Requires({{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
+    [TestCase("V", 0)]
+    [TestCase("W", 1)]
+    public async Task GenericDefaultValuePreservesItsType(string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual void Read<T,U>() { Contract.Requires(default(T) is null); }
+            }
+            public class Derived : Target {
+                public override void Read<V,W>() { Contract.Requires(default({{local}}) is null); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
     [TestCase("other", 0)]
     [TestCase("x", 1)]
     public async Task LambdaParametersAreDistinctFromCapturedMethodParameters(string right, int expected)
