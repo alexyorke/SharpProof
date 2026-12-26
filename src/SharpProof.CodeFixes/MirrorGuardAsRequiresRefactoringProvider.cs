@@ -49,7 +49,17 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
         var guardIndex = block.Statements.IndexOf(statement);
         for (var index = insertIndex; index < guardIndex; index++)
         {
-            if (TryExtractRequiresCondition(block.Statements[index], model, context.CancellationToken) == null)
+            var prior = block.Statements[index];
+            if (TryExtractRequiresCondition(prior, model, context.CancellationToken) == null)
+            { return; }
+            // WrittenInside tracks assignments, but a helper or user getter
+            // can also mutate an object reached through a parameter.
+            if (prior is IfStatementSyntax earlier &&
+                model.GetOperation(earlier.Condition, context.CancellationToken) is { } test &&
+                test.DescendantsAndSelf().Any(static part => part is IInvocationOperation or IDynamicInvocationOperation or
+                    IPropertyReferenceOperation or IObjectCreationOperation or
+                    IBinaryOperation { OperatorMethod: not null } or IUnaryOperation { OperatorMethod: not null } or
+                    IConversionOperation { OperatorMethod: not null }))
             { return; }
         }
 

@@ -177,6 +177,7 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(cost);", 0)]
     [TestCase("", "#if !DEBUG\nif (x < 0) throw new ArgumentException();\n#endif", 0)]
     [TestCase("#if !DEBUG\nif (x > 50) throw new ArgumentException();", "if (x < 0) throw new ArgumentException();\n#endif", 0)]
+    [TestCase("if (Reset(a)) throw new ArgumentException();", "if (a[0] < 0) throw new ArgumentException();", 0)]
     [TestCase("if (x > 50) throw new ArgumentException();", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 1)]
     public async Task MirrorOnlyGuardsOnUnchangedEntryValues(string before, string guard, int expected)
     {
@@ -189,7 +190,8 @@ public sealed class ContractAuthoringCodeFixTests
                 public static class ArgumentNullException { public static void ThrowIfNull(string value) { } }
             }
             public static class Sample {
-                public static int Run(int x, string name, double amount, float ratio, decimal cost) {
+                private static bool Reset(int[] a) { a[0] = 0; return false; }
+                public static int Run(int x, string name, double amount, float ratio, decimal cost, int[] a) {
                     {{before}}
                     {{guard}}
                     return x;
