@@ -64,14 +64,24 @@ public sealed class BlockerCensusTests
             Methods = [.. document.Methods.Where(static method => method.SourceId == "nodatime").Take(40)]
         };
         var compilation = OpenSourceCorpusRunner.PrepareExceptionProbe(source, cancellationToken, purity: true);
+        // Include one genuinely unsupported method alongside the pinned corpus
+        // slice so the test exercises both exact and non-exact blocker rows
+        // even when all 40 NodaTime methods lower cleanly.
+        var unsupportedTree = CSharpSyntaxTree.ParseText(
+            "internal static class BlockerCensusUnsupportedProbe { public static int M(int x) => __refvalue(__makeref(x), int); }",
+            (CSharpParseOptions)compilation.SyntaxTrees[0].Options,
+            path: "BlockerCensusUnsupportedProbe.cs",
+            cancellationToken: cancellationToken);
+        compilation = compilation.AddSyntaxTrees(unsupportedTree);
         var declarations = compilation.SyntaxTrees
             .SelectMany(tree => tree.GetRoot(cancellationToken).DescendantNodes().OfType<MethodDeclarationSyntax>())
-            .Where(static declaration => OpenSourceCorpusRunner.CorpusMethodId(declaration) != null)
+            .Where(declaration => OpenSourceCorpusRunner.CorpusMethodId(declaration) != null ||
+                declaration.SyntaxTree == unsupportedTree)
             .ToArray();
 
         var rows = declarations.Select(declaration => BlockerCensus.Blockers(compilation, declaration, cancellationToken)).ToArray();
 
-        Assert.That(declarations, Has.Length.EqualTo(40));
+        Assert.That(declarations, Has.Length.EqualTo(41));
         Assert.That(rows, Has.All.Not.Empty);
         Assert.That(rows.Where(static row => row.Contains("(lowers exactly)")), Has.All.Length.EqualTo(1));
         Assert.That(rows.Any(static row => row.Contains("(lowers exactly)")), Is.True);

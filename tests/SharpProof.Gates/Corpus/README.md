@@ -215,6 +215,8 @@ Once generic, external-instance, static-local-function, unmodeled-initializer, a
 
 Once `System.String` casts/patterns, call-argument reference array initializers, interpolated string formatting/handlers, and compositional switch patterns lowered, two selected methods began to lower and now stop at SP0002 instead of SP0047: MoreLINQ `Slice` (OSS0285) and Humanizer `MalteseNumberToWordsConvertor.Convert` (OSS0487). Neither has proven observable purity, so both verdicts stay Unknown. The SP0047 ceiling fell by two (91 to 89) and the SP0002 ceiling rose by two (306 to 308); the total-Unknown ceiling is unchanged.
 
+Once instance property accessors on `beforefieldinit` types and auto-properties on types with an explicit static constructor lowered, C-Sharp-Algorithms' `OpenScatterHashTable._findSlot` (OSS0128) began to lower. It has no proven observable purity, so it stops at SP0002 instead of SP0047 and stays Unknown. The SP0047 ceiling fell by one (89 to 88) and the SP0002 ceiling rose by one (308 to 309); the total-Unknown ceiling is unchanged.
+
 ## Contracts on real code
 
 The corpus above checks one purity claim per method. [oss-contracts.json](oss-contracts.json) adds hand-written postconditions and preconditions for 15 of those methods, so contracts are also tested on real code. Each entry is a `[ContractFor]` companion class, compiled beside the unchanged pinned source with no effect attribute (`OpenSourceCorpusRunner.PrepareContracts`). A type has at most one companion, so a second method of the same type names the first entry in `sharedWith`. Each expected verdict was checked against the method's body, and its `review` says why it holds or why it is not decided. Two contracts are deliberately false.
