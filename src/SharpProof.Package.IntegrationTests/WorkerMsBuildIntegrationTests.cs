@@ -25,9 +25,11 @@ public sealed partial class WorkerMsBuildIntegrationTests
     }
 
     private static readonly string s_sharedCompilationServerId =
-        "sharpproof-worker-integration-" +
-        typeof(WorkerMsBuildIntegrationTests).Assembly.ManifestModule
-            .ModuleVersionId.ToString("N");
+        SharedCompilerServer.Register(
+            "sharpproof-worker-integration-" +
+            typeof(WorkerMsBuildIntegrationTests).Assembly.ManifestModule
+                .ModuleVersionId.ToString("N") + "-" +
+            Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
     private static readonly ImmutableArray<string> s_publicPolicyProperties = [
         "SharpProofProfile",
         "SharpProofFeatures",

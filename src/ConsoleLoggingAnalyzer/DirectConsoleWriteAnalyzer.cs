@@ -27,20 +27,25 @@ public sealed class DirectConsoleWriteAnalyzer : DiagnosticAnalyzer
 
         context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-        context.RegisterOperationAction(AnalyzeInvocation, OperationKind.Invocation);
+        context.RegisterCompilationStartAction(static compilationContext =>
+        {
+            var console = compilationContext.Compilation.GetTypeByMetadataName("System.Console");
+            if (console is null)
+            {
+                return;
+            }
+
+            compilationContext.RegisterOperationAction(
+                operationContext => AnalyzeInvocation(operationContext, console),
+                OperationKind.Invocation);
+        });
     }
 
-    private static void AnalyzeInvocation(OperationAnalysisContext context)
+    private static void AnalyzeInvocation(OperationAnalysisContext context, INamedTypeSymbol console)
     {
         var invocation = (IInvocationOperation)context.Operation;
         var method = invocation.TargetMethod;
         if (method.Name is not ("WriteLine" or "WriteLineAsync"))
-        {
-            return;
-        }
-
-        var console = context.Compilation.GetTypeByMetadataName("System.Console");
-        if (console is null)
         {
             return;
         }
