@@ -317,10 +317,11 @@ public sealed class DocumentedValidationRouteTests
         namespace Microsoft.AspNetCore.Mvc
         {
             public abstract class ControllerBase { }
-            [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Method)]
+            [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Method, AllowMultiple = true)]
             public sealed class RouteAttribute : System.Attribute { public RouteAttribute(string template) { } }
+            public sealed class ActionNameAttribute : System.Attribute { public ActionNameAttribute(string name) { } }
             [System.AttributeUsage(System.AttributeTargets.Method)]
-            public sealed class HttpGetAttribute : System.Attribute { public HttpGetAttribute(string template) { } }
+            public sealed class HttpGetAttribute : System.Attribute { public HttpGetAttribute() { } public HttpGetAttribute(string template) { } }
             [System.AttributeUsage(System.AttributeTargets.Method)]
             public sealed class HttpPostAttribute : System.Attribute { public HttpPostAttribute(string template) { } }
             [System.AttributeUsage(System.AttributeTargets.Method)]
@@ -492,6 +493,17 @@ public sealed class DocumentedValidationRouteTests
             "string prefix = \"api\";\n            object group = app.MapGroup(prefix);\n            group.MapGet(\"/items/{id}\", Handlers.Act);",
             "get",
             "/api/items/{id}");
+    }
+
+    [Test]
+    public async Task EveryControllerAndActionTemplateIsCompared()
+    {
+        const string controller = "[Microsoft.AspNetCore.Mvc.Route(\"api/[controller]\"), Microsoft.AspNetCore.Mvc.Route(\"v2/[Controller]\")]";
+        const string action = "[Microsoft.AspNetCore.Mvc.HttpGet, Microsoft.AspNetCore.Mvc.Route(\"[action]/{id}\"), Microsoft.AspNetCore.Mvc.Route(\"legacy/{id}\")]";
+        await AssertController(controller, action, "get", "/api/items/act/{id}", "GET /api/Items/Act/{id}");
+        await AssertController(controller, action, "get", "/v2/items/legacy/{id}", "GET /v2/Items/legacy/{id}");
+        await AssertController(controller, "[Microsoft.AspNetCore.Mvc.HttpGet(\"[action]/{id}\"), Microsoft.AspNetCore.Mvc.ActionName(\"read\")]",
+            "get", "/v2/items/read/{id}", "GET /v2/Items/read/{id}");
     }
 
     [Test]

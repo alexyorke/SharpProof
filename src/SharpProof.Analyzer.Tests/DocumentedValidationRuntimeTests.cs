@@ -299,6 +299,43 @@ public sealed class DocumentedValidationRuntimeTests
     }
 
     [Test]
+    public async Task OpenApiFiniteIntegerSchemasDoNotImplyAnUnboundedRoute()
+    {
+        const string program = AspNetStubs + """
+            public static class Handlers {
+                /// <param name="id">Must be between 1 and 3.</param>
+                public static object GetItem(int id) {
+                    if (id < 1 || id > 3) return Microsoft.AspNetCore.Http.Results.BadRequest();
+                    return id;
+                }
+            }
+            public static class Program {
+                public static void Main() {
+                    object app = new object();
+                    app.MapGet("/items/{id}", Handlers.GetItem);
+                }
+            }
+            """;
+        foreach (var (constraint, expected) in new[]
+        {
+            ("\"enum\":[3,1,2]", 0),
+            ("\"enum\":[1,2,3,4]", 2),
+            ("\"enum\":[1,3]", 0),
+            ("\"enum\":[\"x\",3]", 0),
+            ("\"const\":5", 2)
+        })
+        {
+            var api = "{\"openapi\":\"3.1.0\",\"paths\":{\"/items/{id}\":{\"get\":{\"parameters\":[" +
+                "{\"name\":\"id\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"integer\"," + constraint + "}}]}}}}";
+            var diagnostics = await AnalyzeWithOpenApi(program, api,
+                DocumentedValidationSidecar.Interval("id", "Must be between 1 and 3.", 1, 3, "Must be between 1 and 3"));
+            AnalyzerTestHost.AssertIds(diagnostics, OpenApiRule, expected);
+            if (constraint == "\"const\":5")
+            { Assert.That(diagnostics[0].GetMessage(), Does.Not.Contain("no bound")); }
+        }
+    }
+
+    [Test]
     public async Task OpenApiBoundsMatchingTheHandlerAreConsistent()
     {
         const string openApi = """
