@@ -428,6 +428,28 @@ internal sealed class TypeInitializerAdmissionTests
         public sealed class Constrained<T> where T : struct { }
         """;
 
+    [Test]
+    public void StaticPartialPropertyCanInitializeInItsImplementation()
+    {
+        Assert.That(Classify("""
+            public static partial class C {
+                public static partial int Value { get; set; }
+                public static partial int Value { get => field; set => field = value; } = Fail();
+                static int Fail() => throw new System.Exception();
+            }
+            """, "C"), Is.EqualTo(InitializationEffect.Effectful));
+    }
+
+    [TestCase("new T[0]")]
+    [TestCase("System.Array.Empty<T>()")]
+    [TestCase("[]")]
+    public void ArrayOfAnAlreadyLoadedTypeParameterIsFresh(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        Assert.That(Classify("public static class C<T> { public static readonly T[] Items = " + expression + "; }", "C`1"),
+            Is.EqualTo(InitializationEffect.FreshValues));
+    }
+
     [TestCase("new BadLayout[0]")]
     [TestCase("System.Array.Empty<BadLayout>()")]
     [TestCase("[]")]

@@ -546,13 +546,13 @@ internal static class TypeInitialization
                     CSharpOperationSemantics.IsCallbackFreeStringSetExpression(collection):
                     return Elements(collection.Elements, owner, constructor);
                 case ICollectionExpressionOperation { Type: IArrayTypeSymbol { Rank: 1 } arrayType, ConstructMethod: null } collection
-                    when !immutableValues && collection.Elements.Length <= MaximumArrayLength && IsLoadedType(arrayType.ElementType):
+                    when !immutableValues && collection.Elements.Length <= MaximumArrayLength && CanCreateArray(arrayType, owner, constructor):
                     return Elements(collection.Elements, owner, constructor);
                 // `typeof` loads a type handle and returns the runtime type
                 // object, which the runtime makes once per type; it runs no
                 // type initializer. A type of this assembly or of the core
                 // library always loads.
-                case ITypeOfOperation typeOf when !immutableValues && (IsOwnTypeParameter(typeOf, owner, constructor) || IsLoadedTypeOf(typeOf)):
+                case ITypeOfOperation typeOf when !immutableValues && (IsOwnTypeParameter(typeOf.TypeOperand, owner, constructor) || IsLoadedTypeOf(typeOf)):
                     return InitializationEffect.FreshValues;
                 // The name or namespace of a type that always loads. The runtime reads
                 // them from the type's metadata, and runs no code of the type.
@@ -561,7 +561,7 @@ internal static class TypeInitialization
                     Instance: ITypeOfOperation named, Arguments.IsEmpty: true, Property: { IsStatic: false } nameProperty
                 } when !immutableValues &&
                     CSharpOperationSemantics.IsTypeNameProperty(nameProperty, _compilation) &&
-                    (IsOwnTypeParameter(named, owner, constructor) || IsLoadedTypeOf(named)):
+                    (IsOwnTypeParameter(named.TypeOperand, owner, constructor) || IsLoadedTypeOf(named)):
                     return InitializationEffect.FreshValues;
                 case IObjectCreationOperation creation when !immutableValues:
                     return Creation(creation, owner, constructor);
@@ -573,7 +573,7 @@ internal static class TypeInitialization
                     Instance: null, Arguments.IsEmpty: true,
                     TargetMethod: { Name: "Empty", IsGenericMethod: true, Parameters.IsEmpty: true, ContainingType.SpecialType: SpecialType.System_Array },
                     Type: IArrayTypeSymbol emptyArray
-                } when !immutableValues && IsLoadedType(emptyArray.ElementType):
+                } when !immutableValues && CanCreateArray(emptyArray, owner, constructor):
                     return InitializationEffect.FreshValues;
                 case IDelegateCreationOperation creation when constructor == null:
                     return creation.Target is IAnonymousFunctionOperation or IMethodReferenceOperation
@@ -617,9 +617,9 @@ internal static class TypeInitialization
         // operand names a type that is already loaded; the instruction loads no
         // other type and runs no code. A generic argument may equal any other type,
         // so a collection key does not use this.
-        private static bool IsOwnTypeParameter(ITypeOfOperation typeOf, INamedTypeSymbol owner, IMethodSymbol? constructor)
+        private static bool IsOwnTypeParameter(ITypeSymbol type, INamedTypeSymbol owner, IMethodSymbol? constructor)
         {
-            return typeOf.TypeOperand is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } parameter &&
+            return type is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } parameter &&
                 (Declares(owner, parameter) || constructor != null && Declares(constructor.ContainingType, parameter));
 
             static bool Declares(INamedTypeSymbol type, ITypeParameterSymbol parameter)
@@ -778,9 +778,14 @@ internal static class TypeInitialization
                 type.SpecialType is SpecialType.System_Char or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_String);
         }
 
+        private bool CanCreateArray(IArrayTypeSymbol array, INamedTypeSymbol owner, IMethodSymbol? constructor)
+        {
+            return IsOwnTypeParameter(array.ElementType, owner, constructor) || IsLoadedType(array.ElementType);
+        }
+
         private InitializationEffect Array(IArrayCreationOperation array, INamedTypeSymbol owner, IMethodSymbol? constructor)
         {
-            if (array.Type is not IArrayTypeSymbol arrayType || !IsLoadedType(arrayType.ElementType) ||
+            if (array.Type is not IArrayTypeSymbol arrayType || !CanCreateArray(arrayType, owner, constructor) ||
                 array.DimensionSizes.Length != 1 || array.DimensionSizes[0].ConstantValue is not { HasValue: true, Value: { } size } ||
                 size is not (int or long or uint or ulong or short or ushort or byte or sbyte) ||
                 Convert.ToDecimal(size, CultureInfo.InvariantCulture) is var length && (length < 0 || length > MaximumArrayLength))
