@@ -83,6 +83,15 @@ public sealed class CompanionCoverageTests
     }
 
     [Test]
+    public async Task NullableContextIncludesExplicitConstructors()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "#nullable enable\npublic class Api { public Api() {} public string? Read() => null; }");
+        var target = await TargetAsync(document);
+        Assert.That(await CompanionScaffolding.HasNullableContextAsync(target, document.Project, true, TestContext.CurrentContext.CancellationToken), Is.True);
+    }
+
+    [Test]
     public async Task NullableContextChecksRejectSymbolsFromAnotherWorkspaceSnapshot()
     {
         using var workspace = new AdhocWorkspace();

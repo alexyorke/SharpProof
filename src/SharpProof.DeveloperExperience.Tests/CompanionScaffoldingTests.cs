@@ -390,6 +390,19 @@ public sealed class CompanionScaffoldingTests
     }
 
     [Test]
+    public async Task GeneratingACompanionPreservesQualifiedReferencesToAnotherType()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "namespace N { public static class Api { public static int Read() => 1; } }");
+        document = document.Project.AddDocument("Existing.cs", SourceText.From(
+            "namespace Other { public static class ApiContracts { public static int Read() => 2; } } " +
+            "namespace N { public static class Existing { public static int Run() => Other.ApiContracts.Read(); } }"))
+            .Project.GetDocument(document.Id)!;
+        Assert.That(await CompilerErrorsAsync(document), Is.Empty);
+        Assert.That(await RefactoringsAsync(document), Has.Length.EqualTo(1));
+    }
+
+    [Test]
     public async Task GeneratingACompanionMustNotShadowAnImportedType()
     {
         using var workspace = new AdhocWorkspace();

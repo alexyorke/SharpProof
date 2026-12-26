@@ -120,12 +120,13 @@ public sealed class DocumentedValidationRouteTests
     {
         const string source = ControllerStubs + """
             namespace Microsoft.AspNetCore.Mvc {
+                public sealed class BindAttribute : System.Attribute { }
                 public sealed class FromRouteAttribute : System.Attribute { public string Name { get; set; } = ""; }
                 public sealed class FromQueryAttribute : System.Attribute { public string Name { get; set; } = ""; }
             }
             public sealed class ItemsController : Microsoft.AspNetCore.Mvc.ControllerBase {
                 [Microsoft.AspNetCore.Mvc.HttpGet("items/{id}")]
-                public int Get([Microsoft.AspNetCore.Mvc.FromRoute(Name = "id")] int key, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "id")] int count) {
+                public int Get([Microsoft.AspNetCore.Mvc.Bind, Microsoft.AspNetCore.Mvc.FromRoute(Name = "id")] int key, [Microsoft.AspNetCore.Mvc.FromQuery(Name = "id")] int count) {
                     if (key < 1) throw new System.ArgumentException();
                     return count;
                 }
