@@ -108,6 +108,9 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(count);", "Contract.Requires(count >= 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(paramName: name, value: count);", "Contract.Requires(count >= 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);", "Contract.Requires(count > 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cost);", "Contract.Requires(cost > 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(wide);", "Contract.Requires(wide >= 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(unsignedWide);", "Contract.Requires(unsignedWide > 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(paramName: nameof(count), value: count);", "Contract.Requires(count > 0);")]
     [TestCase("if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count >= 0);")]
     [TestCase("if (count <= 0) { throw new ArgumentOutOfRangeException(nameof(count)); }", "Contract.Requires(count > 0);")]
@@ -137,7 +140,8 @@ public sealed class ContractAuthoringCodeFixTests
                     public static bool operator !=(Token left, Token right) => false;
                 }
 
-                public static int Run(string text, int count, string name, int? optional, double amount, float ratio, Half half, Token token)
+                public static int Run(string text, int count, string name, int? optional, double amount, float ratio, Half half, Token token,
+                    decimal cost, Int128 wide, UInt128 unsignedWide)
                 {
                     {{guardStatement}}
                     return count;
@@ -168,6 +172,9 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("", "if (x++ < 0) throw new ArgumentException();", 0)]
     [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: (x = 1).ToString(), value: x);", 0)]
     [TestCase("", "ArgumentNullException.ThrowIfNull(name);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(amount);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ratio);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(cost);", 0)]
     [TestCase("if (x > 50) throw new ArgumentException();", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 1)]
     public async Task MirrorOnlyGuardsOnUnchangedEntryValues(string before, string guard, int expected)
     {
@@ -180,7 +187,7 @@ public sealed class ContractAuthoringCodeFixTests
                 public static class ArgumentNullException { public static void ThrowIfNull(string value) { } }
             }
             public static class Sample {
-                public static int Run(int x, string name) {
+                public static int Run(int x, string name, double amount, float ratio, decimal cost) {
                     {{before}}
                     {{guard}}
                     return x;
@@ -207,7 +214,7 @@ public sealed class ContractAuthoringCodeFixTests
             using SharpProof.Attributes;
             public static class Sample
             {
-                public static int Already(string text, int x, double amount, float ratio, decimal cost)
+                public static int Already(string text, int x)
                 {
                     Contract.Requires(x >= 0);
                     ArgumentOutOfRangeException.ThrowIfNegative(x);
@@ -217,9 +224,6 @@ public sealed class ContractAuthoringCodeFixTests
                     if (local < 0) throw new InvalidOperationException();
                     if (x < 0) return 0;
                     ArgumentNullException.ThrowIfNull(paramName: text, argument: local);
-                    ArgumentOutOfRangeException.ThrowIfNegative(amount);
-                    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ratio);
-                    ArgumentOutOfRangeException.ThrowIfNegative(cost);
                     return x;
                 }
             }
@@ -250,7 +254,7 @@ public sealed class ContractAuthoringCodeFixTests
         await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, typeDecl.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
         Assert.That(actions, Is.Empty);
 
-        // Unsupported guards include numeric sign tests that distinguish negative zero or NaN.
+        // Local values, unsupported helpers and non-throwing branches are ineligible.
         for (var i = 2; i < method.Body.Statements.Count - 1; i++)
         {
             await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, method.Body.Statements[i].Span, actions.Add, TestContext.CurrentContext.CancellationToken));

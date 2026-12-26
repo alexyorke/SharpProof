@@ -98,11 +98,12 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
                         parameter.Type.SpecialType == SpecialType.System_String ? cleanArg :
                             SyntaxFactory.CastExpression(SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.ObjectKeyword)), cleanArg),
                         SyntaxFactory.LiteralExpression(SyntaxKind.NullLiteralExpression)),
-                // Generic math uses IsNegative, which can distinguish signed
-                // zero and NaN. Only mirror known integral comparisons.
-                ("ArgumentOutOfRangeException", "ThrowIfNegative") when IsIntegral(parameter.Type) =>
+                // IsNegative distinguishes signed zero. Both decimal zeros
+                // fail the strictly positive guard, and decimal has no NaN.
+                ("ArgumentOutOfRangeException", "ThrowIfNegative") when IsIntegral(parameter.Type, method.ContainingAssembly) =>
                     SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanOrEqualExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
-                ("ArgumentOutOfRangeException", "ThrowIfNegativeOrZero") when IsIntegral(parameter.Type) =>
+                ("ArgumentOutOfRangeException", "ThrowIfNegativeOrZero") when
+                    parameter.Type.SpecialType == SpecialType.System_Decimal || IsIntegral(parameter.Type, method.ContainingAssembly) =>
                     SyntaxFactory.BinaryExpression(SyntaxKind.GreaterThanExpression, cleanArg, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
                 _ => null
             };
@@ -129,11 +130,14 @@ public sealed class MirrorGuardAsRequiresRefactoringProvider : CodeRefactoringPr
             (statement is BlockSyntax block && block.Statements.Count == 1 && block.Statements[0] is ThrowStatementSyntax);
     }
 
-    private static bool IsIntegral(ITypeSymbol type)
+    private static bool IsIntegral(ITypeSymbol type, IAssemblySymbol core)
     {
         return type.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or
             SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or
-            SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
+            SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr or
+            SpecialType.System_Char ||
+            type.Name is "Int128" or "UInt128" &&
+            SymbolEqualityComparer.Default.Equals(type, core.GetTypeByMetadataName("System." + type.Name));
     }
 
     private static ExpressionSyntax NegateCondition(ExpressionSyntax condition, SemanticModel model, CancellationToken cancellationToken)
