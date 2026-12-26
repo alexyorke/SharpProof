@@ -46,10 +46,9 @@ internal sealed partial class TotalLoweringContext
         invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
         if (!IsVariableComparableReceiver(invocation) || invocation.Instance is not { } receiver)
         { return null; }
-        if (CapturedStorage(receiver) is { } storage && receiver is IFlowCaptureReferenceOperation named &&
-            StorageCaptureSymbol(named.Id) is not IParameterSymbol { RefKind: not RefKind.None })
+        if (CapturedStorage(receiver) is { } storage)
         { return Factory.Variable(storage); }
-        if (receiver is IParameterReferenceOperation parameter && parameter.Parameter.RefKind == RefKind.None)
+        if (receiver is IParameterReferenceOperation parameter)
         { return Factory.Variable(Variable(parameter.Parameter)); }
         if (receiver is ILocalReferenceOperation { Local.RefKind: RefKind.None } local)
         { return Factory.Variable(Variable(local.Local)); }
@@ -79,7 +78,7 @@ internal sealed partial class TotalLoweringContext
             ? Host.CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree) : null);
         var symbol = model?.GetSymbolInfo(expression).Symbol;
         if (symbol is IParameterSymbol parameter)
-        { return parameter.RefKind == RefKind.None; }
+        { return parameter.RefKind is RefKind.None or RefKind.Ref or RefKind.Out; }
         if (symbol is ILocalSymbol local)
         { return local.RefKind == RefKind.None && !local.IsConst; }
         if (symbol is IFieldSymbol field)

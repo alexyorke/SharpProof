@@ -150,7 +150,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 ISymbol? symbol = capture.Value switch
                 {
                     IParameterReferenceOperation parameter when _context.OwnsParameter(parameter.Parameter) &&
-                        (parameter.Parameter.RefKind == RefKind.None || _context.IsWritableRootReference(parameter.Parameter)) =>
+                        (parameter.Parameter.RefKind == RefKind.None || _context.IsWritableRootReference(parameter.Parameter) ||
+                         _context.IsManagedValueReceiverCapture(capture.Id) && parameter.Parameter.RefKind is RefKind.Ref or RefKind.Out) =>
                         parameter.Parameter,
                     ILocalReferenceOperation { Local.RefKind: RefKind.None } local => local.Local,
                     _ => null

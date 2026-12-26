@@ -104,7 +104,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var first = primitive ? left : values[0];
         var second = primitive ? values[0] : values[1];
         return CSharpOperationSemantics.HasIntegerComparisonOperands(_factory, first, second)
-            ? new(CSharpOperationSemantics.IntegerComparison(_factory, first, second), block, FrontendSubsetClassification.Exact)
+            ? Capture(invocation, new(CSharpOperationSemantics.IntegerComparison(_factory, first, second), block, FrontendSubsetClassification.Exact))
             : Approximate(invocation, block, FrontendAbstention.UnsupportedType);
     }
 }

@@ -321,6 +321,9 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { var y = 1; Keep(ref y, y = x); return y; } static void Keep(ref int value, int unused) { }", 5, 5)]
     [TestCase("int Target(int x) { var y = 1; Add(ref y, y = x); return y; } static void Add(ref int value, int other) { value = value + other; }", 5, 10)]
     [TestCase("int Target(int x) { try { x = x * 2; } finally { x = x + 1; } Bump(ref x); return x; } static void Bump(ref int value) { value = value + 1; }", 5, 12)]
+    [TestCase("int Target(int x) => Compare(ref x); static int Compare(ref int y) => y.CompareTo(y = 0);", 5, 0)]
+    [TestCase("int Target(int x) => Compare(ref x); static int Compare(ref int y) => (y + 0).CompareTo(y = 0);", 5, 1)]
+    [TestCase("int Target(int x) => Compare(ref x); static int Compare(ref int y) => y.CompareTo(y > 0 ? (y = 0) : (y = 1));", 5, 0)]
     public void ReferenceArgumentsReplayLikeTheRuntime(string members, int input, int expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);
