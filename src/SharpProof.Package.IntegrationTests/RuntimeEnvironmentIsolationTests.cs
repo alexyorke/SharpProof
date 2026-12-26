@@ -119,6 +119,7 @@ namespace SharpProof.Package.Test
             inheritedEnvironmentBuilder["SHARPPROOF_CONTAINER_CONTRACT"] = "/etc/sharpproof/container-contract.json";
             inheritedEnvironmentBuilder["SHARPPROOF_NATIVE_ROOT"] = "/opt/sharpproof/native";
             inheritedEnvironmentBuilder["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+            inheritedEnvironmentBuilder["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1";
             inheritedEnvironmentBuilder["DOTNET_STARTUP_HOOKS"] = "/tmp/injected-hook.dll";
             inheritedEnvironmentBuilder["DOTNET_ADDITIONAL_DEPS"] = "/tmp/injected.deps.json";
             inheritedEnvironmentBuilder["DOTNET_SHARED_STORE"] = "/tmp/injected-store";
@@ -136,6 +137,7 @@ namespace SharpProof.Package.Test
                 "test \"$SHARPPROOF_CONTAINER_CONTRACT\" = /etc/sharpproof/container-contract.json && " +
                 "test \"$SHARPPROOF_NATIVE_ROOT\" = /opt/sharpproof/native && " +
                 "test \"$DOTNET_CLI_TELEMETRY_OPTOUT\" = 1 && " +
+                "test \"$DOTNET_SYSTEM_GLOBALIZATION_INVARIANT\" = 1 && " +
                 "test -z \"${DOTNET_STARTUP_HOOKS+x}\" && " +
                 "test -z \"${DOTNET_ADDITIONAL_DEPS+x}\" && " +
                 "test -z \"${DOTNET_SHARED_STORE+x}\" && " +

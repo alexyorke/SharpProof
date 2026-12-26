@@ -28,6 +28,7 @@ public sealed class InterpolatedStringTests
     [TestCase("[DoesNotThrow] public static string M(bool c, int a, int b) { return $\"{(c ? a : b)}-{a}\"; }")]
     [TestCase("[DoesNotThrow] public static string M(bool c, string s, string t) { return $\"{(c ? s : t)}\"; }")]
     [TestCase("public static string M(string s) { Contract.Requires(s == \"x\"); Contract.Ensures(Contract.Result<string>() == \"<x>\"); return $\"<{s}>\"; }")]
+    [TestCase("public static string M(string s) { Contract.Requires(s == \"x\"); Contract.Ensures(Contract.Result<string>() == \"{x}\"); return $\"{{{s}}}\"; }")]
     [TestCase("public static string M(string s) { Contract.Ensures(Contract.Result<string>() != null); return $\"{s}\"; }")]
     [TestCase("public static string M(int x) { Contract.Ensures(Contract.Result<string>() != null); return $\"{x}\"; }")]
     // A string-only interpolation splices into a `+` chain and nests in holes;

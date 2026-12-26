@@ -101,13 +101,25 @@ public sealed class ResultTypeCodeFixProvider : CodeFixProvider
             var argumentType = name.TypeArgumentList.Arguments[0];
             // Directives inside a compound type can pair with trivia outside it.
             // Exterior trivia alone cannot safely preserve that conditional text.
-            if (argumentType.ContainsDirectives)
+            if (argumentType.ContainsDirectives ||
+                invocation.Ancestors().FirstOrDefault(static node => node is MethodDeclarationSyntax or LocalFunctionStatementSyntax) is { } method &&
+                CompanionScaffolding.HasConditionalSignature(method, model, context.CancellationToken))
             { continue; }
             var replacement = SyntaxGenerator.GetGenerator(context.Document).TypeExpression(callable.ReturnType)
                 .WithTriviaFrom(argumentType)
                 .WithAdditionalAnnotations(Simplifier.Annotation);
-            var changedDocument = document.WithSyntaxRoot(root.ReplaceNode(argumentType, replacement));
+            var marker = new SyntaxAnnotation();
+            var updatedClause = enclosingInvocation.ReplaceNode(argumentType, replacement).WithAdditionalAnnotations(marker);
+            var changedDocument = document.WithSyntaxRoot(root.ReplaceNode(enclosingInvocation, updatedClause));
             if (await CodeFixCompilationValidation.HasNewErrorsAsync(document.Project, changedDocument.Project, context.CancellationToken).ConfigureAwait(false))
+            { continue; }
+            // A dynamic result (including an indexed dynamic element) can turn
+            // a conditional Ensures call into a runtime invocation with only a warning.
+            var updatedModel = (await changedDocument.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false))!;
+            var updatedRoot = await updatedModel.SyntaxTree.GetRootAsync(context.CancellationToken).ConfigureAwait(false);
+            var updatedCall = updatedRoot.GetAnnotatedNodes(marker).Single();
+            if (updatedModel.GetOperation(updatedCall, context.CancellationToken) is not Microsoft.CodeAnalysis.Operations.IInvocationOperation call ||
+                !IsContractMethod(call.TargetMethod, "Ensures", updatedModel.Compilation))
             { continue; }
             context.RegisterCodeFix(
                 CodeAction.Create(

@@ -80,6 +80,26 @@ public sealed class DeveloperErgonomicsTests
     }
 
     [Test]
+    public async Task ExplicitBlankMethodFilterIsRejected()
+    {
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var exit = await DeveloperCommands.RunAsync(["explain", "--result", "missing.json", "--method", " "],
+            output, error, TestContext.CurrentContext.CancellationToken);
+        Assert.That(exit, Is.EqualTo(2));
+        Assert.That(error.ToString(), Does.Contain("--method"));
+    }
+
+    [TestCase("1")]
+    [TestCase("unknown,+1")]
+    [TestCase(" ")]
+    public void OutcomeFiltersMustNameAnOutcome(string raw)
+    {
+        ArgumentNullException.ThrowIfNull(raw);
+        Assert.Throws<ArgumentException>((Action)(() => ExplainFilter.ParseOutcomes(raw, onlyFailures: false)));
+    }
+
+    [Test]
     public void ExplainFilterAndVerificationReportFilterByOutcomeAndMethod()
     {
         var conflict = Assert.Throws<ArgumentException>((Action)(() => ExplainFilter.ParseOutcomes("refuted", onlyFailures: true)));

@@ -15,6 +15,30 @@ namespace SharpProof.CodeFixes.Test;
 public sealed class ContractAuthoringCodeFixTests
 {
     [Test]
+    public async Task MovingAClauseCannotCrossAConditionalDirective()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public static class Sample {
+                public static int Step(int x) {
+            #if !DEBUG
+                    x++;
+                    Contract.Requires(x > 0);
+            #endif
+                    return x;
+                }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, source);
+        var late = (await AnalyzeAsync(document)).Single(static d => d.Id == "SP0024");
+        var fixes = new List<CodeAction>();
+        await new MoveContractClauseToPrologueCodeFixProvider().RegisterCodeFixesAsync(
+            new CodeFixContext(document, late, (action, _) => fixes.Add(action), TestContext.CurrentContext.CancellationToken));
+        Assert.That(fixes, Is.Empty);
+    }
+
+    [Test]
     public async Task MoveContractClauseToPrologueFixesLateClauseAndClearsDiagnostic()
     {
         const string source = """
@@ -78,11 +102,13 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("public static int Add(int x) { return x + 1; }", "Contract.Ensures(Contract.Result<int>() == Contract.Result<int>());")]
     [TestCase("public static string Name(int x) { return x.ToString(); }", "Contract.Ensures(true);")]
     [TestCase("public static void Run(int x) { }", "Contract.Requires(true);")]
-    public async Task ContractPrologueRefactoringScaffoldsPrologueAndAddsUsing(string methodDeclaration, string expectedSnippet)
+    [TestCase("public static void Run(int x) { }", "Contract.Requires(true);", "#define LOCAL\n#undef OLD\n")]
+    public async Task ContractPrologueRefactoringScaffoldsPrologueAndAddsUsing(string methodDeclaration, string expectedSnippet, string header = "")
     {
         ArgumentNullException.ThrowIfNull(methodDeclaration);
         ArgumentNullException.ThrowIfNull(expectedSnippet);
-        var source = "public static class Sample { " + methodDeclaration + " }";
+        ArgumentNullException.ThrowIfNull(header);
+        var source = header + "public static class Sample { " + methodDeclaration + " }";
         using var workspace = new AdhocWorkspace();
         var document = CreateDocument(workspace, source);
         var root = (await document.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
@@ -97,6 +123,7 @@ public sealed class ContractAuthoringCodeFixTests
         var changed = operations.OfType<ApplyChangesOperation>().Single().ChangedSolution.GetDocument(document.Id)!;
         var updatedText = (await changed.GetTextAsync(TestContext.CurrentContext.CancellationToken)).ToString();
         Assert.That(updatedText, Does.Contain("using SharpProof.Attributes;").And.Contain(expectedSnippet));
+        Assert.That(CSharpSyntaxTree.ParseText(updatedText).GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
         var compilation = await changed.Project.GetCompilationAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(compilation!.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
     }

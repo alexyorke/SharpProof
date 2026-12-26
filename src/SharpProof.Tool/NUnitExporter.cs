@@ -121,7 +121,7 @@ internal static class NUnitExporter
         }
 
         var directory = Path.GetDirectoryName(projectPath)!;
-        var evaluated = await ToolProcess.RunAsync("dotnet", directory, cancellationToken, "msbuild", projectPath, "-nologo", "-getProperty:AssemblyName,TargetFramework,TargetFrameworks").ConfigureAwait(false);
+        var evaluated = await ToolProcess.RunAsync("dotnet", directory, cancellationToken, "msbuild", projectPath, "-nologo", "-getProperty:AssemblyName,PackageId,ProjectAssetsFile,TargetFramework,TargetFrameworks").ConfigureAwait(false);
         if (evaluated.ExitCode != 0)
         {
             throw new InvalidOperationException("The consumer project could not be evaluated.");
@@ -214,7 +214,28 @@ internal static class NUnitExporter
         var resultType = ScalarTypeName(symbol.ReturnType);
         var probe = CSharpSyntaxTree.ParseText(ConsumerImport + "sealed class SharpProofRegression { void Replay() {\n" +
             string.Join("\n", variables) + "\n" + resultType + " result = " + call + ";\n} }", cancellationToken: cancellationToken);
-        var consumer = CSharpCompilation.Create("SharpProof.Regression", [probe],
+        // An extern alias disambiguates types, but the two assemblies must
+        // also have distinct identities when the test host loads them.
+        var reserved = compilation.ReferencedAssemblyNames.Select(static identity => identity.Name)
+            .Append(snapshot.AssemblyName).Append(properties.GetProperty("PackageId").GetString()!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Restore identities need not match assembly names, including those
+        // of transitive project references.
+        if (properties.GetProperty("ProjectAssetsFile").GetString() is { Length: > 0 } assetsPath &&
+            File.Exists(Path.Combine(directory, assetsPath)))
+        {
+            using var assets = System.Text.Json.JsonDocument.Parse(EvidenceSet.ReadBounded(
+                Path.Combine(directory, assetsPath), 32 * 1024 * 1024, cancellationToken));
+            if (assets.RootElement.TryGetProperty("libraries", out var libraries) && libraries.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                foreach (var library in libraries.EnumerateObject())
+                { reserved.Add(library.Name.Split('/')[0]); }
+            }
+        }
+        var replayAssembly = "SharpProof.Regression";
+        for (var suffix = 1; reserved.Contains(replayAssembly); suffix++)
+        { replayAssembly = "SharpProof.Regression.Tests" + suffix.ToString(CultureInfo.InvariantCulture); }
+        var consumer = CSharpCompilation.Create(replayAssembly, [probe],
             compilation.References.Append(compilation.ToMetadataReference(aliases: [ConsumerAlias])),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var probeRoot = await probe.GetRootAsync(cancellationToken).ConfigureAwait(false);
@@ -234,12 +255,16 @@ internal static class NUnitExporter
         var hostLanguage = language < LanguageVersion.CSharp10 ? LanguageVersion.CSharp10 : language;
         var testProject = new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
             new XElement("PropertyGroup", new XElement("TargetFramework", testFramework),
+                new XElement("AssemblyName", replayAssembly),
+                new XElement("PackageId", replayAssembly),
                 new XElement("LangVersion", LanguageVersionFacts.ToDisplayString(hostLanguage)),
                 new XElement("IsTestProject", "true"), new XElement("IsPackable", "false"),
+                new XElement("DisableTransitiveProjectReferences", "true"),
                 new XElement("ManagePackageVersionsCentrally", "false")),
             new XElement("ItemGroup", [
                 new XElement("ProjectReference", new XAttribute("Include", ToolProcess.EscapeMsBuildPath(projectReference)),
                     new XAttribute("Aliases", ConsumerAlias),
+                    new XAttribute("ExcludeAssets", "compile"),
                     new XAttribute("AdditionalProperties", ReplayBuildProperties(snapshot))),
                 Package("Microsoft.NET.Test.Sdk", ToolVersions.TestSdk), .. FrameworkPackages(framework)])));
         var parent = Path.GetDirectoryName(outputDirectory)!;

@@ -157,6 +157,7 @@ RUN pwsh -NoLogo -NoProfile -File /opt/sharpproof/New-ContainerContract.ps1 \
         -OutputPath "${SHARPPROOF_CONTAINER_CONTRACT}"
 
 COPY --chmod=0755 eng/container/entrypoint.sh /usr/local/bin/sharpproof-container
+COPY --chmod=0755 eng/container/lease-exec.sh /usr/local/bin/sharpproof-lease-exec
 COPY --chmod=0755 eng/container/dev-command.sh /usr/local/bin/sp
 COPY --chmod=0755 eng/container/dev-init.sh /usr/local/bin/sharpproof-dev-init
 COPY --chmod=0755 eng/container/loop-command.sh /usr/local/bin/sharpproof-loop
@@ -184,6 +185,7 @@ RUN if id ubuntu >/dev/null 2>&1; then userdel ubuntu; fi \
         /home/sharpproof/.nuget/packages \
         /home/sharpproof/.nuget/packages/.scratch \
         /home/sharpproof/.dotnet \
+        /run/sharpproof-leases \
         /workspace/SharpProof
 ENV SHARPPROOF_REPO_ROOT=/workspace/SharpProof
 WORKDIR /workspace/SharpProof

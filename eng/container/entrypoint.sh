@@ -14,6 +14,7 @@ if [[ "$(id -u)" = "0" ]] && id sharpproof > /dev/null 2>&1; then
     /home/sharpproof/.nuget/packages \
     /home/sharpproof/.nuget/packages/.scratch \
     /home/sharpproof/.dotnet \
+    /run/sharpproof-leases \
     "${repo_root}"
   if [[ "${command_name}" != "dev" && "${command_name}" != "doctor" ]] ||
     [[ -n "${SHARPPROOF_HYBRID_ARTIFACTS_ROOT:-}" ]]; then
@@ -258,10 +259,14 @@ if [[ "${command_name}" == oss-audit ]]; then
 fi
 cd "${task_root}"
 set +e
+lease_prefix=()
+if [[ "${GITHUB_ACTIONS:-}" != "true" && "${SHARPPROOF_CONCURRENCY_LEASE:-1}" != "0" && -x /usr/local/bin/sharpproof-lease-exec ]]; then
+  lease_prefix=(/usr/local/bin/sharpproof-lease-exec --kind job --)
+fi
 if [[ "${command_name}" == arcade ]]; then
-  bash ./eng/build.sh "$@"
+  "${lease_prefix[@]}" bash ./eng/build.sh "$@"
 else
-  pwsh -NoLogo -NoProfile -File ./eng/scripts/Invoke-SharpProofContainer.ps1 \
+  "${lease_prefix[@]}" pwsh -NoLogo -NoProfile -File ./eng/scripts/Invoke-SharpProofContainer.ps1 \
     -Command "${command_name}" "$@"
 fi
 task_status=$?

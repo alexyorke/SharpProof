@@ -348,11 +348,29 @@ elseif ($changedFiles.Count -gt 0) {
             $_ -notmatch '^src/[^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests)/'
         })
     $coverageProjects = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $editedSuites = @($changedFiles | ForEach-Object {
+            if ($_ -match '^src/([^/]+\.(Tests|UnitTests|IntegrationTests|PerformanceTests))/.+\.cs$') {
+                "src/$($Matches[1])/$($Matches[1]).csproj"
+            }
+        } | Sort-Object -Unique)
+    $testedDependencies = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($suite in $editedSuites) {
+        $path = Join-Path $RepositoryRoot $suite
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        $projectXml = [xml](Get-Content -LiteralPath $path -Raw)
+        foreach ($reference in $projectXml.SelectNodes('//ProjectReference[@Include]')) {
+            [void]$testedDependencies.Add([IO.Path]::GetFileNameWithoutExtension($reference.GetAttribute('Include').Replace('\', '/')))
+        }
+    }
     $attributesChanged = $false
     foreach ($csPath in $changedSrcCs) {
         $projectName = $csPath.Split('/')[1]
         if ($projectName -ceq 'SharpProof.Attributes') {
             $attributesChanged = $true
+            continue
+        }
+        if ($testedDependencies.Contains($projectName)) {
+            [void]$coverageProjects.Add($projectName)
             continue
         }
         foreach ($candidate in @("src/$projectName.Tests/$projectName.Tests.csproj", "tests/$projectName.Tests/$projectName.Tests.csproj")) {

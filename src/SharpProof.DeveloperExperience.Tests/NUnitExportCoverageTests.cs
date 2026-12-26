@@ -20,6 +20,102 @@ public sealed class NUnitExportCoverageTests
 {
     private const string DefaultSource = "using SharpProof.Attributes; public static class Api { public static int Run(int value) { Contract.Ensures(Contract.Result<int>() > value); return value; } }";
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TransitiveDependencyCannotShadowTestFrameworkTypes(bool package)
+    {
+        using var fixture = new ExportFixture();
+        var token = TestContext.CurrentContext.CancellationToken;
+        await fixture.ExportAsync(token);
+        var dependency = Directory.CreateDirectory(Path.Combine(fixture.Root, "Dependency")).FullName;
+        var project = Path.Combine(dependency, "Dep.csproj");
+        await File.WriteAllTextAsync(project, """
+            <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>
+            """, token);
+        await File.WriteAllTextAsync(Path.Combine(dependency, "Assert.cs"), "namespace NUnit.Framework { public class Assert {} }", token);
+        var reference = new XElement("ProjectReference", new XAttribute("Include", project));
+        if (package)
+        {
+            const string id = "SharpProof.Tests.ReplayFixture.TransitiveAssert";
+            var pack = await ToolProcess.RunAsync("dotnet", dependency, token, "pack", project, "-p:PackageId=" + id,
+                "-p:PackageVersion=1.0.0", "-o", dependency);
+            Assert.That(pack.ExitCode, Is.Zero, pack.Output);
+            reference = new XElement("PackageReference", new XAttribute("Include", id), new XAttribute("Version", "1.0.0"));
+        }
+        new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+            new XElement("PropertyGroup", new XElement("TargetFramework", "net8.0"), new XElement("AssemblyName", "ExportFixture")),
+            new XElement("ItemGroup", reference,
+                new XElement("Reference", new XAttribute("Include", "SharpProof.Attributes"),
+                    new XElement("HintPath", typeof(Contract).Assembly.Location))))).Save(fixture.ProjectPath);
+        var result = await ToolProcess.RunAsync("dotnet", fixture.Root, token, "build",
+            Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"), "--nologo", "-p:RestoreAdditionalProjectSources=" + dependency);
+        Assert.That(result.ExitCode, Is.Zero, result.Output);
+    }
+
+    [Test]
+    public async Task ReplayAvoidsDependencyRestoreIdentities()
+    {
+        using var fixture = new ExportFixture();
+        var project = XDocument.Load(fixture.ProjectPath);
+        var assets = Path.Combine(fixture.Root, "project.assets.json");
+        await File.WriteAllTextAsync(assets, """{"libraries":{"SharpProof.Regression/1.0.0":{"type":"project"}}}""",
+            TestContext.CurrentContext.CancellationToken);
+        project.Descendants("PropertyGroup").Single().Add(new XElement("ProjectAssetsFile", assets));
+        project.Save(fixture.ProjectPath);
+        await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
+        var replay = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
+        Assert.That(replay.Descendants("PackageId").Single().Value, Is.Not.EqualTo("SharpProof.Regression").IgnoreCase);
+    }
+
+    [Test]
+    public async Task ReplayAvoidsExplicitRestoreIdentity()
+    {
+        using var fixture = new ExportFixture();
+        var project = XDocument.Load(fixture.ProjectPath);
+        project.Descendants("PropertyGroup").Single().Add(new XElement("PackageId", "SharpProof.Regression"));
+        project.Save(fixture.ProjectPath);
+        await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
+        var replay = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
+        var id = replay.Descendants("PackageId").SingleOrDefault()?.Value ?? replay.Descendants("AssemblyName").Single().Value;
+        Assert.That(id, Is.Not.EqualTo("SharpProof.Regression").IgnoreCase);
+    }
+
+    [Test]
+    public async Task ReplayAvoidsDependencyAssemblyNames()
+    {
+        using var fixture = new ExportFixture();
+        var path = Path.Combine(fixture.Root, "SharpProof.Regression.dll");
+        var library = CSharpCompilation.Create("SharpProof.Regression", [CSharpSyntaxTree.ParseText("public class Dependency { }")],
+            fixture.Compilation.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(library.Emit(path).Success, Is.True);
+        var bytes = await File.ReadAllBytesAsync(path, TestContext.CurrentContext.CancellationToken);
+        var reference = new CompilerReferenceSnapshot
+        {
+            Aliases = ["global"],
+            Modules = [new() { Path = path, Name = Path.GetFileName(path), SizeBytes = bytes.Length, Sha256 = Convert.ToHexString(SHA256.HashData(bytes)) }]
+        };
+        fixture.Snapshot = fixture.Snapshot with { References = fixture.Snapshot.References.Add(reference) };
+        await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
+        var replay = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
+        Assert.That(replay.Descendants("AssemblyName").Single().Value, Is.Not.EqualTo("SharpProof.Regression").IgnoreCase);
+    }
+
+    [TestCase("SharpProof.Regression")]
+    [TestCase("sharpproof.regression")]
+    public async Task ReplayAssemblyIsDistinctFromTheConsumer(string assemblyName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(assemblyName);
+        using var fixture = new ExportFixture();
+        var project = XDocument.Load(fixture.ProjectPath);
+        project.Descendants("AssemblyName").Single().Value = assemblyName;
+        project.Save(fixture.ProjectPath);
+        fixture.Snapshot = fixture.Snapshot with { AssemblyName = assemblyName };
+        await fixture.ExportAsync(TestContext.CurrentContext.CancellationToken);
+        var replay = XDocument.Load(Path.Combine(fixture.OutputPath, "SharpProof.Regression.csproj"));
+        var actual = replay.Descendants("AssemblyName").SingleOrDefault()?.Value ?? "SharpProof.Regression";
+        Assert.That(actual, Is.Not.EqualTo(assemblyName).IgnoreCase);
+    }
+
     [TestCase("netstandard2.0", "net8.0", false)]
     [TestCase("netstandard2.1", "net8.0", true)]
     [TestCase("net8.0", "net8.0", false)]

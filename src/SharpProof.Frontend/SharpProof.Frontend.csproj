@@ -231,6 +231,14 @@
               ItemName="_SharpProofLegacyAttributesTargetPath" />
     </MSBuild>
     <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
+             Targets="Build;GetTargetPath"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(BuildProjectReferences)' != 'false'"
+             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net8.0">
+      <Output TaskParameter="TargetOutputs"
+              ItemName="_SharpProofLegacyAttributesTargetPath" />
+    </MSBuild>
+    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
              Targets="GetTargetPath"
              BuildInParallel="$(BuildInParallel)"
              Condition="'$(BuildProjectReferences)' == 'false'"
@@ -251,6 +259,14 @@
              BuildInParallel="$(BuildInParallel)"
              Condition="'$(BuildProjectReferences)' == 'false'"
              Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net45">
+      <Output TaskParameter="TargetOutputs"
+              ItemName="_SharpProofLegacyAttributesTargetPath" />
+    </MSBuild>
+    <MSBuild Projects="..\SharpProof.Attributes\SharpProof.Attributes.csproj"
+             Targets="GetTargetPath"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(BuildProjectReferences)' == 'false'"
+             Properties="Configuration=$(Configuration);Platform=$(Platform);TargetFramework=net8.0">
       <Output TaskParameter="TargetOutputs"
               ItemName="_SharpProofLegacyAttributesTargetPath" />
     </MSBuild>

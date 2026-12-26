@@ -49,12 +49,21 @@ public sealed class ResourceUpperBoundAttribute : Attribute
     /// <exception cref="ArgumentException">The size name and coefficient do not form a linear bound.</exception>
     public ResourceUpperBoundAttribute(ResourceMetric metric, long constant, string? sizeParameter = null, long coefficient = 0)
     {
+#if NET8_0_OR_GREATER
+        if (metric == ResourceMetric.Unspecified || !Enum.IsDefined(metric))
+#else
         if (metric == ResourceMetric.Unspecified || !Enum.IsDefined(typeof(ResourceMetric), metric))
+#endif
         { throw new ArgumentOutOfRangeException(nameof(metric)); }
+#if NET8_0_OR_GREATER
+        ArgumentOutOfRangeException.ThrowIfNegative(constant);
+        ArgumentOutOfRangeException.ThrowIfNegative(coefficient);
+#else
         if (constant < 0)
         { throw new ArgumentOutOfRangeException(nameof(constant)); }
         if (coefficient < 0)
         { throw new ArgumentOutOfRangeException(nameof(coefficient)); }
+#endif
         if (sizeParameter is null ? coefficient != 0 : SharpProofAttributeValidation.IsNullOrWhiteSpace(sizeParameter) || coefficient == 0)
         { throw new ArgumentException("A linear bound requires a size name and a positive coefficient.", nameof(sizeParameter)); }
         Metric = metric;
