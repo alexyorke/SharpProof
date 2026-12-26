@@ -40,7 +40,7 @@ internal static class NativeCorpusVerifier
             {
                 CompilerManifest = new WorkerFileReference { Path = path, Sha256 = WorkerProtocolJson.ComputeSha256(bytes) },
                 Cache = new WorkerCacheOptions { Enabled = false, Directory = Path.Combine(directory.FullName, "cache") },
-                Budgets = budgets ?? new WorkerBudgets()
+                Budgets = budgets ?? CorpusExecutionDefaults.ResolveDefaultWorkerBudgets()
             };
             ContainerNativeLibrary.InstallZ3ResolverRequired(typeof(Microsoft.Z3.Context).Assembly);
             using var worker = SharpProofWorker.Create(request.Budgets);
