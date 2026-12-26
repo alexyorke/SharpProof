@@ -22,14 +22,14 @@ public sealed class CorpusObservationCacheTests
         var second = CorpusObservationCache.GetOrComputeSyntheticAsync(item, () => Task.FromResult(expected), waiter.Token);
         if (cancelOwner)
         {
-            owner.Cancel();
+            await owner.CancelAsync();
             pending.SetCanceled(owner.Token);
             await Assert.ThatAsync(() => first, Throws.InstanceOf<OperationCanceledException>());
             Assert.That(await second, Is.SameAs(expected));
         }
         else
         {
-            waiter.Cancel();
+            await waiter.CancelAsync();
             try
             {
                 await Assert.ThatAsync(() => second.WaitAsync(TimeSpan.FromSeconds(2)), Throws.InstanceOf<OperationCanceledException>());
@@ -42,7 +42,7 @@ public sealed class CorpusObservationCacheTests
         }
 
         Assert.That(await CorpusObservationCache.GetOrComputeSyntheticAsync(item,
-            () => throw new InvalidOperationException(), CancellationToken.None), Is.SameAs(expected));
+            () => throw new InvalidOperationException(), TestContext.CurrentContext.CancellationToken), Is.SameAs(expected));
         await Assert.ThatAsync(() => CorpusObservationCache.GetOrComputeSyntheticAsync(item,
             () => throw new InvalidOperationException(), new CancellationToken(canceled: true)),
             Throws.InstanceOf<OperationCanceledException>());

@@ -28,7 +28,7 @@ internal static class CorpusObservationCache
     private static readonly Lazy<string> BinaryIdentity = new(ComputeBinaryIdentity);
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
     internal static async Task<CorpusObservation> GetOrComputeSyntheticAsync(
@@ -39,21 +39,8 @@ internal static class CorpusObservationCache
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(compute);
         var key = ComputeSyntheticKey(item);
-        var lazy = SyntheticMemory.GetOrAdd(
-            key,
-            static (_, state) => new Lazy<Task<CorpusObservation>>(
-                () => LoadOrComputeSyntheticAsync(state.Key, state.Compute, state.CancellationToken),
-                LazyThreadSafetyMode.ExecutionAndPublication),
-            (Key: key, Compute: compute, CancellationToken: cancellationToken));
-        try
-        {
-            return await lazy.Value.ConfigureAwait(false);
-        }
-        catch
-        {
-            SyntheticMemory.TryRemove(new KeyValuePair<string, Lazy<Task<CorpusObservation>>>(key, lazy));
-            throw;
-        }
+        return await GetOrComputeAsync(SyntheticMemory, key,
+            () => LoadOrComputeSyntheticAsync(key, item.Id, compute, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     internal static async Task<ImmutableArray<CorpusObservation>> GetOrComputeOpenSourceAsync(
@@ -64,30 +51,55 @@ internal static class CorpusObservationCache
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(compute);
         var key = ComputeOpenSourceKey(document);
-        var lazy = OpenSourceMemory.GetOrAdd(
-            key,
-            static (_, state) => new Lazy<Task<ImmutableArray<CorpusObservation>>>(
-                () => LoadOrComputeOpenSourceAsync(state.Key, state.Compute, state.CancellationToken),
-                LazyThreadSafetyMode.ExecutionAndPublication),
-            (Key: key, Compute: compute, CancellationToken: cancellationToken));
-        try
+        return await GetOrComputeAsync(OpenSourceMemory, key,
+            () => LoadOrComputeOpenSourceAsync(key, document, compute, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<T> GetOrComputeAsync<T>(
+        ConcurrentDictionary<string, Lazy<Task<T>>> cache,
+        string key,
+        Func<Task<T>> compute,
+        CancellationToken cancellationToken)
+    {
+        var candidate = new Lazy<Task<T>>(compute, LazyThreadSafetyMode.ExecutionAndPublication);
+        while (true)
         {
-            return await lazy.Value.ConfigureAwait(false);
-        }
-        catch
-        {
-            OpenSourceMemory.TryRemove(new KeyValuePair<string, Lazy<Task<ImmutableArray<CorpusObservation>>>>(key, lazy));
-            throw;
+            cancellationToken.ThrowIfCancellationRequested();
+            var entry = cache.GetOrAdd(key, candidate);
+            if (ReferenceEquals(entry, candidate))
+            {
+                try
+                {
+                    return await entry.Value.ConfigureAwait(false);
+                }
+                catch
+                {
+                    cache.TryRemove(new KeyValuePair<string, Lazy<Task<T>>>(key, entry));
+                    throw;
+                }
+            }
+
+            try
+            {
+                return await entry.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Only the original caller cancelled. Retry with this caller's computation.
+                cache.TryRemove(new KeyValuePair<string, Lazy<Task<T>>>(key, entry));
+            }
         }
     }
 
     private static async Task<CorpusObservation> LoadOrComputeSyntheticAsync(
         string key,
+        string caseId,
         Func<Task<CorpusObservation>> compute,
         CancellationToken cancellationToken)
     {
         var cachePath = GetDiskCachePath("syn", key);
-        if (cachePath != null && await TryReadAsync<CachedObservation>(cachePath, cancellationToken).ConfigureAwait(false) is { } cached)
+        if (cachePath != null && await TryReadAsync<CachedObservation>(cachePath, cancellationToken).ConfigureAwait(false) is { } cached &&
+            cached.Matches(caseId))
         {
             return cached.ToObservation();
         }
@@ -103,11 +115,14 @@ internal static class CorpusObservationCache
 
     private static async Task<ImmutableArray<CorpusObservation>> LoadOrComputeOpenSourceAsync(
         string key,
+        OpenSourceCorpusDocument document,
         Func<Task<ImmutableArray<CorpusObservation>>> compute,
         CancellationToken cancellationToken)
     {
         var cachePath = GetDiskCachePath("oss", key);
-        if (cachePath != null && await TryReadAsync<ImmutableArray<CachedObservation>>(cachePath, cancellationToken).ConfigureAwait(false) is { IsDefault: false } cached)
+        if (cachePath != null && await TryReadAsync<ImmutableArray<CachedObservation>>(cachePath, cancellationToken).ConfigureAwait(false) is { IsDefault: false } cached &&
+            cached.Length == document.Methods.Length &&
+            !cached.Where((entry, index) => entry == null || !entry.Matches(document.Methods[index].Id + ".baseline")).Any())
         {
             return [.. cached.Select(static entry => entry.ToObservation())];
         }
@@ -281,11 +296,18 @@ internal static class CorpusObservationCache
 
     private sealed class CachedObservation
     {
-        public string CaseId { get; set; } = string.Empty;
-        public CorpusVerdict Verdict { get; set; }
-        public AnalyzerSemanticOutcome SemanticOutcome { get; set; }
-        public ImmutableArray<string> Diagnostics { get; set; } = [];
-        public WorkerClaimOutcome? NativeOutcome { get; set; }
+        public required string CaseId { get; init; }
+        public required CorpusVerdict Verdict { get; init; }
+        public required AnalyzerSemanticOutcome SemanticOutcome { get; init; }
+        public required ImmutableArray<string> Diagnostics { get; init; }
+        public required WorkerClaimOutcome? NativeOutcome { get; init; }
+
+        public bool Matches(string expectedId)
+        {
+            ArgumentNullException.ThrowIfNull(expectedId);
+            return string.Equals(CaseId, expectedId, StringComparison.Ordinal) &&
+                !Diagnostics.IsDefault && Diagnostics.All(static message => message != null);
+        }
 
         public static CachedObservation FromObservation(CorpusObservation observation)
         {
