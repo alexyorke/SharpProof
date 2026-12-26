@@ -2323,21 +2323,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             !CSharpOperationSemantics.IsScalar(field.Type) && !CSharpOperationSemantics.IsReferenceDomain(field.Type) &&
                 !CSharpOperationSemantics.IsModeledStruct(field.Type))
         { return null; }
-        // Inlined source bodies bind declaration symbols. A field whose type
-        // does not change under substitution must name the same slot there
-        // and at a constructed caller. Generic-dependent storage stays distinct.
+        // The factory already includes the represented value type in its
+        // member key. Use the declaration for the rest: renamed tuples,
+        // dynamic/object and two open owners can denote the same slot.
         var definition = field.OriginalDefinition;
-        var dependent = !SymbolEqualityComparer.Default.Equals(field.Type, definition.Type);
-        var identity = CompilerIdentityBridge.InternSymbol(_factory, definition);
-        if (dependent)
-        {
-            // Tuple element names and dynamic/object spellings do not split
-            // a single instantiated field into independent storage.
-            identity = _factory.InternExternalIdentity((identity, CompilerIdentityBridge.InternType(_factory, field.ContainingType)),
-                EqualityComparer<(IrIdentityId, IrIdentityId)>.Default);
-        }
-        return _factory.GetOrCreateMember(identity, _factory.ObjectType,
-            s_fieldSiteNames.GetValue(dependent ? field : definition, static read => IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(read)),
+        return _factory.GetOrCreateMember(CompilerIdentityBridge.InternSymbol(_factory, definition), _factory.ObjectType,
+            s_fieldSiteNames.GetValue(definition, static read => IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(read)),
             _context.Type(field.Type), false);
     }
 

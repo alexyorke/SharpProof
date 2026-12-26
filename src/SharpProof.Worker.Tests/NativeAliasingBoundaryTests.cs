@@ -154,6 +154,55 @@ internal sealed class NativeAliasingBoundaryTests
         Assert.That(await Verify(source), Is.EqualTo(outcome));
     }
 
+    [TestCase("Cell<T>", "Cell<U>", "first.Next = null; second.Next = second; return first.Next == null;")]
+    [TestCase("Cell<T>", "Cell<int>", "first.Next = null; second.Next = second; return first.Next == null;")]
+    [TestCase("Pair<T,int>", "Pair<U,int>", "first.Value = 3; second.Value = 7; return first.Value == 3;")]
+    public async Task TwoOpenOwnersCanDenoteTheSameObject(string left, string right, string body)
+    {
+        System.ArgumentNullException.ThrowIfNull(left);
+        System.ArgumentNullException.ThrowIfNull(right);
+        System.ArgumentNullException.ThrowIfNull(body);
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Cell<V> { public Cell<V> Next; }
+            public sealed class Pair<K,V> { public V Value; }
+            public static class C {
+                public static bool Target<T,U>({{left}} first, {{right}} second) {
+                    Contract.Requires(first != null && second != null);
+                    Contract.Ensures(Contract.Result<bool>());
+                    {{body}}
+                }
+            }
+            """;
+        // Target<int,int>(shared, shared) observes the second assignment.
+        Assert.That(await Verify(source), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task GenericFieldReplayRespectsTheRequiredOwnerRelationship(bool shared)
+    {
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class Cell<V> { public Cell<V> Next; }
+            public static class C {
+                public static bool Target<T,U>(Cell<T> first, Cell<U> second) {
+                    Contract.Requires(first != null && second != null);
+                    Contract.Requires({{(shared ? "" : "!")}}object.ReferenceEquals(first, second));
+                    Contract.Ensures(Contract.Result<bool>());
+                    first.Next = null;
+                    second.Next = second;
+                    return first.Next {{(shared ? "!=" : "==")}} null;
+                }
+            }
+            """;
+        var actual = await Verify(source);
+        if (shared)
+        { Assert.That(actual, Is.Not.EqualTo(WorkerClaimOutcome.Refuted)); }
+        else
+        { Assert.That(actual, Is.EqualTo(WorkerClaimOutcome.Proven)); }
+    }
+
     [TestCase("object", "dynamic", "!= null", WorkerClaimOutcome.Proven)]
     [TestCase("object", "dynamic", "== null", WorkerClaimOutcome.Refuted)]
     [TestCase("(int x, int y)", "(int a, int b)", "!= null", WorkerClaimOutcome.Proven)]

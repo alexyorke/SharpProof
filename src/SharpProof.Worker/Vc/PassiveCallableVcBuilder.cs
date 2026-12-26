@@ -886,7 +886,7 @@ internal sealed class PassiveCallableVcBuilder
                 }
                 if (store.Field != field.Member && store.Value != null)
                 {
-                    if (store.Field is { } other && MayShareCollectionStorage(other, field.Member))
+                    if (store.Field is { } other && MayShareStorage(other, field.Member))
                     {
                         // Receivers of different types cannot be compared, so the model is incomplete.
                         var comparable = store.Target.Type == receiver.Type;
@@ -1105,13 +1105,15 @@ internal sealed class PassiveCallableVcBuilder
 
     // Collection contents have one member per element type, but List<T> and
     // List<int> can be one object. Two closed instantiations cannot.
-    private bool MayShareCollectionStorage(IrMemberId first, IrMemberId second)
+    private bool MayShareStorage(IrMemberId first, IrMemberId second)
     {
         RepositoryParameterGuard.ThrowIfInvalid(first.IsDefault, nameof(first));
         RepositoryParameterGuard.ThrowIfInvalid(second.IsDefault, nameof(second));
         var left = _factory.GetMemberInfo(first);
         var right = _factory.GetMemberInfo(second);
-        return left.Name == right.Name && IrFieldSites.IsCollectionStorage(_factory, first) &&
+        // A generic declaration can have distinct IR value types that
+        // coincide at run time. Forget the value on the aliasing path.
+        return (left.Identity == right.Identity || left.Name == right.Name && IrFieldSites.IsCollectionStorage(_factory, first)) &&
             left.ParameterTypes.Length == right.ParameterTypes.Length && MayUnify(left.ReturnType, right.ReturnType) &&
             left.ParameterTypes.Zip(right.ParameterTypes).All(pair => MayUnify(pair.First, pair.Second));
     }
