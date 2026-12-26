@@ -248,6 +248,17 @@ internal sealed class PassiveCallableVcBuilder
         }
         var entry = program.GetBlock(program.Entry).Instructions[0].Operation;
         var initial = ImmutableDictionary.CreateBuilder<IrVarId, IrTerm>();
+        // Effect ownership follows the path by which the target was obtained.
+        // An argument can equal this at run time and still be an argument write.
+        var receiverPaths = ImmutableDictionary.CreateBuilder<IrId, IrTerm>();
+        if (_candidate.HasReceiver)
+        { receiverPaths.AddUnique(_factory.Variable(_candidate.Parameters[^1].Entry).Id, _factory.Boolean(true)); }
+        IrTerm? ReceiverPath(IrTerm owner)
+        {
+            while (owner is IrCastTerm cast)
+            { owner = cast.Operand; }
+            return receiverPaths.GetValueOrDefault(owner.Id);
+        }
         foreach (var parameter in _candidate.Parameters)
         {
             Spend();
@@ -310,8 +321,19 @@ internal sealed class PassiveCallableVcBuilder
                     continue;
                 }
                 var phi = Fresh(_factory.GetVariableInfo(variable).Type);
+                IrTerm? receiverPath = null;
                 foreach (var predecessor in predecessors)
-                { Fact(Guard(predecessor.Reach, Equal(phi, predecessor.State[variable])), site, "phi"); }
+                {
+                    var incoming = predecessor.State[variable];
+                    Fact(Guard(predecessor.Reach, Equal(phi, incoming)), site, "phi");
+                    if (ReceiverPath(incoming) is { } origin)
+                    {
+                        var viaReceiver = And(predecessor.Reach, origin);
+                        receiverPath = receiverPath == null ? viaReceiver : Or(receiverPath, viaReceiver);
+                    }
+                }
+                if (receiverPath != null)
+                { receiverPaths.AddUnique(phi.Id, receiverPath); }
                 state.AddUnique(variable, phi);
                 stateOrder.Add(variable);
             }
@@ -420,7 +442,7 @@ internal sealed class PassiveCallableVcBuilder
                         _locks.Add((reach, synchronization.Operation));
                         break;
                     case IrWriteInstruction write:
-                        var receiverWrite = false;
+                        IrTerm? receiverWrite = null;
                         if (write is { Target: { } stored, Value: { } storedValue })
                         {
                             IrTerm? storedPosition = null;
@@ -445,13 +467,8 @@ internal sealed class PassiveCallableVcBuilder
                                 _rangeGuards.Add(Guard(reach, validRange));
                                 _opaqueCalls.Add((And(reach, Not(validRange)), IrOpaqueCallEffects.All));
                             }
-                            // An inlined callee's receiver may be a caller argument.
-                            // Compare the rewritten owner with this callable's entry receiver.
                             if ((write.Region is IrWriteRegion.Field or IrWriteRegion.Parameter) && write.Field != null && _candidate.HasReceiver)
-                            {
-                                var receiver = _factory.Variable(_candidate.Parameters[^1].Entry);
-                                receiverWrite = storedTarget.Id == _factory.Cast(_factory.ObjectType, receiver).Id;
-                            }
+                            { receiverWrite = ReceiverPath(storedTarget); }
                             Spend(_heap.Stores.Length);
                             _heap = _heap with { Stores = _heap.Stores.Add((reach, storedTarget, storedPosition, write.Field, storedElement, false, blockId, storedLength)) };
                         }
@@ -461,9 +478,14 @@ internal sealed class PassiveCallableVcBuilder
                         { _heap = _heap with { Stores = _heap.Stores.Add((reach, null, null, null, null, false, blockId, null)) }; }
                         if (!IrWriteSites.IsLoopCell(_factory, write))
                         {
-                            _writes.Add((reach, write.Operation,
-                                IrWriteSites.IsObservable(_factory, write) ? write.Region : IrWriteRegion.Local,
-                                receiverWrite, _facts.Count));
+                            var region = IrWriteSites.IsObservable(_factory, write) ? write.Region : IrWriteRegion.Local;
+                            if (receiverWrite is null or IrBooleanTerm { Value: true })
+                            { _writes.Add((reach, write.Operation, region, receiverWrite != null, _facts.Count)); }
+                            else
+                            {
+                                _writes.Add((And(reach, receiverWrite), write.Operation, region, true, _facts.Count));
+                                _writes.Add((And(reach, Not(receiverWrite)), write.Operation, region, false, _facts.Count));
+                            }
                         }
                         break;
                     case IrCallInstruction call:
@@ -531,6 +553,8 @@ internal sealed class PassiveCallableVcBuilder
                         }
                         var assigned = Fresh(_factory.GetVariableInfo(assign.Target).Type);
                         Fact(Guard(reach, Equal(assigned, value)), assign.Operation, "write");
+                        if (value is IrCastTerm && ReceiverPath(value) is { } assignedPath)
+                        { receiverPaths.AddUnique(assigned.Id, assignedPath); }
                         // Rewritten array reads already denote a fixed heap snapshot.
                         // Forward those atoms and one arithmetic term of frozen operands
                         // to avoid bit-blasting duplicate arithmetic circuits. A

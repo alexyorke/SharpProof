@@ -37,6 +37,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
     private ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Builder? _preservedSourceCalls;
     private ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Builder? _callPreconditions;
     private HashSet<IrVarId>? _sharedCapturedCells;
+    private HashSet<CaptureId>? _mergedCaptures;
 
     private void AddPreservedSourceCall(IrCallInstruction call, IMethodSymbol method)
     { (_preservedSourceCalls ??= ImmutableDictionary.CreateBuilder<IrCallInstruction, IMethodSymbol>()).AddUnique(call, method); }
@@ -140,7 +141,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         // ref or out parameter of a frame that models it as a variable is
         // such a variable too: a store through the capture is the store to the
         // parameter, which the final pass reports as a write the caller sees.
-        Dictionary<CaptureId, (ISymbol? Symbol, bool Conflict)>? storageCaptures = null;
+        Dictionary<CaptureId, (ISymbol? Symbol, bool Conflict, bool Input)>? storageCaptures = null;
         foreach (var block in graph.Blocks)
         {
             foreach (var operation in block.Operations)
@@ -157,13 +158,19 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                     _ => null
                 };
                 storageCaptures ??= [];
+                var input = symbol is IParameterSymbol ||
+                    capture.Value is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
                 if (!storageCaptures.TryGetValue(capture.Id, out var existing))
                 {
-                    storageCaptures[capture.Id] = (symbol, symbol == null);
+                    storageCaptures[capture.Id] = (symbol, symbol == null, input);
                 }
-                else if (!existing.Conflict && (symbol == null || !SymbolEqualityComparer.Default.Equals(existing.Symbol, symbol)))
+                else
                 {
-                    storageCaptures[capture.Id] = (null, true);
+                    // A value from one arm alone cannot identify a merged
+                    // capture as the receiver or as one of its fields.
+                    (_mergedCaptures ??= []).Add(capture.Id);
+                    var conflict = existing.Conflict || symbol == null || !SymbolEqualityComparer.Default.Equals(existing.Symbol, symbol);
+                    storageCaptures[capture.Id] = (conflict ? null : symbol, conflict, input && existing.Input);
                 }
             }
         }
@@ -173,6 +180,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             {
                 if (!captureEntry.Value.Conflict && captureEntry.Value.Symbol is { } symbol)
                 { _context.RecordStorageCapture(captureEntry.Key, symbol); }
+                if (captureEntry.Value.Input && _mergedCaptures?.Contains(captureEntry.Key) == true)
+                { _context.RecordInputOwnerCapture(captureEntry.Key); }
             }
         }
         if (graph.Blocks.Length > MaximumRegionSteps || _context.Parameters.Length > MaximumRegionSteps / 2)
@@ -579,8 +588,14 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return Value(implicitDeconstruction, block).Continuation;
             case ISimpleAssignmentOperation or IIncrementOrDecrementOperation or ICompoundAssignmentOperation:
                 return Value(operation, block).Continuation;
+            // The location of a conditional ref store depends on the selected
+            // path. Recording one field or property would redirect every arm.
+            case IFlowCaptureOperation merged when _mergedCaptures?.Contains(merged.Id) == true &&
+                _context.IsStoreTargetCapture(merged.Id) && merged.Value is IFieldReferenceOperation or IPropertyReferenceOperation:
+                Abstain(new(_context.Site(merged.Value), FrontendAbstention.UnsupportedControlFlow));
+                return block;
             case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } thisCapture
-                when _expressions.IsImplicitThis(thisCapture.Value):
+                when _expressions.IsImplicitThis(thisCapture.Value) && _mergedCaptures?.Contains(thisCapture.Id) != true:
                 _context.RecordThisCapture(thisCapture.Id);
                 return block;
             // A span element captured only as the target of an assignment: the
@@ -629,7 +644,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 }
             case IFlowCaptureOperation { Value: IFieldReferenceOperation field } fieldCapture
                 when CSharpOperationSemantics.IsSupportedFieldRead(field.Field) && _expressions.IsImplicitThis(field.Instance) &&
-                    !_context.IsManagedValueReceiverCapture(fieldCapture.Id):
+                    !_context.IsManagedValueReceiverCapture(fieldCapture.Id) && _mergedCaptures?.Contains(fieldCapture.Id) != true:
                 _context.RecordFieldCapture(fieldCapture.Id, field);
                 return block;
             case IFlowCaptureOperation capture:

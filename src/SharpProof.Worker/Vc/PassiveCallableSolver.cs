@@ -136,18 +136,39 @@ internal sealed class PassiveCallableSolver : IDisposable
         OperationId? write = null;
         var receiverWriteWitness = false;
         OperationId? synchronization = null;
+        // A single source write can reach different owners. Follow only the
+        // assignments executed on this witness, including inlined parameters.
+        var receiverAliases = ImmutableHashSet.CreateBuilder<IrVarId>();
+        if (_plan.Candidate.HasReceiver)
+        {
+            var receiver = _plan.Candidate.Parameters[^1];
+            receiverAliases.Add(receiver.Entry);
+            receiverAliases.Add(receiver.Current);
+        }
+        bool FromReceiver(IrTerm? owner)
+        {
+            while (owner is IrCastTerm cast)
+            { owner = cast.Operand; }
+            return owner is IrVariableTerm variable && receiverAliases.Contains(variable.Variable);
+        }
         _plan.ReplayEffects(witness.EntryModel, cancellationToken,
+            assignmentObserver: (assignment, _, _) =>
+            {
+                ArgumentNullException.ThrowIfNull(assignment);
+                if (FromReceiver(assignment.Value))
+                { receiverAliases.Add(assignment.Target); }
+                else
+                { receiverAliases.Remove(assignment.Target); }
+            },
             writePrefixObserver: (instruction, approximation) =>
             {
                 System.ArgumentNullException.ThrowIfNull(instruction);
-                if (!approximation && IrWriteSites.IsObservable(_plan.Factory, instruction) &&
-                    writeViolates(instruction.Region, _plan.IsReceiverWrite(instruction.Operation)))
+                var receiver = instruction.Field != null && FromReceiver(instruction.Target);
+                if (!approximation && write == null && IrWriteSites.IsObservable(_plan.Factory, instruction) &&
+                    writeViolates(instruction.Region, receiver))
                 {
-                    if (write == null)
-                    {
-                        write = instruction.Operation;
-                        receiverWriteWitness = _plan.IsReceiverWrite(instruction.Operation);
-                    }
+                    write = instruction.Operation;
+                    receiverWriteWitness = receiver;
                 }
             },
             lockPrefixObserver: locksViolate ? (instruction, approximation) =>

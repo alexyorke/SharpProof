@@ -8,7 +8,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 [TestFixture]
-public sealed class EffectAliasSoundnessAuditTests
+internal sealed class EffectAliasSoundnessAuditTests
 {
     [Test]
     public async Task InlinedParameterStoreToCallerReceiverCannotUseArgumentOnlySummary()
@@ -112,12 +112,80 @@ public sealed class EffectAliasSoundnessAuditTests
         Assert.That(claim.EffectWitness.Location.Length, Is.GreaterThan(0));
     }
 
-    [Test]
-    public async Task ConditionalInlinedParameterOwnerCannotUseArgumentOnlySummary()
+    [TestCase("[DoesNotThrow] public int Target(bool flag) { var chosen = flag ? this : null; return chosen.Stored; }")]
+    [TestCase("[EnforcePure] public int Target(bool flag) { (flag ? ref default(C).Stored : ref this.Stored) = 7; return 0; }")]
+    public async Task AConditionalReceiverCannotHideAFaultOrStore(string member)
     {
-        const string source = "using SharpProof.Attributes; public sealed class C { " +
+        ArgumentNullException.ThrowIfNull(member);
+        var source = "using SharpProof.Attributes; public sealed class C { public int Stored; " + member + " }";
+        using var project = new ShadowTestProject(source);
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
+        Assert.That(response.ClaimResults.Single().Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    [TestCase("WritesReceiverState | SharpProofEffect.WritesArgumentState", WorkerClaimOutcome.Proven, WorkerEffectSet.None)]
+    [TestCase("WritesArgumentState", WorkerClaimOutcome.Refuted, WorkerEffectSet.WritesReceiverState)]
+    [TestCase("WritesReceiverState", WorkerClaimOutcome.Refuted, WorkerEffectSet.WritesArgumentState)]
+    public async Task DirectConditionalStoreReportsTheSelectedOwner(string effect, WorkerClaimOutcome outcome, WorkerEffectSet violation)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
+        var source = "using SharpProof.Attributes; public sealed class C { public int Stored; " +
+            "[EffectContract(SharpProofEffect." + effect + ")] " +
+            "public int Target([NonNull] C other, bool flag) " +
+            "{ (flag ? this : other).Stored = 1; return 0; } }";
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
+        var claim = (await NativeEffectClaims.VerifyAsync(preparation, CallableEntryFeasibility.Feasible, new WorkerBudgets(),
+            TestContext.CurrentContext.CancellationToken)).Single();
+        Assert.That(claim.Outcome, Is.EqualTo(outcome), claim.Reason.ToString());
+        Assert.That(claim.EffectWitness?.Effects ?? WorkerEffectSet.None, Is.EqualTo(violation));
+    }
+
+    [Test]
+    public async Task WideningTheReceiverPreservesTheWriteOwner()
+    {
+        const string source = "using SharpProof.Attributes; public class Base { public int Stored; } public sealed class C : Base { " +
+            "[EffectContract(SharpProofEffect.WritesReceiverState)] " +
+            "public int Target(int value) { Base self = this; self.Stored = value; return value; } }";
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
+        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(verified.Outcome, Is.TypeOf<ProvenOutcome>(), verified.Reason.ToString());
+    }
+
+    [TestCase("WritesArgumentState", "!flag")]
+    [TestCase("WritesReceiverState", "flag")]
+    public async Task PreconditionCanSelectASingleWriteOwner(string effect, string condition)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
+        ArgumentNullException.ThrowIfNull(condition);
+        var source = "using SharpProof.Attributes; public sealed class C { " +
+            "public int Stored; private static void Set(C target) { target.Stored = 1; } " +
+            "[EffectContract(SharpProofEffect." + effect + ")] " +
+            "public int Target([NonNull] C other, bool flag) " +
+            "{ Contract.Requires(" + condition + "); Set(flag ? this : other); return 0; } }";
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var preparation = preparations.Single(item => item.EffectClaims.Length != 0);
+        var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(verified.Outcome, Is.TypeOf<ProvenOutcome>(), verified.Reason.ToString());
+    }
+
+    [TestCase("WritesArgumentState")]
+    [TestCase("WritesReceiverState")]
+    public async Task ConditionalInlinedParameterOwnerCanWriteEitherObject(string effect)
+    {
+        ArgumentNullException.ThrowIfNull(effect);
+        var source = "using SharpProof.Attributes; public sealed class C { " +
             "public int Stored; private static void Set(C target, int value) { target.Stored = value; } " +
-            "[EffectContract(SharpProofEffect.WritesArgumentState)] " +
+            "[EffectContract(SharpProofEffect." + effect + ")] " +
             "public int Target([NonNull] C other, bool flag, int value) " +
             "{ Set(flag ? this : other, value); return value; } }";
         using var image = new MemoryStream();
@@ -151,5 +219,6 @@ public sealed class EffectAliasSoundnessAuditTests
         var verified = await NativeEffectSiteVerifier.VerifyEffectContractAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         Assert.That(verified.Outcome, Is.TypeOf<RefutedOutcome>(), verified.Reason.ToString());
         Assert.That(verified.WriteWitness, Is.Not.Null);
+        Assert.That(verified.ReceiverWriteWitness, Is.EqualTo(effect == "WritesArgumentState"));
     }
 }
