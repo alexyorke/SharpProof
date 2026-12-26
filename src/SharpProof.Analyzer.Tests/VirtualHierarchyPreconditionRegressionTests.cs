@@ -5,6 +5,126 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class VirtualHierarchyPreconditionRegressionTests
 {
+    [TestCase("> 0", "< 0", 1)]
+    [TestCase("(> 0 and < 10) or (> 5 and < 15)", "(> 0 and < 10) and (> 5 and < 15)", 1)]
+    [TestCase("> 0 and < 10", "> 0 and < 10", 0)]
+    [TestCase("System.Collections.IEnumerable", "string", 1)]
+    [TestCase("string", "System.String", 0)]
+    [TestCase("System.Collections.Generic.List<int>", "System.Collections.Generic.List<string>", 1)]
+    [TestCase("System.Collections.IEnumerable _", "string _", 1)]
+    [TestCase("System.Collections.IEnumerable { }", "string { }", 1)]
+    [TestCase("System.Collections.IEnumerable or int", "string or int", 1)]
+    public async Task OverrideCannotChangePreconditionPatterns(string inherited, string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual void Read(object value) {
+                    Contract.Requires(value is {{inherited}});
+                }
+            }
+            public class Derived : Target {
+                public override void Read(object number) {
+                    Contract.Requires(number is {{local}});
+                }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
+    [TestCase("U", 0)]
+    [TestCase("V", 1)]
+    public async Task OverridePreservesOpenContainingTypeArguments(string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target<T> {
+                public virtual void Read(object value) { Contract.Requires(value is T); }
+            }
+            public class Derived<V, U> : Target<U> {
+                public override void Read(object value) { Contract.Requires(value is {{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
+    [TestCase("T", "string", 0)]
+    [TestCase("T", "int", 1)]
+    [TestCase("System.Collections.Generic.List<T>", "System.Collections.Generic.List<string>", 0)]
+    [TestCase("T[]", "string[]", 0)]
+    public async Task OverrideUsesTheConstructedBaseType(string inherited, string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target<T> {
+                public virtual void Read(object value) { Contract.Requires(value is {{inherited}}); }
+            }
+            public class Derived : Target<string> {
+                public override void Read(object value) { Contract.Requires(value is {{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
+    [TestCase("value is T", "value is U", 0)]
+    [TestCase("value is T", "value is string", 1)]
+    [TestCase("value is System.Collections.Generic.List<T>", "value is System.Collections.Generic.List<U>", 0)]
+    [TestCase("value == typeof(string)", "value == typeof(int)", 1)]
+    [TestCase("value == typeof(T)", "value == typeof(U)", 0)]
+    [TestCase("value == typeof(T)", "value == typeof(string)", 1)]
+    public async Task OverrideTypeOperandsUseGenericParameterPositions(string inherited, string local, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(inherited);
+        System.ArgumentNullException.ThrowIfNull(local);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual void Read<T>(object value) { Contract.Requires({{inherited}}); }
+            }
+            public class Derived : Target {
+                public override void Read<U>(object value) { Contract.Requires({{local}}); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
+    [TestCase("x", 0)]
+    [TestCase("y", 1)]
+    public async Task InterfaceCompanionRequiresUseTheTargetParameterPositions(string operand, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(operand);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public interface IService { void Run(int first, int second); }
+            [ContractFor(typeof(IService))]
+            public static class ServiceContracts {
+                public static void Run(IService receiver, int first, int second) {
+                    Contract.Requires(first > 0);
+                }
+            }
+            public class Service : IService {
+                public void Run(int x, int y) {
+                    Contract.Requires({{operand}} > 0);
+                }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+        if (expected != 0)
+        {
+            AnalyzerTestHost.AssertMessageContains(diagnostics.Single(), "not visible through base or interface dispatch");
+        }
+    }
+
     [TestCase(false, false, 1)]
     [TestCase(true, false, 1)]
     [TestCase(false, true, 0)]

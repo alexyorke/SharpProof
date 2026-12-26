@@ -240,6 +240,64 @@ internal sealed class WorkerTcbEdgeCaseTests
         Assert.That(result.Vacuity, Is.EqualTo(WorkerVacuityKind.None));
     }
 
+    private const string AbstractWithTwoPostconditions = """
+        using SharpProof.Attributes;
+        public static class Subject { public static void Target() {
+            Contract.Ensures(true);
+            Contract.Ensures(false);
+            decimal? scale = 1.5m; var unsupported = scale * scale;
+            throw null!;
+        } }
+        """;
+
+    [Test]
+    public async Task AbstractBodyCannotBypassANormalCompletionTimeout()
+    {
+        using var project = new ShadowTestProject(AbstractWithTwoPostconditions);
+        var backend = new ScriptedBackend([
+            BackendCheckResult.Satisfiable(new BackendModel([])),
+            BackendCheckResult.Unknown(BackendFailureReason.Timeout),
+            BackendCheckResult.Unsatisfiable([]),
+            BackendCheckResult.Unsatisfiable([])]);
+        var results = await VerifyNativeClaimsAsync(project.Snapshot.Callables.Single(), backend, project.Request.Budgets);
+        Assert.That(backend.CallCount, Is.EqualTo(2));
+        Assert.That(results.Select(static result => result.Reason), Is.All.EqualTo(WorkerClaimReason.MethodTimeout));
+    }
+
+    [Test]
+    public async Task InterruptedSolverIsNotReusedForTheNextPostcondition()
+    {
+        using var project = new ShadowTestProject(AbstractWithTwoPostconditions);
+        var backend = new ScriptedBackend([
+            BackendCheckResult.Satisfiable(new BackendModel([])),
+            BackendCheckResult.Unknown(BackendFailureReason.UnsupportedEncoding),
+            BackendCheckResult.Unknown(BackendFailureReason.Timeout),
+            BackendCheckResult.Unsatisfiable([])]);
+        var results = await VerifyNativeClaimsAsync(project.Snapshot.Callables.Single(), backend, project.Request.Budgets);
+        Assert.That(backend.CallCount, Is.EqualTo(3));
+        Assert.That(results.Select(static result => result.Reason), Is.All.EqualTo(WorkerClaimReason.MethodTimeout));
+    }
+
+    [Test]
+    public async Task FatalSiblingClaimCannotHideATimedOutBackendFromRetirement()
+    {
+        using var project = new ShadowTestProject(AbstractWithTwoPostconditions);
+        var backend = new ScriptedBackend([
+            BackendCheckResult.Satisfiable(new BackendModel([])),
+            BackendCheckResult.Unknown(BackendFailureReason.UnsupportedEncoding),
+            BackendCheckResult.Unknown(BackendFailureReason.InfrastructureFailure),
+            BackendCheckResult.Unknown(BackendFailureReason.Timeout),
+            BackendCheckResult.Unsatisfiable([])]);
+        using var worker = new SharpProofWorker(backend);
+        var first = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(first.ClaimResults.Select(static result => result.Reason),
+            Is.EqualTo((ImmutableArray<WorkerClaimReason>)[WorkerClaimReason.InfrastructureFailure, WorkerClaimReason.MethodTimeout]));
+        var second = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(backend.CallCount, Is.EqualTo(4));
+        Assert.That(second.RunStatus, Is.EqualTo(WorkerRunStatus.Failed));
+        Assert.That(second.Errors.Single().Code, Is.EqualTo("worker.infrastructure"));
+    }
+
     [Test]
     public async Task UnknownPreconditionSatisfiabilityCannotBecomeVacuousProof()
     {

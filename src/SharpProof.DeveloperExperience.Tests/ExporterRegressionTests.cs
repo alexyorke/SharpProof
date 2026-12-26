@@ -41,6 +41,9 @@ public sealed class ExporterRegressionTests
     }
 
     [TestCase("(value > 0) && Contract.Result<int>() > Limit")]
+    [TestCase("(Contract.Result<int>() != value)")]
+    [TestCase("checked((Contract.Result<int>() + 1 > value))")]
+    [TestCase("unchecked(Contract.Result<int>() + int.MaxValue > value)")]
     [TestCase("checked(Contract.Result<int>() + 1) > value")]
     [TestCase("unchecked(Contract.Result<int>() + int.MaxValue) > value")]
     [TestCase("(byte)Contract.Result<int>() == (byte)value")]

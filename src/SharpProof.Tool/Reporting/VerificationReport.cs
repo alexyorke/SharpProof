@@ -23,16 +23,22 @@ internal sealed record ExplainFilter(
         {
             return false;
         }
-        if (!string.IsNullOrWhiteSpace(MethodFilter))
+        if (string.IsNullOrWhiteSpace(MethodFilter) ||
+            result.Presentation?.Name.Contains(MethodFilter, StringComparison.OrdinalIgnoreCase) == true ||
+            claim.CallableId.Equals(MethodFilter, StringComparison.OrdinalIgnoreCase))
         {
-            var displayName = result.Presentation?.Name ?? claim.CallableId;
-            if (!displayName.Contains(MethodFilter, StringComparison.OrdinalIgnoreCase) &&
-                !claim.CallableId.Contains(MethodFilter, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
+            return true;
         }
-        return true;
+
+        // Only documentation IDs contain a qualified method name. Its signature
+        // starts at the parameter list or, for parameterless methods, the return type.
+        if (!claim.CallableId.StartsWith("M:", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var name = claim.CallableId.AsSpan(2);
+        var signature = name.IndexOfAny('(', '~');
+        return (signature < 0 ? name : name[..signature]).Contains(MethodFilter, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static ImmutableHashSet<WorkerClaimOutcome> ParseOutcomes(string? outcomeOption, bool onlyFailures)

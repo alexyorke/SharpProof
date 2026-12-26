@@ -13,6 +13,7 @@ public sealed class AdvisoryActivationTests
     [TestCase("Requires")]
     [TestCase(@"\u0052equires")]
     [TestCase(@"\U00000052equires")]
+    [TestCase("Req\u200Duires")]
     public async Task ContractIdentifierSpellingActivatesCallAnalysis(
         string identifier)
     {

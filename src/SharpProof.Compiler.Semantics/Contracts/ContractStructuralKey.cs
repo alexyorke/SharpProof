@@ -7,26 +7,104 @@ namespace SharpProof.Compiler.Semantics;
 // differently named parameters compare equal when their operations match.
 internal static class ContractStructuralKey
 {
-    internal static string Create(IOperation operation)
+    internal static string Create(IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType)
     {
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
         var builder = new StringBuilder();
-        Append(builder, operation);
+        Append(builder, operation, instanceCompanion, containingType);
         return builder.ToString();
     }
 
-    private static void Append(StringBuilder builder, IOperation operation)
+    // Documentation IDs qualify open type parameters by their declaring
+    // method. Use their positions so overrides may rename those parameters.
+    private static void AppendType(StringBuilder builder, ITypeSymbol type, INamedTypeSymbol? containingType)
+    {
+        foreach (var part in type.ToDisplayParts(SymbolDisplayFormat.FullyQualifiedFormat))
+        {
+            if (part.Symbol is ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } formal &&
+                TypeArgument(containingType, formal) is { } argument)
+            {
+                // The operation comes from the original declaration. The
+                // dispatch slot may instead be inherited from e.g. Base<string>.
+                AppendType(builder, argument, null);
+            }
+            else if (part.Symbol is ITypeParameterSymbol parameter)
+            {
+                if (parameter.TypeParameterKind == TypeParameterKind.Type)
+                { builder.Append(CompilerIdentityBridge.CreateTypeDisplay(parameter.ContainingType)); }
+                builder.Append(parameter.TypeParameterKind).Append('#').Append(parameter.Ordinal);
+            }
+            else
+            {
+                if (part.Symbol is INamedTypeSymbol named)
+                { builder.Append('[').Append(named.ContainingAssembly?.Identity).Append(']'); }
+                builder.Append(part.ToString());
+            }
+        }
+    }
+
+    private static ITypeSymbol? TypeArgument(INamedTypeSymbol? containingType, ITypeParameterSymbol formal)
+    {
+        for (var current = containingType; current != null; current = current.ContainingType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, formal.ContainingType))
+            { return current.TypeArguments[formal.Ordinal]; }
+        }
+        return null;
+    }
+
+    private static void Append(StringBuilder builder, IOperation operation, IMethodSymbol? instanceCompanion, INamedTypeSymbol? containingType)
     {
         builder = ArgumentNullGuard.NotNull(builder, nameof(builder));
         operation = ArgumentNullGuard.NotNull(operation, nameof(operation));
+        // Only the companion's own parameters have an explicit receiver
+        // before the target parameters. A nested lambda has its own ordinals.
+        var offset = 0;
+        if (instanceCompanion != null && operation is IParameterReferenceOperation reference &&
+            reference.Parameter.ContainingSymbol is IMethodSymbol owner &&
+            ContractClauseInventoryBuilder.HaveSameDefinition(owner, instanceCompanion))
+        {
+            if (reference.Parameter.Ordinal == 0)
+            {
+                builder.Append('(').Append(OperationKind.InstanceReference).Append(')');
+                return;
+            }
+            offset = 1;
+        }
         builder.Append('(').Append(operation.Kind);
         switch (operation)
         {
             case IParameterReferenceOperation parameter:
-                builder.Append(" p").Append(parameter.Parameter.Ordinal);
+                builder.Append(" p").Append(parameter.Parameter.Ordinal - offset);
                 break;
             case ILocalReferenceOperation local:
                 builder.Append(" l:").Append(local.Local.Name);
+                break;
+            case IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } }:
+                // Roslyn converts the null to the input type, which differs
+                // between a companion receiver and an override's `this`.
+                builder.Append(" null)");
+                return;
+            case ITypeOfOperation typeOf:
+                AppendType(builder, typeOf.TypeOperand, containingType);
+                break;
+            case IIsTypeOperation test:
+                AppendType(builder, test.TypeOperand, containingType);
+                break;
+            case ITypePatternOperation typePattern:
+                AppendType(builder, typePattern.MatchedType, containingType);
+                break;
+            case IDeclarationPatternOperation { MatchedType: { } declared }:
+                AppendType(builder, declared, containingType);
+                break;
+            case IRecursivePatternOperation { Syntax: RecursivePatternSyntax { Type: not null } } recursive:
+                AppendType(builder, recursive.MatchedType, containingType);
+                break;
+            case IRelationalPatternOperation relational:
+                builder.Append(' ').Append(relational.OperatorKind);
+                break;
+            case IBinaryPatternOperation pattern:
+                builder.Append(' ').Append(pattern.OperatorKind);
                 break;
             case IBinaryOperation binary:
                 builder.Append(' ').Append(binary.OperatorKind).Append(binary.IsChecked ? " checked" : string.Empty);
@@ -52,7 +130,7 @@ internal static class ContractStructuralKey
         }
         foreach (var child in operation.ChildOperations)
         {
-            Append(builder, child);
+            Append(builder, child, instanceCompanion, containingType);
         }
         builder.Append(')');
     }

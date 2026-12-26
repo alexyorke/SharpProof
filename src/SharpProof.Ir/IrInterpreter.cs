@@ -557,6 +557,16 @@ internal sealed class IrInterpreter(IrFactory factory)
             return InvalidValue("Equality requires values with the same type.");
         }
 
+        // Different text rules out identity. Equal text does not establish whether
+        // a computed string reused an allocation, even for the same cached term.
+        if (left.Kind == IrValueKind.String && right.Kind == IrValueKind.String &&
+            (IrValue.HasUnknownStringIdentity(left) || IrValue.HasUnknownStringIdentity(right)) &&
+            string.Equals(left.String, right.String, StringComparison.Ordinal))
+        {
+            return Unsupported(IrUnsupportedReason.UnknownStringIdentity,
+                "Computed string allocation identity is not represented.");
+        }
+
         bool? equal = (left.Kind, right.Kind) switch
         {
             (IrValueKind.Null, _) or (_, IrValueKind.Null) =>
@@ -838,7 +848,10 @@ internal sealed class IrInterpreter(IrFactory factory)
             return InvalidValue("Sequence access requires an integer index.");
         }
 
-        if (index.Integer < 0 || index.Integer >= sequence.Elements.Length)
+        // A UInt64 index need not fit in Int64. Check the sign of narrow
+        // signed indices before comparing the raw magnitude to the length.
+        var integer = index.IntegerData;
+        if (integer.Signed && integer.SignedValue < 0 || integer.Bits >= (ulong)sequence.Elements.Length)
         {
             return Fault(IrExceptionKind.IndexOutOfRange,
                 "The sequence index is outside the valid range.");

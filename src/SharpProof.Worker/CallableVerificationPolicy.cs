@@ -51,7 +51,7 @@ internal static partial class CallableVerificationPolicy
                     target.FailureReason))).ToImmutableArray();
         var reason = claims.Length == 0
             ? WorkerCallableCoverageReason.SemanticUnknown
-            : WorkerResultAssembler.ProjectCallableReasons(claims).Reason;
+            : WorkerResultAssembler.ProjectCallableReason(claims);
         return Result(target, reason, claims);
     }
 

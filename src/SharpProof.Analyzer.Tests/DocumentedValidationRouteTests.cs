@@ -66,6 +66,12 @@ public sealed class DocumentedValidationRouteTests
     }
 
     [Test]
+    public async Task MapGetBindsAHandlerBeforeTheNamedPattern()
+    {
+        await AssertRoute("app.MapGet(handler: Handlers.Act, pattern: \"/items/{id}\");", "get", "/items/{id}", "GET /items/{id}");
+    }
+
+    [Test]
     public async Task MapPutWithAMethodGroupIsAnEntry()
     {
         await AssertRoute("app.MapPut(\"/items/{id}\", Handlers.Act);", "put", "/items/{id}", "PUT /items/{id}");
@@ -97,6 +103,40 @@ public sealed class DocumentedValidationRouteTests
             "post",
             "/api/items/{id}",
             "POST /api/items/{id}");
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AGroupFieldInAnotherFileUsesItsOwnSemanticModel(bool sharedTree)
+    {
+        var groups = AnalyzerTestHost.CreateCompilation(Stubs + """
+
+            public static class Routes {
+                public static readonly object Group = new object().MapGroup("api");
+            }
+            """, [], filePath: "Routes.cs").WithAssemblyName("RouteLibrary");
+        var compilation = AnalyzerTestHost.CreateCompilation(
+            "using Microsoft.AspNetCore.Builder;" + Program("Routes.Group.MapGet(\"/items/{id}\", Handlers.Act);"),
+            [OpenApiRule]).AddSyntaxTrees(groups.SyntaxTrees.Single());
+        if (sharedTree)
+        {
+            // A tree shared with a source reference has no unambiguous owner.
+            compilation = compilation.AddReferences(groups.ToMetadataReference(aliases: ["other"]));
+        }
+
+        var options = ImmutableDictionary<string, string>.Empty
+            .Add("build_property.SharpProofProfile", "strict")
+            .Add("build_property.SharpProofFeatures", "contracts");
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, options,
+            [DocumentedValidationSidecar.Named("openapi.json", OpenApi("get", "/api/items/{id}", 1000))]);
+        if (sharedTree)
+        {
+            AnalyzerTestHost.AssertIds(diagnostics, []);
+            return;
+        }
+
+        AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
+        AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of GET /api/items/{id},");
     }
 
     [Test]
@@ -446,6 +486,23 @@ public sealed class DocumentedValidationRouteTests
             """, "put", "/api/items/{id}");
         AnalyzerTestHost.AssertIds(diagnostics, [OpenApiRule]);
         AnalyzerTestHost.AssertMessageContains(diagnostics[0], "of PUT /api/items/{id},");
+    }
+
+    [Test]
+    public async Task UnrelatedArrayValuedRouteAttributeDoesNotSuppressValidEntries()
+    {
+        var source = Stubs + """
+            public sealed class RouteAttribute : Attribute { public RouteAttribute(params string[] names) { } }
+            [Route("one", "two")] public class Unrelated { public void F() { } }
+            """ + Program("app.MapGet(\"/items/{id}\", Handlers.Act);");
+        AnalyzerTestHost.AssertIds(await Analyze(source, "get", "/items/{id}"), [OpenApiRule]);
+    }
+
+    [Test]
+    public async Task NullHttpTriggerMethodArrayContributesNoRoute()
+    {
+        var source = FunctionSource().Replace("\"get\", Route", "null, Route", StringComparison.Ordinal);
+        AnalyzerTestHost.AssertIds(await Analyze(source, "get", "/items/{id}"), []);
     }
 
     [Test]

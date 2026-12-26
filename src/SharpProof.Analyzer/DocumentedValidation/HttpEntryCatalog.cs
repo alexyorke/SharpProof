@@ -308,6 +308,7 @@ internal static class HttpEntryCatalog
             {
                 var arguments = attribute.ConstructorArguments;
                 facts = arguments.Length == 2 &&
+                    arguments[0].Kind == TypedConstantKind.Primitive && arguments[1].Kind == TypedConstantKind.Primitive &&
                     TryIntegral(arguments[0].Value, out var minimum) &&
                     TryIntegral(arguments[1].Value, out var maximum)
                         ? facts.And(new(false, minimum, maximum, false))
@@ -357,10 +358,10 @@ internal static class HttpEntryCatalog
             return null;
         }
 
-        var arguments = invocation.ArgumentList.Arguments;
-        if (arguments.Count < 2 ||
-            model.GetConstantValue(arguments[0].Expression, cancellationToken).Value is not string pattern ||
-            HandlerSymbol(model, arguments[1].Expression, cancellationToken) is not { } handler)
+        if (model.GetOperation(invocation, cancellationToken) is not IInvocationOperation operation ||
+            AnalyzerSyntaxHelpers.FirstTwoArguments(operation) is not ({ Syntax: ArgumentSyntax route }, { Syntax: ArgumentSyntax target }) ||
+            model.GetConstantValue(route.Expression, cancellationToken).Value is not string pattern ||
+            HandlerSymbol(model, target.Expression, cancellationToken) is not { } handler)
         {
             return null;
         }
@@ -435,9 +436,23 @@ internal static class HttpEntryCatalog
                 return parent;
             case IdentifierNameSyntax or MemberAccessExpressionSyntax:
                 var declaration = DeclaringInitializer(model, receiver, cancellationToken);
-                return declaration is null
-                    ? string.Empty
-                    : RoutePrefix(model, declaration, depth + 1, cancellationToken);
+                if (declaration is null)
+                {
+                    return string.Empty;
+                }
+
+                // A route group field can be initialized in a different file.
+                if (declaration.SyntaxTree != model.SyntaxTree)
+                {
+                    if (!AnalyzedTrees.TryGetSemanticModel(model.Compilation, declaration.SyntaxTree, out var owner) || owner is null)
+                    {
+                        return null;
+                    }
+
+                    model = owner;
+                }
+
+                return RoutePrefix(model, declaration, depth + 1, cancellationToken);
             // A value created in place, such as the application object, is a root.
             case ObjectCreationExpressionSyntax:
                 return string.Empty;
@@ -503,7 +518,7 @@ internal static class HttpEntryCatalog
                 continue;
             }
 
-            var template = attribute.ConstructorArguments.Length > 0 && attribute.ConstructorArguments[0].Value is string text
+            var template = attribute.ConstructorArguments.Length > 0 && attribute.ConstructorArguments[0] is { Kind: TypedConstantKind.Primitive, Value: string text }
                 ? text
                 : string.Empty;
 
@@ -531,7 +546,7 @@ internal static class HttpEntryCatalog
         {
             if (attribute.AttributeClass?.Name == attributeName &&
                 attribute.ConstructorArguments.Length > 0 &&
-                attribute.ConstructorArguments[0].Value is string template)
+                attribute.ConstructorArguments[0] is { Kind: TypedConstantKind.Primitive, Value: string template })
             {
                 return template;
             }
@@ -597,9 +612,9 @@ internal static class HttpEntryCatalog
         {
             if (argument.Kind == TypedConstantKind.Array)
             {
-                foreach (var element in argument.Values)
+                foreach (var element in argument.IsNull ? [] : argument.Values)
                 {
-                    if (element.Value is string verb)
+                    if (element is { Kind: TypedConstantKind.Primitive, Value: string verb })
                     {
                         verbs.Add(verb.ToUpperInvariant());
                     }
@@ -617,7 +632,7 @@ internal static class HttpEntryCatalog
     private static string? NamedString(AttributeData attribute, string name)
     {
         return attribute.NamedArguments.Where(argument => argument.Key == name)
-            .Select(static argument => argument.Value.Value as string)
+            .Select(static argument => argument.Value is { Kind: TypedConstantKind.Primitive, Value: string text } ? text : null)
             .FirstOrDefault(static text => text is not null);
     }
 

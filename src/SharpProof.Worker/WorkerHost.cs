@@ -35,9 +35,6 @@ internal static class WorkerHost
         System.ArgumentNullException.ThrowIfNull(budgets);
         ArgumentNullException.ThrowIfNull(exception);
         var backendUnavailable = IsBackendUnavailable(exception);
-        var message = exception.GetBaseException().Message;
-        var singleLineMessage = new string(message.Select(character =>
-            char.IsControl(character) || character is '\u2028' or '\u2029' ? ' ' : character).ToArray());
         return Failure(
             backendUnavailable
                 ? WorkerRunFailureReason.BackendUnavailable
@@ -47,9 +44,16 @@ internal static class WorkerHost
                 Message = (backendUnavailable
                     ? "The native SMT backend is unavailable."
                     : "The worker failed before producing a semantic result.") +
-                    " " + singleLineMessage
+                    " " + SingleLineMessage(exception)
             }],
             budgets);
+    }
+
+    internal static string SingleLineMessage(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return new string(exception.GetBaseException().Message.Select(character =>
+            char.IsControl(character) || character is '\u2028' or '\u2029' ? ' ' : character).ToArray());
     }
 
     internal static WorkerVerifyResponse Failure(

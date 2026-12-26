@@ -122,10 +122,36 @@ public sealed class InterpolatedStringTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    [TestCase("[DoesNotThrow]", "\"\" + value")]
+    [TestCase("[AllowedCapabilities(SharpProofCapability.None)]", "$\"{value}\"")]
+    public async Task FormattingAUserDefinedGuidRunsUserCode(string claim, string expression)
+    {
+        ArgumentNullException.ThrowIfNull(claim);
+        ArgumentNullException.ThrowIfNull(expression);
+        const string declarations = """
+            namespace System
+            {
+                public struct Guid<T>
+                {
+                    public override string ToString()
+                    {
+                        Threading.Interlocked.Increment(ref C.Count);
+                        throw new InvalidOperationException("failed");
+                    }
+                }
+            }
+            """;
+        var result = await ResultAsync(
+            "public static int Count; " + claim + " public static string M(System.Guid<int> value) => " + expression + ";",
+            declarations);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member, string declarations = "")
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + "public static class C { " + member + " }\n");
+        System.ArgumentNullException.ThrowIfNull(declarations);
+        using var project = new ShadowTestProject(Types + "public static class C { " + member + " }\n" + declarations);
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));

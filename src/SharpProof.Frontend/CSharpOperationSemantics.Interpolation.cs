@@ -118,7 +118,12 @@ internal static partial class CSharpOperationSemantics
         if (type.TypeKind == TypeKind.Enum || type.SpecialType is SpecialType.System_Single or SpecialType.System_Double or
             SpecialType.System_Decimal)
         { return true; }
-        return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
-            type.Name is "Guid" or "DateTime" or "DateTimeOffset" or "TimeSpan";
+        // User-defined structs in System can have the same names and run arbitrary code when formatted.
+        return type is INamedTypeSymbol
+        {
+            TypeKind: TypeKind.Struct, ContainingType: null,
+            ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true },
+            MetadataName: "Guid" or "DateTime" or "DateTimeOffset" or "TimeSpan"
+        } && IsFrameworkSymbol(type);
     }
 }

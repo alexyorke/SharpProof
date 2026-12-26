@@ -32,6 +32,7 @@ internal sealed class PassiveCallableSolver : IDisposable
     private readonly MethodResourceBudget _budget;
     private readonly IDisposable? _resourceTracking;
     private readonly ProofKernel _kernel;
+    private PassiveCallableCheckResult? _timeout;
     private bool _entryFeasible;
     // A normal return was found, but only through approximation havocs.
     private bool _approximateNormalReturn;
@@ -580,11 +581,20 @@ internal sealed class PassiveCallableSolver : IDisposable
         CallableReplayContext? replay, CancellationToken cancellationToken, PassiveCallableVcPlan? encoding = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // The worker renews interrupted lanes between callables. No further
+        // query in this callable may use the interrupted session.
+        if (_timeout != null)
+        { return _timeout; }
         if (!_budget.TryStartQuery(reserveResources: _session == null))
         { return new(null, WorkerClaimReason.ResourceLimit, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
         var outcome = replay == null ? await _kernel.VerifyAsync(query, cancellationToken).ConfigureAwait(false)
             : await _kernel.VerifyCallableAsync(query, replay, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        if (outcome is UnknownOutcome { Reason: AbstentionReason.Timeout })
+        {
+            _timeout = new(outcome, WorkerClaimReason.MethodTimeout, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []);
+            return _timeout;
+        }
         if (_budget.IsExceeded)
         { return new(null, WorkerClaimReason.ResourceLimit, ImmutableDictionary<IrVarId, IrValue>.Empty, [], []); }
         encoding ??= _plan;

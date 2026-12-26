@@ -102,22 +102,54 @@ public sealed class ContractAuthoringCodeFixTests
     }
 
     [TestCase("ArgumentNullException.ThrowIfNull(text);", "Contract.Requires(text != null);")]
+    [TestCase("ArgumentNullException.ThrowIfNull(paramName: name, argument: text);", "Contract.Requires(text != null);")]
+    [TestCase("ArgumentNullException.ThrowIfNull(token);", "Contract.Requires(token is not null);")]
+    [TestCase("ArgumentNullException.ThrowIfNull(token);", "Contract.Requires((object)token != null);", LanguageVersion.CSharp8)]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(count);", "Contract.Requires(count >= 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(paramName: name, value: count);", "Contract.Requires(count >= 0);")]
     [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);", "Contract.Requires(count > 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cost);", "Contract.Requires(cost > 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegative(wide);", "Contract.Requires(wide >= 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(unsignedWide);", "Contract.Requires(unsignedWide > 0);")]
+    [TestCase("ArgumentOutOfRangeException.ThrowIfNegativeOrZero(paramName: nameof(count), value: count);", "Contract.Requires(count > 0);")]
     [TestCase("if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count >= 0);")]
     [TestCase("if (count <= 0) { throw new ArgumentOutOfRangeException(nameof(count)); }", "Contract.Requires(count > 0);")]
     [TestCase("if (count > 10) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count <= 10);")]
     [TestCase("if (count >= 10) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count < 10);")]
     [TestCase("if (count == 0) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count != 0);")]
     [TestCase("if (count != 0) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(count == 0);")]
+    [TestCase("if (optional < 0) throw new ArgumentException();", "Contract.Requires(!(optional < 0));")]
+    [TestCase("if (optional == 0) throw new ArgumentException();", "Contract.Requires(optional != 0);")]
+    [TestCase("if (amount >= 1) throw new ArgumentException();", "Contract.Requires(!(amount >= 1));")]
+    [TestCase("if (amount != 0) throw new ArgumentException();", "Contract.Requires(amount == 0);")]
+    [TestCase("if (count > ratio) throw new ArgumentException();", "Contract.Requires(!(count > ratio));")]
+    [TestCase("if (half <= Half.Zero) throw new ArgumentException();", "Contract.Requires(!(half <= Half.Zero));")]
     [TestCase("if (count < 0 || count > 10) throw new ArgumentOutOfRangeException(nameof(count));", "Contract.Requires(!(count < 0 || count > 10));")]
-    public async Task MirrorGuardAsRequiresPreservesGuardAndAddsPrologueClause(string guardStatement, string expectedRequires)
+    public async Task MirrorGuardAsRequiresPreservesGuardAndAddsPrologueClause(string guardStatement, string expectedRequires,
+        LanguageVersion languageVersion = LanguageVersion.CSharp13)
     {
         ArgumentNullException.ThrowIfNull(guardStatement);
         ArgumentNullException.ThrowIfNull(expectedRequires);
-        var source = "using System;\npublic static class Sample\n{\n    public static int Run(string text, int count)\n    {\n        " + guardStatement + "\n        return count;\n    }\n}\n";
+        var source = $$"""
+            using System;
+            public static class Sample
+            {
+                public sealed class Token
+                {
+                    public static bool operator ==(Token left, Token right) => true;
+                    public static bool operator !=(Token left, Token right) => false;
+                }
+
+                public static int Run(string text, int count, string name, int? optional, double amount, float ratio, Half half, Token token,
+                    decimal cost, Int128 wide, UInt128 unsignedWide)
+                {
+                    {{guardStatement}}
+                    return count;
+                }
+            }
+            """;
         using var workspace = new AdhocWorkspace();
-        var document = CreateDocument(workspace, source);
+        var document = CreateDocument(workspace, source, languageVersion);
         var root = (await document.GetSyntaxRootAsync(TestContext.CurrentContext.CancellationToken))!;
         var method = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single();
         var guard = method.Body!.Statements[0];
@@ -133,6 +165,44 @@ public sealed class ContractAuthoringCodeFixTests
         Assert.That(updatedText, Does.Contain("using SharpProof.Attributes;").And.Contain(expectedRequires).And.Contain(guardStatement));
         var compilation = await changed.Project.GetCompilationAsync(TestContext.CurrentContext.CancellationToken);
         Assert.That(compilation!.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+    }
+
+    [TestCase("x = 4;", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 0)]
+    [TestCase("if (x < 0) return 0;", "if (x < 0) throw new ArgumentException();", 0)]
+    [TestCase("", "if (x++ < 0) throw new ArgumentException();", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(paramName: (x = 1).ToString(), value: x);", 0)]
+    [TestCase("", "ArgumentNullException.ThrowIfNull(name);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(amount);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegativeOrZero(ratio);", 0)]
+    [TestCase("", "ArgumentOutOfRangeException.ThrowIfNegative(cost);", 0)]
+    [TestCase("if (x > 50) throw new ArgumentException();", "ArgumentOutOfRangeException.ThrowIfNegative(x);", 1)]
+    public async Task MirrorOnlyGuardsOnUnchangedEntryValues(string before, string guard, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(guard);
+        using var workspace = new AdhocWorkspace();
+        var source = $$"""
+            using System;
+            namespace System {
+                public static class ArgumentNullException { public static void ThrowIfNull(string value) { } }
+            }
+            public static class Sample {
+                public static int Run(int x, string name, double amount, float ratio, decimal cost) {
+                    {{before}}
+                    {{guard}}
+                    return x;
+                }
+            }
+            """;
+        var document = CreateDocument(workspace, source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var root = (await document.GetSyntaxRootAsync(token))!;
+        var method = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Single(static declaration => declaration.Identifier.ValueText == "Run");
+        var actions = new List<CodeAction>();
+        await new MirrorGuardAsRequiresRefactoringProvider().ComputeRefactoringsAsync(
+            new CodeRefactoringContext(document, method.Body!.Statements[^2].Span, actions.Add, token));
+        Assert.That(actions, Has.Count.EqualTo(expected));
     }
 
     [Test]
@@ -153,6 +223,7 @@ public sealed class ContractAuthoringCodeFixTests
                     ArgumentException.ThrowIfNullOrEmpty(text);
                     if (local < 0) throw new InvalidOperationException();
                     if (x < 0) return 0;
+                    ArgumentNullException.ThrowIfNull(paramName: text, argument: local);
                     return x;
                 }
             }
@@ -183,8 +254,8 @@ public sealed class ContractAuthoringCodeFixTests
         await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, typeDecl.Identifier.Span, actions.Add, TestContext.CurrentContext.CancellationToken));
         Assert.That(actions, Is.Empty);
 
-        // Non-guard, non-parameter ThrowIfNull, unsupported ThrowIfNullOrEmpty, local-reading if-throw, non-throw if -> all declined
-        for (var i = 2; i <= 6; i++)
+        // Local values, unsupported helpers and non-throwing branches are ineligible.
+        for (var i = 2; i < method.Body.Statements.Count - 1; i++)
         {
             await guardProvider.ComputeRefactoringsAsync(new CodeRefactoringContext(doc, method.Body.Statements[i].Span, actions.Add, TestContext.CurrentContext.CancellationToken));
             Assert.That(actions, Is.Empty);
@@ -220,7 +291,7 @@ public sealed class ContractAuthoringCodeFixTests
         Assert.That(actions, Is.Empty);
     }
 
-    private static Document CreateDocument(AdhocWorkspace workspace, string source)
+    private static Document CreateDocument(AdhocWorkspace workspace, string source, LanguageVersion languageVersion = LanguageVersion.CSharp13)
     {
         var trustedAssemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
@@ -236,7 +307,7 @@ public sealed class ContractAuthoringCodeFixTests
             "Sample",
             LanguageNames.CSharp,
             compilationOptions: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
-            parseOptions: CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.CSharp13),
+            parseOptions: CSharpParseOptions.Default.WithLanguageVersion(languageVersion),
             metadataReferences: trustedAssemblies));
         return workspace.AddDocument(project.Id, "Sample.cs", SourceText.From(source));
     }

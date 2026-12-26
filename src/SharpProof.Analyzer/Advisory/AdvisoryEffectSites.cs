@@ -132,7 +132,10 @@ internal static class AdvisoryEffectSites
 
     private static ImmutableHashSet<IrBlockId> Escaping(IrProgram program)
     {
-        var predecessors = program.Blocks.SelectMany(block => Successors(block).Select(successor => successor.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(successor)) : ((successor, block.Id))))
+        // A new throw replaces the pending exception. Its own target is
+        // checked independently, including when the handler rethrows.
+        var predecessors = program.Blocks.Where(block => block.Instructions.LastOrDefault() is not IrThrowInstruction)
+            .SelectMany(block => Successors(block).Select(successor => successor.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(successor)) : ((successor, block.Id))))
             .ToLookup(edge => edge.successor, edge => edge.Id);
         var escaping = ImmutableHashSet.CreateBuilder<IrBlockId>();
         var roots = program.Blocks

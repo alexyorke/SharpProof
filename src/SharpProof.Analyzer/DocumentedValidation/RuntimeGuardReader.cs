@@ -92,6 +92,7 @@ internal static class RuntimeGuardReader
             StringComparer.Ordinal,
             "ThrowIfNull",
             "ThrowIfNullOrEmpty",
+            "ThrowIfNullOrWhiteSpace",
             "ThrowIfNegative",
             "ThrowIfNegativeOrZero",
             "ThrowIfZero",
@@ -311,6 +312,8 @@ internal static class RuntimeGuardReader
     {
         return NamespaceNames.Of(invocation.TargetMethod.ContainingNamespace) == "System" &&
             invocation.TargetMethod.ContainingType is { Name: "ArgumentNullException" or "ArgumentOutOfRangeException" or "ArgumentException" } &&
+            SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingAssembly,
+                invocation.SemanticModel?.Compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly) &&
             ThrowIfMethods.Contains(invocation.TargetMethod.Name);
     }
 
@@ -340,7 +343,8 @@ internal static class RuntimeGuardReader
         out RejectionAtom atom)
     {
         atom = default;
-        subject = invocation.Arguments.IsDefaultOrEmpty ? null : SubjectOf(invocation.Arguments[0].Value, context);
+        var (value, bound) = AnalyzerSyntaxHelpers.FirstTwoArguments(invocation);
+        subject = value is null ? null : SubjectOf(value.Value, context);
         if (subject is null)
         {
             return false;
@@ -349,7 +353,7 @@ internal static class RuntimeGuardReader
         var name = invocation.TargetMethod.Name;
         switch (name)
         {
-            case "ThrowIfNull" or "ThrowIfNullOrEmpty":
+            case "ThrowIfNull" or "ThrowIfNullOrEmpty" or "ThrowIfNullOrWhiteSpace":
                 atom = new(RejectionKind.Null, 0);
                 return true;
             case "ThrowIfNegative":
@@ -360,9 +364,7 @@ internal static class RuntimeGuardReader
                 return RejectionAtom.TryCanonical(BinaryOperatorKind.Equals, 0, out atom);
         }
 
-        // Arguments follow parameter order, and an optional trailing paramName is an
-        // argument too, so only the first two are the subject and the bound.
-        if (invocation.Arguments.Length < 2 || !TryConstant(invocation.Arguments[1].Value, out var constant))
+        if (bound is null || !TryConstant(bound.Value, out var constant))
         {
             return false;
         }
