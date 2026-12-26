@@ -36,12 +36,13 @@ internal sealed partial class RoslynTotalProgramLowerer
         if (guardKind == BclGuardKind.ThrowIfNull && !IsReferenceGuardArgument(invocation))
         { return null; }
 
+        var preconditions = _expressions.MetadataCallee?.Invoke(method);
         var bound = ImmutableArray.CreateBuilder<IrTerm>(method.Parameters.Length);
         bound.Count = method.Parameters.Length;
         foreach (var argument in invocation.Arguments)
         {
             var ordinal = argument.Parameter!.Ordinal;
-            if (guardKind == BclGuardKind.ObjectDisposedThrowIf && ordinal == 1 && argument.Value is ITypeOfOperation)
+            if (preconditions == null && guardKind == BclGuardKind.ObjectDisposedThrowIf && ordinal == 1 && argument.Value is ITypeOfOperation)
             {
                 bound[ordinal] = _context.Factory.Null(_context.Factory.ObjectType);
                 continue;
@@ -51,9 +52,19 @@ internal sealed partial class RoslynTotalProgramLowerer
             { return lowered; }
             bound[ordinal] = lowered.Value;
             block = lowered.Continuation;
+            if (preconditions != null)
+            {
+                // Bind the argument at evaluation time, before a later argument
+                // can write to storage read by the caller's companion.
+                var captured = _context.Temporary(lowered.Value.Type);
+                _builder.Assign(block, _context.Site(argument), captured, lowered.Value);
+                bound[ordinal] = _context.Factory.Variable(captured);
+            }
         }
 
         var values = bound.MoveToImmutable();
+        if (preconditions != null)
+        { RecordMetadataCallPreconditions(invocation, preconditions, values, block); }
         var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
         var factory = _context.Factory;
         switch (guardKind)

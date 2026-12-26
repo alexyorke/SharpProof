@@ -303,7 +303,8 @@ public sealed class MetadataCallPreconditionTests
         var artifact = Artifact(source, Library(directory));
         Assert.That(artifact.Manifest.Claims.Count(static claim => claim.CallPrecondition?.CallerDeclared == true), Is.EqualTo(3),
             string.Join(", ", artifact.Manifest.Claims.Select(static claim => claim.CallableId + "/" + claim.Kind)));
-        Assert.That(WorkerProtocolJson.ValidateManifest(artifact.Manifest).Errors.Select(static error => error.Code), Is.Empty);
+        Assert.That(WorkerProtocolJson.ValidateManifest(artifact.Manifest).Errors.Select(static error => error.Code), Is.Empty,
+            string.Join(", ", artifact.Manifest.Callables.Where(static entry => entry.Location.Path.Length == 0).Select(static entry => entry.CallableId)));
         var response = await Verify(artifact);
         using (Assert.EnterMultipleScope())
         {

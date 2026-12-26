@@ -329,10 +329,10 @@ internal sealed partial class ClaimManifestBuilder(
 
         var resolution = _contractSources.Resolve(target, implementationBody: null, cancellationToken);
         // A method of another assembly is discovered only because a companion
-        // targets its type. One the companion declares no member for has no
-        // source location and nothing to verify here.
+        // targets its type. A same-name overload that does not match a
+        // companion member also has no source location or contract to verify.
         if (!SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, _compilation.Assembly) &&
-            resolution.Failure is ContractBindingFailure.None or ContractBindingFailure.MissingCompanion && !resolution.UsesCompanion)
+            !resolution.UsesCompanion)
         {
             return null;
         }

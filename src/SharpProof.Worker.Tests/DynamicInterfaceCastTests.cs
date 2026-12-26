@@ -61,6 +61,7 @@ public sealed class DynamicInterfaceCastTests
     [TestCase("[DoesNotThrow] public static void M(IFoo f) { var l = new List<IFoo>(); l.Add(f); }")]
     [TestCase("public static int M(List<IFoo> a, IFoo f) { Contract.Requires(a != null && a.Count > 0); Contract.Ensures(Contract.Result<int>() > 0); a[0] = f; return a.Count; }")]
     [TestCase("public static int M(List<IFoo> a, IFoo f) { Contract.Requires(a != null); Contract.Ensures(Contract.Result<int>() > 0); a.Add(f); return a.Count; }")]
+    [TestCase("public static int M(List<IFoo> a, IFoo f) { Contract.Requires(a != null); Contract.Ensures(Contract.Result<int>() > 0); a.Insert(0, f); return a.Count; }")]
     [TestCase("[DoesNotThrow] public static void M(IFoo f) { var l = new Stack<IFoo>(); l.Push(f); }")]
     [TestCase("[DoesNotThrow] public static void M(IFoo f) { var l = new Queue<IFoo>(); l.Enqueue(f); }")]
     public async Task ClaimsOverAnInterfaceCheckStayUnknown(string member)

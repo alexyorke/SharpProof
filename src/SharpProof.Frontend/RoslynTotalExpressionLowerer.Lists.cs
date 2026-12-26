@@ -100,12 +100,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         }
         var values = valueBuffer.MoveToImmutable();
         block = CheckReceiver(operation, receiver.Value, block);
-        if (CollectionStoreAsksObject(method, assigned, arguments))
-        {
-            if (!AllowOpaqueCalls)
-            { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-            block = AskObject(operation, values[values.Length - 1], block);
-        }
+        var asksObject = CollectionStoreAsksObject(method, assigned, arguments);
+        if (asksObject && !AllowOpaqueCalls)
+        { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
         var owner = AsObject(receiver.Value);
         var countField = ListField("count", _factory.IntegerType);
         var count = ListCount(owner);
@@ -115,7 +112,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var valueType = _context.Type(method.ContainingType.TypeArguments[0]);
         var contents = ListField("value", valueType);
         if (name is "Insert" or "GetRange")
-        { return ListRangeBody(operation, method, owner, values, name, contents, countField, count, block); }
+        {
+            var result = ListRangeBody(operation, method, owner, values, name, contents, countField, count, block);
+            return asksObject ? new(result.Value, AskObject(operation, values[1], result.Continuation), result.Classification) : result;
+        }
         if (name == "Add")
         {
             var previous = Pin(operation, new(count, block, FrontendSubsetClassification.Exact));
@@ -124,7 +124,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, values[0], previous.Value);
             _builder.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, countField,
                 _factory.Binary(IrBinaryOperator.Add, previous.Value, _factory.Integer(1)));
-            return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact);
+            // The interface array store can run arbitrary code after the
+            // size update. Do not overwrite its effects with a known count.
+            return new(_factory.Boolean(false), asksObject ? AskObject(operation, values[0], block) : block, FrontendSubsetClassification.Exact);
         }
         var index = values[0];
         var outside = _factory.Binary(IrBinaryOperator.OrElse,
@@ -136,7 +138,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (assigned != null)
         {
             _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, values[1], index);
-            return new(values[1], block, FrontendSubsetClassification.Exact);
+            return new(values[1], asksObject ? AskObject(operation, values[1], block) : block, FrontendSubsetClassification.Exact);
         }
         return new(_factory.PureOpaque(contents, owner, index), block, FrontendSubsetClassification.Exact);
     }
