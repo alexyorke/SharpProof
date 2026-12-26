@@ -428,6 +428,7 @@ public sealed class ContractAuthoringCodeFixTests
     [TestCase("static class Contract { public static void Requires(bool value) => throw new System.Exception(); }", "int x", "return F(x);", null)]
     [TestCase("", "int x", "int Local(int x) { return F(x); } return Local(-1);", null)]
     [TestCase("", "int x", "x = 0; return F(x);", null)]
+    [TestCase("", "\n#if !DEBUG\nint x\n#endif\n", "\n#if !DEBUG\nreturn F(x);\n#else\nreturn 0;\n#endif\n", null)]
     [TestCase("", "int @class", "return F(@class);", "Contract.Requires(@class > 0);")]
     public async Task PropagationRequiresAnUnchangedParameterAndTheRealContract(string members, string parameter, string body, string? expected)
     {
@@ -488,15 +489,18 @@ public sealed class ContractAuthoringCodeFixTests
         Assert.That((await changed.GetTextAsync(token)).ToString(), Does.Contain("Contract.Requires((object)t != null);"));
     }
 
-    [Test]
-    public async Task PropagationRequiresTheViolatedArgumentToBeForwarded()
+    [TestCase("static int F([Positive] int a, [Positive] int b) => a;", "F(-1, x)")]
+    [TestCase("static int F([Positive] int a, int b) { Contract.Requires(b > 0); return a; }", "F(x, -1)")]
+    public async Task PropagationRequiresTheViolatedArgumentToBeForwarded(string callee, string call)
     {
+        ArgumentNullException.ThrowIfNull(callee);
+        ArgumentNullException.ThrowIfNull(call);
         using var workspace = new AdhocWorkspace();
-        var document = CreateDocument(workspace, """
+        var document = CreateDocument(workspace, $$"""
             using SharpProof.Attributes;
             public static class C {
-                static int F([Positive] int a, [Positive] int b) => a;
-                public static int M(int x) { return F(-1, x); }
+                {{callee}}
+                public static int M(int x) { return {{call}}; }
             }
             """);
         var diagnostic = (await AnalyzeAsync(document)).Single(static item => item.Id == "SP0027");

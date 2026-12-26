@@ -362,13 +362,16 @@ public sealed class DocumentedValidationRuntimeTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    [Test]
-    public async Task OpenApiNullableDisagreeingWithARejectedNullIsReported()
+    [TestCase("3.0.1", """{"type":"string","nullable":true}""")]
+    [TestCase("3.1.0", """{"type":["string","null"],"enum":["red",null]}""")]
+    public async Task OpenApiNullableDisagreeingWithARejectedNullIsReported(string version, string schema)
     {
-        const string openApi = """
-            {"openapi":"3.0.1","paths":{"/items":{"get":{"parameters":[
-              {"name":"name","in":"query","schema":{"type":"string","nullable":true}}]}}}}
-            """;
+        ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(schema);
+        var openApi = """
+            {"openapi":"VERSION","paths":{"/items":{"get":{"parameters":[
+              {"name":"name","in":"query","schema":SCHEMA}]}}}}
+            """.Replace("VERSION", version, StringComparison.Ordinal).Replace("SCHEMA", schema, StringComparison.Ordinal);
         var diagnostics = await AnalyzeWithOpenApi(AspNetStubs + """
 
             public static class Handlers {

@@ -284,7 +284,15 @@ public sealed class MetadataCallPreconditionTests
             public static class MathContracts {
                 public static int Abs(int value) { Contract.Requires(value >= 0); return 0; }
             }
+            [ContractFor(typeof(System.Convert))]
+            public static class ConvertContracts {
+                public static long ToInt64(int value) { Contract.Requires(value >= 0); return 0; }
+            }
             public static class Consumer {
+                public static long ConvertValue() {
+                    Contract.Ensures(Contract.Result<long>() == -1);
+                    return System.Convert.ToInt64(-1);
+                }
                 public static int Guard() {
                     Contract.Ensures(Contract.Result<int>() == 0);
                     System.ArgumentException.ThrowIfNullOrEmpty("x");
@@ -301,14 +309,14 @@ public sealed class MetadataCallPreconditionTests
             }
             """;
         var artifact = Artifact(source, Library(directory));
-        Assert.That(artifact.Manifest.Claims.Count(static claim => claim.CallPrecondition?.CallerDeclared == true), Is.EqualTo(3),
+        Assert.That(artifact.Manifest.Claims.Count(static claim => claim.CallPrecondition?.CallerDeclared == true), Is.EqualTo(4),
             string.Join(", ", artifact.Manifest.Claims.Select(static claim => claim.CallableId + "/" + claim.Kind)));
         Assert.That(WorkerProtocolJson.ValidateManifest(artifact.Manifest).Errors.Select(static error => error.Code), Is.Empty,
             string.Join(", ", artifact.Manifest.Callables.Where(static entry => entry.Location.Path.Length == 0).Select(static entry => entry.CallableId)));
         var response = await Verify(artifact);
         using (Assert.EnterMultipleScope())
         {
-            foreach (var method in new[] { "Guard", "Scalar", "Correct" })
+            foreach (var method in new[] { "Guard", "Scalar", "Correct", "ConvertValue" })
             {
                 var calls = CallClaims(response, "Consumer." + method);
                 Assert.That(calls, Has.Length.EqualTo(1), method);

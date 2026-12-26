@@ -444,6 +444,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [TestCase("Company.Other; SharpProof.Verifier", false)]
     [TestCase("SharpProof.Attributes;Company.Other", true)]
     [TestCase("SharpProof;SharpProof.CodeFixes", false)]
+    [TestCase("$(ProofPackage)", false)]
     [TestCase("Company.Other; SharpProof", true)]
     public async Task IncompatibleCorePackagePinsAreRejectedBeforeAnyWrites(string package, bool central)
     {
@@ -455,7 +456,7 @@ public sealed class SetupInitializerConfigurationCoverageTests
         }
         else
         {
-            await fixture.WriteAsync("Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"" + package + "\" Version=\"0.9.0\" /></ItemGroup></Project>");
+            await fixture.WriteAsync("Consumer.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><ProofPackage>SharpProof</ProofPackage></PropertyGroup><ItemGroup><PackageReference Include=\"" + package + "\" Version=\"0.9.0\" /></ItemGroup></Project>");
         }
         AssertRejected<InvalidOperationException>(fixture, "package versions conflict");
     }

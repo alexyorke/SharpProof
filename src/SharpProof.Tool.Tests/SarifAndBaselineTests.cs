@@ -261,6 +261,23 @@ public sealed class SarifAndBaselineTests
             Assert.That(File.Exists(baselinePath), Is.True);
             Assert.That(File.Exists(sarifPath), Is.True);
 
+            var originalBaseline = await File.ReadAllTextAsync(baselinePath, ct);
+            var failedPath = Path.Combine(root, "failed.json");
+            var failed = initial with
+            {
+                Manifest = new(),
+                CallableResults = [],
+                ClaimResults = [],
+                RunStatus = WorkerRunStatus.Failed,
+                FailureReason = WorkerRunFailureReason.InputUnavailable,
+                Errors = [new() { Code = "input.unavailable", Message = "fixture failure" }]
+            };
+            WorkerProtocolJson.SealManifest(failed.Manifest);
+            await File.WriteAllTextAsync(failedPath, WorkerProtocolJson.SerializeResponse(failed), ct);
+            Assert.That(await DeveloperCommands.RunAsync(
+                ["baseline", "--result", failedPath, "--write", baselinePath], stdout, stderr, ct), Is.Not.Zero);
+            Assert.That(await File.ReadAllTextAsync(baselinePath, ct), Is.EqualTo(originalBaseline));
+
             // baseline --check passes on identical result
             var checkPass = await DeveloperCommands.RunAsync(
                 ["baseline", "--result", resultPath, "--check", baselinePath],
