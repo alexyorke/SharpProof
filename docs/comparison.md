@@ -6,7 +6,8 @@ Different tools check different classes of defects at different costs. SharpProo
 
 | Capability | SharpProof | Nullable Reference Types (`NRT`) | Standard Roslyn Analyzers | `Dafny` | Legacy .NET Code Contracts | Fuzzing (`FsCheck` / `SharpFuzz`) |
 | --- | --- | --- | --- | --- | --- | --- |
-| Works directly on ordinary C# projects | Yes (`PackageReference`) | Yes (compiler feature) | Yes (NuGet analyzer) | Separate language compiled to C# | Discontinued / legacy `.NET Framework` | Separate test harness |
+| Works directly on ordinary C# projects | Yes (`PackageReference`, plus safe VB.NET consumption of verified C# libraries) | Yes (compiler feature) | Yes (NuGet analyzer) | Separate language compiled to C# | Discontinued / legacy `.NET Framework` | Separate test harness |
+| Automatic BCL guard recognition | Yes (`ArgumentNullException.ThrowIfNull`, `ArgumentOutOfRangeException.ThrowIf*`, `ArgumentException.ThrowIfNullOr*`, `ObjectDisposedException.ThrowIf`) | Null guards only (`NotNull`) | Limited / custom rules | Manual specification | Manual contracts | Runtime execution only |
 | Arithmetic, range, and overflow proofs | SMT solver (`Z3`) | No | Heuristic only | Full deductive verification | Abstract interpretation | Random / coverage-guided sampling |
 | Non-null and precondition checking | Exact SMT proof + call-site checks | Flow-sensitive warnings (unsound casts/suppression) | Syntactic / local rules | Full deductive verification | Abstract interpretation | Runtime execution only |
 | Purity, allocation, capability, and exception contracts | Yes (static proofs) | No | Limited pattern rules | Specification-level | No | No |
@@ -26,5 +27,5 @@ SharpProof complements rather than replaces other tools:
 ## Real-world evidence and highlights
 
 - **[23-claim showcase](showcase.md):** A single runnable file demonstrating loop invariants, purity, zero-allocation checks, call preconditions, and an overflow bug caught at build time with a concrete counterexample.
-- **[100-repository OSS audit](audit-status.md):** SharpProof is continuously measured against a pinned corpus of 100 popular C# open-source repositories, tracking exact admission rates, abstention reasons, and verifier cost.
+- **[500-repository OSS corpus](../tests/oss-corpus/README.md) and [audit status](audit-status.md):** SharpProof is developed against a pinned corpus of 500 Linux-buildable C# open-source repositories, tracking exact admission rates, abstention reasons, and verifier cost.
 - **[Coverage and limits](coverage-and-limits.md):** Construct-by-construct breakdown of what SharpProof proves today and where it conservatively reports `Unknown`.

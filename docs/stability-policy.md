@@ -20,7 +20,7 @@ Stability guarantees starting at `1.0`:
 
 `SharpProof.Attributes` is the only package that appears in runtime or downstream library dependency graphs:
 
-- **Zero external dependencies:** Targets `net35`, `net40`, `net45`, and `netstandard2.0` with no third-party package dependencies.
+- **Zero external dependencies:** Targets `net35`, `net40`, `net45`, `netstandard2.0` (`IsTrimmable=True`), and trim/NativeAOT-compatible `net8.0` (`IsTrimmable`, `IsAotCompatible`) with no third-party package dependencies.
 - **Strong-named public identity:** Uses a stable, deliberately public strong-name key for `.NET Framework` compatibility; see [release constants](release-constants.md).
 - **Binary and source compatibility:** Starting at `1.0`, existing attributes (`[NonNull]`, `[Positive]`, `[InRange]`, `[EnforcePure]`, `[ZeroAllocations]`, `[DoesNotThrow]`, `[AllowedExceptions]`, `[AllowedCapabilities]`, `[EffectContract]`, `[ContractFor]`) and `Contract` static members follow semantic versioning—no breaking removals or signature changes within `1.x`.
 - **Library-author isolation:** Libraries referencing `SharpProof.Attributes` directly and `SharpProof.Verifier` with `PrivateAssets="all"` expose only `SharpProof.Attributes` to downstream consumers.

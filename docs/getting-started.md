@@ -49,6 +49,43 @@ public static class Counter
 
 The default is full verification with `strict`, `require-proven`, and assumption policy `error`. The build automatically selects the packaged worker and architecture-matched solver. For applications, keep the single standard reference without `PrivateAssets="all"` so the contract API's dependency propagates cleanly.
 
+## Automatic BCL guard recognition
+
+SharpProof models core .NET runtime guard helpers directly inside C# bodies:
+
+- `ArgumentNullException.ThrowIfNull` (reference arguments)
+- `ArgumentOutOfRangeException.ThrowIfZero`, `ThrowIfNegative`, `ThrowIfNegativeOrZero`, `ThrowIfLessThan`, `ThrowIfLessThanOrEqual`, `ThrowIfGreaterThan`, `ThrowIfGreaterThanOrEqual`, `ThrowIfEqual`, and `ThrowIfNotEqual`
+- `ArgumentException.ThrowIfNullOrEmpty` and `ThrowIfNullOrWhiteSpace`
+- `ObjectDisposedException.ThrowIf`
+
+When a guard executes, SharpProof establishes its normal-path invariant automatically and models its exact exception type and allocation behavior on the throw path:
+
+```csharp
+using System;
+using SharpProof.Attributes;
+
+public static class GuardedMath
+{
+    public static int NonEmptyLength(string? text)
+    {
+        Contract.Ensures(Contract.Result<int>() > 0);
+        ArgumentException.ThrowIfNullOrEmpty(text);
+        return text.Length;
+    }
+
+    [DoesNotThrow, ZeroAllocations]
+    public static int CheckedNonNegative(int value)
+    {
+        Contract.Requires(value >= 0);
+        Contract.Ensures(Contract.Result<int>() >= 0);
+        ArgumentOutOfRangeException.ThrowIfNegative(value);
+        return value;
+    }
+}
+```
+
+In `NonEmptyLength`, the postcondition proves directly from `ThrowIfNullOrEmpty` without duplicating `Contract.Requires`. In `CheckedNonNegative`, the entry precondition makes the throw path unreachable so `[DoesNotThrow]` and `[ZeroAllocations]` both prove. To also enforce a guard at static C# call sites, use the IDE refactoring **Mirror runtime guard as Contract.Requires** (`SharpProof.CodeFixes`), which adds `Contract.Requires(...)` while keeping the runtime guard.
+
 ## Library authors: keep verifier assets private
 
 If you publish a reusable NuGet library and want downstream consumers to receive only the lightweight, zero-dependency `SharpProof.Attributes` package (without downloading `SharpProof.Verifier` or native solver payloads), reference the two packages directly with `PrivateAssets="all"` on the verifier:
@@ -61,6 +98,29 @@ If you publish a reusable NuGet library and want downstream consumers to receive
 ```
 
 Your library still runs full strict verification on build, while `dotnet pack` emits a package whose only SharpProof dependency is `SharpProof.Attributes`.
+
+## VB.NET consumers and mixed solutions
+
+SharpProof's Roslyn analyzers (`[DiagnosticAnalyzer(LanguageNames.CSharp)]`) and SMT verifier analyze **C# (`.csproj`) projects only**. In a mixed C# + VB.NET solution, VB.NET (`.vbproj`) projects can safely reference a SharpProof-verified C# library (or reference `SharpProof.Attributes` / `SharpProof` directly) without build-target errors or native solver binaries leaking into runtime output:
+
+```vbnet
+Imports System
+Imports SharpProof.Attributes
+
+Public Module BillingClient
+    Public Function AdvanceCounter(current As Integer) As Integer
+        ' Keep normal runtime checks at VB.NET boundaries:
+        ' SharpProof verifies C# bodies, not VB.NET callers.
+        ArgumentOutOfRangeException.ThrowIfNegative(current)
+        ArgumentOutOfRangeException.ThrowIfEqual(current, Integer.MaxValue)
+
+        ' Calls the SharpProof-verified C# library safely.
+        Return Counter.Next(current)
+    End Function
+End Module
+```
+
+If you publish a verified C# library for VB.NET or F# consumers, use the [library-author split](#library-authors-keep-verifier-assets-private) above so downstream projects take only the zero-dependency `SharpProof.Attributes` package (`net35`, `net40`, `net45`, `netstandard2.0`, `net8.0`). See [VB.NET and mixed-language solutions](legacy-compatibility.md#vbnet-and-mixed-language-solutions) for details.
 
 ## Zero-install Dev Container
 
@@ -76,7 +136,20 @@ Change the postcondition's `+ 1` to `+ 2` and rebuild: the incorrect claim must 
 
 ## Obtain this checkout's packages
 
-From a clean committed SharpProof checkout with Docker Compose v2 and Linux containers:
+From a clean committed SharpProof checkout with Docker Compose v2 and Linux containers, run on Windows (PowerShell 5.1+ or PowerShell 7+):
+
+```text
+.\ci.ps1 pack -Configuration Release
+```
+
+Or on Linux/macOS (and Git Bash):
+
+```text
+./ci.sh image
+./ci.sh tooling pack -Configuration Release
+```
+
+You can also invoke the underlying commands directly:
 
 ```text
 docker compose build tooling
@@ -113,4 +186,4 @@ This explicit portable-only configuration requires SDK 8.0.400+/Roslyn 4.11+ and
 
 Use [Unknown reasons](unknown-reasons.md) to understand unsupported semantics or exhausted budgets before changing limits. `Assume` and trusted boundaries are assumptions, not fixes for a failing claim. Follow the [tutorial series](tutorials/README.md) for supported examples and [upgrades](upgrading.md) when changing versions.
 
-The optional [developer tools](developer-experience.md) add packaged project templates, configuration checks, evidence comparison, NUnit regression export, and companion scaffolding. The standard single-reference setup above remains sufficient for build verification.
+The optional [developer tools](developer-experience.md) add packaged project templates, zero-invasion CLI verification (`dotnet sharpproof verify`), SARIF 2.1.0 export, brownfield baseline ratchets (`dotnet sharpproof baseline`), configuration checks, evidence comparison, NUnit/xUnit/MSTest regression export, and IDE code fixes and refactorings (localized across all 13 standard .NET SDK / Visual Studio locales alongside neutral English). The standard single-reference setup above remains sufficient for build verification.

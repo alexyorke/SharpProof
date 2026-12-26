@@ -2,8 +2,12 @@
 
 The normal `SharpProof` PackageReference already enables build verification. This
 tool is optional. Its read-only commands inspect setup and stored evidence; `init`
-can apply a reviewed setup plan, and `export-test` writes a new regression project.
-Neither command runs verification or executes consumer code.
+can apply a reviewed setup plan, `verify` runs zero-invasion verification with
+optional SARIF 2.1.0 export and baseline ratchets, `baseline` writes or checks a
+brownfield baseline from stored evidence, `collect` runs the out-of-process Roslyn
+4.14 collector, and `export-test` writes a new regression project. CLI output ships
+localized resources for all 13 standard .NET SDK / Visual Studio locales alongside
+neutral English.
 
 Install the version that matches your `SharpProof` package reference. The first
 public version is `1.0.0-preview.2`.
@@ -20,7 +24,8 @@ dotnet sharpproof doctor --format json
 dotnet sharpproof explain --result obj/Debug/net10.0/SharpProof/result.json
 ```
 
-Tool execution requires .NET 10; local-manifest installation/restore also requires a
+Tool execution requires a .NET 8 or newer runtime (the tool targets `net8.0` with
+major-version roll-forward); local-manifest installation/restore also requires a
 .NET SDK. `doctor` without `--project` runs a bounded `dotnet --version`
 discovery using the caller's normal CLI selection (including `global.json`) and
 reports its own runtime and architecture. It does not evaluate projects, restore,
@@ -83,17 +88,34 @@ It evaluates a trusted project's MSBuild imports without invoking build targets 
 does not restore, build, pull images, or run verification. Exit 1 means a setup check
 failed; it does not replace the SDK-only `doctor` mode without `--project`.
 
-Named-option `init`, `doctor --project`, `explain`, `compare`, and `export-test`
+Named-option `init`, `doctor --project`, `verify`, `baseline`, `explain`, `compare`, and `export-test`
 accept `--format text|json|markdown` (default text), `--option=value` syntax, and
 short aliases (`-p`, `-r`, `-f`, `-o`, `-c`, `-m`). Run `<command> --help` for
 per-command usage and examples.
 
 `explain` auto-discovers a unique `result.json` under `artifacts/sharpproof` or `obj`
-when `--result` is omitted, and supports `--only-failures`, `--outcome <proven|refuted|unknown>`,
-and `--method <name>` filtering. `init` accepts `--local-feed <dir>` to add a local
-directory NuGet source for trying locally packed preview packages. `export-test`
-accepts `--method <name>` as an alternative to `--claim <id>` when unambiguous, and
+when `--result` is omitted, exports SARIF 2.1.0 via `--sarif <path>`, and supports
+`--only-failures`, `--outcome <proven|refuted|unknown>`, and `--method <name>`
+filtering. `init` accepts `--local-feed <dir>` to add a local directory NuGet
+source for trying locally packed preview packages. `export-test` accepts
+`--method <name>` as an alternative to `--claim <id>` when unambiguous, and
 `--test-framework nunit|xunit|mstest` (default `nunit`).
+
+Zero-invasion verification, SARIF 2.1.0 export, and brownfield baseline ratchets:
+
+```sh
+dotnet sharpproof verify --project MyLibrary.csproj --sarif artifacts/sharpproof.sarif
+dotnet sharpproof verify --project MyLibrary.csproj --write-baseline sharpproof-baseline.json --sarif artifacts/sharpproof.sarif
+dotnet sharpproof verify --project MyLibrary.csproj --baseline sharpproof-baseline.json --sarif artifacts/sharpproof.sarif
+dotnet sharpproof baseline --result obj/Release/net8.0/SharpProof/result.json --write sharpproof-baseline.json --sarif artifacts/sharpproof.sarif
+dotnet sharpproof baseline --result obj/Release/net8.0/SharpProof/result.json --check sharpproof-baseline.json
+```
+
+`verify` injects temporary MSBuild properties to verify a C# project without modifying
+its `.csproj` or `Directory.Build.props`, then cleans them up automatically. A baseline
+cannot record `Refuted` claims; `--baseline` / `baseline --check` exits 1 on any
+`Refuted` claim, any new `Unknown` claim, or any `Proven` claim that regresses to
+`Unknown`. See [incremental adoption](https://github.com/alexyorke/SharpProof/blob/master/docs/adoption.md#sarif-210-export-and-baseline-ratchet).
 
 ```sh
 dotnet sharpproof doctor --project MyLibrary.csproj --format json
@@ -119,7 +141,7 @@ Comparison requires the same assembly identity, framework, and specification sel
 Its regression gate is enabled only by `--fail-on-regression` and does not replace the
 consumer's verifier policy. Exit 1 means that enabled gate found a regression.
 
-Export creates a new NUnit project for a replayed direct scalar `Refuted` postcondition
+Export creates a new NUnit (default), xUnit, or MSTest project (`--test-framework nunit|xunit|mstest`) for a replayed direct scalar `Refuted` postcondition
 on a public synchronous static method without type parameters. It requires matching
 source/reference hashes, supported scalar expressions, and source recorded with C# 13
 or earlier. It writes source without executing consumer code or enabling runtime
