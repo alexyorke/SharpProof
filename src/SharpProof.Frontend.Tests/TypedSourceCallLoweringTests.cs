@@ -1266,8 +1266,11 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Threading.Tasks.ValueTask<int> Target(int x) { return new(x + 1); }", true)]
     [TestCase("System.Threading.Tasks.ValueTask Target(System.Threading.Tasks.Task t) => new System.Threading.Tasks.ValueTask(t);", true)]
     [TestCase("int Target(long t) { try { var span = new System.TimeSpan(t); return 1; } catch { return 2; } }", true)]
-    [TestCase("System.ReadOnlySpan<int> Target(int[] a) => new System.ReadOnlySpan<int>(a);", false)]
-    [TestCase("System.ReadOnlySpan<int> Target(int[] a) { return new(a); }", false)]
+    [TestCase("System.ReadOnlySpan<int> Target(int[] a) => new System.ReadOnlySpan<int>(a);", true)]
+    [TestCase("System.ReadOnlySpan<int> Target(int[] a) { return new(a); }", true)]
+    [TestCase("System.Span<int> Target(int[] a) => new System.Span<int>(a, 0, 1);", true)]
+    [TestCase("System.Span<int> Target(ref int x) => new System.Span<int>(ref x);", false)]
+    [TestCase("System.ReadOnlySpan<int> Target(in int x) => new System.ReadOnlySpan<int>(in x);", false)]
     [TestCase("int? Target(int a) => new int?(a);", false)]
     [TestCase("System.Collections.DictionaryEntry Target(string k) => new System.Collections.DictionaryEntry(k, k);", true)]
     public void FrameworkStructCreationsRunAsUnknownCalls(string member, bool admitted)
@@ -1293,19 +1296,21 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("Gen<string> Target(double p, string s) => new Gen<string>(p, s);", true)]
     [TestCase("Chain Target() => new Chain();", true)]
     [TestCase("Dv Target(double p) { var created = new Dv(p); return created; }", true)]
-    // A constructor with a by-reference parameter, a struct that runs a
-    // type initializer, an implicit constructor and an initializer stay refused.
-    [TestCase("Cfg Target(double p) => new Cfg(in p);", false)]
-    [TestCase("Cfg Target(double p) => new Cfg(p);", false)]
+    // An `in` parameter outside protected regions runs as an unknown call;
+    // a protected region, a mutable place, a struct that runs a type
+    // initializer and an initializer stay refused.
+    [TestCase("Cfg Target(double p) => new Cfg(in p);", true)]
+    [TestCase("Cfg Target(double p) => new Cfg(p);", true)]
+    [TestCase("Cfg Target(double p) { try { return new Cfg(in p); } catch { return default; } }", false)]
+    [TestCase("Cfg Target(double[] a) => new Cfg(in a[0]);", false)]
     [TestCase("Late Target(double p) => new Late(p);", false)]
-    [TestCase("Dv Target() => new Dv();", false)]
     [TestCase("Pt Target(double p) => new Pt(p) { X = 1 };", false)]
     // A read of a field of the struct it builds is an unknown value, and a
     // struct that stays refused leaves the read refused too.
     [TestCase("double Target(double p) => new Dv(p).V;", true)]
     [TestCase("double Target(double p) => new Pt(p).X;", true)]
     [TestCase("double Target(double p) => new Pt(p) { X = 1 }.X;", false)]
-    [TestCase("double Target(double p) => new Cfg(in p).V;", false)]
+    [TestCase("double Target(double p) => new Cfg(in p).V;", true)]
     public void SourceStructConstructionsRunAsUnknownCalls(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);

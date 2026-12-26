@@ -563,17 +563,65 @@ internal static partial class CSharpOperationSemantics
     }
 
     // `new S(arguments)` of a struct that comes from metadata: the framework's
-    // `DateTime`, `KeyValuePair<,>` and `ValueTask<T>`, or a metadata
-    // interpolated string handler ref struct. Its contents are opaque, as for
-    // any other struct the IR does not model. Other ref structs point at
-    // storage the caller can still write, and a nullable has its own model.
+    // `DateTime`, `KeyValuePair<,>` and `ValueTask<T>`, or a metadata ref struct
+    // whose constructor takes only by-value value-domain parameters (such as
+    // `Span<T>(T[])`, `ReadOnlySpan<T>(T[], int, int)`,
+    // `ExecutionContextSuppressor()` or an interpolated string handler). A ref
+    // struct constructor with `ref`, `in`, `out` or pointer parameters stays
+    // closed so it cannot alias caller locals or raw memory, and a nullable has
+    // its own model.
     internal static bool IsOpaqueStructCreation(IObjectCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation is { Type: { IsValueType: true, TypeKind: TypeKind.Struct } type, Constructor: { } constructor } &&
-            (!type.IsRefLikeType || IsInterpolatedStringHandler(type)) &&
+            (!type.IsRefLikeType || IsInterpolatedStringHandler(type) ||
+                constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None && IsValueDomain(parameter.Type))) &&
             constructor.DeclaringSyntaxReferences.IsEmpty && type.DeclaringSyntaxReferences.IsEmpty && IsOpaqueDomain(type) &&
             type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+    }
+
+    // `new S()` for a struct without a declared parameterless constructor emits
+    // only `initobj S`: it zeroes the value, runs no user code or type
+    // initializer, allocates nothing and never throws, like `default(S)`.
+    // Modeled structs use `null` in `InlineSourceConstruction`, and
+    // `Nullable<T>` has its own model.
+    internal static bool IsImplicitDefaultStructCreation(IObjectCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is
+        {
+            Type: { IsValueType: true, TypeKind: TypeKind.Struct } type,
+            Constructor.IsImplicitlyDeclared: true,
+            Arguments.IsEmpty: true
+        } && creation.Initializer is not { Initializers.IsEmpty: false } &&
+            IsOpaqueDomain(type) && !IsModeledStruct(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+    }
+
+    // `new string(...)` with by-value, value-domain parameters (excluding raw
+    // pointer overloads): may return `string.Empty` without allocating or
+    // allocate a fresh string, and may throw.
+    internal static bool IsOpaqueStringCreation(IObjectCreationOperation creation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        return creation is
+        {
+            Type.SpecialType: SpecialType.System_String,
+            Initializer: null,
+            Constructor: { DeclaringSyntaxReferences.IsEmpty: true } constructor
+        } && constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None && IsValueDomain(parameter.Type));
+    }
+
+    // A target-typed `new(...)` of a non-modeled struct other than
+    // `Nullable<T>`: unwraps the identity conversion so the inner creation
+    // lowers through the struct creation paths.
+    internal static bool IsTargetTypedStructCreation(IConversionOperation conversion)
+    {
+        conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
+        return conversion is { OperatorMethod: null, Operand: IObjectCreationOperation { Type: { IsValueType: true, TypeKind: TypeKind.Struct } type } } &&
+            IsOpaqueDomain(type) && !IsModeledStruct(type) &&
+            type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T &&
+            IsTargetTypedCreation(conversion);
     }
 
     // `new S(arguments)` of a source struct that the IR does not model: one
@@ -586,6 +634,7 @@ internal static partial class CSharpOperationSemantics
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return creation is { Type: { } type, Constructor: { } constructor } &&
             !constructor.DeclaringSyntaxReferences.IsEmpty && constructor.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
+            creation.Arguments.All(static argument => argument.ArgumentKind != ArgumentKind.ParamArray) &&
             IsUnmodeledSourceStruct(type);
     }
 

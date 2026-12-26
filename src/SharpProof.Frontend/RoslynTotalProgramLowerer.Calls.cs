@@ -248,6 +248,13 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         if (_preserveSourceCall != null || creation.Constructor is not { } constructor)
         { return null; }
+        return InlineSourceConstructionCore(creation, constructor, block, depth) ??
+            LowerOpaqueConstructionFallback(creation, constructor, block, depth);
+    }
+
+    private TotalBodyValue? InlineSourceConstructionCore(IObjectCreationOperation creation, IMethodSymbol constructor,
+        IrBlockId block, int depth)
+    {
         var directConstructor = CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, _cancellationToken);
         var opaqueStruct = _expressions.AllowOpaqueCalls && !constructor.IsImplicitlyDeclared &&
             CSharpOperationSemantics.IsUnmodeledStructConstruction(creation);
@@ -410,6 +417,100 @@ internal sealed partial class RoslynTotalProgramLowerer
             created = _context.Factory.Variable(unknown);
         }
         return body.Classification.IsExact ? Complete(body.Continuation) : new(created, body.Continuation, body.Classification);
+    }
+
+    // Fallback for constructors that the exact/source-frame path does not lower:
+    // 1. Metadata class or non-ref-like struct constructors taking `in` or
+    //    `ref readonly` arguments outside protected regions.
+    // 2. Declared source struct constructors (including record structs, primary
+    //    constructors, generic structs, safe ref structs, `in`/`params` structs,
+    //    and modeled structs whose body did not inline) and declared source
+    //    class constructors (including nested types inside the caller's own
+    //    enclosing type chain) that carry no preconditions.
+    private TotalBodyValue? LowerOpaqueConstructionFallback(IObjectCreationOperation creation, IMethodSymbol constructor,
+        IrBlockId block, int depth)
+    {
+        if (!_expressions.AllowOpaqueCalls || creation.Initializer is { Initializers.IsEmpty: false } ||
+            creation.Type is not INamedTypeSymbol type)
+        { return null; }
+        if (constructor.DeclaringSyntaxReferences.IsEmpty)
+        {
+            if (!type.DeclaringSyntaxReferences.IsEmpty || type.IsRefLikeType ||
+                type.TypeKind == TypeKind.Struct && !CSharpOperationSemantics.IsOpaqueStructCreation(creation) ||
+                !OutsideProtectedRegions() || _expressions.MetadataCallee?.Invoke(constructor) != null ||
+                !constructor.Parameters.Any(static parameter => parameter.RefKind is RefKind.In or RefKind.RefReadOnlyParameter) ||
+                constructor.Parameters.Any(static parameter =>
+                    parameter.RefKind is not (RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter) ||
+                    !CSharpOperationSemantics.IsValueDomain(parameter.Type)))
+            { return null; }
+            return ReadOnlyArguments(creation.Arguments, null, [], allowRefReadOnly: true) is { } metadataReadOnly
+                ? _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: false, readOnly: metadataReadOnly)
+                : null;
+        }
+        if (_calls == null || constructor.IsImplicitlyDeclared || type.DeclaringSyntaxReferences.IsEmpty ||
+            type.TypeKind is not (TypeKind.Struct or TypeKind.Class) ||
+            type.TypeKind == TypeKind.Struct &&
+                (!CSharpOperationSemantics.IsOpaqueDomain(type) || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T) ||
+            !SymbolEqualityComparer.Default.Equals(constructor.ContainingAssembly, _context.Target.ContainingAssembly) ||
+            constructor.DeclaringSyntaxReferences.Length != 1 ||
+            !HasAdmittedConstructionTypeInitialization(type))
+        { return null; }
+        var hasIn = false;
+        foreach (var parameter in constructor.Parameters)
+        {
+            if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) ||
+                parameter.RefKind != RefKind.None && (parameter.RefKind != RefKind.In || type.IsRefLikeType))
+            { return null; }
+            hasIn |= parameter.RefKind == RefKind.In;
+        }
+        ImmutableArray<(int Ordinal, IrVarId? Local)> readOnly = default;
+        if (hasIn)
+        {
+            if (!OutsideProtectedRegions() || ReadOnlyArguments(creation.Arguments, null, []) is not { } admitted)
+            { return null; }
+            readOnly = admitted;
+        }
+        if (!_calls.HasNoPreconditions(_context, constructor))
+        { return null; }
+        return _expressions.LowerOpaqueConstruction(creation, block, depth, allowSource: true, readOnly: readOnly);
+    }
+
+    private bool HasAdmittedConstructionTypeInitialization(INamedTypeSymbol type)
+    {
+        if (!IsWithinCallerTypeInitialization(type) && !_calls!.HasNoTypeInitialization(type))
+        { return false; }
+        if (type.TypeKind != TypeKind.Class)
+        { return true; }
+        for (var ancestor = type.BaseType; ancestor is { SpecialType: not SpecialType.System_Object }; ancestor = ancestor.BaseType)
+        {
+            SpendRegion();
+            if (SymbolEqualityComparer.Default.Equals(ancestor.ContainingAssembly, _context.Target.ContainingAssembly) &&
+                !IsWithinCallerTypeInitialization(ancestor) && !_calls!.HasNoTypeInitialization(ancestor))
+            { return false; }
+        }
+        return true;
+    }
+
+    // Whether constructing `constructedType` runs no type initializer beyond
+    // what the caller's own entry classification already covers: walking up from
+    // `constructedType` reaches the caller's containing type (or one of its
+    // enclosing types, matched as constructed symbols) with no static
+    // constructor declared on any type strictly below that point.
+    private bool IsWithinCallerTypeInitialization(INamedTypeSymbol constructedType)
+    {
+        if (_context.UncheckedTypeInitialization)
+        { return false; }
+        for (var current = constructedType; current != null; current = current.ContainingType)
+        {
+            for (var callerOwner = _context.Target.ContainingType; callerOwner != null; callerOwner = callerOwner.ContainingType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current, callerOwner))
+                { return true; }
+            }
+            if (!current.StaticConstructors.IsEmpty)
+            { return false; }
+        }
+        return false;
     }
 
     // `: this(arguments)` evaluates its arguments, then runs the other
@@ -1289,7 +1390,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         // the session's bounded allowance, so the caller's body can go on.
         // Keep ref/out writebacks precise here. Only the separate reference
         // retry may forget them. A mutating struct call still has no fallback.
-        var fallback = _expressions.AllowOpaqueCalls && references == null && writeBack == null;
+        var fallback = _expressions.AllowOpaqueCalls && references == null && writeBack == null && !protectedInputs;
         var mark = _calls.Mark();
         var (expanded, lowering) = trial ?? Expand(callee, graph!, externalFilterSearch, callAncestry);
         if (!lowering.IsExact || fallback && !HasRoomFor(lowering.Program))
@@ -1439,7 +1540,8 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             var called = _expressions.EmitOpaqueCall(invocation, method, arguments, block, assigned != null ? marker : null,
                 IrOpaqueCallEffects.All, inductiveRoot,
-                exposedOutputs: callee.BindsOpaqueAsyncCall && method.MethodKind == MethodKind.LocalFunction ? CapturedCells() : default);
+                exposedOutputs: callee.BindsOpaqueAsyncCall && method.MethodKind == MethodKind.LocalFunction
+                    ? CapturedCells() : graph != null && readOnly != null ? readOnly.Value : default);
             if (awaited)
             { return _expressions.EmitUnknownAwait(invocation, called.Value, awaitedType, called.Continuation); }
             return method.ReturnsVoid && assigned == null ? new(marker, called.Continuation, called.Classification) : called;
@@ -1600,13 +1702,14 @@ internal sealed partial class RoslynTotalProgramLowerer
     // an alias the callee writes. Null when the call has no `in` argument or
     // one is not admitted.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReadOnlyArguments(ImmutableArray<IArgumentOperation> arguments,
-        ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared)
+        ImmutableArray<(int Ordinal, IrVarId? Local)>? references, HashSet<int> shared, bool allowRefReadOnly = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         ImmutableArray<(int Ordinal, IrVarId? Local)>.Builder? admitted = null;
         foreach (var argument in arguments)
         {
-            if (argument.Parameter is not { RefKind: RefKind.In } parameter)
+            if (argument.Parameter is not { } parameter ||
+                parameter.RefKind != RefKind.In && !(allowRefReadOnly && parameter.RefKind == RefKind.RefReadOnlyParameter))
             { continue; }
             switch (argument.Value)
             {

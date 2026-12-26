@@ -380,17 +380,24 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IObjectCreationOperation sourceCreation &&
             SourceConstruction?.Invoke(sourceCreation, block, depth) is { } constructed)
         { return constructed; }
+        // An implicit parameterless struct `new S()` emits only `initobj S`.
+        if (depth < 256 && AllowOpaqueCalls && operation is IObjectCreationOperation defaultStruct &&
+            CSharpOperationSemantics.IsImplicitDefaultStructCreation(defaultStruct))
+        {
+            var value = _context.Temporary(_context.Type(defaultStruct.Type));
+            _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+            return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
+        }
         // A target-typed `new(arguments)` converts the struct it creates to its own type.
-        if (depth < 256 && operation is IConversionOperation { OperatorMethod: null, Operand: IObjectCreationOperation typedCreation } typedConversion &&
-            (CSharpOperationSemantics.IsOpaqueStructCreation(typedCreation) || CSharpOperationSemantics.IsUnmodeledStructConstruction(typedCreation)) &&
-            CSharpOperationSemantics.IsTargetTypedCreation(typedConversion))
+        if (depth < 256 && operation is IConversionOperation { Operand: IObjectCreationOperation typedCreation } typedConversion &&
+            CSharpOperationSemantics.IsTargetTypedStructCreation(typedConversion))
         { return LowerBodyValue(typedCreation, block, depth + 1); }
         if (depth < 256 && operation is IObjectCreationOperation builderHandler &&
             LowerStringBuilderHandlerCreation(builderHandler, block, depth) is { } createdHandler)
         { return createdHandler; }
         if (depth < 256 && operation is IObjectCreationOperation opaqueCreation &&
             !CSharpOperationSemantics.IsCoreExceptionCreation(opaqueCreation) &&
-            OpaqueConstruction(opaqueCreation, block, depth) is { } opaquelyConstructed)
+            LowerOpaqueConstruction(opaqueCreation, block, depth) is { } opaquelyConstructed)
         { return opaquelyConstructed; }
         if (depth < 256 && operation is IObjectCreationOperation exceptionCreation &&
             CSharpOperationSemantics.IsCoreExceptionCreation(exceptionCreation))
@@ -1859,34 +1866,78 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return done;
     }
 
-    // `new T(arguments)` with a metadata constructor evaluates its arguments,
-    // allocates the object and runs the constructor as an opaque call, which
-    // may throw. Its value is the fresh object. A framework struct has no
-    // object to allocate: its value is a fresh unknown of its type, which
-    // the constructor may have built from, or kept, any argument.
-    private TotalBodyValue? OpaqueConstruction(IObjectCreationOperation creation, IrBlockId block, int depth)
+    // `new T(arguments)` with a metadata constructor (or an unexpanded source
+    // constructor fallback) evaluates its arguments in order, allocates the
+    // object when building a reference class, and runs the constructor as an
+    // opaque call, which may throw. A struct or `System.String` construction
+    // produces a fresh unknown of its type without emitting a definite
+    // allocation (`new string(...)` may return `string.Empty` without
+    // allocating, while the opaque call's `Allocates` effect prevents false
+    // zero-allocation proofs).
+    internal TotalBodyValue? LowerOpaqueConstruction(IObjectCreationOperation creation, IrBlockId block, int depth,
+        bool allowSource = false, ImmutableArray<(int Ordinal, IrVarId? Local)> readOnly = default)
     {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var structValue = CSharpOperationSemantics.IsOpaqueStructCreation(creation);
-        if (!AllowOpaqueCalls || creation.Constructor is not { } constructor || !constructor.DeclaringSyntaxReferences.IsEmpty ||
-            creation.Initializer != null || creation.Type is not { } type ||
-            !structValue && (!type.IsReferenceType || !CSharpOperationSemantics.IsValueDomain(type) ||
+        var structValue = allowSource
+            ? creation.Type is { IsValueType: true, TypeKind: TypeKind.Struct }
+            : CSharpOperationSemantics.IsOpaqueStructCreation(creation);
+        var stringValue = !allowSource && CSharpOperationSemantics.IsOpaqueStringCreation(creation);
+        var opaqueResult = structValue || stringValue;
+        if (!AllowOpaqueCalls || creation.Constructor is not { } constructor ||
+            !allowSource && !constructor.DeclaringSyntaxReferences.IsEmpty ||
+            creation.Initializer is { Initializers.IsEmpty: false } || creation.Type is not { } type ||
+            !opaqueResult && (!type.IsReferenceType || !CSharpOperationSemantics.IsValueDomain(type) ||
                 _factory.GetTypeInfo(_context.Type(type)).Kind != IrTypeKind.Reference) ||
             IsSharpProofApi(constructor.ContainingNamespace) ||
-            constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None) ||
-            creation.Arguments.Any(argument => argument.Parameter == null ||
-                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue)))
+            constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None &&
+                (readOnly.IsDefaultOrEmpty || parameter.RefKind is not (RefKind.In or RefKind.RefReadOnlyParameter))))
         { return null; }
-        var preconditions = MetadataCallee?.Invoke(constructor);
+        var hasExpandedArray = false;
+        var invalidArgument = false;
+        foreach (var argument in creation.Arguments)
+        {
+            var expanded = IsExpandedArray(argument);
+            invalidArgument |= argument.Parameter == null ||
+                argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue) && !expanded;
+            hasExpandedArray |= expanded;
+        }
+        var preconditions = allowSource || !readOnly.IsDefaultOrEmpty ? null : MetadataCallee?.Invoke(constructor);
+        if (invalidArgument || hasExpandedArray && preconditions != null)
+        { return null; }
         var values = ImmutableArray.CreateBuilder<IrTerm>(creation.Arguments.Length);
         values.Count = creation.Arguments.Length;
-        foreach (var argument in creation.Arguments.OrderBy(argument => argument.Syntax.SpanStart))
+        var ordered = OrderOpaqueArguments(creation.Arguments);
+        for (var step = 0; step < creation.Arguments.Length; step++)
         {
-            var lowered = (preconditions == null ? TryLowerReferenceArrayArgument(argument, block, depth + 1) : null) ??
-                LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
+            var index = ordered == null ? step : ordered[step];
+            var argument = creation.Arguments[index];
+            if (!readOnly.IsDefaultOrEmpty &&
+                argument.Parameter!.RefKind is RefKind.In or RefKind.RefReadOnlyParameter &&
+                FindOutputLocal(readOnly, argument.Parameter.Ordinal) is { } variable)
+            {
+                values[index] = _factory.Variable(variable);
+                continue;
+            }
+            if (TotalSourceCallSession.IsEmptyParamsArray(argument))
+            {
+                if (Calls?.PrepareEmptyParamsArray(argument, _context) is { } prepared &&
+                    prepared.Model.Apply([]) is { Classification.IsExact: true, Throws.IsEmpty: true } empty)
+                {
+                    RecordScalarEffects(argument, prepared.Method, prepared.Model, [], block);
+                    values[index] = empty.Value;
+                }
+                else
+                { values[index] = _factory.EmptyArray(_context.Type(argument.Value.Type)); }
+                continue;
+            }
+            var lowered = IsExpandedArray(argument)
+                ? LowerExpandedArray((IArrayCreationOperation)argument.Value, block, depth + 1)
+                : (preconditions == null ? TryLowerReferenceArrayArgument(argument, block, depth + 1) : null) ??
+                    LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(argument.Value), block, depth + 1);
             if (!lowered.Classification.IsExact)
             { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
-            values[creation.Arguments.IndexOf(argument)] = preconditions == null ? lowered.Value : Pin(argument.Value, lowered.Value, lowered.Continuation);
+            values[index] = preconditions == null ? lowered.Value : Pin(argument.Value, lowered.Value, lowered.Continuation);
             block = lowered.Continuation;
         }
         // The constructor checks its clauses on entry, before it can run.
@@ -1896,12 +1947,12 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // A rejected implicit source constructor may initialize its type before
         // any instance exists. Its unknown completion precedes allocation.
         var valueSnapshot = values.ToImmutable();
-        var deferAllocation = constructor.IsImplicitlyDeclared && !constructor.ContainingType.DeclaringSyntaxReferences.IsEmpty;
-        var created = deferAllocation || structValue
+        var deferAllocation = !allowSource && constructor.IsImplicitlyDeclared && !constructor.ContainingType.DeclaringSyntaxReferences.IsEmpty;
+        var created = deferAllocation || opaqueResult
             ? new TotalBodyValue(_factory.Boolean(true), block, FrontendSubsetClassification.Exact)
             : AllocateValue(creation, block);
         var member = OpaqueCallMember(constructor, valueSnapshot, _factory.BooleanType, out var display);
-        var effects = deferAllocation ? IrOpaqueCallEffects.All : OpaqueEffects?.Invoke(constructor) ?? IrOpaqueCallEffects.All;
+        var effects = deferAllocation || allowSource ? IrOpaqueCallEffects.All : OpaqueEffects?.Invoke(constructor) ?? IrOpaqueCallEffects.All;
         _builder!.CallSnapshot(created.Continuation, _context.OpaqueCallSite(creation, effects, display), null, member, null, valueSnapshot);
         ImmutableArray<TotalThrow> faults = [];
         if ((effects & IrOpaqueCallEffects.Throws) != 0)
@@ -1911,13 +1962,15 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             faults = [new(IrExceptionKind.Unknown, _factory.Variable(throws))];
         }
         var result = created.Value;
-        if (structValue)
+        if (opaqueResult)
         {
             var target = _context.Temporary(_context.Type(type));
             _builder.Havoc(created.Continuation, _context.Site(creation), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
             result = _factory.Variable(target);
         }
         var completion = ApplyRule(creation, new TotalScalarRule(result, faults, FrontendSubsetClassification.Exact), created.Continuation);
+        if (!readOnly.IsDefaultOrEmpty)
+        { ForgetOutputs(creation, completion.Continuation, readOnly); }
         if (!deferAllocation)
         { return completion; }
         var deferred = AllocateValue(creation, completion.Continuation);
