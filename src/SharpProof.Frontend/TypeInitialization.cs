@@ -202,6 +202,8 @@ internal static class TypeInitialization
 
     internal static bool CanLoadArrayElement(CSharpCompilation compilation, ITypeSymbol elementType, CancellationToken cancellationToken)
     {
+        compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
+        elementType = RepositoryParameterGuard.NotNull(elementType, nameof(elementType));
         return new TypeInitializerClassifier(compilation, cancellationToken).IsLoadedType(elementType);
     }
 
@@ -648,6 +650,7 @@ internal static class TypeInitialization
         // non-nullable value type, is checked to accept its argument).
         internal bool IsLoadedType(ITypeSymbol type)
         {
+            type = RepositoryParameterGuard.NotNull(type, nameof(type));
             return !ContainsTypeParameter(type) && IsLoadedType(type, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
         }
 
