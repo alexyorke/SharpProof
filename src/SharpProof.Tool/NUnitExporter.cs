@@ -688,6 +688,13 @@ internal static class NUnitExporter
 
             _unobservableParameters.Clear();
             _unobservableParameters.UnionWith(GetUnobservableStorage(_model.AnalyzeDataFlow(body)));
+            // Parentheses and checked contexts have no operation of their own.
+            // Roslyn retains the checked flag on the enclosed operators.
+            while (expression is ParenthesizedExpressionSyntax or CheckedExpressionSyntax)
+            {
+                expression = expression is ParenthesizedExpressionSyntax parentheses
+                    ? parentheses.Expression : ((CheckedExpressionSyntax)expression).Expression;
+            }
             var operation = _model.GetOperation(expression) ?? throw new InvalidOperationException("Contract expression could not be bound.");
             return Translate(operation);
         }
