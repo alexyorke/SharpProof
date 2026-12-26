@@ -201,6 +201,14 @@ internal static class RuntimeGuardReader
 
             case IExpressionStatementOperation { Operation: IInvocationOperation invocation }
                 when IsThrowIf(invocation):
+                // A named paramName can run before the checked value and
+                // change it, or invalidate the entry values of later guards.
+                if (invocation.Arguments.Any(static argument => argument.Parameter?.Name == "paramName" &&
+                    !argument.Value.ConstantValue.HasValue && Strip(argument.Value) is not IParameterReferenceOperation))
+                {
+                    return false;
+                }
+
                 if (TryReadThrowIf(invocation, context, out var subject, out var atom) && subject is not null && TypeFits(subject, atom))
                 {
                     Accept(context, subject, atom.Accepted());
