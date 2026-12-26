@@ -1,5 +1,6 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'SharpProof.Concurrency.psm1') -Force
 New-Variable -Scope Script -Name SharpProofSolutionTestTimeoutFallbackSeconds -Option ReadOnly -Value 1800
 $script:SharpProofAcceptanceContractCache = [Collections.Immutable.ImmutableDictionary[string, object]]::Empty.WithComparers([StringComparer]::OrdinalIgnoreCase)
 
@@ -486,7 +487,7 @@ function Add-SharpProofMsbuildParallelismArgument {
         'SHARPPROOF_MSBUILD_MAX_CPU_COUNT',
         [EnvironmentVariableTarget]::Process)
     if ([string]::IsNullOrWhiteSpace($rawMaxCpu) -or $rawMaxCpu.Trim() -ceq '0') {
-        return , $argumentBuilder.ToImmutable()
+        return , (Add-SharpProofDynamicMsBuildArguments -Arguments ([string[]]@($argumentBuilder.ToImmutable())))
     }
     $visibleProcessors = [Environment]::ProcessorCount
     $maxCpu = Get-SharpProofParallelismOverride `
@@ -706,8 +707,9 @@ function Get-SharpProofCpuBudget {
             return $override
         }
     }
+    $effectiveProcessors = Get-SharpProofEffectiveProcessorCount -VisibleProcessors $visibleProcessors
     if ($AllVisible) {
-        return $visibleProcessors
+        return $effectiveProcessors
     }
 
     $contract = Get-SharpProofAcceptanceContract `
@@ -718,7 +720,7 @@ function Get-SharpProofCpuBudget {
             throw $InvalidMessage
         }
         return [Math]::Max(
-            1, [Math]::Floor($visibleProcessors / $divisor))
+            1, [Math]::Floor($effectiveProcessors / $divisor))
     }
 
     $percent = [int]$contract['automation'][$PercentProperty]
@@ -726,7 +728,7 @@ function Get-SharpProofCpuBudget {
         throw $InvalidMessage
     }
     return [Math]::Max(
-        1, [Math]::Floor($visibleProcessors * $percent / 100.0))
+        1, [Math]::Floor($effectiveProcessors * $percent / 100.0))
 }
 
 function ConvertTo-SharpProofImmutablePolicy {
@@ -1215,10 +1217,14 @@ function Invoke-SharpProofParallelDotnetTests {
     try {
         while ($pending.Count -gt 0 -or $running.Count -gt 0) {
             while ($pending.Count -gt 0) {
-                $availableSlots = $Parallelism - $activeSlots
+                $liveParallelism = Get-SharpProofDynamicWaveParallelism -BaseParallelism $Parallelism
+                $availableSlots = $liveParallelism - $activeSlots
                 $next = $pending |
                     Where-Object { $_.Slots -le $availableSlots } |
                     Select-Object -First 1
+                if ($null -eq $next -and $activeSlots -eq 0) {
+                    $next = $pending | Select-Object -First 1
+                }
                 if ($null -eq $next) {
                     break
                 }
@@ -1721,6 +1727,14 @@ Export-ModuleMember -Function @(
     'Assert-SharpProofTestSwitches',
     'Add-SharpProofStaticGraphArgument',
     'Add-SharpProofMsbuildParallelismArgument',
+    'Add-SharpProofDynamicMsBuildArguments',
+    'Add-SharpProofNUnitWorkerArguments',
+    'Get-SharpProofConcurrencyLeaseDirectory',
+    'Test-SharpProofConcurrencyCoordinationEnabled',
+    'Get-SharpProofActiveLeaseCount',
+    'Get-SharpProofEffectiveProcessorCount',
+    'Get-SharpProofDynamicMsBuildMaxCpuCount',
+    'Get-SharpProofDynamicWaveParallelism',
     'Get-SharpProofRestoreInputFingerprint',
     'Test-SharpProofIncrementalStampUpToDate',
     'Save-SharpProofIncrementalStamp',

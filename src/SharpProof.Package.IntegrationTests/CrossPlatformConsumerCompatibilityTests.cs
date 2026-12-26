@@ -150,7 +150,18 @@ public sealed class CrossPlatformConsumerCompatibilityTests
 
     private static Task<ProcessRunnerResult> RunDotNetAsync(string root, ImmutableArray<string> arguments)
     {
-        var startInfo = ProcessRunner.CreateStartInfo(root, "dotnet", arguments);
+        var effectiveArguments = arguments;
+        if (!arguments.IsDefaultOrEmpty &&
+            arguments[0] is "build" or "msbuild" or "restore" or "pack" or "publish" &&
+            !arguments.Any(static argument =>
+                argument.StartsWith("/m", StringComparison.OrdinalIgnoreCase) ||
+                argument.StartsWith("-m", StringComparison.OrdinalIgnoreCase) ||
+                argument.StartsWith("/maxcpucount", StringComparison.OrdinalIgnoreCase) ||
+                argument.StartsWith("-maxcpucount", StringComparison.OrdinalIgnoreCase)))
+        {
+            effectiveArguments = arguments.Add("/m:1");
+        }
+        var startInfo = ProcessRunner.CreateStartInfo(root, "dotnet", effectiveArguments);
         return ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
     }
 }

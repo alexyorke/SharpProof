@@ -4,6 +4,9 @@ x-sharpproof-nuget-volume: &sharpproof-nuget-volume
 x-sharpproof-dotnet-volume: &sharpproof-dotnet-volume
   sharpproof-dotnet-home:/home/sharpproof/.dotnet
 
+x-sharpproof-lease-volume: &sharpproof-lease-volume
+  sharpproof-leases:/run/sharpproof-leases
+
 x-sharpproof-common: &sharpproof-common
   image: ${SHARPPROOF_TOOLING_IMAGE:-${COMPOSE_PROJECT_NAME}-tooling:local}
   build:
@@ -32,10 +35,14 @@ x-sharpproof-common: &sharpproof-common
     # Opt-in persistent-workspace tuning: leave unset for disposable tasks.
     SHARPPROOF_INCREMENTAL_RESTORE: ${SHARPPROOF_INCREMENTAL_RESTORE:-}
     SHARPPROOF_MSBUILD_MAX_CPU_COUNT: ${SHARPPROOF_MSBUILD_MAX_CPU_COUNT:-}
+    # Host-wide flock concurrency lease directory shared across containers.
+    SHARPPROOF_CONCURRENCY_LEASE: ${SHARPPROOF_CONCURRENCY_LEASE:-}
+    SHARPPROOF_CONCURRENCY_LEASE_DIR: /run/sharpproof-leases
   volumes:
     - .:/workspace/SharpProof
     - *sharpproof-nuget-volume
     - *sharpproof-dotnet-volume
+    - *sharpproof-lease-volume
     - ./artifacts:/workspace/SharpProof/artifacts
   # Finite task workspaces, compiler scratch, and test roots live under /tmp.
   # Keep those high-churn files in memory by default; raise the size only for
@@ -58,6 +65,7 @@ services:
       - sharpproof-workspace:/workspace/SharpProof
       - *sharpproof-nuget-volume
       - *sharpproof-dotnet-volume
+      - *sharpproof-lease-volume
     command: ["dev", "-lc", "while sleep 1000; do :; done"]
 
   loop:
@@ -74,6 +82,7 @@ services:
       - sharpproof-loop-workspace:/workspace/SharpProof
       - *sharpproof-nuget-volume
       - *sharpproof-dotnet-volume
+      - *sharpproof-lease-volume
       - ./artifacts:/workspace/LoopArtifacts
     command: ["dev", "-lc", "while sleep 1000; do :; done"]
 
@@ -97,3 +106,5 @@ volumes:
   sharpproof-loop-workspace:
   sharpproof-nuget:
   sharpproof-dotnet-home:
+  sharpproof-leases:
+    name: sharpproof-concurrency-leases

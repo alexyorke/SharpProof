@@ -71,6 +71,7 @@ function Get-SharpProofCiParityEnvironment {
         SHARPPROOF_CONTAINER_MEMORY_LIMIT = '12g'
         SHARPPROOF_TMPFS_SIZE             = '4g'
         GITHUB_ACTIONS                    = 'true'
+        SHARPPROOF_CONCURRENCY_LEASE      = '0'
         SHARPPROOF_CI_PACKAGE_VERSION     = $packageVersion
     }
 }

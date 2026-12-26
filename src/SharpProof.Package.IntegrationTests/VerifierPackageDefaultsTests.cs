@@ -304,6 +304,15 @@ public sealed class VerifierPackageDefaultsTests
         {
             effectiveArguments.Add("-p:ReportAnalyzer=true");
         }
+        if (arguments.FirstOrDefault() is "build" or "msbuild" or "restore" or "pack" or "publish" &&
+            !arguments.Any(static argument =>
+                argument.StartsWith("/m", StringComparison.OrdinalIgnoreCase) ||
+                argument.StartsWith("-m", StringComparison.OrdinalIgnoreCase) ||
+                argument.StartsWith("/maxcpucount", StringComparison.OrdinalIgnoreCase) ||
+                argument.StartsWith("-maxcpucount", StringComparison.OrdinalIgnoreCase)))
+        {
+            effectiveArguments.Add("/m:1");
+        }
         var startInfo = ProcessRunner.CreateStartInfo(root, "dotnet", effectiveArguments.ToImmutable());
         startInfo.Environment["SharedCompilationId"] = s_sharedCompilationServerId;
         return ProcessRunner.RunCapturedAsync(startInfo, TestContext.CurrentContext.CancellationToken);
