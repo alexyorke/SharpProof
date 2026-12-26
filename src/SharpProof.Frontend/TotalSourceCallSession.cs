@@ -847,6 +847,16 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             // hold only as an omitted null. The unknown call is handed a null.
             if (!CSharpOperationSemantics.IsValueDomain(parameter.Type) && parameter.Type is IArrayTypeSymbol)
             { useCallSiteArguments = true; }
+            // A by-value empty array has an exact runtime element type, even
+            // when the scalar array tracker cannot represent its elements.
+            // A local function inherits that closed type from its caller.
+            if (method.MethodKind == MethodKind.LocalFunction && parameter.RefKind == RefKind.None &&
+                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
+                SymbolEqualityComparer.Default.Equals(argument.Value.Type, parameter.Type) &&
+                (argument.Value is IInvocationOperation
+                    { TargetMethod: { Name: "Empty", ContainingType.SpecialType: SpecialType.System_Array }, Arguments.IsEmpty: true } ||
+                    CSharpOperationSemantics.EmptyCollectionElement(argument.Value) != null))
+            { continue; }
             if (method.OriginalDefinition.Parameters[parameter.Ordinal].Type is IArrayTypeSymbol { IsSZArray: true, ElementType: ITypeParameterSymbol } &&
                 (parameter.Type is not IArrayTypeSymbol { IsSZArray: true } constructed ||
                  caller.ConcreteArray(argument.Value) is not { } array || caller.Type(constructed.ElementType) != caller.Type(array.ElementType)))

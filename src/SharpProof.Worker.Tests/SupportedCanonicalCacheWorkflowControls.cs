@@ -159,6 +159,10 @@ public sealed class SupportedCanonicalCacheWorkflowControls
     [TestCase("static object Local() => System.Collections.Generic.Comparer<T>.Default; return Local();", "int", "long", false)]
     [TestCase("T[] local = System.Array.Empty<T>(); return local;", "A", "A", true)]
     [TestCase("T[] local = []; return local;", "A", "A", true)]
+    [TestCase("static T[] Local() => System.Array.Empty<T>(); return Local();", "A", "A", true)]
+    [TestCase("static T[] Local() => new T[0]; return Local();", "A", "A", false)]
+    [TestCase("static object Local(T[] items) => items; return Local(System.Array.Empty<T>());", "A", "A", true)]
+    [TestCase("static object Local(T[] items) => items; return Local([]);", "A", "A", true)]
     public async Task GenericHelpersKeepLocalCacheIdentities(string body, string first, string second, bool expected)
     {
         ArgumentNullException.ThrowIfNull(body);

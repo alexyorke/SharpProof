@@ -614,7 +614,9 @@ internal sealed partial class TotalLoweringContext
 
     internal void RefreshSourceBindingTypes()
     {
-        if (!HasCallerSpecialization && (_arrayReceivers == null || _arrayReceivers.Count == 0))
+        // A local function can inherit array element types without declaring
+        // any type parameters of its own.
+        if (!HasCallerSpecialization && _runtimeTypeArguments == null && (_arrayReceivers == null || _arrayReceivers.Count == 0))
         { return; }
         Parameters = [.. Parameters.Select(binding =>
         {
