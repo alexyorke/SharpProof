@@ -347,6 +347,29 @@ public sealed class ProjectDoctorTests
     }
 
     [Test]
+    public async Task OuterBuildUsesTheReferencesOfEveryInnerFramework()
+    {
+        using var fixture = new DoctorFixture();
+        fixture.Properties["TargetFramework"] = string.Empty;
+        fixture.Properties["TargetFrameworks"] = "net9.0;net10.0";
+        fixture.ReferenceIds.Clear();
+        var outer = fixture.EvaluationJson;
+        fixture.ReferenceIds.Add("SharpProof");
+        fixture.Properties["TargetFramework"] = "net9.0";
+        fixture.Responses["-p:TargetFramework=net9.0"] = (0, fixture.EvaluationJson);
+        fixture.Properties["TargetFramework"] = "net10.0";
+        fixture.Responses["-p:TargetFramework=net10.0"] = (0, fixture.EvaluationJson);
+        fixture.Responses["msbuild"] = (0, outer);
+        Assert.That(await fixture.RunAsync("portable"), Is.Zero, fixture.Output.ToString());
+        Assert.That(fixture.Commands, Has.Count.EqualTo(3));
+        Assert.That(fixture.Output.ToString(), Does.Contain("WARN Multitarget project"));
+        fixture.ReferenceIds.Clear();
+        fixture.Responses["-p:TargetFramework=net10.0"] = (0, fixture.EvaluationJson);
+        Assert.That(await fixture.RunAsync("portable"), Is.EqualTo(1));
+        Assert.That(fixture.Output.ToString(), Does.Contain("FAIL SharpProof package"));
+    }
+
+    [Test]
     public async Task RelativeAssetsAreResolvedFromTheProjectAndMultitargetingRemainsAWarning()
     {
         using var fixture = new DoctorFixture();
@@ -648,7 +671,7 @@ public sealed class ProjectDoctorTests
             Commands.Add(command + " " + string.Join(' ', arguments));
             if (RunnerFailure != null)
             { throw RunnerFailure; }
-            if (Responses.TryGetValue(arguments[0], out var response))
+            if (Responses.TryGetValue(arguments[^1], out var response) || Responses.TryGetValue(arguments[0], out response))
             { return Task.FromResult(response); }
             var output = arguments[0] switch
             {

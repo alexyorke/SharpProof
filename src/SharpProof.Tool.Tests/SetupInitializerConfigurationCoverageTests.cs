@@ -441,6 +441,10 @@ public sealed class SetupInitializerConfigurationCoverageTests
     [TestCase("SharpProof.Verifier", false)]
     [TestCase("SharpProof.Attributes", true)]
     [TestCase("SharpProof.Verifier", true)]
+    [TestCase("Company.Other; SharpProof.Verifier", false)]
+    [TestCase("SharpProof.Attributes;Company.Other", true)]
+    [TestCase("SharpProof;SharpProof.CodeFixes", false)]
+    [TestCase("Company.Other; SharpProof", true)]
     public async Task IncompatibleCorePackagePinsAreRejectedBeforeAnyWrites(string package, bool central)
     {
         ArgumentException.ThrowIfNullOrEmpty(package);

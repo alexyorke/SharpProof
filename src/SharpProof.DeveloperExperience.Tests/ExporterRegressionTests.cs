@@ -51,6 +51,8 @@ public sealed class ExporterRegressionTests
     [TestCase("~Contract.Result<int>() == -value")]
     [TestCase("Contract.Result<int>() == (value > 0 ? 1 : 2)")]
     [TestCase("Contract.Result<int>() == Marker")]
+    [TestCase("Contract.Result<int>() != default(int)")]
+    [TestCase("Contract.Result<int>() != default")]
     [TestCase("Contract.Result<int>() == Contract.Old(value)")]
     [TestCase("(bool)(Contract.Result<int>() > value)")]
     public void ScalarRewritingProducesACompilableBooleanAssertion(string condition)
