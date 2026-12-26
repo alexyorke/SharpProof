@@ -26,11 +26,11 @@ For a first contribution, reproduce one issue, locate its existing test cohort, 
 Run every repository quality and link check with one command, including image setup:
 
 ```sh
-docker compose run --rm --build lint
+docker compose run --rm tooling lint
 ```
 
 Reports are saved under `artifacts/lint`; findings return a failing exit code.
-For host Git worktrees, use `pwsh -File eng/scripts/Invoke-SharpProof.ps1 lint`.
+For host Git worktrees (or Windows PowerShell 5.1+/7+), use `.\ci.ps1 lint` or `pwsh -File eng/scripts/Invoke-SharpProof.ps1 lint`.
 See [quality gates](eng/lint/README.md) for the check scope.
 
 Apply the repository's `.editorconfig` formatting rules before submitting changes:

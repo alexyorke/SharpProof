@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('help', 'lint', 'doctor', 'quick', 'pr', 'nightly', 'security', 'layout', 'restore', 'build', 'self-apply', 'check', 'pr-gates', 'test', 'test-changed', 'semantic-tests', 'portable-tests', 'worker-tests', 'package-tests', 'samples', 'corpus', 'corpus-update', 'oss-census', 'oss-audit', 'effect-oracles', 'perf-baseline', 'perf-self', 'library-build', 'coverage', 'coverage-changed', 'fuzz-nightly', 'dependency-audit', 'pack', 'pack-tool', 'format-check', 'docs')]
+    [ValidateSet('help', 'lint', 'scan-image', 'doctor', 'quick', 'pr', 'nightly', 'security', 'layout', 'restore', 'build', 'self-apply', 'check', 'pr-gates', 'test', 'test-changed', 'semantic-tests', 'portable-tests', 'worker-tests', 'package-tests', 'samples', 'corpus', 'corpus-update', 'oss-census', 'oss-audit', 'effect-oracles', 'perf-baseline', 'perf-self', 'library-build', 'coverage', 'coverage-merge', 'coverage-changed', 'fuzz-nightly', 'dependency-audit', 'pack', 'pack-tool', 'format-check', 'docs')]
     [string]$Command,
 
     [ValidateSet('Debug', 'Release')]
@@ -41,6 +41,12 @@ param(
     # CI collects coverage in parallel shards; see Invoke-SharpProofCoverage.ps1.
     [ValidateSet('All', 'Semantic', 'Package', 'Isolated')]
     [string]$CoveragePart = 'All',
+
+    # coverage-merge only: aggregate line-coverage floor and shard directory.
+    [ValidateRange(0, 100)]
+    [double]$MinimumLinePercent = 100,
+
+    [string]$ResultsDirectory = 'artifacts/coverage',
 
     # CI runs the package phase of pr in a separate parallel job.
     [switch]$SkipPackageTests,
@@ -120,6 +126,10 @@ if ($PSBoundParameters.ContainsKey('TaskGroup') -and
 }
 if ($PSBoundParameters.ContainsKey('CoveragePart') -and $Command -ne 'coverage') {
     throw '-CoveragePart is supported only for coverage.'
+}
+if (($PSBoundParameters.ContainsKey('MinimumLinePercent') -or $PSBoundParameters.ContainsKey('ResultsDirectory')) -and
+    $Command -ne 'coverage-merge') {
+    throw '-MinimumLinePercent and -ResultsDirectory are supported only for coverage-merge.'
 }
 if ($PSBoundParameters.ContainsKey('ComparisonRef') -and $Command -ne 'coverage-changed') {
     throw '-ComparisonRef is supported only for coverage-changed.'
@@ -207,7 +217,7 @@ function Invoke-SharpProofTargetRestore([string]$RestoreTarget) {
 # Isolated) compile with RunAnalyzersDuringBuild=false, where Directory.Build.targets
 # omits DefensiveCodingAnalyzer, so they skip this pre-build.
 $needsDefensiveAnalyzer =
-$Command -notin @('help', 'doctor', 'layout', 'restore', 'dependency-audit', 'format-check', 'lint', 'docs') -and
+$Command -notin @('help', 'doctor', 'layout', 'restore', 'dependency-audit', 'format-check', 'lint', 'scan-image', 'coverage-merge', 'docs') -and
 -not $NoBuild -and -not $Fast -and
 -not ($Command -eq 'coverage' -and $CoveragePart -ne 'All')
 if ($needsDefensiveAnalyzer) {
@@ -655,16 +665,21 @@ SharpProof canonical container commands
     docs                                                    Verify local Markdown links and anchors
     layout                                                  Validate repository structure and project layout
     lint                                                    Run repository lint, spelling, and link gates
+    scan-image                                              Scan the canonical tooling image rootfs with Grype
   Packaging & qualification:
     pack -Configuration Release                             Pack product NuGet packages (clean commit)
     pack-tool -Configuration Release                        Pack Tool, CodeFixes, and Templates packages
     samples -Configuration Release                          Validate package-backed consumer samples
     pr                                                      Run full Release PR qualification gates
     coverage -Configuration Release                         Run full Cobertura line coverage report
+    coverage-merge                                          Merge artifacts/coverage/**/lines.tsv and enforce floor
 '@
     }
     'lint' {
         & (Join-Path $PSScriptRoot 'Invoke-SharpProofLint.ps1')
+    }
+    'scan-image' {
+        & (Join-Path $PSScriptRoot 'Invoke-SharpProofImageScan.ps1')
     }
     'format-check' {
         Invoke-RequiredScript 'eng/scripts/Format-Scripts.ps1' `
@@ -1015,6 +1030,14 @@ SharpProof canonical container commands
                 TaskGroup             = $TaskGroup
                 PackagePartition      = $PackagePartition
                 PackagePartitionCount = $PackagePartitionCount
+            }).AsReadOnly()
+    }
+    'coverage-merge' {
+        Invoke-RequiredScript 'eng/scripts/Invoke-SharpProofCoverage.ps1' `
+            'Coverage merge failed.' ([ordered]@{
+                Part               = 'Merge'
+                MinimumLinePercent = $MinimumLinePercent
+                ResultsDirectory   = $ResultsDirectory
             }).AsReadOnly()
     }
     'coverage-changed' {

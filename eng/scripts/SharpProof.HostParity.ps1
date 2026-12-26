@@ -95,6 +95,83 @@ function Get-SharpProofCleanCacheSpec {
     }
 }
 
+function Get-SharpProofCiLanes {
+    return @(
+        'build',
+        'worker-a4', 'worker-b', 'projects', 'gates-corpus-b', 'gates-shards',
+        'package-0', 'package-1', 'package-2', 'package-3',
+        'self-apply', 'repository'
+    )
+}
+
+function Get-SharpProofDefaultCiParallelLanes {
+    param(
+        [int]$AvailableProcessors = [Environment]::ProcessorCount
+    )
+
+    if ($AvailableProcessors -lt 4) {
+        return 1
+    }
+    $lanes = [int][Math]::Floor($AvailableProcessors / 4.0)
+    return [Math]::Max(1, [Math]::Min(4, $lanes))
+}
+
+function Get-SharpProofLaneComposeProjectName {
+    param(
+        [Parameter(Mandatory = $true)][string]$BaseProjectName,
+        [Parameter(Mandatory = $true)][string]$RunId,
+        [Parameter(Mandatory = $true)][string]$Lane
+    )
+
+    $raw = "${BaseProjectName}-ci-${RunId}-${Lane}".ToLowerInvariant()
+    return [regex]::Replace($raw, '[^a-z0-9_-]', '')
+}
+
+function Get-SharpProofToolingTreeTag {
+    param(
+        [Parameter(Mandatory = $true)][string]$RepositoryRoot
+    )
+
+    $lsOutput = (& git -C $RepositoryRoot ls-files --stage -- eng/container eng/lint/package.json eng/lint/package-lock.json | Out-String).Replace("`r`n", "`n")
+    $bytes = [Text.Encoding]::UTF8.GetBytes($lsOutput)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant()
+    }
+    finally {
+        $sha.Dispose()
+    }
+}
+
+function Format-SharpProofLocalCiTimings {
+    param(
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Records,
+        [Parameter(Mandatory = $true)][DateTime]$OriginUtc
+    )
+
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    $lines.Add('## Local CI timings')
+    $lines.Add('')
+    if ($null -eq $Records -or $Records.Count -eq 0) {
+        $lines.Add('No completed lanes to profile.')
+        return ($lines.ToArray() -join "`n") + "`n"
+    }
+    $lines.Add('Seconds from the first lane start. Latest finishes appear first.')
+    $lines.Add('')
+    $lines.Add('| Lane | Result | Start | Duration | Finish |')
+    $lines.Add('| --- | --- | ---: | ---: | ---: |')
+    $ordered = @($Records | Sort-Object { $_.FinishUtc } -Descending)
+    foreach ($record in $ordered) {
+        $startSec = [int][Math]::Round(($record.StartUtc - $OriginUtc).TotalSeconds)
+        $durSec = [int][Math]::Round(($record.FinishUtc - $record.StartUtc).TotalSeconds)
+        $finishSec = [int][Math]::Round(($record.FinishUtc - $OriginUtc).TotalSeconds)
+        $laneName = ([string]$record.Lane).Replace('|', '\|').Replace("`n", ' ')
+        $resultText = [string]$record.Result
+        $lines.Add("| $laneName | $resultText | $startSec | $durSec | $finishSec |")
+    }
+    return ($lines.ToArray() -join "`n") + "`n"
+}
+
 function Get-SharpProofDevWorkflowPlan {
     param(
         [Parameter(Mandatory = $true)][string]$Command,

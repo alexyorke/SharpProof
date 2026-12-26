@@ -3,6 +3,8 @@
 # runner by calling this script; nothing else in .github decides what runs.
 #
 #   ./ci.sh                 build the image, run every lane in order, merge coverage
+#   ./ci.sh ci              mirror all 12 CI lanes in parallel with exact CI parity and merge coverage
+#                           (--jobs N, --merge-master, --base <ref>, --no-fetch, --fail-fast, [lane ...])
 #   ./ci.sh build projects  run the named lanes
 #   ./ci.sh preflight       run impacted CI gates vs origin/master (--base <ref>, --full, --plan)
 #   ./ci.sh doctor          verify local tooling image freshness, drift, and container doctor
@@ -10,7 +12,8 @@
 #   ./ci.sh tooling <cmd>   run a tooling command with worktree and parity wiring
 #   ./ci.sh image           build the tooling image (or pull it; see pull_or_build_image)
 #   ./ci.sh image-pull      try only the verified cache, before restoring build inputs
-#   ./ci.sh coverage        merge artifacts/coverage/**/lines.tsv into summary.md
+#   ./ci.sh coverage        merge artifacts/coverage/**/lines.tsv inside the canonical container
+#   ./ci.sh scan-image      scan the canonical tooling image rootfs with Grype inside the container
 #   ./ci.sh nightly oss-census fuzz-0  scheduled lanes (nightly.yml); release-packages (release.yml)
 #   ./ci.sh oss-audit       audit every extracted corpus repository (oss-audit.yml, after its extractions)
 #   ./ci.sh --list          print the lane names as JSON (the CI matrix)
@@ -31,7 +34,7 @@ lanes=(
   self-apply repository
 )
 
-# Extra Compose override files for one compose_run call; lint() sets it locally.
+# Extra Compose override files for one compose_run call.
 compose_overrides=()
 clean_cache=0
 clean_nuget_volume=""
@@ -150,13 +153,6 @@ freebsd_image_key() {
   } | sha256sum | cut -c1-64 | sed 's/^/sharpproof-freebsd-native-/'
 }
 
-lint_image_key() {
-  {
-    grep '^ARG DOTNET_SDK_IMAGE=' eng/container/Dockerfile
-    git ls-files --stage eng/lint
-  } | sha256sum | cut -c1-64 | sed 's/^/sharpproof-lint-tools-/'
-}
-
 # Compiling Z3 for Windows, musl Linux, or FreeBSD is the bulk of an uncached build.
 # With SHARPPROOF_WINDOWS_NATIVE_CACHE / SHARPPROOF_MUSL_NATIVE_CACHE /
 # SHARPPROOF_FREEBSD_NATIVE_CACHE set to a directory, reuse its payload or save
@@ -199,7 +195,7 @@ build_image() {
 
 # The tree hash selects a cache candidate. Provenance authorizes its use.
 tooling_tag() {
-  git ls-files --stage eng/container | sha256sum | cut -c1-64
+  git ls-files --stage -- eng/container eng/lint/package.json eng/lint/package-lock.json | sha256sum | cut -c1-64
 }
 
 verify_and_pull_image() {
@@ -240,32 +236,9 @@ pull_or_build_image() {
   fi
 }
 
-# Pulling lint base images and running npm ci / dotnet tool install dominates
-# lint image builds. With SHARPPROOF_LINT_CACHE set to a directory, reuse its
-# lint-payload context or export the freshly built payload there for CI cache.
-build_lint_image() {
-  local lint_cache="${SHARPPROOF_LINT_CACHE:-}" lint_context=()
-  if [[ -n "$lint_cache" && -f "$lint_cache/payload/lint-payload.tar" ]]; then
-    lint_context=(--build-context "lint-payload=$lint_cache")
-  elif [[ -n "$lint_cache" ]]; then
-    rm -rf "$lint_cache" && mkdir -p "$lint_cache"
-    docker buildx build --platform linux/amd64 --file eng/lint/Dockerfile --target lint-payload \
-      --output "type=local,dest=$lint_cache" --build-context "canonical_tooling=docker-image://$image" \
-      --progress plain .
-    lint_context=(--build-context "lint-payload=$lint_cache")
-  fi
-  docker buildx build --platform linux/amd64 --file eng/lint/Dockerfile --target lint --load \
-    --tag "${project}-lint:local" --build-context "canonical_tooling=docker-image://$image" \
-    "${lint_context[@]}" --progress plain .
-}
-
-# Lint runs on the prepared tooling image; `docker compose build lint` would
-# rebuild tooling through its service:tooling context. `compose run lint` would
-# too, so the run uses an override that drops the lint service's build.
+# Lint runs directly inside the unified canonical tooling image.
 lint() {
-  local compose_overrides=(eng/ci/compose.prebuilt-lint.yaml)
-  build_lint_image &&
-    compose_run -e GITHUB_TOKEN lint
+  compose_run -e GITHUB_TOKEN tooling lint
 }
 
 run_pwsh_file() {
@@ -509,11 +482,7 @@ project_coverage() {
 }
 
 scan_image() {
-  mkdir -p artifacts &&
-    docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/repo" -w /repo \
-      anchore/grype:v0.120.1@sha256:e4a44ef45d285b829ce6efe2642980329661bd2d18eab5fc539138d4adaebbbe \
-      "docker:$image" --config .grype.yaml --only-fixed --fail-on high \
-      --output table --output json=artifacts/toolchain-vulnerabilities.json
+  tooling scan-image
 }
 
 # The image scan only reads the tooling image, so it runs beside the other
@@ -673,6 +642,399 @@ format_check() { tooling format-check; }
 self_apply_check() { tooling self-apply -Configuration Release; }
 gates_corpus_a() { coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusA; }
 
+default_ci_jobs() {
+  local cpus=4 jobs
+  if command -v nproc > /dev/null 2>&1; then
+    cpus="$(nproc)"
+  elif command -v sysctl > /dev/null 2>&1; then
+    cpus="$(sysctl -n hw.ncpu 2> /dev/null || echo 4)"
+  fi
+  if ! [[ "$cpus" =~ ^[0-9]+$ ]] || ((cpus < 4)); then
+    echo 1
+    return
+  fi
+  jobs=$((cpus / 4))
+  if ((jobs < 1)); then jobs=1; fi
+  if ((jobs > 4)); then jobs=4; fi
+  echo "$jobs"
+}
+
+is_ci_lane_or_coverage() {
+  local candidate="$1" item
+  if [[ "$candidate" == coverage ]]; then return 0; fi
+  for item in "${lanes[@]}"; do
+    if [[ "$item" == "$candidate" ]]; then return 0; fi
+  done
+  return 1
+}
+
+format_local_ci_timings() {
+  local origin="$1"
+  shift
+  printf '## Local CI timings\n\n'
+  if (($# == 0)); then
+    printf 'No completed lanes to profile.\n'
+    return 0
+  fi
+  printf 'Seconds from the first lane start. Latest finishes appear first.\n\n'
+  printf '| Lane | Result | Start | Duration | Finish |\n'
+  printf '| --- | --- | ---: | ---: | ---: |\n'
+  local record lane result start end start_rel dur finish_rel
+  while IFS='|' read -r _ lane result start end; do
+    start_rel=$((start - origin))
+    dur=$((end - start))
+    finish_rel=$((end - origin))
+    printf '| %s | %s | %d | %d | %d |\n' "$lane" "$result" "$start_rel" "$dur" "$finish_rel"
+  done < <(
+    for record in "$@"; do
+      printf '%s\n' "$record"
+    done | sort -t'|' -k1,1nr
+  )
+}
+
+merge_worktree_parent=""
+merge_worktree_path=""
+
+cleanup_merge_worktree() {
+  if [[ -n "$merge_worktree_path" && -e "$merge_worktree_path" ]]; then
+    git worktree remove --force "$merge_worktree_path" > /dev/null 2>&1 || true
+  fi
+  if [[ -n "$merge_worktree_parent" && -d "$merge_worktree_parent" ]]; then
+    rm -rf -- "$merge_worktree_parent" || true
+  fi
+  merge_worktree_path=""
+  merge_worktree_parent=""
+  git worktree prune > /dev/null 2>&1 || true
+}
+
+run_ci_with_merge_master() {
+  local base_ref="$1" no_fetch="$2"
+  shift 2
+  local forwarded=("$@")
+  local dirty head_sha base_sha conflicts status=0
+
+  dirty="$(git status --porcelain --untracked-files=normal)"
+  if [[ -n "$dirty" ]]; then
+    echo "--merge-master requires a clean working tree (commit or stash changes first). Dirty paths:" >&2
+    printf '%s\n' "$dirty" >&2
+    return 2
+  fi
+
+  if ((! no_fetch)) && [[ "$base_ref" == origin/master ]]; then
+    if ! GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags origin master 2> /dev/null; then
+      echo "WARNING: Could not fetch origin/master; using local ref if available." >&2
+    fi
+  fi
+
+  head_sha="$(git rev-parse --verify 'HEAD^{commit}')" || return
+  if ! base_sha="$(git rev-parse --verify "${base_ref}^{commit}" 2> /dev/null)"; then
+    echo "Could not resolve base ref '$base_ref' for --merge-master." >&2
+    return 2
+  fi
+
+  merge_worktree_parent="$(mktemp -d "${TMPDIR:-/tmp}/sharpproof-ci-merge.XXXXXXXX")" || return
+  merge_worktree_path="${merge_worktree_parent}/repo"
+  trap cleanup_merge_worktree EXIT
+
+  if ! git worktree add --detach --quiet "$merge_worktree_path" "$base_sha"; then
+    cleanup_merge_worktree
+    trap - EXIT
+    return 1
+  fi
+  if ! git -C "$merge_worktree_path" \
+    -c user.name="SharpProof Local CI" \
+    -c user.email="local-ci@sharpproof.invalid" \
+    -c commit.gpgsign=false \
+    merge --no-ff --no-edit \
+    -m "Synthetic local CI merge of ${head_sha:0:12} into ${base_ref} (${base_sha:0:12})" \
+    "$head_sha" > /dev/null 2>&1; then
+    conflicts="$(git -C "$merge_worktree_path" diff --name-only --diff-filter=U || true)"
+    echo "Merge conflict combining HEAD (${head_sha:0:12}) into ${base_ref} (${base_sha:0:12}):" >&2
+    if [[ -n "$conflicts" ]]; then
+      local conflict
+      while IFS= read -r conflict; do
+        [[ -n "$conflict" ]] && printf '  %s\n' "$conflict" >&2
+      done <<< "$conflicts"
+    fi
+    git -C "$merge_worktree_path" merge --abort > /dev/null 2>&1 || true
+    cleanup_merge_worktree
+    trap - EXIT
+    return 1
+  fi
+
+  echo "Created synthetic merge worktree: HEAD (${head_sha:0:12}) + ${base_ref} (${base_sha:0:12})"
+  SHARPPROOF_CI_SOURCE_LABEL="synthetic merge ${head_sha:0:12} + ${base_ref} (${base_sha:0:12})" \
+    COMPOSE_PROJECT_NAME="$project" \
+    bash "$merge_worktree_path/ci.sh" ci "${forwarded[@]}" || status=$?
+
+  local rel_copy
+  for rel_copy in \
+    artifacts/ci-run/timings.md \
+    artifacts/coverage/summary.md \
+    artifacts/coverage/uncovered-lines.txt \
+    artifacts/lint/summary.md \
+    artifacts/toolchain-vulnerabilities.json; do
+    if [[ -f "$merge_worktree_path/$rel_copy" ]]; then
+      mkdir -p "$(dirname "$rel_copy")"
+      cp -f -- "$merge_worktree_path/$rel_copy" "$rel_copy"
+    fi
+  done
+
+  cleanup_merge_worktree
+  trap - EXIT
+  return "$status"
+}
+
+run_ci_lane_isolated() {
+  local lane="$1" run_id="$2" log_path="${3:-}"
+  local lane_project="${project}-ci-${run_id}-${lane}"
+  (
+    export COMPOSE_PROJECT_NAME="$lane_project"
+    project="$lane_project"
+    enable_ci_parity
+    clean_cache=0
+    clean_nuget_volume=""
+    clean_dotnet_volume=""
+    enable_clean_cache
+    # shellcheck disable=SC2329 # Invoked by trap below.
+    cleanup_lane_resources() {
+      cleanup_clean_cache
+      if [[ "$lane" == self-apply ]]; then
+        docker image rm -f "${lane_project}-tooling-tests:local" "${lane_project}-consumer-baseline-tests:local" > /dev/null 2>&1 || true
+      fi
+    }
+    trap cleanup_lane_resources EXIT
+    if [[ -n "$log_path" ]]; then
+      run_lane "$lane" > "$log_path" 2>&1
+    else
+      run_lane "$lane"
+    fi
+  )
+}
+
+run_ci() {
+  local jobs="" merge_master=0 base_ref="origin/master" no_fetch=0 fail_fast=0 skip_image_build=0
+  local requested=()
+  while (($#)); do
+    case "$1" in
+      --list)
+        printf '["%s"' "${lanes[0]}"
+        printf ',"%s"' "${lanes[@]:1}"
+        printf ']\n'
+        return 0
+        ;;
+      --jobs | -j)
+        if (($# < 2)); then
+          echo "$1 requires an integer from 1 to 12." >&2
+          return 2
+        fi
+        jobs="$2"
+        shift
+        ;;
+      --merge-master) merge_master=1 ;;
+      --base)
+        if (($# < 2)); then
+          echo "--base requires a Git ref." >&2
+          return 2
+        fi
+        base_ref="$2"
+        shift
+        ;;
+      --no-fetch) no_fetch=1 ;;
+      --fail-fast) fail_fast=1 ;;
+      --skip-image-build) skip_image_build=1 ;;
+      -*)
+        echo "Unknown ci option '$1'. Supported: --jobs <1..12> --merge-master --base <ref> --no-fetch --fail-fast --skip-image-build --list" >&2
+        return 2
+        ;;
+      *) requested+=("$1") ;;
+    esac
+    shift
+  done
+
+  if [[ -z "$jobs" ]]; then
+    jobs="$(default_ci_jobs)"
+  fi
+  if ! [[ "$jobs" =~ ^[0-9]+$ ]] || ((jobs < 1 || jobs > 12)); then
+    echo "--jobs must be an integer from 1 to 12." >&2
+    return 2
+  fi
+
+  local lane
+  for lane in "${requested[@]}"; do
+    if ! is_ci_lane_or_coverage "$lane"; then
+      echo "Unknown CI lane '$lane'. Supported: ${lanes[*]} coverage" >&2
+      return 2
+    fi
+  done
+
+  if ((merge_master)); then
+    local forwarded=(--jobs "$jobs")
+    if ((fail_fast)); then forwarded+=(--fail-fast); fi
+    if ((skip_image_build)); then forwarded+=(--skip-image-build); fi
+    if ((${#requested[@]} > 0)); then forwarded+=("${requested[@]}"); fi
+    run_ci_with_merge_master "$base_ref" "$no_fetch" "${forwarded[@]}"
+    return $?
+  fi
+
+  enable_ci_parity
+
+  if ((! skip_image_build)); then
+    if ! check_host_image_freshness 1 2> /dev/null; then
+      pull_or_build_image || return
+    fi
+  fi
+  export SHARPPROOF_TOOLING_IMAGE="$image"
+
+  local run_all=0 target_lanes=()
+  if ((${#requested[@]} == 0)); then
+    run_all=1
+    target_lanes=("${lanes[@]}")
+  else
+    target_lanes=("${requested[@]}")
+  fi
+
+  local run_id tree_tag source_label
+  run_id="$(date +%s)-$$"
+  tree_tag="$(tooling_tag)"
+  source_label="${SHARPPROOF_CI_SOURCE_LABEL:-workspace HEAD ($(git rev-parse --short=12 HEAD 2> /dev/null || echo unknown))}"
+  local effective_jobs="$jobs"
+  if ((effective_jobs > ${#target_lanes[@]})); then
+    effective_jobs="${#target_lanes[@]}"
+  fi
+
+  echo "SharpProof local CI (${#target_lanes[@]} lane(s), parallelism: ${effective_jobs}, parity: 4 vCPU / 12g RAM / 4g tmpfs / clean volumes)"
+  echo "  Image:  $image (tree: ${tree_tag:0:12})"
+  echo "  Source: $source_label"
+
+  mkdir -p artifacts/ci-run
+  if ((run_all)); then
+    rm -rf artifacts/coverage
+  fi
+
+  local origin_epoch
+  origin_epoch="$(date +%s)"
+  local timing_records=() failed_lanes=() failed_logs=()
+
+  if ((${#target_lanes[@]} == 1)); then
+    local single_lane="${target_lanes[0]}" single_start single_end single_status=0 single_result="PASS"
+    single_start="$(date +%s)"
+    printf '[%4ds] START  %-16s (1/1)\n' "$((single_start - origin_epoch))" "$single_lane"
+    run_ci_lane_isolated "$single_lane" "$run_id" "" || single_status=$?
+    single_end="$(date +%s)"
+    if ((single_status != 0)); then
+      single_result="FAIL"
+      failed_lanes+=("$single_lane")
+    fi
+    printf '[%4ds] %-6s %-16s (%ds)\n' "$((single_end - origin_epoch))" "$single_result" "$single_lane" "$((single_end - single_start))"
+    timing_records+=("${single_end}|${single_lane}|${single_result}|${single_start}|${single_end}")
+  else
+    local active_pids=() active_lanes=() active_starts=() active_logs=()
+    # shellcheck disable=SC2329 # Invoked by trap below.
+    cleanup_ci_children() {
+      local p
+      for p in "${active_pids[@]}"; do
+        kill "$p" > /dev/null 2>&1 || true
+      done
+    }
+    trap cleanup_ci_children INT TERM
+
+    local next_idx=0 total="${#target_lanes[@]}" started_count=0 stop_launching=0
+    while ((next_idx < total || ${#active_pids[@]} > 0)); do
+      while ((stop_launching == 0 && next_idx < total && ${#active_pids[@]} < effective_jobs)); do
+        local next_lane="${target_lanes[$next_idx]}"
+        local lane_log="artifacts/ci-run/${next_lane}.log"
+        local now_s
+        now_s="$(date +%s)"
+        next_idx=$((next_idx + 1))
+        started_count=$((started_count + 1))
+        run_ci_lane_isolated "$next_lane" "$run_id" "$lane_log" &
+        local child_pid=$!
+        active_pids+=("$child_pid")
+        active_lanes+=("$next_lane")
+        active_starts+=("$now_s")
+        active_logs+=("$lane_log")
+        printf '[%4ds] START  %-16s (%d/%d active: %d/%d)\n' \
+          "$((now_s - origin_epoch))" "$next_lane" "$started_count" "$total" "${#active_pids[@]}" "$effective_jobs"
+      done
+
+      local reaped=0 i new_pids=() new_lanes=() new_starts=() new_logs=()
+      for ((i = 0; i < ${#active_pids[@]}; i++)); do
+        local pid="${active_pids[$i]}"
+        if ! kill -0 "$pid" 2> /dev/null; then
+          local rc=0 finish_s result="PASS"
+          wait "$pid" || rc=$?
+          finish_s="$(date +%s)"
+          if ((rc != 0)); then
+            result="FAIL"
+            failed_lanes+=("${active_lanes[$i]}")
+            failed_logs+=("${active_logs[$i]}")
+            printf '[%4ds] FAIL   %-16s (%ds) -> %s\n' \
+              "$((finish_s - origin_epoch))" "${active_lanes[$i]}" "$((finish_s - active_starts[i]))" "${active_logs[$i]}"
+            if ((fail_fast)); then
+              stop_launching=1
+            fi
+          else
+            printf '[%4ds] PASS   %-16s (%ds)\n' \
+              "$((finish_s - origin_epoch))" "${active_lanes[$i]}" "$((finish_s - active_starts[i]))"
+          fi
+          timing_records+=("${finish_s}|${active_lanes[$i]}|${result}|${active_starts[$i]}|${finish_s}")
+          reaped=1
+        else
+          new_pids+=("${active_pids[$i]}")
+          new_lanes+=("${active_lanes[$i]}")
+          new_starts+=("${active_starts[$i]}")
+          new_logs+=("${active_logs[$i]}")
+        fi
+      done
+      active_pids=("${new_pids[@]}")
+      active_lanes=("${new_lanes[@]}")
+      active_starts=("${new_starts[@]}")
+      active_logs=("${new_logs[@]}")
+      if ((reaped == 0 && ${#active_pids[@]} > 0)); then
+        sleep 0.2
+      fi
+    done
+    trap - INT TERM
+  fi
+
+  if ((run_all)); then
+    if ((${#failed_lanes[@]} == 0)); then
+      local cov_start cov_end cov_status=0 cov_result="PASS"
+      cov_start="$(date +%s)"
+      printf '[%4ds] START  %-16s (merge 100%% floor)\n' "$((cov_start - origin_epoch))" "coverage"
+      run_ci_lane_isolated coverage "$run_id" "" || cov_status=$?
+      cov_end="$(date +%s)"
+      if ((cov_status != 0)); then
+        cov_result="FAIL"
+        failed_lanes+=("coverage")
+      fi
+      printf '[%4ds] %-6s %-16s (%ds)\n' "$((cov_end - origin_epoch))" "$cov_result" "coverage" "$((cov_end - cov_start))"
+      timing_records+=("${cov_end}|coverage|${cov_result}|${cov_start}|${cov_end}")
+    else
+      echo "Skipping coverage merge because lane(s) failed: ${failed_lanes[*]}" >&2
+    fi
+  fi
+
+  local timings_md
+  timings_md="$(format_local_ci_timings "$origin_epoch" "${timing_records[@]}")"
+  printf '%s\n' "$timings_md" | tee artifacts/ci-run/timings.md
+
+  if ((${#failed_lanes[@]} > 0)); then
+    echo "Local CI failed lanes: ${failed_lanes[*]}" >&2
+    local idx
+    for ((idx = 0; idx < ${#failed_logs[@]}; idx++)); do
+      local flog="${failed_logs[$idx]}"
+      if [[ -f "$flog" ]]; then
+        echo "--- tail of $flog ---" >&2
+        tail -n 40 "$flog" >&2 || true
+      fi
+    done
+    return 1
+  fi
+  echo "Local CI passed (${#timing_records[@]} step(s), wall: $(($(date +%s) - origin_epoch))s)."
+}
+
 run_lane() {
   case "$1" in
     # Dependency audit, the full analyzer build with -warnaserror (which
@@ -712,15 +1074,14 @@ run_lane() {
     consumer-image) consumer_image ;;
     image) pull_or_build_image ;;
     image-pull) pull_image ;;
-    lint-image) build_lint_image ;;
     image-key) image_key ;;
     musl-image-key) musl_image_key ;;
     freebsd-image-key) freebsd_image_key ;;
-    lint-image-key) lint_image_key ;;
+    scan-image) scan_image ;;
     # The floor applies to the merged total only; a single shard never sees it.
-    coverage) pwsh -NoLogo -NoProfile -File eng/scripts/Invoke-SharpProofCoverage.ps1 -Part Merge -MinimumLinePercent 100 ;;
+    coverage | coverage-merge) tooling coverage-merge -MinimumLinePercent 100 ;;
     *)
-      echo "Unknown lane '$1'. Lanes: ${lanes[*]} preflight doctor tooling coverage nightly oss-census oss-audit fuzz-<n> release-packages consumer-image image image-pull lint-image image-key lint-image-key" >&2
+      echo "Unknown lane '$1'. Lanes: ${lanes[*]} ci preflight doctor tooling coverage coverage-merge scan-image nightly oss-census oss-audit fuzz-<n> release-packages consumer-image image image-pull image-key" >&2
       return 2
       ;;
   esac
@@ -744,6 +1105,9 @@ if [[ "${1:-}" == --list ]]; then
   printf '["%s"' "${lanes[0]}"
   printf ',"%s"' "${lanes[@]:1}"
   printf ']\n'
+elif [[ "${1:-}" == ci ]]; then
+  shift
+  run_ci "$@"
 elif [[ "${1:-}" == preflight ]]; then
   shift
   run_preflight "$@"

@@ -10,30 +10,29 @@ applies fixes.
 
 ## Run locally
 
-Run the same complete check set used by CI with one command:
+Run the same complete check set used by CI directly inside the unified canonical
+tooling container:
 
 ```sh
-docker compose run --rm --build lint
+docker compose run --rm tooling lint
 ```
 
-For host Git worktrees or older Compose releases, use the wrapper. It builds the
-images explicitly and mounts resolved worktree Git metadata read-only:
+For host Git worktrees or Windows PowerShell 5.1+/7+, use the host wrapper, which
+mounts resolved worktree Git metadata read-only:
 
 ```powershell
+.\ci.ps1 lint
 pwsh -File eng/scripts/Invoke-SharpProof.ps1 lint
 ```
 
-Docker Compose builds the canonical toolchain and its lint layer in dependency order,
-so no separate setup commands or prebuilt local images are needed. This requires
-Docker Compose 2.17 or newer with the wrapper. The direct `run --build` form needs
-a recent Compose release with service build context fixes (verified with 5.6.0).
-CI builds explicitly before running to support older runner versions.
-Repeated runs reuse Docker's build cache.
-
-The lint service inherits the canonical Linux amd64 toolchain, container contract,
-resource limits, and private task workspace. The ordinary toolchain does not install
-the extra tools. Image digests, npm versions and lockfile, module version, and
-ApiCompat version are pinned in this directory.
+All lint tools (`node`, `markdownlint`, `cspell`, `actionlint`, `zizmor`,
+`lychee`, and `Microsoft.DotNet.ApiCompat.Tool`) plus `syft` and `grype` are installed
+directly into the single unified `toolchain` image (`eng/container/Dockerfile`), so
+no separate lint image build or cache layer is required. Image digests and source
+archive / ApiCompat checksums are pinned in `eng/container/Dockerfile`; npm package
+versions and lockfile are pinned in this directory and tracked in the image tree
+tag and fingerprint. The `npm` CLI is used only in the discarded `lint-tools` build
+stage (`audit.mjs` queries the npm bulk advisory endpoint directly with Node).
 
 ## Checks and reports
 
@@ -44,7 +43,7 @@ ApiCompat version are pinned in this directory.
 | markdownlint | Authored Markdown; enabled rule violations fail. |
 | CSpell | Authored Markdown prose; unknown words fail. |
 | Links | External URLs, local paths, and fragments; broken or empty audits fail. |
-| Tool dependencies | Live npm audit of the pinned lint tools; low or higher vulnerabilities fail. |
+| Tool dependencies | Live npm bulk advisory audit (`audit.mjs`) of the pinned lint tools; low or higher vulnerabilities fail. |
 | ApiCompat | Public Attributes package against the pinned baseline; incompatible APIs fail. |
 | Link-gate regressions | Broken-link fixtures must be rejected after a successful link audit. |
 

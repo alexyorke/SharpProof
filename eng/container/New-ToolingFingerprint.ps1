@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$OutputPath,
 
-    [string]$SourceRoot = ''
+    [string]$SourceRoot = '',
+
+    [string]$LintRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,12 +37,20 @@ $entries = if ([string]::IsNullOrWhiteSpace($SourceRoot)) {
         'entrypoint.sh'              = '/usr/local/bin/sharpproof-container'
         'hybrid-command.sh'          = '/usr/local/bin/sharpproof-hybrid'
         'lease-exec.sh'              = '/usr/local/bin/sharpproof-lease-exec'
+        'lint/package-lock.json'     = '/opt/sharpproof/lint/package-lock.json'
+        'lint/package.json'          = '/opt/sharpproof/lint/package.json'
         'loop-command.sh'            = '/usr/local/bin/sharpproof-loop'
         'toolchain.json'             = '/opt/sharpproof/toolchain.json'
     }
 }
 else {
     $root = [IO.Path]::GetFullPath($SourceRoot)
+    $resolvedLintRoot = if (-not [string]::IsNullOrWhiteSpace($LintRoot)) {
+        [IO.Path]::GetFullPath($LintRoot)
+    }
+    else {
+        Join-Path (Split-Path -Parent $root) 'lint'
+    }
     [ordered]@{
         'Dockerfile'                 = Join-Path $root 'Dockerfile'
         'Install-ScriptTools.ps1'    = Join-Path $root 'Install-ScriptTools.ps1'
@@ -52,6 +62,8 @@ else {
         'entrypoint.sh'              = Join-Path $root 'entrypoint.sh'
         'hybrid-command.sh'          = Join-Path $root 'hybrid-command.sh'
         'lease-exec.sh'              = Join-Path $root 'lease-exec.sh'
+        'lint/package-lock.json'     = Join-Path $resolvedLintRoot 'package-lock.json'
+        'lint/package.json'          = Join-Path $resolvedLintRoot 'package.json'
         'loop-command.sh'            = Join-Path $root 'loop-command.sh'
         'toolchain.json'             = Join-Path $root 'toolchain.json'
     }

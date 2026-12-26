@@ -79,12 +79,16 @@ security regressions, repository security profile, and ordinary PR/package consu
 gates. Inspect the image vulnerability artifact before merging. Never disable the
 contract checks or vulnerability gate to accept a refresh.
 
-The `repository` job in `ci.yml` scans the actual assembled Linux amd64 tooling image on PRs,
-master pushes, weekly schedules and manual dispatch. Fixed high/critical findings
-fail the job; the JSON report is retained for 14 days with the lane's evidence. Findings
-without a published fix are retained in release scan reports for triage; the legacy
-toolchain scan uses Grype's `--only-fixed` filter. Release SBOM/scanner/OCI-copy tools
-are digest-pinned in [release-tools.json](release-tools.json). Pin the OCI-copy image by the digest of an `-immutable` tag (now `v1.25.1-immutable`): quay.io deletes the manifests its rolling tags leave behind. Review those tool versions during image servicing; add reviewed,
+The `repository` job in `ci.yml` scans the actual assembled Linux amd64 tooling image
+root filesystem in place (`tooling scan-image`, running pinned `syft` with the `image` cataloger
+preset and `grype` as non-root `sharpproof` with zero Docker socket mount) on PRs, master
+pushes, weekly schedules and manual dispatch. Fixed high/critical findings fail the job;
+the JSON report is retained for 14 days with the lane's evidence. Findings without a
+published fix are retained in release scan reports for triage; the toolchain scan uses
+Grype's `--only-fixed` filter. Release SBOM/scanner/OCI-copy tools are digest-pinned in
+[release-tools.json](release-tools.json). Pin the OCI-copy image by the digest of an
+`-immutable` tag (now `v1.25.1-immutable`): quay.io deletes the manifests its rolling
+tags leave behind. Review those tool versions during image servicing; add reviewed,
 expiring exceptions only with a documented rationale and remediation owner.
 
 The serviced minimum-host fixture uses SDK 9.0.321 in the same 9.0.3xx/Roslyn 4.14 feature band; consumer version eligibility remains 9.0.300. .NET 8 fixtures use the final 8.0.34 servicing packs/runtime. The explicitly pinned PowerShell 7.5 archive is installed on the Ubuntu SDK base, and the unused SDK-bundled PowerShell tool store is removed. The only scanner exception is GO-2026-6604 for the exact Linux shfmt binary (the upstream advisory affects Windows junction handling only). Review it when servicing shfmt.

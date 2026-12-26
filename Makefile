@@ -7,7 +7,7 @@ TARGET  ?= SharpProof.Tool.Tests
 FILTER  ?=
 
 .PHONY: help doctor build test test-changed quick coverage coverage-changed \
-        format format-check lint docs layout pack pack-tool samples pr
+        format format-check lint scan-image docs layout pack pack-tool samples pr ci
 
 help: ## Show available targets
 	@echo "SharpProof developer Makefile (runs in canonical Linux amd64 container)"
@@ -22,12 +22,14 @@ help: ## Show available targets
 	@echo "  make format            Apply C# and script formatting"
 	@echo "  make format-check      Verify C# and script formatting"
 	@echo "  make lint              Run all repository lint, spelling, and link checks"
+	@echo "  make scan-image        Scan the canonical tooling image with Grype"
 	@echo "  make docs              Check local Markdown links and anchors"
 	@echo "  make layout            Validate repository layout"
 	@echo "  make pack              Pack product NuGet packages (Release, clean commit)"
 	@echo "  make pack-tool         Pack developer tool/codefix/template packages (Release)"
 	@echo "  make samples           Validate package-backed consumer samples (Release)"
 	@echo "  make pr                Run Release PR qualification gates"
+	@echo "  make ci                Run all 12 CI lanes in parallel and merge coverage"
 
 doctor:
 	$(TOOLING) doctor
@@ -57,7 +59,13 @@ format-check:
 	$(TOOLING) format-check
 
 lint:
-	docker compose run --rm --build lint
+	$(TOOLING) lint
+
+scan-image:
+	$(TOOLING) scan-image
+
+ci:
+	./ci.sh ci
 
 docs:
 	$(TOOLING) docs
