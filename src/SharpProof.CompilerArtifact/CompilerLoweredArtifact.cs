@@ -126,22 +126,27 @@ internal static partial class CompilerLoweredArtifact
         var decoded = new CompilerCallablePreparation[ordered.Length];
         if (ordered.Length >= 8)
         {
+            var errors = new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[ordered.Length];
             var parallelOptions = new ParallelOptions
             {
                 MaxDegreeOfParallelism = Math.Min(ordered.Length, Math.Min(8, Math.Max(1, Environment.ProcessorCount))),
                 CancellationToken = cancellationToken
             };
-            try
+            Parallel.For(0, ordered.Length, parallelOptions, index =>
             {
-                Parallel.For(0, ordered.Length, parallelOptions, index =>
+                try
                 {
                     var (entry, targetClaims) = targetsByIndex[index];
                     decoded[index] = Decode(ordered[index], entry, targetClaims, compilation, cancellationToken);
-                });
-            }
-            catch (AggregateException aggregate)
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    errors[index] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception);
+                }
+            });
+            for (var index = 0; index < errors.Length; index++)
             {
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(aggregate.Flatten().InnerExceptions[0]).Throw();
+                errors[index]?.Throw();
             }
         }
         else
