@@ -464,12 +464,25 @@ internal sealed class PassiveCallableVcBuilder
                     case IrWriteInstruction write:
                         IrTerm? receiverWrite = null;
                         var region = write.Region;
-                        if (write is { Target: { } stored, Value: { } storedValue })
+                        IrTerm? storedTarget = null;
+                        if (write.Target is { } stored && (write.IsStore || region == IrWriteRegion.Field) &&
+                            !TryRewrite(stored, state, out storedTarget))
+                        { return null; }
+                        if (storedTarget != null && region is IrWriteRegion.Field or IrWriteRegion.Parameter)
+                        {
+                            var owner = Origin(storedTarget);
+                            receiverWrite = owner.ReceiverPath;
+                            // The receiver can be known even when the field's
+                            // value is unmodeled. A callee parameter alone
+                            // cannot establish that it was an entry argument.
+                            region = owner.OnlyInputs && receiverWrite is not IrBooleanTerm { Value: true }
+                                ? IrWriteRegion.Parameter : IrWriteRegion.Field;
+                        }
+                        if (storedTarget != null && write.Value is { } storedValue)
                         {
                             IrTerm? storedPosition = null;
                             IrTerm? storedLength = null;
-                            if (!TryRewrite(stored, state, out var storedTarget) ||
-                                write.Index is { } storedIndex && !TryRewrite(storedIndex, state, out storedPosition) ||
+                            if (write.Index is { } storedIndex && !TryRewrite(storedIndex, state, out storedPosition) ||
                                 write.Length is { } rangeLength && !TryRewrite(rangeLength, state, out storedLength) ||
                                 !TryRewrite(storedValue, state, out var storedElement))
                             { return null; }
@@ -487,16 +500,6 @@ internal sealed class PassiveCallableVcBuilder
                                 // concrete replay independently rejects invalid ranges.
                                 _rangeGuards.Add(Guard(reach, validRange));
                                 _opaqueCalls.Add((And(reach, Not(validRange)), IrOpaqueCallEffects.All));
-                            }
-                            if ((write.Region is IrWriteRegion.Field or IrWriteRegion.Parameter) && write.Field != null)
-                            {
-                                var owner = Origin(storedTarget);
-                                receiverWrite = owner.ReceiverPath;
-                                // A callee parameter may hold a field read from
-                                // the caller. Its region alone cannot establish
-                                // that the object came from an entry argument.
-                                region = owner.OnlyInputs && receiverWrite is not IrBooleanTerm { Value: true }
-                                    ? IrWriteRegion.Parameter : IrWriteRegion.Field;
                             }
                             Spend(_heap.Stores.Length);
                             _heap = _heap with { Stores = _heap.Stores.Add((reach, storedTarget, storedPosition, write.Field, storedElement, false, blockId, storedLength)) };

@@ -1275,8 +1275,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             block = instance.Continuation;
         }
         var result = ApplyRule(operation, CSharpOperationSemantics.FieldWrite(_factory, _factory.Integer(0), receiver), block);
-        var region = field.Instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
-        _builder!.Write(result.Continuation, ReceiverWriteSite(operation, field.Instance), region);
+        WriteFieldEffect(result.Continuation, ReceiverWriteSite(operation, field.Instance), receiver ?? ImplicitReceiver(field.Instance));
         return result;
     }
     // A metadata call, or a dispatched source call, that is neither inlined nor
@@ -2468,8 +2467,22 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (receiver != null && region is IrWriteRegion.Field or IrWriteRegion.Parameter && FieldMember(field) is { } member &&
             _factory.GetMemberInfo(member).ReturnType == value.Type)
         { _builder!.FieldStore(block, site, region, AsObject(receiver), member, value); }
+        else if (field.IsStatic)
+        { _builder!.Write(block, site, IrWriteRegion.Static); }
         else
-        { _builder!.Write(block, site, region); }
+        { WriteFieldEffect(block, site, receiver); }
+    }
+
+    // Even when the value is outside the heap model, preserve the receiver.
+    // A parameter may have been reassigned or bound to the caller's own this.
+    private void WriteFieldEffect(IrBlockId block, OperationId site, IrTerm? receiver)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
+        if (receiver != null && _factory.GetTypeInfo(receiver.Type).Kind == IrTypeKind.Reference)
+        { _builder!.Write(block, site, IrWriteRegion.Field, receiver); }
+        else
+        { _builder!.Write(block, site, IrWriteRegion.Field); }
     }
 
     private OperationId ReceiverWriteSite(IOperation operation, IOperation? instance)

@@ -156,6 +156,10 @@ internal static class NativeEffectClaims
     // inlined metadata body) leaves the claim Unknown.
     private static WorkerEffectViolationWitness? Witness(CompilerCallablePreparation target, PassiveCallableCheckResult check)
     {
+        // A nonlocal field write can refute purity internally even when the
+        // replay cannot attribute a concrete ownership flag to that write.
+        if (check is { WriteWitnessRegion: IrWriteRegion.Field, ReceiverWriteWitness: false })
+        { return null; }
         var program = (target.Total ?? throw new InvalidOperationException("A refuted native effect claim requires a total callable.")).Program;
         var factory = program.Factory;
         var site = check switch

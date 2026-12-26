@@ -134,6 +134,15 @@ internal sealed class PassiveCallableSolver : IDisposable
             return await ProveWithInvariantsAsync(witness, plan => plan.EffectSiteQuery(writeViolates, readsViolate, locksViolate, callViolates),
                 cancellationToken).ConfigureAwait(false) ?? (witness.Outcome is ProvenOutcome ? Inconclusive() : witness);
         }
+        return ReplayWriteSites(witness, writeViolates, locksViolate, cancellationToken);
+    }
+
+    // A purity witness uses the same ownership rules, with the additional
+    // condition that the store must be visible outside this invocation.
+    private PassiveCallableCheckResult ReplayWriteSites(PassiveCallableCheckResult witness,
+        Func<IrWriteRegion, bool, bool>? writeViolates, bool locksViolate, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(witness);
         OperationId? write = null;
         var receiverWriteWitness = false;
         IrWriteRegion? writeRegion = null;
@@ -153,40 +162,51 @@ internal sealed class PassiveCallableSolver : IDisposable
                 inputAliases.TryGetValue(variable.Variable, out var receiver)
                 ? receiver : null;
         }
-        _plan.ReplayEffects(witness.EntryModel, cancellationToken,
-            assignmentObserver: (assignment, _, _) =>
+        Action<IrAssignInstruction, IrValue, bool> trackAssignment = (assignment, _, _) =>
+        {
+            ArgumentNullException.ThrowIfNull(assignment);
+            if (FromReceiver(assignment.Value) is { } receiver)
+            { inputAliases[assignment.Target] = receiver; }
+            else
+            { inputAliases.Remove(assignment.Target); }
+        };
+        void ObserveWrite(IrWriteInstruction instruction, bool approximation)
+        {
+            ArgumentNullException.ThrowIfNull(instruction);
+            if (approximation || write != null || !IrWriteSites.IsObservable(_plan.Factory, instruction))
+            { return; }
+            var receiver = instruction.Region is IrWriteRegion.Field or IrWriteRegion.Parameter
+                ? FromReceiver(instruction.Target) : null;
+            var region = receiver == false && instruction.Region == IrWriteRegion.Field
+                ? IrWriteRegion.Parameter : instruction.Region;
+            // A bare parameter write denotes ref/out storage. A field
+            // without a traceable owner cannot refute a specific allowance.
+            if (receiver == null && (instruction.Field != null || instruction.Region == IrWriteRegion.Field))
             {
-                ArgumentNullException.ThrowIfNull(assignment);
-                if (FromReceiver(assignment.Value) is { } receiver)
-                { inputAliases[assignment.Target] = receiver; }
-                else
-                { inputAliases.Remove(assignment.Target); }
-            },
-            writePrefixObserver: (instruction, approximation) =>
-            {
-                System.ArgumentNullException.ThrowIfNull(instruction);
-                var receiver = instruction.Field == null ? null : FromReceiver(instruction.Target);
-                // An uncertain owner blocks a proof, but cannot establish a
-                // specific receiver or argument write in a replayed witness.
-                if (instruction.Field != null && receiver == null)
+                if (writeViolates != null)
                 { return; }
-                var region = receiver == false && instruction.Region == IrWriteRegion.Field
-                    ? IrWriteRegion.Parameter : instruction.Region;
-                if (!approximation && write == null && IrWriteSites.IsObservable(_plan.Factory, instruction) &&
-                    writeViolates(region, receiver == true))
-                {
-                    write = instruction.Operation;
-                    writeRegion = region;
-                    receiverWriteWitness = receiver == true;
-                }
-            },
-            lockPrefixObserver: locksViolate ? (instruction, approximation) =>
-            {
-                System.ArgumentNullException.ThrowIfNull(instruction);
-                if (!approximation)
-                { synchronization ??= instruction.Operation; }
+                region = IrWriteRegion.Field;
             }
-        : null);
+            if (writeViolates == null || writeViolates(region, receiver == true))
+            {
+                write = instruction.Operation;
+                writeRegion = region;
+                receiverWriteWitness = receiver == true;
+            }
+        }
+        void ObserveLock(IrLockInstruction instruction, bool approximation)
+        {
+            ArgumentNullException.ThrowIfNull(instruction);
+            if (!approximation)
+            { synchronization ??= instruction.Operation; }
+        }
+        if (writeViolates == null)
+        { _plan.ReplayPurityEffects(witness.EntryModel, ObserveWrite, ObserveLock, trackAssignment, cancellationToken); }
+        else
+        {
+            _plan.ReplayEffects(witness.EntryModel, cancellationToken, assignmentObserver: trackAssignment,
+                writePrefixObserver: ObserveWrite, lockPrefixObserver: locksViolate ? ObserveLock : null);
+        }
         cancellationToken.ThrowIfCancellationRequested();
         return synchronization != null ? witness with { LockWitness = synchronization }
             : write != null ? witness with { WriteWitness = write, ReceiverWriteWitness = receiverWriteWitness, WriteWitnessRegion = writeRegion }
@@ -224,39 +244,19 @@ internal sealed class PassiveCallableSolver : IDisposable
             return await ProveWithInvariantsAsync(witness, plan => allocations ? plan.AllocationQuery() : plan.PurityQuery(), cancellationToken)
                 .ConfigureAwait(false) ?? (witness.Outcome is ProvenOutcome ? Inconclusive() : witness);
         }
+        if (!allocations)
+        { return ReplayWriteSites(witness, null, true, cancellationToken); }
         OperationId? site = null;
-        OperationId? synchronizationSite = null;
-        if (allocations)
-        {
-            _plan.ReplayEffects(witness.EntryModel, cancellationToken,
-                allocationPrefixObserver: (allocation, approximation) =>
-                {
-                    System.ArgumentNullException.ThrowIfNull(allocation);
-                    if (!approximation)
-                    { site ??= allocation.Operation; }
-                });
-        }
-        else
-        {
-            _plan.ReplayPurityEffects(witness.EntryModel,
-                (write, approximation) =>
-                {
-                    System.ArgumentNullException.ThrowIfNull(write);
-                    if (!approximation && IrWriteSites.IsObservable(_plan.Factory, write))
-                    { site ??= write.Operation; }
-                },
-                (synchronization, approximation) =>
-                {
-                    System.ArgumentNullException.ThrowIfNull(synchronization);
-                    if (!approximation)
-                    { synchronizationSite ??= synchronization.Operation; }
-                }, cancellationToken);
-        }
+        _plan.ReplayEffects(witness.EntryModel, cancellationToken,
+            allocationPrefixObserver: (allocation, approximation) =>
+            {
+                System.ArgumentNullException.ThrowIfNull(allocation);
+                if (!approximation)
+                { site ??= allocation.Operation; }
+            });
         cancellationToken.ThrowIfCancellationRequested();
-        if (synchronizationSite != null)
-        { return witness with { LockWitness = synchronizationSite }; }
         if (site != null)
-        { return allocations ? witness with { AllocationWitness = site } : witness with { WriteWitness = site }; }
+        { return witness with { AllocationWitness = site }; }
         return new(null, WorkerClaimReason.CounterexampleNotReplayable, ImmutableDictionary<IrVarId, IrValue>.Empty, [], [], QueryCompleted: true);
     }
 

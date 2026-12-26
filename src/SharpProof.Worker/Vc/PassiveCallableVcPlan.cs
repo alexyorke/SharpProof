@@ -321,15 +321,17 @@ internal sealed class PassiveCallableVcPlan
     // general effect replay continues to observe every successful store.
     internal IrProgramExecutionResult ReplayPurityEffects(ImmutableDictionary<IrVarId, IrValue> inputs,
         Action<IrWriteInstruction, bool> writeObserver, Action<IrLockInstruction, bool> lockObserver,
-        CancellationToken cancellationToken)
+        Action<IrAssignInstruction, IrValue, bool> assignmentObserver, CancellationToken cancellationToken)
     {
         System.ArgumentNullException.ThrowIfNull(inputs);
         ArgumentNullGuard.NotNull(writeObserver, nameof(writeObserver));
         ArgumentNullGuard.NotNull(lockObserver, nameof(lockObserver));
+        ArgumentNullGuard.NotNull(assignmentObserver, nameof(assignmentObserver));
         return ReplayWithOptions(inputs, initial =>
         {
             System.ArgumentNullException.ThrowIfNull(initial);
-            return ReplayOptions(initial: initial, lockPrefixObserver: lockObserver, nonFreshWritePrefixObserver: writeObserver);
+            return ReplayOptions(initial: initial, lockPrefixObserver: lockObserver,
+                nonFreshWritePrefixObserver: writeObserver, assignmentObserver: assignmentObserver);
         }, cancellationToken);
     }
 

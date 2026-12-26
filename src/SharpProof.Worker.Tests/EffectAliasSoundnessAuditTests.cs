@@ -90,6 +90,42 @@ internal sealed class EffectAliasSoundnessAuditTests
         { Assert.That(verified.WriteWitness, Is.Not.Null); }
     }
 
+    [TestCase("int", "public int Target(int x) { Set(this); return x; }", "1", WorkerEffectSet.WritesReceiverState)]
+    [TestCase("int", "public static int Target([NonNull] C other) { var local = other; local.Stored = 1; return 0; }", "1", WorkerEffectSet.WritesArgumentState)]
+    [TestCase("int?", "public static int Target([NonNull] C other) { other.Stored = null; return 0; }", "null", WorkerEffectSet.WritesArgumentState)]
+    public async Task PurityWitnessUsesTheReplayedOwner(string type, string target, string value, WorkerEffectSet expected)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(value);
+        var source = "using SharpProof.Attributes; public sealed class C { public " + type + " Stored; " +
+            "private static void Set(C p) { p.Stored = " + value + "; } [EnforcePure] " + target + " }";
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var claim = (await NativeEffectClaims.VerifyAsync(preparations.Single(item => item.EffectClaims.Length != 0),
+            CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), claim.Reason.ToString());
+        Assert.That(claim.EffectWitness!.Effects, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task PurityDoesNotAttributeANestedFieldToTheRootReceiver()
+    {
+        const string source = "using SharpProof.Attributes; public sealed class C { public int Stored; public C Next; " +
+            "[EnforcePure] public static int Target([NonNull] C other) { var n = other.Next; if (n != null) n.Stored = 1; return 0; } }";
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        CompilerManifestArtifactJson.DeserializePrepared(CompilerManifestArtifactJson.SerializeProducerValidated(artifact,
+            cancellationToken: TestContext.CurrentContext.CancellationToken), out var preparations,
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var claim = (await NativeEffectClaims.VerifyAsync(preparations.Single(item => item.EffectClaims.Length != 0),
+            CallableEntryFeasibility.Feasible, new WorkerBudgets(), TestContext.CurrentContext.CancellationToken)).Single();
+        Assert.That(claim.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
+        Assert.That(claim.Reason, Is.EqualTo(WorkerClaimReason.CounterexampleNotReplayable));
+        Assert.That(claim.EffectWitness, Is.Null);
+    }
+
     [Test]
     public async Task InlinedReceiverStoreWitnessNamesReceiverEffect()
     {
@@ -143,6 +179,48 @@ internal sealed class EffectAliasSoundnessAuditTests
             TestContext.CurrentContext.CancellationToken)).Single();
         Assert.That(claim.Outcome, Is.EqualTo(outcome), claim.Reason.ToString());
         Assert.That(claim.EffectWitness?.Effects ?? WorkerEffectSet.None, Is.EqualTo(violation));
+    }
+
+    [TestCase("WritesArgumentState", "Set(this);", typeof(RefutedOutcome))]
+    [TestCase("WritesArgumentState", "other = this; other.Stored = null;", typeof(RefutedOutcome))]
+    [TestCase("WritesReceiverState", "Stored = null;", typeof(ProvenOutcome))]
+    [TestCase("WritesReceiverState", "Set(this);", typeof(ProvenOutcome))]
+    public async Task NullableFieldClearsDoNotClaimTheWrongOwner(string allowed, string body, Type expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        ArgumentNullException.ThrowIfNull(allowed);
+        ArgumentNullException.ThrowIfNull(body);
+        var source = $$"""
+            using SharpProof.Attributes;
+            public sealed class C {
+                public int? Stored;
+                static void Set(C x) { x.Stored = null; }
+                [EffectContract(SharpProofEffect.{{allowed}})]
+                public int Target(C other) { {{body}} return 0; }
+            }
+            """;
+        using var image = new MemoryStream();
+        Assert.That(TestCompilation.Create("NullableClear", source).Emit(image).Success, Is.True);
+        image.Position = 0;
+        var context = new AssemblyLoadContext("nullable-clear", isCollectible: true);
+        try
+        {
+            var type = context.LoadFromStream(image).GetType("C")!;
+            var receiver = Activator.CreateInstance(type)!;
+            var field = type.GetField("Stored")!;
+            field.SetValue(receiver, 7);
+            type.GetMethod("Target")!.Invoke(receiver, [Activator.CreateInstance(type)]);
+            Assert.That(field.GetValue(receiver), Is.Null);
+        }
+        finally { context.Unload(); }
+        var artifact = CompilerTotalCallableArtifactTests.CreateArtifact(source);
+        CompilerManifestArtifactJson.DeserializePrepared(
+            CompilerManifestArtifactJson.SerializeProducerValidated(artifact, cancellationToken: TestContext.CurrentContext.CancellationToken),
+            out var preparations, cancellationToken: TestContext.CurrentContext.CancellationToken);
+        var result = await NativeEffectSiteVerifier.VerifyEffectContractAsync(
+            preparations.Single(item => item.EffectClaims.Length != 0), new WorkerBudgets(),
+            cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Outcome, Is.TypeOf(expected), result.Reason.ToString());
     }
 
     [Test]
