@@ -160,6 +160,7 @@ COPY --chmod=0755 eng/container/entrypoint.sh /usr/local/bin/sharpproof-containe
 COPY --chmod=0755 eng/container/dev-command.sh /usr/local/bin/sp
 COPY --chmod=0755 eng/container/dev-init.sh /usr/local/bin/sharpproof-dev-init
 COPY --chmod=0755 eng/container/loop-command.sh /usr/local/bin/sharpproof-loop
+COPY --chmod=0755 eng/container/hybrid-command.sh /usr/local/bin/sharpproof-hybrid
 
 COPY eng/container/Dockerfile /opt/sharpproof/Dockerfile
 COPY eng/container/New-ToolingFingerprint.ps1 /opt/sharpproof/New-ToolingFingerprint.ps1
@@ -181,6 +182,7 @@ RUN if id ubuntu >/dev/null 2>&1; then userdel ubuntu; fi \
         /home/sharpproof/.nuget \
         /home/sharpproof/.nuget/NuGet \
         /home/sharpproof/.nuget/packages \
+        /home/sharpproof/.nuget/packages/.scratch \
         /home/sharpproof/.dotnet \
         /workspace/SharpProof
 ENV SHARPPROOF_REPO_ROOT=/workspace/SharpProof

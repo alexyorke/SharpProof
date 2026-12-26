@@ -80,22 +80,40 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# List the source paths that can differ from HEAD. The host wrote the index, and
-# a bind mount does not reproduce the host's inode, owner or change time, so a
-# plain diff reads every file: about a minute on Docker Desktop for Windows. Size
-# and modification time find the edits. An edit that keeps both is missed.
-# The untracked files are listed meanwhile: each walk takes seconds on the mount.
+# List the source paths that can differ from HEAD. When the host wrapper
+# precomputes this NUL-delimited manifest natively on Windows, reading it skips
+# walking the bind-mounted tree over 9P (tens of seconds -> sub-second).
+# Otherwise fall back to scanning inside the container: size and modification
+# time find tracked edits, while untracked files are listed concurrently.
 source_manifest="${work_root}/source-files"
-git -C "${source_root}" -c core.checkStat=minimal -c core.trustctime=false diff \
-  --name-only --no-renames --no-ext-diff --ignore-submodules=all -z HEAD -- . \
-  > "${source_manifest}.tracked" &
-tracked_listing=$!
-git -C "${source_root}" ls-files -z \
-  --others --exclude-standard -- > "${source_manifest}"
-git -C "${source_root}" ls-files -z \
-  --others --ignored --exclude-standard -- nupkgs/ >> "${source_manifest}"
-wait "${tracked_listing}"
-cat -- "${source_manifest}.tracked" >> "${source_manifest}"
+host_manifest="${SHARPPROOF_LOOP_SOURCE_MANIFEST:-}"
+if [[ -n "${host_manifest}" ]]; then
+  if [[ ! -f "${host_manifest}" || ! -r "${host_manifest}" ]]; then
+    echo "SharpProof loop source manifest is unreadable: ${host_manifest}" >&2
+    exit 125
+  fi
+  : > "${source_manifest}"
+  while IFS= read -r -d '' manifest_path; do
+    if [[ -z "${manifest_path}" || "${manifest_path}" == /* ||
+      "${manifest_path}" == ".." || "${manifest_path}" == ../* ||
+      "${manifest_path}" == */.. || "${manifest_path}" == */../* ]]; then
+      echo "SharpProof loop source manifest contains an unsafe path: ${manifest_path}" >&2
+      exit 125
+    fi
+    printf '%s\0' "${manifest_path}" >> "${source_manifest}"
+  done < "${host_manifest}"
+else
+  git -C "${source_root}" -c core.checkStat=minimal -c core.trustctime=false diff \
+    --name-only --no-renames --no-ext-diff --ignore-submodules=all -z HEAD -- . \
+    > "${source_manifest}.tracked" &
+  tracked_listing=$!
+  git -C "${source_root}" ls-files -z \
+    --others --exclude-standard -- > "${source_manifest}"
+  git -C "${source_root}" ls-files -z \
+    --others --ignored --exclude-standard -- nupkgs/ >> "${source_manifest}"
+  wait "${tracked_listing}"
+  cat -- "${source_manifest}.tracked" >> "${source_manifest}"
+fi
 
 if [[ ! -d "${target_root}/.git" ]]; then
   if [[ -d "${target_root}" ]] &&

@@ -12,9 +12,11 @@ if [[ "$(id -u)" = "0" ]] && id sharpproof > /dev/null 2>&1; then
     /home/sharpproof/.nuget \
     /home/sharpproof/.nuget/NuGet \
     /home/sharpproof/.nuget/packages \
+    /home/sharpproof/.nuget/packages/.scratch \
     /home/sharpproof/.dotnet \
     "${repo_root}"
-  if [[ "${command_name}" != "dev" && "${command_name}" != "doctor" ]]; then
+  if [[ "${command_name}" != "dev" && "${command_name}" != "doctor" ]] ||
+    [[ -n "${SHARPPROOF_HYBRID_ARTIFACTS_ROOT:-}" ]]; then
     install -d -o sharpproof -g sharpproof "${repo_root}/artifacts"
   fi
   if [[ "${SHARPPROOF_LONGFUZZ_OUTPUT:-}" = /workspace/LongFuzzOutput ]]; then
