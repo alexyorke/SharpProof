@@ -74,6 +74,9 @@ internal static class ContractStructuralKey
             while (member is IPropertySymbol { OverriddenProperty: { } propertySlot })
             { member = propertySlot; }
             builder.Append(" virtual");
+            // A covariant return can change which operator binds at the call
+            // site even though the runtime implementation is the same.
+            AppendType(builder, bound is IMethodSymbol call ? call.ReturnType : ((IPropertySymbol)bound).Type, containingType);
         }
         builder.Append(' ').Append(member.OriginalDefinition.GetDocumentationCommentId());
         if (member.ContainingType is { IsGenericType: true } owner)
@@ -193,10 +196,12 @@ internal static class ContractStructuralKey
                 break;
             case ICompoundAssignmentOperation assignment:
                 var checkedStore = assignment.IsChecked ||
-                    (assignment.OperatorKind == BinaryOperatorKind.LeftShift && assignment.Target.Type is { } storage &&
+                    (assignment.OperatorKind is BinaryOperatorKind.LeftShift or BinaryOperatorKind.UnsignedRightShift &&
+                    assignment.Target.Type is { } storage &&
                     assignment.SemanticModel?.Compilation is CSharpCompilation context &&
-                    NumericType(storage, context).SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or
-                        SpecialType.System_Int16 or SpecialType.System_UInt16 &&
+                    (NumericType(storage, context).SpecialType is SpecialType.System_SByte or SpecialType.System_Int16 ||
+                     (assignment.OperatorKind == BinaryOperatorKind.LeftShift &&
+                      NumericType(storage, context).SpecialType is SpecialType.System_Byte or SpecialType.System_UInt16)) &&
                     CSharpOperationSemantics.CheckedContext(assignment, context.Options.CheckOverflow) == true);
                 builder.Append(' ').Append(assignment.OperatorKind).Append(checkedStore ? " checked" : string.Empty);
                 break;

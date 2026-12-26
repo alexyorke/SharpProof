@@ -52,6 +52,17 @@ public sealed class MissingCompanionMemberCodeFixProvider : CodeFixProvider
         var missing = CompanionScaffolding.MissingByName(companion, target);
         if (missing.IsEmpty)
         { return; }
+        // Inactive source has no symbols in this compilation. Check each
+        // partial declaration before adding an unconditional method.
+        var names = missing.Select(static method => method.Name).ToImmutableHashSet(StringComparer.Ordinal);
+        foreach (var part in companion.DeclaringSyntaxReferences)
+        {
+            var syntax = await part.GetSyntaxAsync(context.CancellationToken).ConfigureAwait(false);
+            if (syntax.DescendantTrivia().Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+                .SelectMany(static trivia => SyntaxFactory.ParseTokens(trivia.ToString()))
+                .Any(token => token.IsKind(SyntaxKind.IdentifierToken) && names.Contains(token.ValueText)))
+            { return; }
+        }
         var reference = companion.DeclaringSyntaxReferences.FirstOrDefault();
         if (reference == null || await reference.GetSyntaxAsync(context.CancellationToken).ConfigureAwait(false) is not ClassDeclarationSyntax declaration ||
             context.Document.Project.Solution.GetDocument(reference.SyntaxTree) is not { } document || document is SourceGeneratedDocument)

@@ -88,7 +88,7 @@ internal static class VerifyCommand
             // Evaluate imports and conditions under the same properties as the build.
             // A comment or an unrelated item named SharpProof does not activate verification.
             var query = new List<string> { "msbuild", fullProjectPath, "-nologo", "-getItem:PackageReference,PackageVersion",
-                "-getProperty:TargetFrameworks,SharpProofProfile,_SharpProofToolsDirectory,ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled" };
+                "-getProperty:TargetFrameworks,SharpProofProfile,SharpProofVerify,_SharpProofToolsDirectory,ManagePackageVersionsCentrally,CentralPackageVersionOverrideEnabled" };
             query.AddRange(arguments.Where(static argument => argument.StartsWith("-p:", StringComparison.Ordinal)));
             if (!string.IsNullOrWhiteSpace(configuration))
             {
@@ -136,6 +136,11 @@ internal static class VerifyCommand
                         string.Equals(profile.GetString()?.Trim(), "off", StringComparison.OrdinalIgnoreCase))
                     {
                         return (1, "SharpProofProfile is off. Enable a verification profile before running verify.");
+                    }
+                    if (properties.ValueKind == JsonValueKind.Object && properties.TryGetProperty("SharpProofVerify", out var verify) &&
+                        !string.Equals(verify.GetString(), "true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return (1, "This project overrides SharpProofVerify. Enable verification before running verify.");
                     }
                     if (noRestore && (properties.ValueKind != JsonValueKind.Object ||
                         !properties.TryGetProperty("_SharpProofToolsDirectory", out var tools) || string.IsNullOrWhiteSpace(tools.GetString())))

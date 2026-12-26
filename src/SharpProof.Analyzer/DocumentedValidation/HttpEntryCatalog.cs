@@ -553,11 +553,12 @@ internal static class HttpEntryCatalog
         var symbol = model.GetSymbolInfo(name, cancellationToken).Symbol;
         foreach (var reference in symbol?.DeclaringSyntaxReferences ?? ImmutableArray<SyntaxReference>.Empty)
         {
-            if (reference.GetSyntax(cancellationToken) is VariableDeclaratorSyntax { Initializer.Value: { } value })
+            if (reference.GetSyntax(cancellationToken) is VariableDeclaratorSyntax variable)
             {
+                var value = variable.Initializer?.Value;
                 // Follow straight-line reassignments before the registration.
                 // A conditional write or ref escape makes the prefix uncertain.
-                if (symbol is ILocalSymbol && value.FirstAncestorOrSelf<LocalDeclarationStatementSyntax>() is { } local)
+                if (symbol is ILocalSymbol && variable.FirstAncestorOrSelf<LocalDeclarationStatementSyntax>() is { } local)
                 {
                     var scope = local.Parent is GlobalStatementSyntax top ? top.Parent! : local.Parent!;
                     // Enter blocks on the way to this use. Treat earlier control
@@ -749,6 +750,15 @@ internal static class HttpEntryCatalog
     {
         symbol = RepositoryParameterGuard.NotNull(symbol, nameof(symbol));
         var attributes = symbol is IPropertySymbol property ? PropertyAnnotations(property) : symbol.GetAttributes();
+        var prefix = string.Empty;
+        string? inherited = null;
+        if (parent != null && IsMvcQueryParameter(parent))
+        {
+            inherited = "query";
+            var query = parent.GetAttributes().First(static attribute => attribute.AttributeClass?.Name == "FromQueryAttribute");
+            if (NamedString(query, "Name") is { Length: > 0 } modelName)
+            { prefix = modelName + "."; }
+        }
         foreach (var attribute in attributes)
         {
             if (attribute.AttributeClass is { } binding && NamespaceNames.Of(binding.ContainingNamespace) == "Microsoft.AspNetCore.Mvc")
@@ -762,10 +772,10 @@ internal static class HttpEntryCatalog
                     _ => null
                 };
                 if (source != null)
-                { return (NamedString(attribute, "Name") is { Length: > 0 } name ? name : symbol.Name, source); }
+                { return (prefix + (NamedString(attribute, "Name") is { Length: > 0 } name ? name : symbol.Name), source); }
             }
         }
-        return (symbol.Name, parent != null && IsMvcQueryParameter(parent) ? "query" : null);
+        return (prefix + symbol.Name, inherited);
     }
 
     private static bool IsMvcQueryParameter(IParameterSymbol parameter)
