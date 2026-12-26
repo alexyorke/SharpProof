@@ -14,6 +14,8 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("bool Target(System.Span<System.DateTime> s) => Use(s[0]); private static bool Use(System.DateTime value) => true;")]
     [TestCase("bool Target(float x) => x is < 0 or > 1 and not 2 || x is 3;")]
     [TestCase("bool Target(double x) { x += 1; x++; return -x < +x; }")]
+    [TestCase("double Target(double? x) => (x * 2) ?? 0;")]
+    [TestCase("decimal Target(decimal? x) => (x * 2) ?? 0;")]
     public void SpanElementsAndFloatingOperatorsLower(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -29,23 +31,21 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("void Target(System.Span<int> s) { System.Threading.Interlocked.Increment(ref s[0]); }")]
     [TestCase("string Target(System.Span<System.DateTime> s) => s[0].ToString();")]
     [TestCase("void Target(System.Span<int> s) { s[^1] = 1; }")]
-    [TestCase("int Target(System.Span<int> s, decimal? x) => s.Slice((int)(x * x)!)[0];")]
-    [TestCase("int Target(System.Span<int> s, decimal? x) => s[(int)(x * x)!];")]
-    [TestCase("void Target(System.Span<int> s, decimal? x) { s[(int)(x * x)!] = 1; }")]
-    [TestCase("void Target(System.Span<int> s, decimal? x) { s[0] = (int)(x * x)!; }")]
-    [TestCase("void Target(System.Span<int> s, decimal? x, bool b) { s[(int)(x * x)!] = b ? 1 : 2; }")]
-    [TestCase("void Target(System.Span<int> s, decimal? x) { s[(int)(x * x)!]++; }")]
-    [TestCase("void Target(System.Span<int> s, decimal? x) { s[0] += (int)(x * x)!; }")]
+    [TestCase("int Target(System.Span<int> s, nint x) => s.Slice((int)x)[0];")]
+    [TestCase("int Target(System.Span<int> s, nint x) => s[(int)x];")]
+    [TestCase("void Target(System.Span<int> s, nint x) { s[(int)x] = 1; }")]
+    [TestCase("void Target(System.Span<int> s, nint x) { s[0] = (int)x; }")]
+    [TestCase("void Target(System.Span<int> s, nint x, bool b) { s[(int)x] = b ? 1 : 2; }")]
+    [TestCase("void Target(System.Span<int> s, nint x) { s[(int)x]++; }")]
+    [TestCase("void Target(System.Span<int> s, nint x) { s[0] += (int)x; }")]
     [TestCase("void Target(System.Span<string> s) { s[0] += \"a\"; }")]
     [TestCase("void Target(System.Span<double> s, bool b) { s[0] += b ? 1 : 2; }")]
-    [TestCase("bool Target(decimal? x) => (double)(int)(x * x)! is > 1;")]
+    [TestCase("bool Target(nint x) => (double)(int)x is > 1;")]
     [TestCase("bool Target(double x) => x is double v;")]
     [TestCase("void Target(System.Span<int> s) { N(s[0]); } private static void N(in int x) { }")]
     [TestCase("void Target(System.Span<int> s) { N(in s[0]); } private static void N(in int x) { }")]
     [TestCase("ref int Target(System.Span<int> s) => ref s[0];")]
     [TestCase("ref readonly int Target(System.ReadOnlySpan<int> s) => ref s[0];")]
-    [TestCase("double Target(double? x) => (x * 2) ?? 0;")]
-    [TestCase("decimal Target(decimal? x) => (x * 2) ?? 0;")]
     public void OtherUsesStayUnsupported(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

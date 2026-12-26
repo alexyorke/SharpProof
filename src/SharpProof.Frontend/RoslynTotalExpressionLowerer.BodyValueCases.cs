@@ -227,10 +227,27 @@ internal sealed partial class RoslynTotalExpressionLowerer
             FrontendSubsetClassification.Exact), block);
     }
 
-    // An implicit boxing conversion passed as an argument to an opaque call.
+    // Explicit or implicit boxing of an opaque struct or opaque nullable to
+    // object, ValueType or an interface. Modeled boxable values are handled
+    // earlier by RuntimeTypeBody, and type parameters by TypeParameterConversion.
+    private bool IsOpaqueBoxing(IConversionOperation conversion)
+    {
+        return conversion is
+        {
+            IsTryCast: false, OperatorMethod: null,
+            Conversion: { Exists: true, IsIdentity: false, IsImplicit: true, IsReference: false, IsUserDefined: false },
+            Type: { IsReferenceType: true, TypeKind: TypeKind.Class or TypeKind.Interface } target,
+            Operand.Type: { IsReferenceType: false, IsRefLikeType: false } source
+        } && (source is not ITypeParameterSymbol || conversion.IsImplicit && conversion.Parent is IArgumentOperation) &&
+            CSharpOperationSemantics.IsOpaqueDomain(source) &&
+            _context.Compilation is Microsoft.CodeAnalysis.CSharp.CSharpCompilation csharp &&
+            csharp.ClassifyConversion(source, target).IsBoxing;
+    }
+
+    // A boxing conversion of an opaque struct or opaque nullable value.
     private TotalBodyValue LowerOpaqueBoxing(IOperation operation, IConversionOperation opaqueBoxing, IrBlockId block, int depth)
     {
-        if (opaqueBoxing.Operand is IDefaultValueOperation &&
+        if (IsNullLiteral(opaqueBoxing.Operand) &&
             CompilerIdentityBridge.GetNullableUnderlyingType(opaqueBoxing.Operand.Type) != null)
         { return new(_factory.Null(_context.Type(opaqueBoxing.Type)), block, FrontendSubsetClassification.Exact); }
         var operand = LowerBodyValue(opaqueBoxing.Operand, block, depth + 1);
@@ -248,6 +265,143 @@ internal sealed partial class RoslynTotalExpressionLowerer
         var boxed = _context.Temporary(_context.Type(opaqueBoxing.Type));
         _builder!.Havoc(operand.Continuation, site, IrHavocKind.Variables, IrHavocOrigin.Approximation, boxed);
         return new(_factory.Variable(boxed), operand.Continuation, FrontendSubsetClassification.Exact);
+    }
+
+    // Identity, target-typed conditional/switch branch, and tuple element-rename
+    // conversions between opaque types that share the exact same CLR storage type.
+    private TotalBodyValue? OpaqueIdentityConversion(IConversionOperation conversion, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || conversion is not { OperatorMethod: null, IsTryCast: false, Conversion.IsUserDefined: false } ||
+            conversion.Type is not { } target || conversion.Operand.Type is not { } source ||
+            !CSharpOperationSemantics.IsOpaqueDomain(target) ||
+            !SymbolEqualityComparer.Default.Equals(UnwrapTupleUnderlying(source), UnwrapTupleUnderlying(target)))
+        { return null; }
+        var kind = Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion);
+        if (!conversion.Conversion.IsIdentity && !kind.IsConditionalExpression && !kind.IsSwitchExpression &&
+            !kind.IsTupleLiteralConversion && !kind.IsTupleConversion)
+        { return null; }
+        return LowerBodyValue(conversion.Operand, block, depth + 1);
+    }
+
+    private static ITypeSymbol UnwrapTupleUnderlying(ITypeSymbol type)
+    {
+        return type is INamedTypeSymbol { IsTupleType: true, TupleUnderlyingType: { } underlying } ? underlying : type;
+    }
+
+    // `a..b`, `a..`, `..b`, `..` building a System.Range value.
+    private TotalBodyValue? LowerRange(IRangeOperation range, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || !CSharpOperationSemantics.IsBoundFrameworkType(range.Type, "System.Range", _context.Compilation))
+        { return null; }
+        if (range.LeftOperand is { } left)
+        {
+            var lowered = LowerBodyValue(left, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(range, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+        }
+        if (range.RightOperand is { } right)
+        {
+            var lowered = LowerBodyValue(right, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(range, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+        }
+        return Capture(range, new(Unknown(range, block, _context.Type(range.Type)), block, FrontendSubsetClassification.Exact));
+    }
+
+    // `^n` constructing a System.Index from the end: throws ArgumentOutOfRangeException when n < 0.
+    private TotalBodyValue? LowerFromEndIndex(IUnaryOperation unary, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (!AllowOpaqueCalls || unary is not { OperatorKind: UnaryOperatorKind.Hat, OperatorMethod: null, Operand.Type.SpecialType: SpecialType.System_Int32 } ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(unary.Type, "System.Index", _context.Compilation))
+        { return null; }
+        var operand = LowerBodyValue(unary.Operand, block, depth + 1);
+        if (!operand.Classification.IsExact)
+        { return Approximate(unary, operand.Continuation, operand.Classification.Abstention); }
+        var current = ApplyRule(unary, new TotalScalarRule(_factory.Boolean(true),
+            [new(IrExceptionKind.ArgumentOutOfRange, _factory.Binary(IrBinaryOperator.LessThan, operand.Value, _factory.Integer(0)))],
+            FrontendSubsetClassification.Exact), operand.Continuation).Continuation;
+        return Capture(unary, new(Unknown(unary, current, _context.Type(unary.Type)), current, FrontendSubsetClassification.Exact));
+    }
+
+    // `array[a..b]` / `array[r]` on a one-dimensional array (RuntimeHelpers.GetSubArray):
+    // negative written bounds throw ArgumentOutOfRangeException before null is checked;
+    // null throws ArgumentNullException; invalid offsets throw ArgumentOutOfRangeException.
+    private TotalBodyValue? ArrayRangeSlice(IArrayElementReferenceOperation access, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var compilation = _context.Compilation ?? access.SemanticModel?.Compilation;
+        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            access.Indices.Length != 1 ||
+            access.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true } arrayType ||
+            access.Type is not IArrayTypeSymbol { IsSZArray: true } ||
+            !CSharpOperationSemantics.IsValueDomain(arrayType.ElementType) ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(access.Indices[0].Type, "System.Range", compilation))
+        { return null; }
+        var receiver = LowerBodyValue(access.ArrayReference, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(access, receiver.Continuation, receiver.Classification.Abstention); }
+        receiver = Pin(access.ArrayReference, receiver);
+        block = receiver.Continuation;
+        var length = _factory.Length(receiver.Value);
+        var isNull = _factory.Binary(IrBinaryOperator.Equal, receiver.Value, _factory.Null(receiver.Value.Type));
+        IrTerm outside;
+        if (access.Indices[0] is IRangeOperation range &&
+            (range.LeftOperand == null || SliceBound(range.LeftOperand) != null) &&
+            (range.RightOperand == null || SliceBound(range.RightOperand) != null))
+        {
+            var leftBound = SliceBound(range.LeftOperand);
+            var rightBound = SliceBound(range.RightOperand);
+            IrTerm? leftValue = null;
+            IrTerm? rightValue = null;
+            if (leftBound is { } lb)
+            {
+                var lowered = LowerBodyValue(lb.Value, block, depth + 1);
+                if (!lowered.Classification.IsExact)
+                { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
+                lowered = Pin(lb.Value, lowered);
+                block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
+                    [new(IrExceptionKind.ArgumentOutOfRange, _factory.Binary(IrBinaryOperator.LessThan, lowered.Value, _factory.Integer(0)))],
+                    FrontendSubsetClassification.Exact), lowered.Continuation).Continuation;
+                leftValue = lowered.Value;
+            }
+            if (rightBound is { } rb)
+            {
+                var lowered = LowerBodyValue(rb.Value, block, depth + 1);
+                if (!lowered.Classification.IsExact)
+                { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
+                lowered = Pin(rb.Value, lowered);
+                block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
+                    [new(IrExceptionKind.ArgumentOutOfRange, _factory.Binary(IrBinaryOperator.LessThan, lowered.Value, _factory.Integer(0)))],
+                    FrontendSubsetClassification.Exact), lowered.Continuation).Continuation;
+                rightValue = lowered.Value;
+            }
+            outside = _factory.Boolean(false);
+            if (leftValue != null)
+            { outside = Or(outside, _factory.Binary(IrBinaryOperator.GreaterThan, leftValue, length)); }
+            if (rightValue != null)
+            { outside = Or(outside, _factory.Binary(IrBinaryOperator.GreaterThan, rightValue, length)); }
+            var start = leftValue != null ? Offset(leftValue, leftBound!.Value.FromEnd, length) : _factory.Integer(0);
+            var end = rightValue != null ? Offset(rightValue, rightBound!.Value.FromEnd, length) : length;
+            outside = Or(outside, _factory.Binary(IrBinaryOperator.GreaterThan, start, end));
+        }
+        else
+        {
+            var lowered = LowerBodyValue(access.Indices[0], block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(access, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            outside = Unknown(access, block);
+        }
+        block = ApplyRule(access, new TotalScalarRule(_factory.Boolean(true),
+            [new(IrExceptionKind.Unknown, isNull), new(IrExceptionKind.ArgumentOutOfRange, outside)],
+            FrontendSubsetClassification.Exact), block).Continuation;
+        AllocationMayHappen(access, block, "array-slice");
+        return Capture(access, new(NonNullSequence(access, _context.Type(access.Type), block), block, FrontendSubsetClassification.Exact));
     }
 
     // A type test whose result is unknown.

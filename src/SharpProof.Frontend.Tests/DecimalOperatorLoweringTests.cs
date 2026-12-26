@@ -12,6 +12,8 @@ public sealed class DecimalOperatorLoweringTests
     [TestCase("decimal Target(decimal[] a, int i) { a[i] += 2; ++a[i]; return a[i]++; }")]
     [TestCase("decimal Target(System.Span<decimal> s, int i) { s[i] *= 2; return s[i]--; }")]
     [TestCase("decimal Target(Box b) { b.F += 1; b.F++; b.P -= 2; b.P--; return b.F + b.P; } public sealed class Box { public decimal F; public decimal P { get; set; } }")]
+    [TestCase("decimal Target(decimal? x) => (-x) ?? 0;")]
+    [TestCase("bool Target(decimal? x) => x > 1;")]
     public void DecimalOperatorsLower(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -20,10 +22,8 @@ public sealed class DecimalOperatorLoweringTests
         Assert.That(result.IsExact, Is.True, result.Classification.Abstention.ToString());
     }
 
-    [TestCase("decimal Target(decimal? x) => (-x) ?? 0;")]
     [TestCase("decimal Target(decimal? x) { x++; return x ?? 0; }")]
     [TestCase("decimal Target(decimal? x) { x += 1; return x ?? 0; }")]
-    [TestCase("bool Target(decimal? x) => x > 1;")]
     public void LiftedDecimalOperatorsStayUnsupported(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

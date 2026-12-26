@@ -119,9 +119,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (name == "Add")
         {
             var previous = Pin(operation, new(count, block, FrontendSubsetClassification.Exact));
-            block = ListRuntimeEffects(operation, method, [owner, values[0]],
+            var added = _context.BridgeValue(values[0], valueType);
+            block = ListRuntimeEffects(operation, method, [owner, added],
                 _factory.Binary(IrBinaryOperator.Equal, previous.Value, _factory.Integer(int.MaxValue)), previous.Continuation);
-            _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, values[0], previous.Value);
+            _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, added, previous.Value);
             _builder.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, countField,
                 _factory.Binary(IrBinaryOperator.Add, previous.Value, _factory.Integer(1)));
             // The interface array store can run arbitrary code after the
@@ -137,8 +138,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         block = ArrayInterfaceBoundsEffects(property!, operation, index, outside, block);
         if (assigned != null)
         {
-            _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, values[1], index);
-            return new(values[1], asksObject ? AskObject(operation, values[1], block) : block, FrontendSubsetClassification.Exact);
+            var stored = _context.BridgeValue(values[1], valueType);
+            _builder!.FieldStore(block, _context.Site(operation), IrWriteRegion.Field, owner, contents, stored, index);
+            return new(stored, asksObject ? AskObject(operation, values[1], block) : block, FrontendSubsetClassification.Exact);
         }
         return new(_factory.PureOpaque(contents, owner, index), block, FrontendSubsetClassification.Exact);
     }
@@ -159,12 +161,13 @@ internal sealed partial class RoslynTotalExpressionLowerer
             _factory.Binary(IrBinaryOperator.LessThan, index, _factory.Integer(0)), IrExceptionKind.ArgumentOutOfRange, block);
         if (name == "Insert")
         {
+            var inserted = _context.BridgeValue(values[1], _factory.GetMemberInfo(contents).ReturnType);
             block = ListRangeBounds(operation, method, owner, values,
                 _factory.Binary(IrBinaryOperator.GreaterThan, index, count), IrExceptionKind.ArgumentOutOfRange, block);
-            block = ListRuntimeEffects(operation, method, [owner, .. values],
+            block = ListRuntimeEffects(operation, method, [owner, values[0], inserted],
                 _factory.Binary(IrBinaryOperator.Equal, count, _factory.Integer(int.MaxValue)), block);
             var done = ListCopySlots(operation, owner, owner, contents, index, count, reverse: true, block);
-            _builder!.FieldStore(done, site, IrWriteRegion.Field, owner, contents, values[1], index);
+            _builder!.FieldStore(done, site, IrWriteRegion.Field, owner, contents, inserted, index);
             _builder.FieldStore(done, site, IrWriteRegion.Field, owner, countField,
                 _factory.Binary(IrBinaryOperator.Add, count, _factory.Integer(1)));
             return new(_factory.Boolean(false), done, FrontendSubsetClassification.Exact);

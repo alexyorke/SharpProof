@@ -85,7 +85,7 @@ public sealed class MetadataConversionCallLoweringTests
     [Test]
     public void AnOperandTheModelCannotLowerLeavesTheConversionUnlowered()
     {
-        using var subject = TypedProgramSubject.Create("object Target(int x) { System.Xml.Linq.XName name = ((decimal?)x * 2m).ToString(); return name; }");
+        using var subject = TypedProgramSubject.Create("object Target(int x) { System.Xml.Linq.XName name = ((nint)x + 1).ToString(); return name; }");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Implicit", StringComparison.Ordinal)), Is.Empty);
@@ -95,7 +95,7 @@ public sealed class MetadataConversionCallLoweringTests
     [Test]
     public void AnOperandTheModelCannotLowerLeavesAMetadataOperatorUnlowered()
     {
-        using var subject = TypedProgramSubject.Create("bool Target(System.Xml.Linq.XName name, int x) { return name == ((decimal?)x * 2m).ToString(); }");
+        using var subject = TypedProgramSubject.Create("bool Target(System.Xml.Linq.XName name, int x) { return name == ((nint)x + 1).ToString(); }");
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.False);
         Assert.That(OpaqueMembers(subject, lowering).Where(static member => member.Contains("op_Equality", StringComparison.Ordinal)), Is.Empty);

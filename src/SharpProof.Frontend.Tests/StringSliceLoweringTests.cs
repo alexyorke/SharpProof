@@ -26,7 +26,7 @@ public sealed class StringSliceLoweringTests
     [TestCase("System.Range r = a..b; return s[r].Length;")]
     [TestCase("System.Index i = a; return s[i..].Length;")]
     [TestCase("System.Index i = a; return s[..i].Length;")]
-    [TestCase("int[] v = new int[3]; return v[a..b].Length;")]
+    [TestCase("int[][] v = new int[3][]; return v[a..b].Length;")]
     [TestCase("return s[__refvalue(__makeref(a), int)..].Length;")]
     [TestCase("return __refvalue(__makeref(s), string)[a..].Length;")]
     public void OtherShapesKeepTheirRefusal(string body)

@@ -75,16 +75,15 @@ public sealed class InitializedStaticPropertyReadTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // Newtonsoft's JToken.ToObject boxes the result of a user-defined
-    // conversion to bool? inside a try block. Reading a static auto-property
-    // first let its body lower that far. The conversion does not lower, so
-    // the boxing is approximated, as an object rather than as a bool?.
-    [TestCase("public static object M(J j) { Contract.Ensures(true); try { return (bool?)j; } catch (System.ArgumentException) { return null; } }")]
-    [TestCase("public static object M(J j) { Contract.Ensures(true); return (bool?)j; }")]
+    // Boxing the result of an unsupported lifted user-defined conversion to
+    // bool? inside a try block is approximated as an object rather than as a
+    // bool?, keeping the claim unknown instead of failing type checking.
+    [TestCase("public static object M(J? j) { Contract.Ensures(true); try { return (bool?)j; } catch (System.ArgumentException) { return null; } }")]
+    [TestCase("public static object M(J? j) { Contract.Ensures(true); return (bool?)j; }")]
     public async Task ABoxedUnsupportedNullableIsApproximatedAsTheBox(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        var result = await ResultAsync(member, "public sealed class J { public static explicit operator bool?(J v) { return null; } }\n");
+        var result = await ResultAsync(member, "public struct J { public static explicit operator bool(J v) { return false; } }\n");
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 

@@ -35,6 +35,8 @@ public sealed class RuntimeTypeTests
     [TestCase("[EnforcePure] public static bool M(object o) { return o is int i && i > 0; }")]
     [TestCase("[EnforcePure] public static bool M(Span s, object o) { return s.Equals(o); }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is string s ? s.Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is object[] a ? a.Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is int[] a)) { return 0; } return a.Length; }")]
     [TestCase("public static int Positive(int x) { Contract.Requires(x >= 0); return x; } [DoesNotThrow] public static int M(object o) { return o is string s ? Positive(s.Length) : Positive(1); }")]
     public async Task RuntimeTypeClaimsAreProven(string member)
     {
@@ -67,10 +69,10 @@ public sealed class RuntimeTypeTests
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    // A pattern that declares an array variable from an object
-    // stays unmodeled, as `as` does, and leaves the rest of the run intact.
-    [TestCase("[DoesNotThrow] public static int M(object o) { return o is object[] a ? a.Length : 0; }")]
-    [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is int[] a)) { return 0; } return a.Length; }")]
+    // A pattern that declares a jagged array variable from an object
+    // stays unmodeled and leaves the rest of the run intact.
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] a ? a.Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is string[][] a)) { return 0; } return a.Length; }")]
     public async Task StringAndArrayPatternVariablesStayUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

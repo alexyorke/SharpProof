@@ -14,7 +14,7 @@ internal sealed class ArrayChildConversionAdmissionCoverageTests
         System.ArgumentNullException.ThrowIfNull(route);
         var source = route switch
         {
-            "receiver" => "bool Target(object values) => ((float[])values)[0] == 1f;",
+            "receiver" => "bool Target(object values) => (values is dynamic ? new float[] { 1f } : null)[0] == 1f;",
             "index" => "bool Target(float[] values, object index) => values[((int[][])index)[0][0]] == 1f;",
             _ => "bool Target(int[] values, object next) { values[0] += ((int[][])next)[0][0]; return values[0] == 3; }"
         };

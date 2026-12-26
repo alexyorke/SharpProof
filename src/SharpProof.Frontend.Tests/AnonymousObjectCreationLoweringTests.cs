@@ -60,7 +60,7 @@ public sealed class AnonymousObjectCreationLoweringTests
     [Test]
     public void AValueTheModelCannotLowerLeavesTheCreationUnlowered()
     {
-        using var subject = TypedProgramSubject.Create("int Target(int x) { var o = new { A = (decimal?)x * 2m }; return x; }");
+        using var subject = TypedProgramSubject.Create("int Target(int x) { var o = new { A = (nint)x + 1 }; return x; }");
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
