@@ -125,6 +125,8 @@ foreach ($solutionPath in @($files | Where-Object { $_.EndsWith('.slnx', [String
 }
 $coveredProjects = $coveredProjectBuilder.ToImmutable()
 $projectNames = [Collections.Immutable.ImmutableHashSet]::CreateBuilder[string]([StringComparer]::OrdinalIgnoreCase)
+$artifactRoot = [IO.Path]::GetFullPath((Join-Path $repositoryRoot 'artifacts')) + [IO.Path]::DirectorySeparatorChar
+$projectsToEvaluate = [Collections.Generic.List[hashtable]]::new()
 foreach ($relative in $files) {
     $classification = if ($relative.StartsWith('eng/common/', [StringComparison]::Ordinal)) { 'pinned-upstream-bootstrapper' }
     elseif ($relative.StartsWith('src/', [StringComparison]::Ordinal)) { 'source-project-or-source-asset' }
@@ -161,23 +163,11 @@ foreach ($relative in $files) {
         Require (-not (Test-Path -LiteralPath (Join-Path $projectDirectory 'bin'))) "Project-local bin output exists: $relative"
         Require (-not (Test-Path -LiteralPath (Join-Path $projectDirectory 'obj'))) "Project-local obj output exists: $relative"
         if ($EvaluateProjects) {
-            $query = [Collections.Immutable.ImmutableArray]::CreateRange[object]([object[]]@(& dotnet msbuild $absolute -nologo -p:Configuration=Release `
-                        '-getProperty:MSBuildProjectName,AssemblyName,TargetPath,BaseOutputPath,BaseIntermediateOutputPath,PackageOutputPath,ArtifactsDir,IsTestProject,IsShipping,Version,PackageVersion,AssemblyVersion'))
-            if ($LASTEXITCODE -ne 0) {
-                $failures.Add("MSBuild evaluation failed: $relative")
-            }
-            else {
-                $properties = ($query -join "`n" | ConvertFrom-Json).Properties
-                $artifactRoot = [IO.Path]::GetFullPath((Join-Path $repositoryRoot 'artifacts')) + [IO.Path]::DirectorySeparatorChar
-                foreach ($property in @('BaseOutputPath', 'BaseIntermediateOutputPath', 'PackageOutputPath')) {
-                    $value = [string]$properties.$property
-                    $resolved = [IO.Path]::GetFullPath($value)
-                    Require ($resolved.StartsWith($artifactRoot, [StringComparison]::Ordinal)) "$property escapes artifacts for $relative`: $value"
-                }
-                $propertyBuilder = [ordered]@{}
-                foreach ($property in $properties.PSObject.Properties) { $propertyBuilder[$property.Name] = $property.Value }
-                $evaluations.Add(([ordered]@{ project = $relative; properties = $propertyBuilder.AsReadOnly() }).AsReadOnly())
-            }
+            $projectsToEvaluate.Add(@{
+                    Relative     = $relative
+                    Absolute     = $absolute
+                    ArtifactRoot = $artifactRoot
+                })
         }
     }
     if ([IO.Path]::GetExtension($relative) -in @('.csproj', '.props', '.targets')) {
@@ -214,6 +204,48 @@ foreach ($relative in @($files | Where-Object { $_.EndsWith('.slnf', [StringComp
     $filter = Get-Content -LiteralPath (Join-Path $repositoryRoot $relative) -Raw | ConvertFrom-Json
     foreach ($project in $filter.solution.projects) {
         Require ($coveredProjects.Contains(([string]$project).Replace('\', '/'))) "Unknown solution-filter project: $relative -> $project"
+    }
+}
+if ($EvaluateProjects -and $projectsToEvaluate.Count -gt 0) {
+    $evaluationThrottle = [Math]::Max(1, [Math]::Min($projectsToEvaluate.Count, [Environment]::ProcessorCount))
+    $evaluationResults = @($projectsToEvaluate | ForEach-Object -Parallel {
+            $ErrorActionPreference = 'Stop'
+            Set-StrictMode -Version Latest
+            $item = $_
+            $query = [Collections.Immutable.ImmutableArray]::CreateRange[object]([object[]]@(
+                    & dotnet msbuild $item.Absolute -nologo -m:1 /nodeReuse:false -p:Configuration=Release `
+                        '-getProperty:MSBuildProjectName,AssemblyName,TargetPath,BaseOutputPath,BaseIntermediateOutputPath,PackageOutputPath,ArtifactsDir,IsTestProject,IsShipping,Version,PackageVersion,AssemblyVersion'))
+            $itemFailures = [Collections.Generic.List[string]]::new()
+            $evaluation = $null
+            if ($LASTEXITCODE -ne 0) {
+                $itemFailures.Add("MSBuild evaluation failed: $($item.Relative)")
+            }
+            else {
+                $properties = ($query -join "`n" | ConvertFrom-Json).Properties
+                foreach ($property in @('BaseOutputPath', 'BaseIntermediateOutputPath', 'PackageOutputPath')) {
+                    $value = [string]$properties.$property
+                    $resolved = [IO.Path]::GetFullPath($value)
+                    if (-not $resolved.StartsWith($item.ArtifactRoot, [StringComparison]::Ordinal)) {
+                        $itemFailures.Add("$property escapes artifacts for $($item.Relative): $value")
+                    }
+                }
+                $propertyBuilder = [ordered]@{}
+                foreach ($property in $properties.PSObject.Properties) { $propertyBuilder[$property.Name] = $property.Value }
+                $evaluation = ([ordered]@{ project = $item.Relative; properties = $propertyBuilder.AsReadOnly() }).AsReadOnly()
+            }
+            return [pscustomobject]@{
+                Relative   = $item.Relative
+                Evaluation = $evaluation
+                Failures   = $itemFailures.ToArray()
+            }
+        } -ThrottleLimit $evaluationThrottle | Sort-Object Relative -CaseSensitive)
+    foreach ($result in $evaluationResults) {
+        foreach ($itemFailure in $result.Failures) {
+            $failures.Add($itemFailure)
+        }
+        if ($null -ne $result.Evaluation) {
+            $evaluations.Add($result.Evaluation)
+        }
     }
 }
 $recordSnapshot = $records.ToImmutable()
