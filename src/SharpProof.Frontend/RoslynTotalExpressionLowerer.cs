@@ -614,7 +614,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.GetterField(initializedProperty.Property,
                 admits: CSharpOperationSemantics.IsStaticFieldReadAfterInitialization) is { } initializedBacking &&
             (TypeInitializationFree?.Invoke(initializedBacking.ContainingType) == true ||
-                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, initializedBacking.ContainingType)))
+                IsInitializedOwnType(initializedBacking.ContainingType)))
         { return FieldRead(operation, initializedBacking, null, block, depth); }
         if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.UnmodeledStructReadReceiver(operation) is { } structValue)
         { return UnmodeledStructRead(operation, structValue, block, depth); }
@@ -752,8 +752,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(initializedRead.Field))
         {
             var owner = initializedRead.Field.ContainingType;
-            if (TypeInitializationFree?.Invoke(owner) == true ||
-                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner))
+            if (TypeInitializationFree?.Invoke(owner) == true || IsInitializedOwnType(owner))
             { return FieldRead(operation, initializedRead.Field, null, block, depth); }
             if (UnknownStaticInitializer?.Invoke(owner) is { } initializer)
             {
@@ -2245,6 +2244,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var field = CSharpOperationSemantics.GetterField(property.Property, CSharpOperationSemantics.IsBaseAccess(property.Instance));
         var owner = property.Property.ContainingType;
         return field == null || property.Property.IsStatic || !CSharpOperationSemantics.IsModeledStruct(owner) ||
+            owner.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) ||
             SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner) || TypeInitializationFree?.Invoke(owner) == true
             ? field : null;
     }
@@ -2333,6 +2333,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (IsImplicitThis(instance) || instance is IParameterReferenceOperation or ILocalReferenceOperation);
     }
 
+    // An access to a static member of the current method's own type needs no
+    // admission of that type's initializer only when entry into the method
+    // already ran it (not inside an inlined instance accessor of a
+    // beforefieldinit type, where entry ran no static initialization).
+    private bool IsInitializedOwnType(INamedTypeSymbol owner)
+    { return !_context.UncheckedTypeInitialization && SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, owner); }
+
     // A store into a mutable static of a type whose initializer is admitted,
     // or of the caller's own type (whose entry classification covers it).
     // Every read of a static, before or after, is an unknown value, so no
@@ -2342,8 +2349,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
         return !ShadowCallSkeleton && field.IsStatic &&
             CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment) &&
-            (TypeInitializationFree?.Invoke(field.ContainingType) == true ||
-                SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, field.ContainingType));
+            (TypeInitializationFree?.Invoke(field.ContainingType) == true || IsInitializedOwnType(field.ContainingType));
     }
 
     private TotalBodyValue FieldMutation(IOperation operation, IFieldReferenceOperation field, IrBlockId block, int depth,

@@ -26,6 +26,12 @@ public sealed class InitializedStaticPropertyReadTests
             public static int Count { get; set; }
             static Loud() { System.Console.WriteLine(); }
         }
+        public static class Eager
+        {
+            public static int Count { get; set; } = Touch();
+            private static int Touch() { System.Console.WriteLine(); return 1; }
+        }
+        public sealed class Box { public int Value; }
         public static class H
         {
             public static int Tag(object o, int x) { return x + 1; }
@@ -36,6 +42,9 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return H.Tag(Cache.Items, x); }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Cache.Misses >= 0 ? x + 1 : x + 1; }")]
     [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Cache.Total >= 0 ? x + 1 : x + 1; }")]
+    // A static auto-property on a type with an explicit static constructor runs
+    // as an unknown call at the access, so an independent postcondition holds.
+    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }")]
     public async Task AdmittedInitializerStaticPropertiesAreRead(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -52,7 +61,13 @@ public sealed class InitializedStaticPropertyReadTests
     [TestCase("[EnforcePure] public static int M() { return Cache.Total; }")]
     [TestCase("[EnforcePure] public static object M() { return Cache.Items; }")]
     [TestCase("[ZeroAllocations] public static int M() { return Cache.Hits; }")]
-    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Loud.Count >= 0 ? x + 1 : x + 1; }")]
+    // An explicit static constructor runs as an opaque call with all effects,
+    // and a beforefieldinit effectful initializer stays refused.
+    [TestCase("[DoesNotThrow] public static int M() { return Loud.Count; }")]
+    [TestCase("[EnforcePure] public static int M() { return Loud.Count; }")]
+    [TestCase("[ZeroAllocations] public static int M() { return Loud.Count; }")]
+    [TestCase("public static int M(Box b) { Contract.Requires(b != null); Contract.Ensures(Contract.Result<int>() == 1); int before = b.Value; var _ = Loud.Count; return before == b.Value ? 1 : 0; }")]
+    [TestCase("public static int M(int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); return Eager.Count >= 0 ? x + 1 : x + 1; }")]
     public async Task TheReadStaysConservative(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

@@ -18,14 +18,17 @@ docker compose run --rm tooling pr
 
 `pack`, `nightly`, and `fuzz-nightly` require clean exact-commit source. Commands that need source comparison also require usable Git metadata. Ignored `nupkgs` release inputs are copied explicitly; do not assume arbitrary ignored host files enter a finite task.
 
-For Git worktrees with metadata outside the checkout, invoke the host wrapper instead of direct Compose:
+For Git worktrees with metadata outside the checkout (or Windows PowerShell 5.1+/7+ CI parity), invoke the host wrapper instead of direct Compose:
 
 ```text
+.\ci.ps1 preflight
+.\ci.ps1 doctor
+.\ci.ps1 --ci-parity --clean-cache test -Target src/SharpProof.Worker.Tests/SharpProof.Worker.Tests.csproj
 pwsh -File eng/scripts/Invoke-SharpProof.ps1 pack -Configuration Release
 pwsh -File eng/scripts/Invoke-SharpProof.ps1 doctor -Target src/samples/Preconditions/Preconditions.csproj -Format Json
 ```
 
-The wrapper validates Git paths and supplies read-only metadata mounts. Doctor evaluates trusted project configuration and existing restore assets without restoring or building. It reports missing prerequisites and direct package references; it does not certify native loading or run a proof. Ordinary clone commands above remain valid.
+The wrapper derives `COMPOSE_PROJECT_NAME` identically to `ci.sh`, validates Git paths, supplies read-only worktree metadata mounts, supports `--ci-parity` and `--clean-cache`, and runs `preflight` and `doctor`. Doctor verifies that the running container image's toolchain catalog, fingerprint manifest (`/opt/sharpproof/tooling-fingerprint.json`), and native Z3 payload match the checked-out `eng/container/` files, and evaluates trusted consumer project configuration and existing restore assets without restoring or building. Ordinary clone commands above remain valid.
 
 ## Persistent development
 
