@@ -94,6 +94,17 @@ internal static class ContractStructuralKey
         {
             case IParameterReferenceOperation parameter:
                 builder.Append(" p").Append(parameter.Parameter.Ordinal - offset);
+                // Ordinals restart in each lambda. Count the declarations
+                // between this reference and the parameter's own scope.
+                for (var parent = parameter.Parent; parent != null; parent = parent.Parent)
+                {
+                    if (parent is IAnonymousFunctionOperation lambda)
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(lambda.Symbol, parameter.Parameter.ContainingSymbol))
+                        { break; }
+                        builder.Append(" outer");
+                    }
+                }
                 break;
             case ILocalReferenceOperation local:
                 builder.Append(" l:").Append(local.Local.Name);

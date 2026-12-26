@@ -5,6 +5,24 @@ namespace SharpProof.Analyzer.Test;
 [TestFixture]
 public sealed class VirtualHierarchyPreconditionRegressionTests
 {
+    [TestCase("other", 0)]
+    [TestCase("x", 1)]
+    public async Task LambdaParametersAreDistinctFromCapturedMethodParameters(string right, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(right);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            $$"""
+            using SharpProof.Attributes;
+            public class Target {
+                public virtual void Read(int x, int[] xs) { Contract.Requires(System.Array.TrueForAll(xs, item => item > 0)); }
+            }
+            public class Derived : Target {
+                public override void Read(int x, int[] xs) { Contract.Requires(System.Array.TrueForAll(xs, other => {{right}} > 0)); }
+            }
+            """, "contracts", ["SP0024"]);
+        AnalyzerTestHost.AssertIds(diagnostics, "SP0024", expected);
+    }
+
     [TestCase("Match.Is<T>(x)", "Match.Is<string>(x)", 0)]
     [TestCase("Match.Is<T>(x)", "Match.Is<int>(x)", 1)]
     [TestCase("Match<T>.Enabled", "Match<string>.Enabled", 0)]
