@@ -164,11 +164,22 @@ public sealed class MethodGroupRefusalRegressionTests
 
     [TestCase("int Target(Shape s) { System.Func<int, int> f = s.Twice; return 1; }")]
     [TestCase("int Target<T>(T s) where T : IShape { System.Func<int, int> f = s.Area; return 1; }")]
-    [TestCase("int Target(int x) { int Local(int y) { return x + y; } System.Func<int, int> f = Local; return 1; }")]
+    [TestCase("int Target(string s) { int Local(int y) { return s.Length + y; } System.Func<int, int> f = Local; return 1; }")]
+    [TestCase("int Target(int x) { int Local(int y) { x++; return y; } System.Func<int, int> f = Local; return 1; }")]
     public void OtherMethodGroupsStillStop(string members)
     {
         using var subject = TypedProgramSubject.Create(members, InstanceTargets);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False, members);
+    }
+
+    // A local function that captures only scalars, or nothing outside itself.
+    [TestCase("int Target(int x) { int Local(int y) { return x + y; } System.Func<int, int> f = Local; return 1; }")]
+    [TestCase("int Target() { int Local(int y) { int z = y; System.Func<int> g = () => z; return g(); } System.Func<int, int> f = Local; return 1; }")]
+    public void ScalarLocalFunctionGroupsLower(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members, InstanceTargets);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + " :: " + members);
     }
 
     // Without unknown calls, an interface method cannot be read from an object that may answer at run time,

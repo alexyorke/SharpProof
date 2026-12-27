@@ -25,10 +25,9 @@ internal static partial class AnonymousFunctionCreation
             !SymbolEqualityComparer.Default.Equals(declaring.OriginalDefinition, owner.OriginalDefinition) ||
             !IsAdmittedOwner(declaring) || function.DeclaringSyntaxReferences.Length != 1 ||
             function.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not LocalFunctionStatementSyntax syntax ||
-            !compilation.ContainsSyntaxTree(syntax.SyntaxTree))
-        { return null; }
-        var model = CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree);
-        if (model.GetOperation(syntax, cancellationToken) is not { } body)
+            !compilation.ContainsSyntaxTree(syntax.SyntaxTree) ||
+            CompilationModelProvider.GetSemanticModel(compilation, syntax.SyntaxTree) is not { } model ||
+            model.GetOperation(syntax, cancellationToken) is not { } body)
         { return null; }
         var remaining = MaximumWork;
         var usesThis = false;
@@ -49,27 +48,17 @@ internal static partial class AnonymousFunctionCreation
             { return null; }
             usesThis |= operation is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
         }
-        if (RegionDataFlow.Analyze(model, syntax) is not { Succeeded: true } flow)
-        { return null; }
-        var captures = false;
-        foreach (var capture in flow.CapturedInside)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            spend();
-            if (DeclaredWithin(capture, function))
-            { continue; }
-            if (capture is IParameterSymbol { IsThis: true })
-            { usesThis = true; continue; }
-            // A primary constructor parameter lives on the receiver, not in
-            // this owner's frame. Writes stay refused.
-            if (capture is not (ILocalSymbol or IParameterSymbol) ||
-                !SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, declaring) ||
-                flow.WrittenInside.Contains(capture, SymbolEqualityComparer.Default))
-            { return null; }
-            captures = true;
-        }
+        var flow = RegionDataFlow.Analyze(model, syntax)!;
+        // Variables from outside the function, apart from `this`.
+        var outer = flow.CapturedInside.Where(capture => !DeclaredWithin(capture, function) &&
+            capture is not IParameterSymbol { IsThis: true }).ToImmutableArray();
+        // A primary constructor parameter lives on the receiver, not in this
+        // owner's frame. Writes stay refused.
+        var refused = !flow.Succeeded || outer.Any(capture => capture is not (ILocalSymbol or IParameterSymbol) ||
+            !SymbolEqualityComparer.Default.Equals(capture.ContainingSymbol, declaring) ||
+            flow.WrittenInside.Contains(capture, SymbolEqualityComparer.Default));
         // A constructor's receiver is its own fresh object; a delegate over
         // it would publish that object unseen.
-        return usesThis && declaring.MethodKind == MethodKind.Constructor ? null : usesThis || captures;
+        return refused || usesThis && declaring.MethodKind == MethodKind.Constructor ? null : usesThis || !outer.IsEmpty;
     }
 }

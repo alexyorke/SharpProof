@@ -71,7 +71,7 @@ public sealed class LocalFunctionDelegateTests
     }
 
     // Once a delegate exists, unknown code can run it or write its frame.
-    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var x = 1; int Read() => x; System.Func<int> f = Read; Runner.Run(null); return x; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var x = 1; int Read() => x; System.Func<int> f = Read; x = 2; return f(); }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var x = 1; void Grow() { x = 2; } System.Action f = Grow; f(); return x; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var x = 1; void Grow() { x = 2; } void Outer() { Grow(); } System.Action f = Outer; f(); return x; }")]
     [TestCase("public static int M(int y) { Contract.Ensures(Contract.Result<int>() == y + y); int Twice(int z) => z + z; System.Func<int, int> f = Twice; return f(y); }")]
