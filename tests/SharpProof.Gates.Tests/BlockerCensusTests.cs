@@ -549,6 +549,32 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [TestCase("class C { ~C() { } }", "(lowers exactly)")]
+    [TestCase("class B { } class C : B { int value; ~C() => value = 1; }", "(lowers exactly)")]
+    [TestCase("class C { ~C() { throw new System.Exception(); } }", "(lowers exactly)")]
+    [TestCase("class C { int value; ~C() { var saved = value; value = __refvalue(__makeref(saved), int); } }", "InvalidOperation")]
+    [TestCase("class B { static int value; ~B() { value = 1; } } class I : B { } class C : I { ~C() { } }",
+        "UnsupportedCallable: base finalizer")]
+    [TestCase("class C : System.IO.MemoryStream { ~C() { } }", "UnsupportedCallable: base finalizer")]
+    [TestCase("class B { protected new virtual void Finalize() { } } class C : B { ~C() { } }",
+        "UnsupportedCallable: base finalizer")]
+    public void DestructorCensusAccountsForImplicitBaseFinalization(string source, string label)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("FinalizerCensus", [tree],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path))
+                .Append(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var finalizer = tree.GetRoot(token).DescendantNodes().OfType<DestructorDeclarationSyntax>()
+            .Single(static syntax => syntax.Identifier.ValueText == "C");
+
+        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(BlockerCensus.NonCallableKind(finalizer), Is.EqualTo("destructor"));
+        var labels = BlockerCensus.Blockers(compilation, finalizer, token);
+        Assert.That(labels, Has.Some.StartsWith(label));
+    }
+
     // Floating-point values are opaque: an integer converted into one, an
     // argument of a source helper and a field store lower
     // without modeling the value. The last method is the one tabulated.
@@ -791,31 +817,5 @@ public sealed class BlockerCensusTests
         Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
         Assert.That(entries.Single(static entry => entry.Kind == "accessor").Labels, Is.EqualTo(ExactRow));
         Assert.That(entries.Single(static entry => entry.Kind == "lambda").Labels, Is.EqualTo(ExactRow));
-    }
-
-    [TestCase("class C { ~C() { } }", "(lowers exactly)")]
-    [TestCase("class B { } class C : B { int value; ~C() => value = 1; }", "(lowers exactly)")]
-    [TestCase("class C { ~C() { throw new System.Exception(); } }", "(lowers exactly)")]
-    [TestCase("class C { int value; ~C() { var saved = value; value = __refvalue(__makeref(saved), int); } }", "InvalidOperation")]
-    [TestCase("class B { static int value; ~B() { value = 1; } } class I : B { } class C : I { ~C() { } }",
-        "UnsupportedCallable: base finalizer")]
-    [TestCase("class C : System.IO.MemoryStream { ~C() { } }", "UnsupportedCallable: base finalizer")]
-    [TestCase("class B { protected new virtual void Finalize() { } } class C : B { ~C() { } }",
-        "UnsupportedCallable: base finalizer")]
-    public void DestructorCensusAccountsForImplicitBaseFinalization(string source, string label)
-    {
-        var token = TestContext.CurrentContext.CancellationToken;
-        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
-        var compilation = CSharpCompilation.Create("FinalizerCensus", [tree],
-            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path))
-                .Append(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location)),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var finalizer = tree.GetRoot(token).DescendantNodes().OfType<DestructorDeclarationSyntax>()
-            .Single(static syntax => syntax.Identifier.ValueText == "C");
-
-        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
-        Assert.That(BlockerCensus.NonCallableKind(finalizer), Is.EqualTo("destructor"));
-        var labels = BlockerCensus.Blockers(compilation, finalizer, token);
-        Assert.That(labels, Has.Some.StartsWith(label));
     }
 }
