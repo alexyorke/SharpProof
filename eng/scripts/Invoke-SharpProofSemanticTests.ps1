@@ -457,7 +457,9 @@ if (-not $ArchitectureOnly) {
                     DefaultEstimatedMilliseconds = 24000L
                 }).AsReadOnly())
     }
-    $workerRemainderDefaults = @(32000L, 191000L, 192000L, 142000L, 130000L, 125000L)
+    # Start shards 5 and 6 together. They took longer than 4 in each of
+    # the last five timed coverage runs, including on the slowest runners.
+    $workerRemainderDefaults = @(32000L, 191000L, 192000L, 115000L, 145000L, 150000L)
     # Retain the upstream remainder shard policy and memory-aware slot reservation.
     for ($index = 0; $index -lt $workerRemainderShardFilters.Length; $index++) {
         $workerShardFilter = "($workerRemainderTaskFilter)&$($workerRemainderShardFilters[$index])"
@@ -511,12 +513,11 @@ if ($TaskGroup -ne 'All') {
     $workerTaskNameBuilder.Add('worker-core')
     $workerTaskNameBuilder.Add('worker-fixed-checksum')
     $workerTaskNames = $workerTaskNameBuilder.ToImmutable()
-    # WorkerA4 takes remainder shards 4..6 plus worker-core and worker-remainder-1,
-    # balancing total runner work evenly with WorkerB. WorkerB takes every other
-    # Worker task, so any new worker shard still runs exactly once.
+    # WorkerA4 runs two pairs of remainder shards. WorkerB takes the shorter
+    # remainder group and the manifest, core and fixed-checksum tasks.
     $workerA4TaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
         'worker-remainder-4', 'worker-remainder-5', 'worker-remainder-6',
-        'worker-core', 'worker-remainder-1')
+        'worker-remainder-1')
     # ProjectsA takes the four slowest suites outside Worker and Gates;
     # ProjectsB takes the rest of Projects, so a new suite runs exactly once.
     $projectsATaskNames = [Collections.Immutable.ImmutableArray]::Create[string](
