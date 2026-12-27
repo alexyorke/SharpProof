@@ -103,7 +103,6 @@ public sealed class TypedMutationBoundaryTests
 
     [TestCase("new int?[] { null }")]
     [TestCase("new int?[] { default(int?) }")]
-    [TestCase("[null]")]
     public void NullableConstantArrayInitializerAbstainsWithoutCrashing(string initializer)
     {
         System.ArgumentNullException.ThrowIfNull(initializer);
@@ -112,6 +111,16 @@ public sealed class TypedMutationBoundaryTests
         FrontendProgramLoweringResult? lowered = null;
         Assert.DoesNotThrow((Action)(() => lowered = subject.LowerSourceCalls(false, opaqueCalls: true)));
         Assert.That(lowered!.IsExact, Is.False);
+    }
+
+    // The collection expression is an unknown array of the written length, unlike the initializer above.
+    [Test]
+    public void NullableArrayCollectionExpressionLowersWithItsLength()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() { int?[] values = [null]; return values.Length; }");
+        Assert.That(subject.Invoke([]), Is.EqualTo(1));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
     [TestCase("public int Value;")]

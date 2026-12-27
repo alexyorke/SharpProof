@@ -26,12 +26,18 @@ listing changes against an earlier one. Development history is in the Git log.
   parameter, field, property, indexer or array element, and an interpolation
   converted to `FormattableString` or `IFormattable` now lower. Formatted text
   is unknown.
+- An interpolation whose later hole has a `?:`, `??`, `?.` or `switch` now
+  lowers: earlier holes are formatted before that hole runs, as the handler
+  does.
 - In the body being verified, `s[^n]` and ranges written in the brackets, such
   as `s[1..^1]`, lower with their exceptions. The string a range gives is
   non-null and otherwise unknown.
 
 ### Collections, arrays and tuples
 
+- In the body being verified, array collection expressions with struct,
+  nullable or type-parameter elements, such as `T[] a = [x]`, lower with
+  unknown contents.
 - Array initializers and collection expressions of reference elements, empty
   collection expressions, and other collection expressions lower in the body
   being verified. Their contents are largely unknown.
