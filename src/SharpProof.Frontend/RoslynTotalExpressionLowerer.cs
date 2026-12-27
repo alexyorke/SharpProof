@@ -721,6 +721,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (TypeInitializationFree?.Invoke(initializedBacking.ContainingType) == true ||
                 IsInitializedOwnType(initializedBacking.ContainingType)))
         { return FieldRead(operation, initializedBacking, null, block, depth); }
+        if (depth < 256 && operation is IPropertyReferenceOperation { Instance: IUtf8StringOperation literal } literalRead &&
+            Utf8LiteralRead(literalRead, literal, block, depth) is { } utf8)
+        { return utf8; }
         if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.UnmodeledStructReadReceiver(operation) is { } structValue)
         { return UnmodeledStructRead(operation, structValue, block, depth); }
         if (depth < 256 && operation is IPropertyReferenceOperation sourceProperty &&
@@ -1431,11 +1434,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         var dispatched = method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface;
         var recordClone = IsRecordClone(method);
+        // A statically bound metadata call such as Deserialize<dynamic>
+        // returns the same object as Deserialize<object>. Its effects and
+        // result remain unknown, and its arguments still run in order.
+        var dynamicResult = method is
+        {
+            IsStatic: true, ReturnType.TypeKind: TypeKind.Dynamic,
+            OriginalDefinition.ReturnType: ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method }
+        } && _context.UsesAsyncDynamicStorage;
         if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched && !compilerAccessor && !recordClone ||
             IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
             instance != null && !CSharpOperationSemantics.IsValueDomain(instance.Type) ||
-            !method.ReturnsVoid && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
+            !method.ReturnsVoid && !dynamicResult && !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
             assigned != null && !CSharpOperationSemantics.IsValueDomain(assigned.Type))
         { return null; }
         var hasOutParameter = false;
@@ -3310,6 +3321,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
                 CSharpOperationSemantics.IsFreshJaggedResultLocal(declaration.Local) ||
             CSharpOperationSemantics.IsJaggedResultExpression(operation) && CSharpOperationSemantics.HasFreshJaggedReturn(_context.Target) ||
             operation is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } ||
+            type?.TypeKind == TypeKind.Dynamic && AllowOpaqueCalls && _context.UsesAsyncDynamicStorage &&
+                operation is ILocalReferenceOperation { Local.RefKind: RefKind.None } or
+                    ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } ||
             operation is ILiteralOperation { ConstantValue.HasValue: true, ConstantValue.Value: null }
             ? FrontendAbstention.None : FrontendAbstention.UnsupportedType;
     }

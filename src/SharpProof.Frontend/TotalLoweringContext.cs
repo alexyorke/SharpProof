@@ -169,7 +169,7 @@ internal sealed partial class TotalLoweringContext
             Parameters = bindings.MoveToImmutable();
         }
         Result = ReturnedType(target) is { } returned
-            ? factory.CreateVariable("result", ReturnsDynamicReference ? factory.ObjectType : _types.GetTypeId(returned))
+            ? factory.CreateVariable("result", returned.TypeKind == TypeKind.Dynamic ? factory.ObjectType : _types.GetTypeId(returned))
             : null;
     }
 
@@ -481,13 +481,16 @@ internal sealed partial class TotalLoweringContext
         (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
             CSharpOperationSemantics.HasFreshJaggedReturn(Target));
 
-    // A synchronous dynamic result carries an object reference. This grants
-    // no runtime binding of a member, operator or conversion on that value.
+    // A dynamic result carries an object reference. In an async root this
+    // is the body result, not the task. Awaited callers keep their own
+    // admission rules, and no dynamic dispatch is modeled here.
     internal bool ReturnsDynamicReference => Target is
     {
         MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet,
-        IsAsync: false, ReturnsByRef: false, ReturnsByRefReadonly: false, ReturnType.TypeKind: TypeKind.Dynamic
-    };
+        ReturnsByRef: false, ReturnsByRefReadonly: false
+    } && (!Target.IsAsync || AdmitsAsync) && ReturnedType()?.TypeKind == TypeKind.Dynamic;
+
+    internal bool UsesAsyncDynamicStorage => Target.IsAsync && ReturnsDynamicReference;
 
     // A root callable verified for its postconditions, and its companion's
     // contract frame, admit a scalar out parameter. It is an ordinary
@@ -660,6 +663,8 @@ internal sealed partial class TotalLoweringContext
 
     internal IrTypeId Type(ITypeSymbol? type)
     {
+        if (type?.TypeKind == TypeKind.Dynamic && UsesAsyncDynamicStorage)
+        { return Factory.ObjectType; }
         // Sequence storage and its cached empty value must agree even when
         // the element alone would be represented by an open reference.
         return _types.GetTypeId(type is IArrayTypeSymbol && _runtimeTypeArguments != null ? RuntimeType(type) : type);
