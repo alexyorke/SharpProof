@@ -65,6 +65,39 @@ public sealed class AsyncLoweringTests
                 subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) == "opaque-call:async-fault")), Is.True);
     }
 
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => value;")]
+    [TestCase("async System.Threading.Tasks.ValueTask<dynamic> Target(string text) { await System.Threading.Tasks.Task.Yield(); return text; }")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target() => null;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target() => 1;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(string text) { var result = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return result; }")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(string text) { await System.Threading.Tasks.Task.Yield(); var result = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return result; }")]
+    public void AsyncDynamicResultsCarryObjectReferences(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static item => item.Reason)));
+        var results = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrReturnInstruction>().Select(static ret => ret.Value).OfType<IrTerm>().ToArray();
+        Assert.That(results, Is.Not.Empty);
+        Assert.That(results.All(value => value.Type == subject.Factory.ObjectType), Is.True);
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-task"));
+        if (member.Contains("Deserialize", StringComparison.Ordinal))
+        { Assert.That(OpaqueMembers(subject, lowering).Any(static name => name.Contains("Deserialize", StringComparison.Ordinal)), Is.True); }
+    }
+
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => ((dynamic)value).Read();")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return x + 1; }")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) { dynamic x = value; return (string)x; }")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(dynamic value) => value;")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(object value) => await Read(value); static async System.Threading.Tasks.Task<dynamic> Read(object value) => value;")]
+    public void DynamicResultDoesNotAdmitRuntimeBindingOrAnAwaitedCallee(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     // A call whose task is not awaited runs its callee detached: the callee's
     // exceptions fault that task, and the value is an unknown task.
     [TestCase("System.Threading.Tasks.Task<int> Target(int x) { return Inner.Next(x); }")]
