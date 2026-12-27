@@ -485,14 +485,15 @@ scan_image() {
   tooling scan-image
 }
 
-# The image scan only reads the tooling image, so it runs beside the other
-# checks. Its output follows theirs, and its failure fails the lane like theirs.
+# Let lint initialize the shared NuGet volume before starting two containers.
+# The image scan can then run alongside the corpus without racing on .scratch.
 repository_checks() {
   local status=0 scan_status=0 scan_log scan_pid
+  all_of lint || status=$?
   scan_log="$(mktemp)" || return
   scan_image > "$scan_log" 2>&1 &
   scan_pid=$!
-  all_of lint gates_corpus_a || status=$?
+  all_of gates_corpus_a || status=$?
   wait "$scan_pid" || scan_status=$?
   echo "::group::scan_image"
   cat "$scan_log"
@@ -641,6 +642,7 @@ security_isolated() { tooling security -Configuration Release -IncludeIsolatedCo
 format_check() { tooling format-check; }
 self_apply_check() { tooling self-apply -Configuration Release; }
 gates_corpus_a() { coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusA; }
+gates_corpus_b() { coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusB; }
 
 default_ci_jobs() {
   local cpus=4 jobs
@@ -799,7 +801,7 @@ run_ci_lane_isolated() {
     # shellcheck disable=SC2329 # Invoked by trap below.
     cleanup_lane_resources() {
       cleanup_clean_cache
-      if [[ "$lane" == self-apply ]]; then
+      if [[ "$lane" == gates-corpus-b ]]; then
         docker image rm -f "${lane_project}-tooling-tests:local" "${lane_project}-consumer-baseline-tests:local" > /dev/null 2>&1 || true
       fi
     }
@@ -1045,10 +1047,11 @@ run_lane() {
     worker-a4) coverage_shard -CoveragePart Semantic -TaskGroup WorkerA4 ;;
     worker-b) coverage_shard -CoveragePart Semantic -TaskGroup WorkerB ;;
     projects) project_coverage ;;
-    gates-corpus-b) coverage_shard -CoveragePart Semantic -TaskGroup GatesCorpusB ;;
+    # The shorter corpus shard has room for the independent repository checks.
+    gates-corpus-b) all_of gates_corpus_b docs layout tooling_regressions consumer_baseline ;;
     gates-shards) coverage_shard -CoveragePart Semantic -TaskGroup GatesShards ;;
     package-[0-3]) coverage_shard -CoveragePart Package -PackagePartitionCount 4 -PackagePartition "${1#package-}" ;;
-    self-apply) all_of self_apply_check docs layout tooling_regressions consumer_baseline ;;
+    self-apply) all_of self_apply_check ;;
     repository)
       local status=0
       repository_checks || status=$?

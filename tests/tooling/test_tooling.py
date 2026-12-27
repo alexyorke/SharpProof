@@ -297,7 +297,7 @@ class ToolingTests(unittest.TestCase):
     def test_image_override_reaches_build_lint_and_scan(self):
         self.initialize_git()
         self.env["SHARPPROOF_TOOLING_IMAGE"] = "example.invalid/custom:tested"
-        result = self.ci("image", "repository", "self-apply")
+        result = self.ci("image", "repository", "gates-corpus-b", "self-apply")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         records = self.calls()
         calls = [call["args"] for call in records]
@@ -309,7 +309,9 @@ class ToolingTests(unittest.TestCase):
         tooling_cmds = [a[a.index("tooling") + 1:] for a in calls if a[:1] == ["compose"] and "tooling" in a]
         self.assertIn(["lint"], tooling_cmds)
         self.assertIn(["scan-image"], tooling_cmds)
+        self.assertLess(tooling_cmds.index(["lint"]), tooling_cmds.index(["scan-image"]))
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusA"], tooling_cmds)
+        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusB"], tooling_cmds)
         for record in records:
             if record["args"][:1] == ["compose"]:
                 self.assertEqual("example.invalid/custom:tested", record["env"]["SHARPPROOF_TOOLING_IMAGE"])
@@ -423,7 +425,7 @@ class ToolingTests(unittest.TestCase):
         linked = self.root / "linked"
         self.git("worktree", "add", "--detach", str(linked), "HEAD")
         self.repo = linked
-        result = self.ci("build", "repository", "self-apply", "worker-b", "projects", "fuzz-0", "coverage")
+        result = self.ci("build", "repository", "gates-corpus-b", "self-apply", "worker-b", "projects", "fuzz-0", "coverage")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         calls = [call for call in self.calls() if call["args"][:1] == ["compose"] and "run" in call["args"]]
         # All checks including lint, scan-image, and coverage-merge run in the unified tooling service.
@@ -1662,6 +1664,15 @@ class ToolingTests(unittest.TestCase):
         self.assertIn(["coverage-merge", "-MinimumLinePercent", "100"], ps_cmds)
         self.assertIn(["scan-image"], ps_cmds)
         self.assertIn(["lint"], ps_cmds)
+        for commands in (cmds, ps_cmds):
+            self.assertLess(commands.index(["lint"]), commands.index(["scan-image"]))
+            self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusB"]))
+            self.assertEqual(1, commands.count(["self-apply", "-Configuration", "Release"]))
+        for calls in (records, ps_records):
+            for args in (["mocked-tooling-regressions", "-v"], ["mocked-consumer-baseline"]):
+                projects = [call["env"]["COMPOSE_PROJECT_NAME"] for call in calls if call["args"] == args]
+                self.assertEqual(1, len(projects))
+                self.assertTrue(projects[0].endswith("-gates-corpus-b"))
 
         # 3. Single-lane CI execution (including -SkipImageBuild under StrictMode) and non-colliding top-level shortcuts vs inner-loop dev build.
         self.log.unlink()
