@@ -2,6 +2,34 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
+    // The expanded string.Split(params ReadOnlySpan<char>) overload uses a
+    // compiler-generated span. Explicit spans and other params collections
+    // require their own storage and escape rules.
+    internal static ICollectionExpressionOperation? ExpandedStringSeparators(IInvocationOperation invocation, Compilation? compilation)
+    {
+        invocation = RepositoryParameterGuard.NotNull(invocation, nameof(invocation));
+        if (invocation is not
+            {
+                Instance.Type.SpecialType: SpecialType.System_String,
+                TargetMethod:
+                {
+                    IsStatic: false, Name: "Split", ContainingType.SpecialType: SpecialType.System_String,
+                    ReturnType: IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String }
+                } method,
+                Arguments.Length: 1
+            } || !IsFrameworkCollectionMember(method) ||
+            method.GetDocumentationCommentId() != "M:System.String.Split(System.ReadOnlySpan{System.Char})")
+        { return null; }
+        return invocation.Arguments[0] is
+        {
+            ArgumentKind: ArgumentKind.ParamCollection, Parameter: { IsParams: true, RefKind: RefKind.None },
+            Value: ICollectionExpressionOperation { Type: INamedTypeSymbol { TypeArguments.Length: 1 } span } separators
+        } && span.TypeArguments[0].SpecialType == SpecialType.System_Char &&
+            IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation) &&
+            separators.Elements.All(static element => element.Type?.SpecialType == SpecialType.System_Char && element is not ISpreadOperation)
+            ? separators : null;
+    }
+
     internal static bool IsArrayResize(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));

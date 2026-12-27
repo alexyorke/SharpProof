@@ -658,6 +658,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IInvocationOperation invocation &&
             SourceCall?.Invoke(invocation, block, depth) is { } called)
         { return called; }
+        if (depth < 256 && AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
+            operation is IInvocationOperation split && CSharpOperationSemantics.ExpandedStringSeparators(split, _context.Compilation) is { } separators &&
+            MetadataCallee?.Invoke(split.TargetMethod) == null)
+        { return SplitWithSeparators(split, separators, block, depth); }
         if (depth < 256 && operation is IInvocationOperation opaqueInvocation &&
             OpaqueCall(operation, opaqueInvocation.TargetMethod, opaqueInvocation.Instance, opaqueInvocation.Arguments, block, depth) is { } invoked)
         { return invoked; }
@@ -1373,6 +1377,30 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         WriteFieldEffect(result.Continuation, ReceiverWriteSite(operation, field.Instance), receiver ?? ImplicitReceiver(field.Instance));
         return result;
     }
+    // Evaluate the expanded span's elements in order. The receiver check is
+    // part of the call, after the last separator, even for a null receiver.
+    // The span is temporary and never becomes a value in the caller's heap.
+    private TotalBodyValue SplitWithSeparators(IInvocationOperation split, ICollectionExpressionOperation separators, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var receiver = LowerBodyValue(split.Instance!, block, depth + 1);
+        if (!receiver.Classification.IsExact)
+        { return Approximate(split, receiver.Continuation, receiver.Classification.Abstention); }
+        receiver = Pin(split.Instance!, receiver);
+        block = receiver.Continuation;
+        var values = ImmutableArray.CreateBuilder<IrTerm>(separators.Elements.Length);
+        foreach (var element in separators.Elements)
+        {
+            var lowered = LowerBodyValue(element, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(split, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            values.Add(Pin(element, lowered.Value, block));
+        }
+        block = CheckReceiver(split, receiver.Value, block);
+        return EmitOpaqueCall(split, split.TargetMethod, values.MoveToImmutable(), block, null, IrOpaqueCallEffects.All);
+    }
+
     // A metadata call, or a dispatched source call, that is neither inlined nor
     // modeled. Its result is unknown, it may throw an exception of unknown
     // type, and its effects are unknown; the worker treats its site as a
