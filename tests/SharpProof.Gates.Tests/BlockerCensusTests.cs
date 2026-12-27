@@ -32,6 +32,8 @@ public sealed class BlockerCensusTests
         "accessor = ContractBinding: UnsupportedTarget: declaration has no body",
         "constructor = UnsupportedCallable: constructor of a type with member initializers",
         "constructor = UnsupportedCallable: constructor of a derived class",
+        "constructor = UnsupportedCallable: constructor of a type with member initializers",
+        "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
         "constructor = UnsupportedCallable: constructor that calls this(...)",
     ];
@@ -296,6 +298,25 @@ public sealed class BlockerCensusTests
         var (compilation, declaration) = Compile("public static class C { " + member + " }");
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
+    [TestCase("int F() => n; return F();", "(lowers exactly)")]
+    [TestCase("int y = n; int F(int value) { y += value; return y + n; } return F(1);", "(lowers exactly)")]
+    [TestCase("int F() { n++; return n; } return F();", "(lowers exactly)")]
+    [TestCase("int y = n; int F() { y++; return y; } System.Func<int> f = F; return f();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("int F() => n; System.Func<int> f = () => n; return F();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("string y = \"a\"; int F() => y.Length; return F();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("int F(ref int z) => z + n; return F(ref n);", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("int F() { void Inner() { n++; } Inner(); return n; } return F();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("async System.Threading.Tasks.Task<int> F() { await System.Threading.Tasks.Task.Yield(); return n++; } return 0;", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("System.Collections.Generic.IEnumerable<int> F() { yield return n; } return 0;", "UnsupportedCallable: captures state or nests a function")]
+    public void AuditUsesScalarOwnerStorageOnlyForDirectLocalFunctions(string body, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var (compilation, declaration) = Compile("public static class C { public static int M(int n) { " + body + " } }");
+        var local = declaration.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single(node => node.Identifier.ValueText == "F");
+        var labels = BlockerCensus.Blockers(compilation, local, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(", ", labels));
     }
 
     [Test]
@@ -612,6 +633,8 @@ public sealed class BlockerCensusTests
             public interface IBox { int Size { get; } }
             public sealed class Initial { private int n = 1; public Initial() { n++; } }
             public sealed class Derived : System.EventArgs { public Derived() { } }
+            public class Base { protected int value = 1; protected Base() { value++; } }
+            public sealed class Child : Base { public Child() { value++; } }
             public sealed class Chained { public Chained(int n) { } public Chained() : this(1) { } }
             """;
         var compilation = CSharpCompilation.Create("census", [CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken)],
