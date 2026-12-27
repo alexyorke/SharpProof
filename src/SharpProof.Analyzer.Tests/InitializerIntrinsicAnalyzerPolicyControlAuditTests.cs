@@ -10,7 +10,7 @@ public sealed class InitializerIntrinsicAnalyzerPolicyControlAuditTests
 {
     [TestCase(false)]
     [TestCase(true)]
-    public async Task DerivedConstructorProloguePreservesProofSupportDiagnostic(bool thisInitializer)
+    public async Task DerivedConstructorPrologueAdmitsSourceBaseCalls(bool thisInitializer)
     {
         var initializer = thisInitializer ? "this(value, true)" : "base(value)";
         var source = $$"""
@@ -27,6 +27,11 @@ public sealed class InitializerIntrinsicAnalyzerPolicyControlAuditTests
         var compilation = AnalyzerTestHost.CreateCompilation(source, []);
         Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
         var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+        if (!thisInitializer)
+        {
+            AnalyzerTestHost.AssertIds(diagnostics, []);
+            return;
+        }
         AnalyzerTestHost.AssertIds(diagnostics, ["SP0047"]);
         Assert.That(diagnostics[0].GetMessage(CultureInfo.InvariantCulture),
             Is.EqualTo("SharpProof could not completely analyze selected method '.ctor': Advisory:UnsupportedCallable"));
