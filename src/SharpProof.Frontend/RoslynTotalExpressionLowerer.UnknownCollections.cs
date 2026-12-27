@@ -142,8 +142,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (type is IArrayTypeSymbol array)
         {
             // An array that Task.WhenAll takes belongs to the fork-join analysis.
+            // The array is a reference whatever it holds, so a struct or type-parameter element is as unknown as
+            // any other. An array of arrays has no reference domain.
             return array.IsSZArray && CSharpOperationSemantics.IsReferenceDomain(array) &&
-                (CSharpOperationSemantics.IsScalar(array.ElementType) || CSharpOperationSemantics.IsReferenceDomain(array.ElementType)) &&
                 !(collection.Parent is IArgumentOperation { Parent: IInvocationOperation invocation } && IsForkJoinJoin(invocation.TargetMethod))
                 ? UnknownCollectionShape.Compiler : null;
         }

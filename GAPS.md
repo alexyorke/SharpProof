@@ -24,19 +24,19 @@ Five PdfSharpCore methods exceeded the ten-second audit limit. In isolation all 
 
 ## Selected methods
 
-The [500-method gate](tests/SharpProof.Gates/Corpus/README.md) samples four libraries. The snapshot reviewed at `ad75f1994` had 52 proven methods, 51 refuted methods and 397 unknowns. The two tuple conversions in #862 (`OSS0230` and `OSS0263`) now reach effect analysis and remain unknown. #863 leaves the snapshot counts unchanged.
+The [500-method gate](tests/SharpProof.Gates/Corpus/README.md) samples four libraries. The snapshot reviewed at `ad75f1994` had 52 proven methods, 51 refuted methods and 397 unknowns. The two tuple conversions in #862 (`OSS0230` and `OSS0263`) now reach effect analysis and remain unknown. #863 leaves the snapshot counts unchanged. Since then, array collection expressions with type-parameter elements lower, so `OSS0201` is Refuted.
 
 | Remaining diagnostic | Methods | Work to investigate |
 | --- | ---: | --- |
 | `SP0002` | 317 | Resolve observable effects, including mutations of fresh arrays, escape, disposal, locks, and cached state. Inspect `OSS0308`, `OSS0229` and `OSS0326`. |
-| `SP0047 UnsupportedOperationKind` | 69 | Trace the first refusing operation. The examples below identify constructs present in the affected bodies. |
+| `SP0047 UnsupportedOperationKind` | 68 | Trace the first refusing operation. The examples below identify constructs present in the affected bodies. |
 | `SP0047 UnsupportedTarget` | 9 | Support by-reference signatures for generic graph and collection references (`OSS0008`, `OSS0009`, `OSS0012`, `OSS0095`, `OSS0096`, `OSS0104`), generic `out TValue` (`OSS0212`) and `ref long` overrides (`OSS0470`, `OSS0471`). |
 | `SP0047 UnsupportedControlFlow` | 1 | Reproduce the nested graph enumeration, `continue` and early returns in `OSS0171` (`BellmanFordShortestPaths._checkOptimalityConditions`). |
 | `SP0047 EntryInitialization` | 1 | Account for the declaring type's dictionary initializer in `OSS0479` (`IcelandicNumberToWordsConverter.IsAndSplitNeeded`). |
 
 The operation diagnostic names a broad category. These cases give starting points for smaller reproductions.
 
-- Generic null checks and comparisons (`OSS0018`, `OSS0019`), multidimensional array elements (`OSS0035`), class construction into array slots (`OSS0082`, `OSS0163`) and generic spreads (`OSS0201`).
+- Generic null checks and comparisons (`OSS0018`, `OSS0019`), multidimensional array elements (`OSS0035`), class construction into array slots (`OSS0082`, `OSS0163`).
 - Source calls with `out` arguments (`OSS0083`, `OSS0164`), `Array.Resize` on a field inside exception handling (`OSS0145`) and calls with reference arguments (`OSS0475`, `OSS0485`).
 - Property and declaration patterns in switches (`OSS0203`, `OSS0283`), nullable equality and construction (`OSS0226`), and switch defaults returning cached interfaces or throwing (`OSS0360`, `OSS0397`).
 - Delegate invocation and closure capture (`OSS0234`, `OSS0235`, `OSS0237`, `OSS0272`, `OSS0293`), method groups (`OSS0405`), reflection and callbacks (`OSS0422`).
