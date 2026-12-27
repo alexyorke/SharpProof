@@ -14,6 +14,67 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ParamsCollectionShadowAdmissionCoverageTests
 {
+    [TestCase("s.Split('/', '\\\\')", 2)]
+    [TestCase("s.Split()", 0)]
+    [TestCase("s.Split('-', ':', '.')", 3)]
+    [TestCase("s.Split(a, b)", 2)]
+    [TestCase("s.Split(a, a = b)", 2)]
+    public void StringSplitWithExpandedSeparatorsLowersAgainstNet10(string expression, int count)
+    {
+        var (invocation, compilation, lowered, factory) = LowerSplit(expression);
+        Assert.That(invocation.Arguments.Single().ArgumentKind, Is.EqualTo(ArgumentKind.ParamCollection));
+        Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation)?.Elements.Length, Is.EqualTo(count));
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+        var call = instructions.OfType<IrCallInstruction>().Single();
+        Assert.That(call.Arguments.Length, Is.EqualTo(count));
+        Assert.That(IrOpaqueCallSite.Effects(factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrThrowInstruction>()
+            .Any(thrown => thrown.ExceptionKind == IrExceptionKind.NullReference), Is.True);
+    }
+
+    [TestCase("((string)((dynamic)s).GetText()).Split(a, b)")]
+    [TestCase("s.Split(a, (char)((dynamic)s).GetSeparator())")]
+    public void StringSplitRequiresLowerableReceiverAndSeparators(string expression)
+    {
+        var (invocation, compilation, lowered, _) = LowerSplit(expression);
+        Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation), Is.Not.Null);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    [TestCase("s.Split(new System.ReadOnlySpan<char>(new[] { a, b }))")]
+    [TestCase("s.Split(new[] { a, b })")]
+    [TestCase("s.Split(a)")]
+    public void StringSplitKeepsOtherOverloadsOutsideTheExpandedSpanRule(string expression)
+    {
+        var (invocation, compilation, _, _) = LowerSplit(expression);
+        Assert.That(CSharpOperationSemantics.ExpandedStringSeparators(invocation, compilation), Is.Null);
+    }
+
+    private static (IInvocationOperation Invocation, Compilation Compilation, FrontendProgramLoweringResult Lowered, IrFactory Factory)
+        LowerSplit(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var source = "public static class Subject { public static string[] Target(string s, char a, char b) => " + expression + "; }";
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), "string-split.cs");
+        var directory = Directory.GetDirectories("/usr/share/dotnet/packs/Microsoft.NETCore.App.Ref", "10.*").Order(StringComparer.Ordinal).Last();
+        var references = Directory.GetFiles(Path.Combine(directory, "ref", "net10.0"), "*.dll")
+            .Select(static path => MetadataReference.CreateFromFile(path));
+        var compilation = CSharpCompilation.Create("StringSplitSubject", [tree], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var method = tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var invocation = (IInvocationOperation)model.GetOperation(method.ExpressionBody!.Expression)!;
+        var factory = new IrFactory();
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method)!);
+        var graph = ControlFlowGraph.Create(method, model)!;
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+        return (invocation, compilation, lowered, factory);
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void GenuineCSharp13ParamsCollectionKeepsExpandedShadowCallOutsideAdmission(bool expanded)
