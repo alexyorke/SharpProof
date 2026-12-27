@@ -98,6 +98,9 @@ public sealed class W4CrashesAndExpressionVerificationTests
     // Standalone expressions: sizeof, UTF-8 string, Range, ^n, array range slice, source conversion.
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static int M() { Contract.Ensures(Contract.Result<int>() == 4); return sizeof(int); }")]
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static ReadOnlySpan<byte> M() => \"OpusHead\"u8;")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 43); return \"PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS\"u8.Length - 1; }")]
+    [TestCase("[DoesNotThrow] public static int M(int i) { Contract.Requires(i >= 0 && i < 4); return \"a\\0é\"u8[i]; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 195); return \"a\\0é\"u8[2]; }")]
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static Range M(Index a, Index b) => a..b;")]
     [TestCase("[EnforcePure] [DoesNotThrow] [ZeroAllocations] public static Index M(int n) { Contract.Requires(n >= 0); return ^n; }")]
     [TestCase("[DoesNotThrow] public static int M(int[] a) { Contract.Requires(a != null && a.Length >= 4); return a[0..4].Length; }")]
@@ -111,6 +114,8 @@ public sealed class W4CrashesAndExpressionVerificationTests
 
     // Invalid claims must be concretely refuted.
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 8); return sizeof(int); }")]
+    [TestCase("[DoesNotThrow] public static int M() => \"é\"u8[2];")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); return \"é\"u8.Length; }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); object o = false; return o is true; }")]
     [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); object o = (byte)0; return o is 0; }")]
     [TestCase("[DoesNotThrow] public static int M() { object o = new object(); return ((int[])o).Length; }")]
