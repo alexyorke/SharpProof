@@ -14,6 +14,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box { Value=9 }; return box.Value;", 9)]
     [TestCase("public sealed class Box { public int Value; public Box(int value) { Value=value; } }", "int n=3; var box=new Box(n++); return box.Value*10+n;", 34)]
+    [TestCase("public sealed record Box { public int Value; public Box(int value) { Value=value; } }", "int n=3; var box=new Box(n++); return box.Value*10+n;", 34)]
     [TestCase("public sealed class Box { public int Value; }", "var box=new Box(); return box.Value;", 0)]
     [TestCase("public sealed class Box { public int Value { get; set; } }", "var box=new Box { Value=7 }; return box.Value;", 7)]
     public void ConstructionInitializersAndBodyPreserveCompiledFieldValues(string declaration, string body, int expected)
@@ -34,6 +35,7 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("public sealed class Box { public int Value=7; public event System.Action Changed; }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
+    [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed partial class Box { public int Value=7; } public sealed partial class Box { }", "var box=new Box(); return box.Value;", 7)]
     public void UnmodeledConstructionInitializersCannotClaimExactLowering(string declaration, string body, int expected)
     {
