@@ -43,6 +43,35 @@ public sealed class UnknownCollectionLoweringTests
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
+    // `[]` of a class declared here, or of a framework class whose constructor has only optional parameters, runs that
+    // constructor as an unknown call.
+    [TestCase("Ctx x = []; return a;")]
+    [TestCase("Ctx x = []; return x.Count;")]
+    [TestCase("System.Text.Json.Nodes.JsonObject x = []; return a;")]
+    [TestCase("System.Text.Json.Nodes.JsonArray x = []; return a;")]
+    public void AnEmptyClassCollectionLowers(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target(int a) { " + body + " }",
+            "public sealed class Ctx : System.Collections.Generic.List<int> { public Ctx() { } }");
+        var lowering = subject.LowerSourceCalls(true, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    // An element of a class declared here, an implicit constructor and type initialization keep
+    // their refusal.
+    [TestCase("Ctx x = [a]; return a;")]
+    [TestCase("Bag x = []; return a;")]
+    [TestCase("Stateful x = []; return a;")]
+    public void OtherClassCollectionsKeepTheirRefusal(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target(int a) { " + body + " }",
+            Types + " public sealed class Ctx : System.Collections.Generic.List<int> { public Ctx() { } } " +
+            "public sealed class Stateful : System.Collections.Generic.List<int> { static int s_count; static Stateful() { s_count = 1; } public Stateful() { } }");
+        Assert.That(subject.LowerSourceCalls(true, opaqueCalls: true).IsExact, Is.False);
+    }
+
     // A class declared here has code an unknown call would not check, a callee keeps its unknown call, a spread must
     // not be followed by an effect, and the compiler's steps for other targets are not known.
     [TestCase("Bag x = [a]; return x.Count;")]
