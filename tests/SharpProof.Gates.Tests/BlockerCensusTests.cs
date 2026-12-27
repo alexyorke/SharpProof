@@ -800,6 +800,8 @@ public sealed class BlockerCensusTests
     [TestCase("class B { static int value; ~B() { value = 1; } } class I : B { } class C : I { ~C() { } }",
         "UnsupportedCallable: base finalizer")]
     [TestCase("class C : System.IO.MemoryStream { ~C() { } }", "UnsupportedCallable: base finalizer")]
+    [TestCase("class B { protected new virtual void Finalize() { } } class C : B { ~C() { } }",
+        "UnsupportedCallable: base finalizer")]
     public void DestructorCensusAccountsForImplicitBaseFinalization(string source, string label)
     {
         var token = TestContext.CurrentContext.CancellationToken;

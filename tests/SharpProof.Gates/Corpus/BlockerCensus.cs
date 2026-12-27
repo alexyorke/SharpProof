@@ -391,16 +391,21 @@ internal static class BlockerCensus
     {
         ArgumentNullException.ThrowIfNull(method);
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-        for (var ancestor = method.ContainingType.BaseType; ancestor is not { SpecialType: SpecialType.System_Object }; ancestor = ancestor.BaseType)
+        for (var ancestor = method.ContainingType.BaseType; ancestor != null; ancestor = ancestor.BaseType)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (ancestor is not { TypeKind: TypeKind.Class } || !seen.Add(ancestor) ||
+            if (ancestor.SpecialType == SpecialType.System_Object)
+            { return !ancestor.DeclaringSyntaxReferences.IsEmpty; }
+            // An ordinary Finalize method can hide the runtime finalizer even
+            // without a destructor declaration (CS0465).
+            if (ancestor.TypeKind != TypeKind.Class || !seen.Add(ancestor) ||
                 ancestor.DeclaringSyntaxReferences.IsEmpty ||
                 !SymbolEqualityComparer.Default.Equals(ancestor.ContainingAssembly, method.ContainingAssembly) ||
-                ancestor.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor }))
+                ancestor.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor } or
+                    IMethodSymbol { Name: "Finalize", IsStatic: false, Parameters.IsEmpty: true }))
             { return true; }
         }
-        return false;
+        return true;
     }
 
     // Why a body that does not run exactly as written has no graph.
