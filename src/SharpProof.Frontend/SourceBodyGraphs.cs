@@ -34,10 +34,8 @@ internal static class SourceBodyGraphs
     }
 
     // The control flow graph of a body declaration or anonymous function, or
-    // null when its body does not run exactly as written: a constructor that
-    // also runs member initializers or a base constructor outside the source chain,
-    // a local or anonymous function that captures state, and an anonymous
-    // function that is an expression tree.
+    // null for an unsupported constructor chain, a local or anonymous
+    // function that captures state, or an anonymous function in an expression tree.
     internal static ControlFlowGraph? CreateGraph(SyntaxNode declaration, IMethodSymbol method, SemanticModel model,
         CancellationToken cancellationToken, bool shareOwnerStorage = false, bool checkExpressionTree = true)
     {
@@ -49,6 +47,13 @@ internal static class SourceBodyGraphs
         {
             switch (declaration)
             {
+                // The CFG omits instance member initializers. The root lowerer
+                // runs those before entering a direct object constructor.
+                case ConstructorDeclarationSyntax initialized when
+                    method.ContainingType is { TypeKind: TypeKind.Class, IsRecord: false, BaseType.SpecialType: SpecialType.System_Object } &&
+                    CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken) &&
+                    !CSharpOperationSemantics.ChainsToThis(method, cancellationToken):
+                    return ControlFlowGraph.Create(initialized, model, cancellationToken);
                 case ConstructorDeclarationSyntax constructor:
                     return CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken, allowSourceBase: true)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;

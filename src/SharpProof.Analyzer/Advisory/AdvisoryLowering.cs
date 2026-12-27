@@ -63,8 +63,9 @@ internal static class AdvisoryLowering
         var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), method,
             tree => paths.TryGetValue(tree, out var path) ? path : throw new InvalidOperationException("The syntax tree is not part of the compilation."))
         { AdmitsAnonymousFunction = declaration is AnonymousFunctionExpressionSyntax };
-        // A source base constructor runs on the object being constructed.
-        if (method is { MethodKind: MethodKind.Constructor, ContainingType: { TypeKind: TypeKind.Class, BaseType.SpecialType: not SpecialType.System_Object } })
+        // Instance initializers and source base calls run on the object being constructed.
+        if (method is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
+            !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken))
         { context.ModelReceiver(); }
         FrontendProgramLoweringResult? lowering;
         ImmutableArray<BoundTotalContractClause> clauses = [];

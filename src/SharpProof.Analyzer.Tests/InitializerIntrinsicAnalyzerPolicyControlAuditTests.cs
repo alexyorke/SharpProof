@@ -38,6 +38,27 @@ public sealed class InitializerIntrinsicAnalyzerPolicyControlAuditTests
     }
 
     [Test]
+    public async Task MemberInitializersRunOnTheAdvisoryConstructorReceiver()
+    {
+        const string source = """
+            using SharpProof.Attributes;
+            public sealed class Subject {
+                int field = 1;
+                public int Value { get; } = 2;
+                public Subject(int value) {
+                    Contract.Requires(value >= 0);
+                    Contract.Ensures(Contract.Old(value) == value);
+                    field = value;
+                }
+            }
+            """;
+        var compilation = AnalyzerTestHost.CreateCompilation(source, []);
+        Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(compilation, "contracts");
+        AnalyzerTestHost.AssertIds(diagnostics, []);
+    }
+
+    [Test]
     public async Task PlainConstructorPrologueWithExplicitBaseRemainsQuiet()
     {
         const string source = """

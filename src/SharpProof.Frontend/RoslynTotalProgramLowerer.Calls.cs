@@ -722,6 +722,25 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return false; }
     }
 
+    // Construction and constructor chaining already execute the callee's
+    // initializers in the caller. A directly analyzed constructor has no
+    // such caller, so run them on its input receiver before the CFG.
+    private IrBlockId LowerRootConstructionInitializers(IrBlockId entry)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
+        var target = _context.Target;
+        if (_frame != null || target.MethodKind != MethodKind.Constructor ||
+            target.ContainingType is not { TypeKind: TypeKind.Class, BaseType.SpecialType: SpecialType.System_Object })
+        { return entry; }
+        if (!TryConstructionInitializers(target, out var initializers))
+        { throw new RegionIncompleteException(detail: "field initializer inventory"); }
+        if (initializers.IsEmpty)
+        { return entry; }
+        if (_context.ReceiverValue() is not { } receiver)
+        { throw new RegionIncompleteException(detail: "field initializer receiver"); }
+        return StoreConstructionInitializers(initializers, receiver, entry, 0, _expressions.FreshReceiver);
+    }
+
     // Instance initializers store into the object in declaration order. They
     // cannot read `this`.
     private IrBlockId StoreConstructionInitializers(ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers, IrTerm receiver,
