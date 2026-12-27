@@ -254,6 +254,88 @@ internal static class BlockerCensus
         return row;
     }
 
+    // The conversion runs in the owner. Lower the closed scalar body separately
+    // as the computation a later invocation could perform. The owner's opaque
+    // call alone says nothing about the body.
+    private static bool CanLowerQuotedBody(CSharpCompilation compilation, SemanticModel model,
+        AnonymousFunctionExpressionSyntax lambda, CancellationToken cancellationToken)
+    {
+        if (lambda.Parent == null || SourceBodyGraphs.IsInExpressionTree(lambda.Parent, model, cancellationToken) ||
+            model.GetOperation(lambda, cancellationToken) is not IAnonymousFunctionOperation
+            {
+                Parent: IConversionOperation { Type: INamedTypeSymbol expression, OperatorMethod: null } conversion,
+                Body.Operations: [IReturnOperation { ReturnedValue: { } value }]
+            } function ||
+            expression.Locations.Any(static location => location.IsInSource) ||
+            !SymbolEqualityComparer.Default.Equals(expression.OriginalDefinition, compilation.GetTypeByMetadataName("System.Linq.Expressions.Expression`1")) ||
+            expression.TypeArguments is not [INamedTypeSymbol { DelegateInvokeMethod: { } invoke }] ||
+            invoke.RefKind != RefKind.None || !QuoteScalar(invoke.ReturnType) ||
+            !SymbolEqualityComparer.Default.Equals(invoke.ReturnType, function.Symbol.ReturnType) ||
+            invoke.Parameters.Length != function.Symbol.Parameters.Length)
+        { return false; }
+        for (var i = 0; i < invoke.Parameters.Length; i++)
+        {
+            var parameter = invoke.Parameters[i];
+            var input = function.Symbol.Parameters[i];
+            if (parameter.RefKind != RefKind.None || input.RefKind != RefKind.None || !QuoteScalar(parameter.Type) ||
+                !SymbolEqualityComparer.Default.Equals(parameter.Type, input.Type))
+            { return false; }
+        }
+        foreach (var operation in value.DescendantsAndSelf())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!QuoteScalar(operation.Type) || !IsQuotedOperation(operation, function.Symbol))
+            { return false; }
+        }
+        return HasTreeConstruction(compilation, lambda, conversion.Syntax.Span, cancellationToken);
+    }
+
+    private static bool QuoteScalar(ITypeSymbol? type)
+    {
+        return type?.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 or SpecialType.System_Int64;
+    }
+
+    private static bool IsQuotedOperation(IOperation operation, IMethodSymbol function)
+    {
+        return operation switch
+        {
+            ILiteralOperation { ConstantValue.HasValue: true } => true,
+            IParameterReferenceOperation reference => SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function),
+            IBinaryOperation { OperatorMethod: null, IsLifted: false } binary => CSharpOperationSemantics.TryGetBinary(binary.OperatorKind, out _),
+            IUnaryOperation { OperatorMethod: null, IsLifted: false } unary => CSharpOperationSemantics.TryGetUnary(unary.OperatorKind, out _),
+            _ => false
+        };
+    }
+
+    private static bool HasTreeConstruction(CSharpCompilation compilation, AnonymousFunctionExpressionSyntax lambda,
+        TextSpan conversion, CancellationToken cancellationToken)
+    {
+        var owner = lambda.Ancestors().FirstOrDefault(static node =>
+            node is AnonymousFunctionExpressionSyntax || SourceBodyGraphs.IsBodyDeclaration(node));
+        if (owner == null)
+        { return false; }
+        var documents = Documents.GetValue(compilation, static value => new DocumentMaps(value));
+        var spans = documents.TreeConstructions.GetOrAdd(owner, declaration =>
+        {
+            var result = ImmutableHashSet.CreateBuilder<TextSpan>();
+            Analyze(compilation, declaration, cancellationToken, program =>
+            {
+                var document = documents.Paths[declaration.SyntaxTree];
+                var boundary = IrOpaqueCallSite.Describe(IrOpaqueCallEffects.All, "expression-tree");
+                foreach (var call in program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var info = program.Factory.GetOperationInfo(call.Operation);
+                    if (info.SourceSpan is { } span && span.Document == document &&
+                        IrOperationSites.Describe(program.Factory, call.Operation) == boundary)
+                    { result.Add(new TextSpan(span.Start, span.Length)); }
+                }
+            });
+            return result.ToImmutable();
+        });
+        return spans.Contains(conversion);
+    }
+
     // The distinct constructs one callable abstains on, or the single marker
     // for a body that lowers exactly. A callable is a method, constructor,
     // accessor, expression-bodied property or indexer, operator, conversion,
@@ -382,88 +464,6 @@ internal static class BlockerCensus
         return blockers.IsEmpty
             ? (["Lowering: " + lowering.Classification.Abstention], [])
             : (blockers, [.. described.Where(static item => item.Site != null).Select(static item => item.Site!)]);
-    }
-
-    // The conversion runs in the owner. Lower the closed scalar body separately
-    // as the computation a later invocation could perform. The owner's opaque
-    // call alone says nothing about the body.
-    private static bool CanLowerQuotedBody(CSharpCompilation compilation, SemanticModel model,
-        AnonymousFunctionExpressionSyntax lambda, CancellationToken cancellationToken)
-    {
-        if (lambda.Parent == null || SourceBodyGraphs.IsInExpressionTree(lambda.Parent, model, cancellationToken) ||
-            model.GetOperation(lambda, cancellationToken) is not IAnonymousFunctionOperation
-            {
-                Parent: IConversionOperation { Type: INamedTypeSymbol expression, OperatorMethod: null } conversion,
-                Body.Operations: [IReturnOperation { ReturnedValue: { } value }]
-            } function ||
-            expression.Locations.Any(static location => location.IsInSource) ||
-            !SymbolEqualityComparer.Default.Equals(expression.OriginalDefinition, compilation.GetTypeByMetadataName("System.Linq.Expressions.Expression`1")) ||
-            expression.TypeArguments is not [INamedTypeSymbol { DelegateInvokeMethod: { } invoke }] ||
-            invoke.RefKind != RefKind.None || !QuoteScalar(invoke.ReturnType) ||
-            !SymbolEqualityComparer.Default.Equals(invoke.ReturnType, function.Symbol.ReturnType) ||
-            invoke.Parameters.Length != function.Symbol.Parameters.Length)
-        { return false; }
-        for (var i = 0; i < invoke.Parameters.Length; i++)
-        {
-            var parameter = invoke.Parameters[i];
-            var input = function.Symbol.Parameters[i];
-            if (parameter.RefKind != RefKind.None || input.RefKind != RefKind.None || !QuoteScalar(parameter.Type) ||
-                !SymbolEqualityComparer.Default.Equals(parameter.Type, input.Type))
-            { return false; }
-        }
-        foreach (var operation in value.DescendantsAndSelf())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!QuoteScalar(operation.Type) || !IsQuotedOperation(operation, function.Symbol))
-            { return false; }
-        }
-        return HasTreeConstruction(compilation, lambda, conversion.Syntax.Span, cancellationToken);
-    }
-
-    private static bool QuoteScalar(ITypeSymbol? type)
-    {
-        return type?.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 or SpecialType.System_Int64;
-    }
-
-    private static bool IsQuotedOperation(IOperation operation, IMethodSymbol function)
-    {
-        return operation switch
-        {
-            ILiteralOperation { ConstantValue.HasValue: true } => true,
-            IParameterReferenceOperation reference => SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function),
-            IBinaryOperation { OperatorMethod: null, IsLifted: false } binary => CSharpOperationSemantics.TryGetBinary(binary.OperatorKind, out _),
-            IUnaryOperation { OperatorMethod: null, IsLifted: false } unary => CSharpOperationSemantics.TryGetUnary(unary.OperatorKind, out _),
-            _ => false
-        };
-    }
-
-    private static bool HasTreeConstruction(CSharpCompilation compilation, AnonymousFunctionExpressionSyntax lambda,
-        TextSpan conversion, CancellationToken cancellationToken)
-    {
-        var owner = lambda.Ancestors().FirstOrDefault(static node =>
-            node is AnonymousFunctionExpressionSyntax || SourceBodyGraphs.IsBodyDeclaration(node));
-        if (owner == null)
-        { return false; }
-        var documents = Documents.GetValue(compilation, static value => new DocumentMaps(value));
-        var spans = documents.TreeConstructions.GetOrAdd(owner, declaration =>
-        {
-            var result = ImmutableHashSet.CreateBuilder<TextSpan>();
-            Analyze(compilation, declaration, cancellationToken, program =>
-            {
-                var document = documents.Paths[declaration.SyntaxTree];
-                var boundary = IrOpaqueCallSite.Describe(IrOpaqueCallEffects.All, "expression-tree");
-                foreach (var call in program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>())
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var info = program.Factory.GetOperationInfo(call.Operation);
-                    if (info.SourceSpan is { } span && span.Document == document &&
-                        IrOperationSites.Describe(program.Factory, call.Operation) == boundary)
-                    { result.Add(new TextSpan(span.Start, span.Length)); }
-                }
-            });
-            return result.ToImmutable();
-        });
-        return spans.Contains(conversion);
     }
 
     // Why a body that does not run exactly as written has no graph.
