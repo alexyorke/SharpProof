@@ -48,6 +48,8 @@ public sealed class AsyncMethodTests
     // Each body's whole execution has no effect a caller can observe.
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return x + 1; }")]
     [TestCase("[EnforcePure] public static async Task M() { }")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { await Task.CompletedTask; return value; }")]
+    [TestCase("[EnforcePure] public static async ValueTask<dynamic> M(string text) => text;")]
     [TestCase("[EnforcePure] public static async ValueTask<int> M(int x) => x * 2;")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { Contract.Requires(x > 0); return x - 1; }")]
     [TestCase("[EnforcePure] public static async Task<int> M(int x) { return await Inner.Next(x); }")]
@@ -83,6 +85,7 @@ public sealed class AsyncMethodTests
     // A store the body makes before it could suspend, directly or in an
     // awaited callee, happens within the call.
     [TestCase("[EnforcePure] public static async Task M() { Inner.S = 2; }")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) { Inner.S = 2; return value; }")]
     [TestCase("[EnforcePure] public static async Task M(Box b) { if (b != null) { b.F = 1; } }")]
     [TestCase("[EnforcePure] public static async Task M() { await Inner.Store(); }")]
     [TestCase("[EnforcePure] public static async Task M() { await Inner.Nothing(); Inner.S = 3; }")]
@@ -99,6 +102,8 @@ public sealed class AsyncMethodTests
     // observe, the returned task's allocation, and every exception,
     // postcondition and resource claim stay Unknown, never Proven or Refuted.
     [TestCase("[EnforcePure] public static async Task M(Task t) { await t; }")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) => ((dynamic)value).Read();")]
+    [TestCase("[EnforcePure] public static async Task<dynamic> M(string text) { var json = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return json; }")]
     [TestCase("[EnforcePure] public static async Task M(Task t) { await t.ConfigureAwait(false); }")]
     [TestCase("[EnforcePure] public static async Task<int> M(ValueTask<int> t) { return await t; }")]
     [TestCase("[EnforcePure] public static async Task M(System.IO.Stream s) { await s.FlushAsync(); }")]
