@@ -308,6 +308,8 @@ internal static class BlockerCensus
         {
             context.ModelReceiver();
             context.ModelExtensionReceiver();
+            if (method.ReturnsByRefReadonly)
+            { context.ProjectReadOnlyFieldAddress(declaration, model, cancellationToken); }
         }
         // An auto-property accessor has no body to carry contract clauses; the
         // product lowers it as a read or write of the property's storage.
@@ -323,6 +325,10 @@ internal static class BlockerCensus
                     (binding.Failure != ContractBindingFailure.UnsupportedTarget ? ""
                         : !context.HasScalarSignature ? ": " + SignatureBlocker(method, context)
                         : HasOnlyBodylessDeclarations(method) ? ": declaration has no body" : "")], []);
+            }
+            if (context.ProjectsReadOnlyFieldAddress && !binding.Clauses.IsEmpty)
+            {
+                return (["ContractBinding: UnsupportedTarget: ref return"], []);
             }
             if (anonymous && !binding.Clauses.IsEmpty)
             {
