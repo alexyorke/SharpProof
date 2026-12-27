@@ -18,6 +18,9 @@
       <_SharpProofGeneratedName Condition="'$(TargetFramework)' != ''">$(_SharpProofGeneratedName)__$(TargetFramework)</_SharpProofGeneratedName>
       <_SharpProofGeneratedInvocation>$([System.Guid]::NewGuid().ToString('N'))</_SharpProofGeneratedInvocation>
       <CompilerGeneratedFilesOutputPath>$(AuditOutDir)/../generated/$(_SharpProofGeneratedName)__$(_SharpProofGeneratedInvocation)</CompilerGeneratedFilesOutputPath>
+      <!-- NatTypeTester's .editorconfig excludes generated files from its banned API
+           analyzer. Keep those files in scope for that configuration. -->
+      <CompilerGeneratedFilesOutputPath Condition="'$(OSS_CORPUS_ID)' == 'nattypetester'">$(MSBuildProjectDirectory)/obj/SharpProofAudit/$(_SharpProofGeneratedInvocation)</CompilerGeneratedFilesOutputPath>
     </PropertyGroup>
     <!-- A project can be compiled more than once concurrently by a solution.
          Each invocation needs its own directory, and the compiler expects its
