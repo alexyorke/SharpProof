@@ -1052,17 +1052,27 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet &&
             method.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
             (!contractOnly || unexpanded && HasNoBeforeFieldInitStaticAccess(method, declaration));
-        if (unknownInitializer ? !mayInitialize : mayInitialize && !coversInitializer && !beforeFieldInitInstance)
+        // Calling a static method does not run a beforefieldinit initializer
+        // either; only an access to one of the type's static fields does. The
+        // whole body must show it reaches none, expanded or not. The callee
+        // may still sit in a type whose initializer does anything, so effect
+        // claims stay incomplete.
+        var beforeFieldInitStatic = mayInitialize && !unknownInitializer && !coversInitializer && UnknownInitializerCalls &&
+            method.IsStatic && method.MethodKind == MethodKind.Ordinary && !method.IsAsync && (!contractOnly || unexpanded) &&
+            HasNoExplicitStaticConstructor(method.ContainingType) &&
+            HasNoBeforeFieldInitStaticAccess(method, declaration);
+        if (unknownInitializer ? !mayInitialize :
+            mayInitialize && !coversInitializer && !beforeFieldInitInstance && !beforeFieldInitStatic)
         { return false; }
         var initializes = unknownInitializer || coversInitializer && mayInitialize;
-        if (initializes)
+        if (initializes || beforeFieldInitStatic)
         { SourceInitializationEffectsComplete = false; }
         if (!Spend(method.Parameters.Length * 3 + 1))
         { return false; }
         // Source operations bind to declaration symbols. Reconcile parameter and
         // result storage from validated arguments before binding contracts or bodies.
         frame = caller.CreateFrame(method.OriginalDefinition);
-        frame.UncheckedTypeInitialization = beforeFieldInitInstance;
+        frame.UncheckedTypeInitialization = beforeFieldInitInstance || beforeFieldInitStatic;
         frame.AwaitsAsync = awaited;
         frame.DetachesAsync = detached;
         frame.BindsOpaqueAsyncCall = opaqueAsync;
@@ -1250,8 +1260,21 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
             HasNoTypeInitialization(method.ContainingType);
     }
 
-    // Whether an instance member on a beforefieldinit type executes without
-    // reaching any static field or unverified source type initializer.
+    // Neither the type nor one that encloses it declares a static
+    // constructor. A member of an extension block is compiled into the class
+    // around the block, whose explicit constructor the call would run.
+    private static bool HasNoExplicitStaticConstructor(INamedTypeSymbol type)
+    {
+        for (var current = type; current != null; current = current.ContainingType)
+        {
+            if (current.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared))
+            { return false; }
+        }
+        return true;
+    }
+
+    // Whether a member of a beforefieldinit type executes without reaching
+    // any static field or unverified source type initializer.
     internal bool HasNoBeforeFieldInitStaticAccess(IMethodSymbol method, SyntaxNode declaration, int depth = 0)
     {
         var definition = method.OriginalDefinition;
