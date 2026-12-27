@@ -104,6 +104,7 @@ public sealed class CSharpConstructLoweringTests
     [TestCase("int Target(ObjHolder h) => h is { Value: System.DateTime dt } ? dt.Year : 0;")]
     [TestCase("int Target(ObjHolder h) => h is { Value: not string } ? 1 : 0;")]
     [TestCase("int Target(System.DateTime dt) => dt switch { var d => d.Year };")]
+    [TestCase("string Target(string s, bool b) => $\"{s,5}{(b ? \"a\" : \"b\")}\";")]
     public void ConstructsLowerExactlyWithOpaqueCalls(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -123,7 +124,6 @@ public sealed class CSharpConstructLoweringTests
     [TestCase("bool Target((int, int[]) t) => t is (1, [1, .., 3]);")]
     [TestCase("bool Target(IntArrayPair p) => p is (1, [1, .., 3]);")]
     [TestCase("bool Target(int n) => __refvalue(__makeref(n), int) is var x;")]
-    [TestCase("string Target(string s, bool b) => $\"{s,5}{(b ? \"a\" : \"b\")}\";")]
     [TestCase("int Target(object o) => o is Pair(var a, var b) ? a : 0;", false)]
     [TestCase("int Target((int, int) t) => t is (1, 2) ? 1 : 0;", false)]
     [TestCase("string Target(string s, char c) => $\"{c,3}\";", false)]
