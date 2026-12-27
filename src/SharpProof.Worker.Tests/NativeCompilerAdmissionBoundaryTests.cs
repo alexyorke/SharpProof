@@ -132,9 +132,9 @@ public sealed class NativeCompilerAdmissionBoundaryTests
     private static CompilerCallablePreparation Prepare(string source, bool allowUnsafe = false)
     {
         System.ArgumentNullException.ThrowIfNull(source);
-        var compilation = TestCompilation.CreateExact("NativeAdmissionBoundary", [("Subject.cs", source)]);
-        if (allowUnsafe)
-        { compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true)); }
+        var compilation = allowUnsafe
+            ? TestCompilation.Create("NativeAdmissionBoundary", [("Subject.cs", source)], allowUnsafe: true)
+            : TestCompilation.CreateExact("NativeAdmissionBoundary", [("Subject.cs", source)]);
         TestCompilation.AssertNoErrors(compilation);
         using var assembly = new MemoryStream();
         var emitted = compilation.Emit(assembly);
