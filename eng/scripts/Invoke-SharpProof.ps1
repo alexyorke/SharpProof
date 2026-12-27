@@ -582,6 +582,14 @@ function Invoke-HostBashScript([string]$RelativeScript, [string[]]$ScriptArgumen
 }
 
 function Invoke-RepositoryLane {
+    # Lint initializes the shared NuGet scratch directory before the scan
+    # and the corpus container start concurrently.
+    $failedChecks = New-Object 'System.Collections.Generic.List[string]'
+    Write-Host '::group::lint'
+    Invoke-Lint
+    Write-Host '::endgroup::'
+    if ($script:LastCommandExitCode -ne 0) { $failedChecks.Add('lint') }
+
     $psExe = Get-CurrentPowerShellExecutable
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = $psExe
@@ -600,13 +608,7 @@ function Invoke-RepositoryLane {
     $scanOutTask = $scanProcess.StandardOutput.ReadToEndAsync()
     $scanErrTask = $scanProcess.StandardError.ReadToEndAsync()
 
-    $failedChecks = New-Object 'System.Collections.Generic.List[string]'
     try {
-        Write-Host '::group::lint'
-        Invoke-Lint
-        Write-Host '::endgroup::'
-        if ($script:LastCommandExitCode -ne 0) { $failedChecks.Add('lint') }
-
         Write-Host '::group::gates_corpus_a'
         Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusA')
         Write-Host '::endgroup::'
@@ -670,17 +672,21 @@ function Invoke-CiLane([string]$Lane) {
         '^worker-a4$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'WorkerA4') }
         '^worker-b$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'WorkerB') }
         '^projects$' { Invoke-ProjectCoverageLane }
-        '^gates-corpus-b$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusB') }
+        '^self-apply$' {
+            Write-Host '::group::self_apply_check'
+            Invoke-Tooling @('self-apply', '-Configuration', 'Release')
+            Write-Host '::endgroup::'
+        }
         '^gates-shards$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesShards') }
         '^package-([0-3])$' {
             Invoke-CoverageShard @('-CoveragePart', 'Package', '-PackagePartitionCount', '4', '-PackagePartition', $Matches[1])
         }
-        '^self-apply$' {
+        '^gates-corpus-b$' {
             $failed = New-Object 'System.Collections.Generic.List[string]'
-            Write-Host '::group::self_apply_check'
-            Invoke-Tooling @('self-apply', '-Configuration', 'Release')
+            Write-Host '::group::gates_corpus_b'
+            Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusB')
             Write-Host '::endgroup::'
-            if ($script:LastCommandExitCode -ne 0) { $failed.Add('self_apply_check') }
+            if ($script:LastCommandExitCode -ne 0) { $failed.Add('gates_corpus_b') }
 
             Write-Host '::group::docs'
             Invoke-Tooling @('docs')
@@ -951,7 +957,7 @@ function Invoke-HostCi([string[]]$RemainingArgs) {
             Invoke-CiLane -Lane $workerLane
         }
         finally {
-            if ($workerLane -ceq 'self-apply') {
+            if ($workerLane -ceq 'gates-corpus-b') {
                 $previousErrorAction = $ErrorActionPreference
                 $ErrorActionPreference = 'Continue'
                 try {
