@@ -186,7 +186,7 @@ The 100-repository audit gained 1,859 methods, 580 lambdas, 534 expression prope
 
 A literal such as `(a, b, c, d, e, f, g, h)` was refused (`Tuple of struct`) because the compiler nests its eighth and later elements in a `Rest` tuple. It now lowers as shorter literals do: elements run from left to right and the struct is unknown. Every constructed `ValueTuple` level must be the framework's, so a source-defined nested type keeps the refusal. Deconstruction, patterns and field reads of long tuples are unchanged.
 
-A replay of `jellyfin`, `polly`, `reactive` and `quartznet`, one target framework each, from earlier compile dumps found long literals in 36 of the 38 methods whose sole blocker was `Tuple of struct`, all in `reactive`. The [gap inventory](../GAPS.md) counts are from the full audit and were not remeasured.
+A replay of `jellyfin`, `polly`, `reactive` and `quartznet`, one target framework each, from earlier compile dumps found long literals in 36 entries whose sole blocker was `Tuple of struct`, all in `reactive`. With the change, the sole count fell from 37 to 1 and two more entries lowered exactly, none fewer; the rest report a later blocker, mostly a same-type generic call or the work budget. The [gap inventory](../GAPS.md) counts are from the full audit and were not remeasured.
 
 #### Generic and struct arguments passed by reference
 
