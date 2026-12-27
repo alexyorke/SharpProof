@@ -167,6 +167,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             ExceptionTarget = (kind, site) => site.IsDefault ? throw new System.ArgumentOutOfRangeException(nameof(site)) : (EnclosingRegionFilter(_regionSource.EnclosingRegion) is { } filter
                 ? filter.Rejected : RegionExceptionTarget(_regionSource.EnclosingRegion, Token(kind, site)))
         };
+        _expressions.PlanCapturedHoles(graph);
         EmitClosureFrame(entry, graph.OriginalOperation);
         // An initializer is outside the constructor body's try regions.
         _regionSource = graph.Blocks[0];
