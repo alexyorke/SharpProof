@@ -6,11 +6,12 @@ namespace SharpProof.Frontend;
 // everywhere; the others are admitted like any newer extension.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
-    private static bool IsAdmittedFloatingOperator(IOperation operation)
+    private static bool IsNonThrowingOpaqueOperator(IOperation operation)
     {
         return operation switch
         {
-            IBinaryOperation binary => CSharpOperationSemantics.IsFloatingBinary(binary),
+            IBinaryOperation binary => CSharpOperationSemantics.IsFloatingBinary(binary) ||
+                CSharpOperationSemantics.IsNativeIntegerComparison(binary),
             IUnaryOperation unary => CSharpOperationSemantics.IsFloatingUnary(unary),
             _ => false
         };
