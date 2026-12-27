@@ -699,6 +699,48 @@ public sealed class BlockerCensusTests
         Assert.That(BlockerCensus.Blockers(compilation, declaration, token), Is.EqualTo(new[] { expected }));
     }
 
+    [TestCase("""
+        public struct Duration
+        {
+            public static readonly Duration Zero = new Duration();
+            public int Months { get; private set; }
+            public int Days { get; private set; }
+            public long Nanoseconds { get; private set; }
+            public Duration(int months, int days, long nanoseconds) : this()
+            {
+                Months = months;
+                Days = days;
+                Nanoseconds = nanoseconds;
+            }
+        }
+        """)]
+    [TestCase("""
+        public readonly struct ReaderContext
+        {
+            public object Reader { get; }
+            public bool IsBigTiff { get; }
+            private readonly System.Collections.Generic.HashSet<Identity> visited = [];
+            public ReaderContext(object reader, bool isBigTiff) : this()
+            {
+                Reader = reader;
+                IsBigTiff = isBigTiff;
+            }
+        }
+        public readonly struct Identity { public int Offset { get; } }
+        """)]
+    public void StructConstructorsChainingToTheirImplicitDefaultLowerExactly(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp13), cancellationToken: token);
+        var compilation = CSharpCompilation.Create("census", [tree],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var declaration = tree.GetRoot(token).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        Assert.That(BlockerCensus.Blockers(compilation, declaration, token), Is.EqualTo(ExactRow));
+    }
+
     // Constructors, accessors, auto-properties, expression-bodied properties
     // and self-contained lambdas are classified as methods are. A capturing
     // lambda and an interface accessor are named as such. An expression tree

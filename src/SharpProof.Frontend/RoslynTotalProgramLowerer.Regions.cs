@@ -168,7 +168,7 @@ internal sealed partial class RoslynTotalProgramLowerer
         EmitClosureFrame(entry, graph.OriginalOperation);
         // An initializer is outside the constructor body's try regions.
         _regionSource = graph.Blocks[0];
-        var continuation = LowerRootConstructionInitializers(entry);
+        var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
         _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
         var localInitialization = _regionLocals.Count == 0 ? default : RegionLocalInitialization();

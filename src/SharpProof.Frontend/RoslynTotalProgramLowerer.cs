@@ -303,7 +303,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         EmitClosureFrame(entry, graph.OriginalOperation, includeAnonymous: closure == null);
         if (graph.OriginalOperation.Language != LanguageNames.VisualBasic)
         {
-            var continuation = LowerRootConstructionInitializers(entry);
+            var continuation = LowerRootConstructionInitializers(entry, graph.OriginalOperation);
             _builder.Goto(continuation, structural, _blocks[graph.Blocks[0]]);
         }
         EmitAsyncEntry(_blocks[graph.Blocks[0]], graph.OriginalOperation);
