@@ -158,7 +158,7 @@ Concurrent worker throughput (`N=4` isolated workers, shared NuGet volume with `
 | `docs` | Check local Markdown links and anchors, and that the audit status page matches its inputs |
 | `layout` | Check the source inventory, pinned `eng/common` files, project references and output paths |
 | `lint` | Repository quality checks inside the unified canonical tooling image; see [quality gates](../eng/lint/README.md) |
-| `scan-image` | Scan the assembled canonical tooling image root filesystem in place with pinned `syft`, `grype`, and `.grype.yaml` |
+| `scan-image` | Scan the assembled canonical tooling image root filesystem in place with `.grype.yaml` and the `syft` and `grype` releases pinned in `eng/security/scan-tools.json` |
 | `doctor` | Inspect a consumer project's configuration and restore assets without restoring or building |
 | `restore` | Locked restore of `-Target` |
 | `format-check` | Check C# formatting, PowerShell parsing/lint/format, ShellCheck and shfmt for all tracked scripts, never write source changes |
