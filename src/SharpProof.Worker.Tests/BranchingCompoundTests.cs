@@ -9,6 +9,27 @@ public sealed class BranchingCompoundTests
 {
     private const string Types = "using SharpProof.Attributes;\n";
 
+    [TestCase("public bool M(System.Action first) { Contract.Ensures(Contract.Result<bool>()); var local = first; return object.ReferenceEquals(local += (local = null), first); }")]
+    [TestCase("public bool M(System.Action first) { Contract.Ensures(Contract.Result<bool>()); var local = first; return object.ReferenceEquals(local -= (local = null), first); }")]
+    [TestCase("public bool M(System.Action first, bool h) { Contract.Ensures(Contract.Result<bool>()); var local = first; local += h ? (local = null) : null; return object.ReferenceEquals(local, first); }")]
+    [TestCase("public bool M(System.Action right) { Contract.Ensures(Contract.Result<bool>()); System.Action local = null; return object.ReferenceEquals(local += right, right); }")]
+    [TestCase("public bool M(System.Action right) { Contract.Ensures(Contract.Result<bool>()); System.Action local = null; return (local -= right) == null; }")]
+    [TestCase("public bool M(System.Action first, System.Action right) { Contract.Requires(first != null); Contract.Ensures(Contract.Result<bool>()); var local = first; return (local += right) != null; }")]
+    public async Task LocalDelegateUpdatesPreserveAliasAndEvaluationOrder(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow] public System.Action<string> M(System.Action<string> left, System.Action<string> right) { var local = left; return local += right; }")]
+    [TestCase("[DoesNotThrow] public System.Action<string> M(System.Action<string> left, System.Action<string> right) { var local = left; return local -= right; }")]
+    [TestCase("[DoesNotThrow] public System.Action M(System.Action left) { var local = left; return local += Fail(); } static System.Action Fail() { throw new System.InvalidOperationException(); }")]
+    public async Task LocalDelegateUpdatesDoNotHideExceptions(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
     // The claims name s, a copy of the parameter that is not assigned: a postcondition reads a parameter as it is at exit.
     [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s - 1 : s)); t -= h ? 1 : 0; return t; }")]
     [TestCase("public int M(int t, int s, bool h) { Contract.Requires(s > -1000 && s < 1000 && t == s); Contract.Ensures(Contract.Result<int>() == (h ? s + 4 : s + 9)); t += h ? 4 : 9; return t; }")]
