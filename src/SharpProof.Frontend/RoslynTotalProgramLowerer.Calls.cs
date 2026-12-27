@@ -254,7 +254,11 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.RequireInitialized(operands.IsDefault, nameof(operands), "Array must be initialized.");
-        return _preserveSourceCall != null ? null : InlineSourceMember(operation, method, null, [], block, depth, operands: operands);
+        // No claim checks a precondition at a compound assignment.
+        if (_preserveSourceCall != null ||
+            operation is ICompoundAssignmentOperation && _calls?.HasNoPreconditions(_context, method) != true)
+        { return null; }
+        return InlineSourceMember(operation, method, null, [], block, depth, operands: operands);
     }
 
     // `new C(arguments)` evaluates the arguments, allocates the object and
