@@ -168,7 +168,9 @@ internal sealed partial class TotalLoweringContext
             }
             Parameters = bindings.MoveToImmutable();
         }
-        Result = ReturnedType(target) is { } returned ? factory.CreateVariable("result", _types.GetTypeId(returned)) : null;
+        Result = ReturnedType(target) is { } returned
+            ? factory.CreateVariable("result", ReturnsDynamicReference ? factory.ObjectType : _types.GetTypeId(returned))
+            : null;
     }
 
     // An async root (AdmitsAsync), or the frame of an async callee whose call
@@ -462,7 +464,15 @@ internal sealed partial class TotalLoweringContext
             (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
-        (ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned));
+        (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned));
+
+    // A synchronous dynamic result carries an object reference. This grants
+    // no runtime binding of a member, operator or conversion on that value.
+    internal bool ReturnsDynamicReference => Target is
+    {
+        MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet,
+        IsAsync: false, ReturnsByRef: false, ReturnsByRefReadonly: false, ReturnType.TypeKind: TypeKind.Dynamic
+    };
 
     // A root callable verified for its postconditions, and its companion's
     // contract frame, admit a scalar out parameter. It is an ordinary
