@@ -141,10 +141,8 @@ case "${OSS_CORPUS_MODE}" in
     find /audit-out -mindepth 1 -delete
     mkdir -p /audit-out/projects /audit-out/files /audit-out/refs
     : > /audit-out/build-status.txt
-    # The first target builds in a clean copy. Forcing a rebuild here can
-    # remove NuGet-generated sources such as CommandDotNet's LibLog files.
-    # Later targets can share projects and need fresh compiler inputs.
-    rebuild=()
+    # The work copy starts clean. Keep shared dependencies' compile inputs
+    # across targets. A forced rebuild can remove NuGet-generated sources.
     for target in "${targets[@]}"; do
       # A rebuild can clean a shared project's assets before the next target
       # uses it. Restore the graph immediately before each build.
@@ -154,12 +152,11 @@ case "${OSS_CORPUS_MODE}" in
       # Source generators write their output to disk only when asked; the audit
       # needs that output as compile inputs.
       status=0
-      dotnet build "${target}" --configuration Release --no-restore "${rebuild[@]}" "${restore_properties[@]}" \
+      dotnet build "${target}" --configuration Release --no-restore "${restore_properties[@]}" \
         -p:EmitCompilerGeneratedFiles=true \
         -p:CustomAfterMicrosoftCommonTargets=/corpus/audit-dump.targets \
         -p:AuditOutDir=/audit-out/projects > "/audit-out/build-${target//\//_}.log" 2>&1 || status=$?
       printf '%s\t%s\n' "${target}" "${status}" >> /audit-out/build-status.txt
-      rebuild=(--no-incremental)
     done
     # Files are keyed by the hash of the path as the dump wrote it. The content comes from
     # $2, which is the snapshot the dump hook took when the project compiled, when there is one.

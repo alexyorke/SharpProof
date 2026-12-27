@@ -4,7 +4,7 @@ The [500 pinned repositories](tests/oss-corpus/README.md) are part of SharpProof
 
 ## Scope and changes reviewed
 
-The first 100 repositories used `master` at `33e27b5bc` with #862 at `ace9cacc9` and #863 at `4d0f46e7e`. The additional repositories used `master` at `19691c17e`, which includes #862, with #863 at `5ae4ebbaa`. The resulting source tree matches #863 at `752a7b410`. The [audit status](docs/audit-status.md) describes an earlier run.
+The analyzer matches `master` at `ad75f1994`, including #862 and #863. The audit uses the pinned inputs and all target frameworks. The [audit status](docs/audit-status.md) describes an earlier run.
 
 - [#862](https://github.com/alexyorke/SharpProof/pull/862) fixes two analyzer crashes and handles selected expressions. Remaining boundaries include lifted source operators, lifted metadata conversions through non-nullable parameters, jagged array casts, combined generic type patterns, and record clones outside the supported sealed cases. Opaque handling of `new T()`, `sizeof`, ranges, indices and UTF-8 literals still leaves precision gaps.
 - [#863](https://github.com/alexyorke/SharpProof/pull/863) admits selected instance calls on `beforefieldinit` types and explicit static constructors. Cross-type static access, unsafe initializer chains and calls that may access static state still require analysis. An opaque static constructor can affect all state, so a caller may still lack a purity verdict.
@@ -19,8 +19,9 @@ The first 100 repositories used `master` at `33e27b5bc` with #862 at `ace9cacc9`
 
 ## Audit failures
 
-- **Legacy framework references.** `RegExtract [net40]` and `Masuit.Tools.Net45 [net45]` build with their locked dependencies. The audit compiler reports `CS0012` for `ValueType` from retargetable `mscorlib 2.0.5.0` and `CS8130` for deconstruction in RegExtract. Check the reference set before using these results to prioritize lowering.
-- **Interface registration.** Both targets also throw `ArgumentException` in `IrFactory.RegisterImplementedReferenceInterface` through `RoslynTypeMapper.Map`. Reproduce with `RegExtract/ExtractionPlan.cs:33` (`CreatePlan`) and check how the mapper handles an interface lacking a certified nominal view. Replay after correcting references to determine whether the fault persists. The crash sites handled in #862 are separate.
+- **Legacy framework references.** The audit compiler reports `CS0012` for `ValueType` or `Enum` from `mscorlib, Version=2.0.5.0, Retargetable=Yes` in RegExtract, Masuit.Tools, SharpRepository, AntJob, SendGrid and NewLife.Redis. RegExtract also reports `CS8130` for deconstruction. Check the reference set before using these results to prioritize lowering.
+- **Interface registration.** All 75 analyzer exceptions trace to `IrFactory.RegisterImplementedReferenceInterface` through `RoslynTypeMapper.Map`. The affected targets are `RegExtract [net40]`, `Masuit.Tools.Net45 [net45]`, `AntJob [net45]` and `NewLife.Redis [net45]`. Reproduce with `RegExtract/ExtractionPlan.cs:33` (`CreatePlan`) and check how the mapper handles an interface lacking a certified nominal view. Replay after correcting references to determine whether the fault persists.
+- **Compilation inputs.** GSharp contributes 2,112 errors when the audit reads `.gs` files as C#. Check the language of each compile item. For CSharpier, inspect reference resolution for the project under `.github` that reports missing framework types. For Dapper.FluentMap, compare the compiler language version and nullable type parameter settings at `FluentMapRuntime.cs:165`.
 
 ## Selected methods
 
@@ -45,198 +46,45 @@ The operation diagnostic names a broad category. These cases give starting point
 
 ## Repository audit
 
-**Partial run.** The inventory covers 350 of 500 repositories. The remaining 150 have no results in this run.
-
-The audit classified 5,060 project targets and 2,897,824 declarations. It skipped 41,361 generated files. The 3,409 distinct labels below include every reported reason, even a single occurrence or a reason that appeared alongside others.
+All 500 repositories supplied inputs. The audit classified 6,189 project targets and 3,285,427 declarations, skipping 47,429 generated files. The inventory includes all 3,784 distinct labels, including 1,034 that appeared only once. The totals include 173,809 declarations without bodies, 75 analyzer exceptions and 29 timeouts.
 
 | Declaration | Total | Exact | Incomplete |
 | --- | ---: | ---: | ---: |
-| Method | 1,235,683 | 992,130 | 243,553 |
-| Accessor | 1,031,639 | 976,484 | 55,155 |
-| Anonymous method | 299 | 80 | 219 |
-| Constructor | 184,471 | 45,000 | 139,471 |
-| Conversion | 3,909 | 3,336 | 573 |
-| Destructor | 528 | 0 | 528 |
-| Expression indexer | 835 | 803 | 32 |
-| Expression property | 141,484 | 122,246 | 19,238 |
-| Lambda | 276,736 | 113,434 | 163,302 |
-| Local function | 15,308 | 3,690 | 11,618 |
-| Operator | 6,932 | 6,151 | 781 |
-| Total | 2,897,824 | 2,263,354 | 634,470 |
+| Method | 1,409,183 | 1,129,302 | 279,881 |
+| Accessor | 1,151,995 | 1,088,364 | 63,631 |
+| Anonymous method | 425 | 129 | 296 |
+| Constructor | 211,243 | 51,188 | 160,055 |
+| Conversion | 4,584 | 3,961 | 623 |
+| Destructor | 627 | 0 | 627 |
+| Expression indexer | 930 | 889 | 41 |
+| Expression property | 154,122 | 134,646 | 19,476 |
+| Lambda | 327,722 | 137,475 | 190,247 |
+| Local function | 16,784 | 3,950 | 12,834 |
+| Operator | 7,812 | 6,933 | 879 |
+| Total | 3,285,427 | 2,556,837 | 728,590 |
 
-### Missing or incomplete inputs
+### Projects outside the audit and compilation errors
 
-The following targets or build errors limit the findings.
+The gate skips non-C# targets. For C# compilations with errors, the findings include the reported labels, but a compiler error can cause a secondary lowering failure. The diagnostics below come from the audit compiler after the locked builds.
 
 ```text
+antjob / CompileErrors 11 CS0012 (11)
 asp-net-core-clean-architecture-cqrs-event-sourcing / docker-compose: not a C# project (.dcproj)
-csharpier / CompileErrors 104
-dapper-fluentmap / CompileErrors 35
+csharpier / CompileErrors 104 CS0234 (68), CS0518 (36)
+dapper-fluentmap / CompileErrors 35 CS8627 (35)
 dotnet-api-boilerplate / docker-compose: not a C# project (.dcproj)
-gsharp / CompileErrors 2112
+gsharp / CompileErrors 2112 CS0100 (6), CS0101 (23), CS0102 (2), CS0103 (647), CS0106 (2), CS0116 (9), CS0117 (4), CS0118 (2), CS0128 (5), CS0136 (20), CS0161 (2), CS0201 (10), CS0246 (119), CS0270 (20), CS0443 (2), CS0548 (4), CS0650 (19), CS0818 (3), CS0825 (1), CS0841 (31), CS1001 (63), CS1002 (425), CS1003 (297), CS1014 (24), CS1022 (74), CS1026 (99), CS1073 (2), CS1513 (28), CS1514 (25), CS1525 (106), CS1528 (2), CS1536 (1), CS7014 (8), CS8112 (12), CS8124 (3), CS8635 (1), CS8802 (6), CS8803 (4), CS8805 (1)
 gsharp / Gsharp.Runtime.Channels [net10.0]: not a C# project (.gsproj)
-masuit-tools / CompileErrors 93
+masuit-tools / CompileErrors 93 CS0012 (93)
+newlife-redis / CompileErrors 6 CS0012 (6)
 propertychanged / AssemblyFSharp [netstandard2.0]: not a C# project (.fsproj)
 rabbitmq-stream-dotnet-client / RabbitMQ.Stream.Client.PerfTest [net8.0]: not a C# project (.fsproj)
 rabbitmq-stream-dotnet-client / RabbitMQ.Stream.Client.PerfTest [net9.0]: not a C# project (.fsproj)
-regextract / CompileErrors 65
-sharprepository / CompileErrors 15
+regextract / CompileErrors 65 CS0012 (62), CS8130 (3)
+sendgrid-csharp / CompileErrors 16 CS0012 (16)
+sharprepository / CompileErrors 15 CS0012 (15)
+visitormanagement / docker-compose: not a C# project (.dcproj)
 wtrace / wtrace.cmd [net48]: not a C# project (.fsproj)
-```
-
-### Repositories awaiting results
-
-```text
-5d-diplomacy-with-multiverse-time-travel
-acmebot
-aggregates-net
-agileconfig
-alba
-antjob
-ape-volo-admin
-aspnetcoreopeniddict
-aspnetsaml
-astar
-audioswitch
-authpermissions-aspnetcore
-beetlex
-benchmarks
-bepuphysics1
-binarykits-zpl
-bing-netcore
-blazor-filesystemaccess
-blazor-ui
-blog
-booklibconnect
-buber-breakfast
-c5
-chansort
-cleanarchitecture
-codeconverter
-consoletables
-contosouniversitydotnetcore-pages
-core-admin
-craftsman
-cruciblec2
-cs12dotnet8
-csly
-dapper-simplecrud
-dba-dash
-design-patterns-csharp
-dispatchr
-dnczeus
-dns
-domain-driven-design-sample
-dora
-dotliquid
-dotnet-fake-json-server
-dotnet-serve
-dug
-dumpify
-easymodbustcp-net
-english-for-programmers
-entityframework-reverse-poco-code-first-generator
-etl-net
-etpro
-eventcloud
-eventualshop
-evolve
-excelmapper
-extcore
-familybucket
-fast-member
-fastcloner
-ffmediatoolkit
-file-tunnel
-filehelpers
-finderouter
-fixie
-fluxor
-fluxzy-core
-freeredis
-fytsoacms
-idisposableanalyzers
-jellyfin-smartlists-plugin
-jsondiffpatch-net
-jsonsubtypes
-jwtauthdemo
-kafkaflow
-linqfaster
-markdown-avalonia
-meiam-system
-memory-dll
-metadata-extractor-dotnet
-mikusb
-minver
-mockhttp
-mockqueryable
-moeloaderp
-mond
-mutateful
-nacos-sdk-csharp
-narchitecture
-natasha
-neo4jclient
-netcorepal-cloud-framework
-newlife-redis
-nlog-extensions-logging
-npoco
-objectdumper
-octo-fiesta
-omnisharp-roslyn
-onion-architecture-asp-net-core
-orchardcore-samples
-parbad
-pastel
-pixelviewer
-pose
-presencelight
-ps5normodifier
-qlnet
-quic-net
-rapidcms
-rawrabbit
-rd
-readline
-redox
-reloaded-ii
-restairline
-restease
-revo
-rgb-net
-rhino-inside
-roslynquoter
-rusttext
-saea
-sapphiredb
-sendgrid-csharp
-sharpblock
-sharpmake
-sharpneat
-sharprompt
-sharpyaml
-sikiro
-sleet
-smartsql
-soapcore
-soundfingerprinting
-sqids-dotnet
-sqlquerystress
-ssw-verticalslicearchitecture
-starblog
-subrenamer
-swashbuckle-aspnetcore-filters
-t4
-taskomask
-tmdblib
-tusdotnet
-visitormanagement
-weboptimizer
-websocket-client
-workflowengine-net
-xenia-manager
-yuniql
-zio
 ```
 
 ## All reported reasons
@@ -247,21 +95,21 @@ Each row gives the number of methods reporting the label, the number of methods 
 
 ```text
   Methods      Sole     Other  Reason
-    3,064       612       113  (lowering work budget exhausted)
+    3,471       669       119  (lowering work budget exhausted)
 ```
 
 ### `AnalyzerException`
 
 ```text
   Methods      Sole     Other  Reason
-       61        61         8  AnalyzerException: ArgumentException
+       66        66         9  AnalyzerException: ArgumentException
 ```
 
 ### `AuditTimeout`
 
 ```text
   Methods      Sole     Other  Reason
-       16        16         4  AuditTimeout: 10s
+       25        25         4  AuditTimeout: 10s
 ```
 
 ### `ContractBinding`
@@ -270,38 +118,39 @@ Each row gives the number of methods reporting the label, the number of methods 
   Methods      Sole     Other  Reason
       489       489       282  ContractBinding: ContractApiUnavailable
        13        13         5  ContractBinding: UnsupportedTarget: In parameter of nullable
-       11        11       109  ContractBinding: UnsupportedTarget: In parameter of struct
+       13        13       111  ContractBinding: UnsupportedTarget: In parameter of struct
         2         2         0  ContractBinding: UnsupportedTarget: Out parameter of array
        20        20         0  ContractBinding: UnsupportedTarget: Out parameter of dynamic
-      231       231         2  ContractBinding: UnsupportedTarget: Out parameter of nullable
+      255       255         2  ContractBinding: UnsupportedTarget: Out parameter of nullable
        30        30         0  ContractBinding: UnsupportedTarget: Out parameter of pointer
         0         0         4  ContractBinding: UnsupportedTarget: Out parameter of struct
         1         1         0  ContractBinding: UnsupportedTarget: Ref parameter of array
-       30        30        23  ContractBinding: UnsupportedTarget: Ref parameter of nullable
+       30        30        24  ContractBinding: UnsupportedTarget: Ref parameter of nullable
       290       290         4  ContractBinding: UnsupportedTarget: Ref parameter of pointer
-        0         0       141  ContractBinding: UnsupportedTarget: Ref parameter of struct
+        0         0       150  ContractBinding: UnsupportedTarget: Ref parameter of struct
         4         4         4  ContractBinding: UnsupportedTarget: RefReadOnlyParameter parameter of struct
-        0         0     9,030  ContractBinding: UnsupportedTarget: async anonymous function
+        0         0    10,014  ContractBinding: UnsupportedTarget: async anonymous function
         7         7         0  ContractBinding: UnsupportedTarget: async method builder
        21        21         0  ContractBinding: UnsupportedTarget: async result of array
-        5         5         0  ContractBinding: UnsupportedTarget: async result of dynamic
-       38        38         3  ContractBinding: UnsupportedTarget: async return of class
-      166       166         0  ContractBinding: UnsupportedTarget: async struct member
-      575       575        23  ContractBinding: UnsupportedTarget: async void
+        7         7         0  ContractBinding: UnsupportedTarget: async result of dynamic
+      368       368        10  ContractBinding: UnsupportedTarget: async return of class
+        2         2         0  ContractBinding: UnsupportedTarget: async return of struct
+      178       178         0  ContractBinding: UnsupportedTarget: async struct member
+      669       669        25  ContractBinding: UnsupportedTarget: async void
         0         0        32  ContractBinding: UnsupportedTarget: by-reference parameters in a combination not admitted
-        0         0     3,699  ContractBinding: UnsupportedTarget: callable shape
-  107,874   107,874    42,996  ContractBinding: UnsupportedTarget: declaration has no body
-      655       655        95  ContractBinding: UnsupportedTarget: parameter of array
+        0         0     4,375  ContractBinding: UnsupportedTarget: callable shape
+  124,485   124,485    49,324  ContractBinding: UnsupportedTarget: declaration has no body
+      727       727       104  ContractBinding: UnsupportedTarget: parameter of array
         0         0        12  ContractBinding: UnsupportedTarget: parameter of class
-      382       382       252  ContractBinding: UnsupportedTarget: parameter of dynamic
-       60        60         9  ContractBinding: UnsupportedTarget: parameter of function pointer
-    1,466     1,466       383  ContractBinding: UnsupportedTarget: parameter of pointer
-      508       508     1,436  ContractBinding: UnsupportedTarget: ref return
-      417       417        69  ContractBinding: UnsupportedTarget: return of array
+      412       412       294  ContractBinding: UnsupportedTarget: parameter of dynamic
+       61        61         9  ContractBinding: UnsupportedTarget: parameter of function pointer
+    1,653     1,653       428  ContractBinding: UnsupportedTarget: parameter of pointer
+      524       524     1,448  ContractBinding: UnsupportedTarget: ref return
+      442       442        85  ContractBinding: UnsupportedTarget: return of array
         0         0         2  ContractBinding: UnsupportedTarget: return of class
-      331       331       140  ContractBinding: UnsupportedTarget: return of dynamic
-        0         0       459  ContractBinding: UnsupportedTarget: return of function pointer
-      144       144       326  ContractBinding: UnsupportedTarget: return of pointer
+      364       364       158  ContractBinding: UnsupportedTarget: return of dynamic
+       16        16       459  ContractBinding: UnsupportedTarget: return of function pointer
+      154       154       345  ContractBinding: UnsupportedTarget: return of pointer
 ```
 
 ### `ConversionMayChangeValue`
@@ -316,12 +165,12 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  ConversionMayChangeValue: conversion to System_Byte
         1         0         0  ConversionMayChangeValue: conversion to System_Char
         1         0         0  ConversionMayChangeValue: conversion to System_Int16
-      100         9         1  ConversionMayChangeValue: conversion to System_Int32
-       65        15        21  ConversionMayChangeValue: conversion to System_Int64
+      110        12         1  ConversionMayChangeValue: conversion to System_Int32
+       87        23        21  ConversionMayChangeValue: conversion to System_Int64
         1         0         0  ConversionMayChangeValue: conversion to System_SByte
         1         0         0  ConversionMayChangeValue: conversion to System_UInt16
        89         0         0  ConversionMayChangeValue: conversion to System_UInt32
-       85        15         5  ConversionMayChangeValue: conversion to System_UInt64
+      115        28         5  ConversionMayChangeValue: conversion to System_UInt64
         2         0         0  ConversionMayChangeValue: conversion to enum
         7         0         0  ConversionMayChangeValue: field source struct
 ```
@@ -338,34 +187,38 @@ Each row gives the number of methods reporting the label, the number of methods 
 ```text
   Methods      Sole     Other  Reason
         1         0         0  InvalidOperation: Invalid of System_Object
-        2         1         0  InvalidOperation: Invalid of class
+        5         2         0  InvalidOperation: Invalid of class
         1         0         0  InvalidOperation: LocalReference of class
         9         0         0  InvalidOperation: LocalReference of pointer
         3         0         6  InvalidOperation: None of System_Boolean
-       76        19        15  InvalidOperation: None of System_Byte
-       64         0         0  InvalidOperation: None of System_Char
-       31        14         0  InvalidOperation: None of System_Double
-        7         2         2  InvalidOperation: None of System_Int16
-      273        19        10  InvalidOperation: None of System_Int32
-       81        31         7  InvalidOperation: None of System_Int64
-        7         1         0  InvalidOperation: None of System_IntPtr
+       97        28        16  InvalidOperation: None of System_Byte
+       70         0         0  InvalidOperation: None of System_Char
+        3         0         0  InvalidOperation: None of System_Decimal
+       45        25         0  InvalidOperation: None of System_Double
+       10         2         2  InvalidOperation: None of System_Int16
+      296        32        10  InvalidOperation: None of System_Int32
+      100        44         7  InvalidOperation: None of System_Int64
+        8         2         0  InvalidOperation: None of System_IntPtr
         4         0         0  InvalidOperation: None of System_SByte
-       35        18         0  InvalidOperation: None of System_Single
-        9         0         0  InvalidOperation: None of System_UInt16
-       22         5         0  InvalidOperation: None of System_UInt32
-       20         3         2  InvalidOperation: None of System_UInt64
-    1,881       868       186  InvalidOperation: None of struct
-       24        24         0  InvalidOperation: None of type parameter
+       50        29         2  InvalidOperation: None of System_Single
+        1         0         0  InvalidOperation: None of System_TypedReference
+       15         0         0  InvalidOperation: None of System_UInt16
+       41         9         0  InvalidOperation: None of System_UInt32
+       29         6         2  InvalidOperation: None of System_UInt64
+    2,374     1,174       198  InvalidOperation: None of struct
+       36        36         0  InvalidOperation: None of type parameter
         4         0         0  InvalidOperation: ParenthesizedExpression
         1         1         0  InvalidOperation: call source class instance ref/out
+        2         1         0  InvalidOperation: call source class instance ref/out [same-type]
         1         1         0  InvalidOperation: call source class instance ref/out [type-initializer]
         2         0         0  InvalidOperation: call source class static ref/out
-        8         0         0  InvalidOperation: call source class static ref/out [same-type]
+       13         0         0  InvalidOperation: call source class static ref/out [same-type]
         2         0         0  InvalidOperation: call source struct instance ref/out [same-type]
        14        14         0  InvalidOperation: call source struct static [throws] [same-type]
         4         4         0  InvalidOperation: call source struct static ref/out [same-type]
-        1         0         0  InvalidOperation: field source class
+        5         0         4  InvalidOperation: field source class
         1         1         0  InvalidOperation: property WindivertDotnet.WinDivertParseResult
+        4         2        30  InvalidOperation: property source class
         0         0        75  InvalidOperation: property source struct
 ```
 
@@ -373,16 +226,16 @@ Each row gives the number of methods reporting the label, the number of methods 
 
 ```text
   Methods      Sole     Other  Reason
-        0         0       548  UnsupportedCallable
-        0         0   127,261  UnsupportedCallable: captures state or nests a function
-        0         0       388  UnsupportedCallable: constructor beside a primary constructor
-        0         0   100,535  UnsupportedCallable: constructor of a derived class
-        0         0     1,375  UnsupportedCallable: constructor of a record
-        0         0    16,667  UnsupportedCallable: constructor of a type with member initializers
-        0         0     4,446  UnsupportedCallable: constructor of an unmodeled struct
-        0         0     6,507  UnsupportedCallable: constructor that calls this(...)
-        0         0    30,202  UnsupportedCallable: expression tree
-        0         0     1,857  UnsupportedCallable: static constructor
+        0         0       647  UnsupportedCallable
+        0         0   150,112  UnsupportedCallable: captures state or nests a function
+        0         0       414  UnsupportedCallable: constructor beside a primary constructor
+        0         0   115,336  UnsupportedCallable: constructor of a derived class
+        0         0     1,423  UnsupportedCallable: constructor of a record
+        0         0    19,313  UnsupportedCallable: constructor of a type with member initializers
+        0         0     5,085  UnsupportedCallable: constructor of an unmodeled struct
+        0         0     7,286  UnsupportedCallable: constructor that calls this(...)
+        0         0    33,743  UnsupportedCallable: expression tree
+        0         0     2,310  UnsupportedCallable: static constructor
 ```
 
 ### `UnsupportedControlFlow`
@@ -393,39 +246,49 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         0  UnsupportedControlFlow: ArrayElementReference of enum
         2         1         0  UnsupportedControlFlow: Coalesce of System_Object
         4         2         0  UnsupportedControlFlow: CompoundAssignment of System_String to local
-       91         0         0  UnsupportedControlFlow: Condition
+      165         0         4  UnsupportedControlFlow: Condition
         1         1         0  UnsupportedControlFlow: Conditional of class
-        2         2         0  UnsupportedControlFlow: ConditionalAccess of nullable
-       61        53        12  UnsupportedControlFlow: InlineSourceConstructionCore
+        1         1         0  UnsupportedControlFlow: ConditionalAccess of class
+        2         2         3  UnsupportedControlFlow: ConditionalAccess of nullable
+        1         1         0  UnsupportedControlFlow: ExplicitThrow
+       83        74        12  UnsupportedControlFlow: InlineSourceConstructionCore
         1         1         0  UnsupportedControlFlow: InstanceReference of class
-      865       691        70  UnsupportedControlFlow: InterpolatedString of System_String
+    1,042       820        77  UnsupportedControlFlow: InterpolatedString of System_String
         1         0         0  UnsupportedControlFlow: IsPattern of System_Boolean on array [declaration,list,property,recursive,slice]
         1         0         0  UnsupportedControlFlow: IsPattern of System_Boolean on array [not,null]
         5         1         0  UnsupportedControlFlow: Literal of System_Char
-       30        25         1  UnsupportedControlFlow: LocalReference of class
-        3         3         0  UnsupportedControlFlow: LocalReference of enum
+        4         4         0  UnsupportedControlFlow: LocalReference of System_Double
+        3         0         0  UnsupportedControlFlow: LocalReference of System_Int32
+       10         9         0  UnsupportedControlFlow: LocalReference of System_Object
+       42        35         1  UnsupportedControlFlow: LocalReference of class
+        6         4         0  UnsupportedControlFlow: LocalReference of enum
         2         2         0  UnsupportedControlFlow: LocalReference of interface
         2         0         0  UnsupportedControlFlow: LocalReference of type parameter
-      426       426         0  UnsupportedControlFlow: LowerCore
+      430       430         0  UnsupportedControlFlow: LowerCore
       332       332         0  UnsupportedControlFlow: LowerRegions
+        1         0         0  UnsupportedControlFlow: LowerSharedFrame
         2         2         0  UnsupportedControlFlow: ParameterReference of System_DateTime
+        4         4         0  UnsupportedControlFlow: ParameterReference of System_Double
         1         1         0  UnsupportedControlFlow: ParameterReference of System_Object
-       26        19         0  UnsupportedControlFlow: ParameterReference of class
+       29        22         5  UnsupportedControlFlow: ParameterReference of class
         9         9         0  UnsupportedControlFlow: ParameterReference of delegate
         7         7         0  UnsupportedControlFlow: ParameterReference of enum
        48        48         0  UnsupportedControlFlow: ParameterReference of interface
-        1         1         0  UnsupportedControlFlow: ParameterReference of nullable
-        1         1         0  UnsupportedControlFlow: ParameterReference of struct
+        4         4         0  UnsupportedControlFlow: ParameterReference of nullable
+        2         1         0  UnsupportedControlFlow: ParameterReference of struct
         1         0         0  UnsupportedControlFlow: ParameterReference of type parameter
-      100        98         0  UnsupportedControlFlow: PropertyPatternClause
-       63        41         0  UnsupportedControlFlow: RecursivePattern
+      112       105         0  UnsupportedControlFlow: PropertyPatternClause
+       77        47         0  UnsupportedControlFlow: RecursivePattern
         0         0         5  UnsupportedControlFlow: SimpleAssignment of enum to local
-       12         7         0  UnsupportedControlFlow: Spend
-      108        79         8  UnsupportedControlFlow: SwitchExpressionArm
+       13         8         0  UnsupportedControlFlow: Spend
+      139       103         9  UnsupportedControlFlow: SwitchExpressionArm
         1         0         0  UnsupportedControlFlow: Tuple of struct
-       24        14         0  UnsupportedControlFlow: binary Add on System_String
+        2         2         0  UnsupportedControlFlow: TypeOf of class
+       31        18         0  UnsupportedControlFlow: binary Add on System_String
         1         0         0  UnsupportedControlFlow: binary Divide on System_Single
         1         0         0  UnsupportedControlFlow: binary Equals on class (LatticeNode: source class static [type-initializer])
+        1         0         0  UnsupportedControlFlow: binary NotEquals on class (CachedBuild: source class static)
+        1         0         0  UnsupportedControlFlow: binary NotEquals on class (ManagerBuild: source class static)
         1         0         0  UnsupportedControlFlow: call QuantConnect.Extensions static
         2         2         0  UnsupportedControlFlow: call QuantConnect.Securities.SecurityTransactionManager instance
         1         0         0  UnsupportedControlFlow: call Statiq.Common.IExecutionStateGetLinkExtensions static ref/out
@@ -434,22 +297,31 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         0  UnsupportedControlFlow: call System.Exception instance
         1         0         0  UnsupportedControlFlow: call System.Nullable virtual
         2         2         0  UnsupportedControlFlow: call System.Object instance
+        1         1         0  UnsupportedControlFlow: call System.Text.StringBuilder instance
+        5         2         0  UnsupportedControlFlow: call source class instance [same-type]
         1         0         0  UnsupportedControlFlow: call source class instance [type-initializer]
         1         0         0  UnsupportedControlFlow: call source class instance ref/out [same-type]
         1         1         0  UnsupportedControlFlow: call source class instance ref/out [throws]
-        7         0         0  UnsupportedControlFlow: call source class static [type-initializer]
+        4         0         0  UnsupportedControlFlow: call source class static
+        2         2         0  UnsupportedControlFlow: call source class static [same-type]
+       10         0         1  UnsupportedControlFlow: call source class static [type-initializer]
         1         0         0  UnsupportedControlFlow: call source class static [type-initializer] [throws]
+        3         2         0  UnsupportedControlFlow: call source class virtual
+        4         4         0  UnsupportedControlFlow: call source interface interface
+        1         0         0  UnsupportedControlFlow: call source struct static ref/out [same-type]
         1         0         0  UnsupportedControlFlow: call source struct static ref/out generic [throws] [same-type]
-       95        62         0  UnsupportedControlFlow: callee frame abstained
+      105        67         0  UnsupportedControlFlow: callee frame abstained
         6         6         0  UnsupportedControlFlow: conversion to enum
         0         0         3  UnsupportedControlFlow: field initializer UnsupportedOperationKind
-       15        13         8  UnsupportedControlFlow: field source class
-        3         0         0  UnsupportedControlFlow: field source class static
-        3         3         0  UnsupportedControlFlow: field source struct
-      268       268         0  UnsupportedControlFlow: local of <no-assembly>::/ArrayType:
-      284       284         9  UnsupportedControlFlow: local of <no-assembly>::/DynamicType:dynamic
-        5         5         0  UnsupportedControlFlow: local of <no-assembly>::/FunctionPointerType:
-      459       459        16  UnsupportedControlFlow: local of <no-assembly>::/PointerType:
+       28        24         8  UnsupportedControlFlow: field source class
+        8         2         0  UnsupportedControlFlow: field source class static
+        1         1         0  UnsupportedControlFlow: field source enum static
+       15        15         0  UnsupportedControlFlow: field source struct
+      306       306         0  UnsupportedControlFlow: local of <no-assembly>::/ArrayType:
+      322       322         9  UnsupportedControlFlow: local of <no-assembly>::/DynamicType:dynamic
+       19        19         0  UnsupportedControlFlow: local of <no-assembly>::/FunctionPointerType:
+      550       550        16  UnsupportedControlFlow: local of <no-assembly>::/PointerType:
+        2         2         0  UnsupportedControlFlow: local of SendGrid, Version=9.29.3.0, Culture=neutral, PublicKeyToken=4f047e93159395ca::T:
         1         0         0  UnsupportedControlFlow: property DataStructures.Graphs.WeightedEdge
         1         1         0  UnsupportedControlFlow: property MediaBrowser.Controller.Entities.BaseItem
         3         3         0  UnsupportedControlFlow: property Microsoft.AspNetCore.Http.HttpRequest
@@ -463,19 +335,24 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedControlFlow: property Rtsp.Messages.RtspRequest
         1         0         0  UnsupportedControlFlow: property Rtsp.RtspListener
         1         0         0  UnsupportedControlFlow: property SIPSorcery.Net.RTCPHeader
+        1         1         0  UnsupportedControlFlow: property StackExchange.Redis.ConnectionFailedEventArgs
+        1         1         0  UnsupportedControlFlow: property StackExchange.Redis.HashSlotMovedEventArgs
         2         2         0  UnsupportedControlFlow: property System.Collections.Generic.Dictionary
         0         0         1  UnsupportedControlFlow: property System.Collections.Generic.KeyValuePair
         1         1         0  UnsupportedControlFlow: property System.Collections.IDictionaryEnumerator
+        2         1         0  UnsupportedControlFlow: property System.Data.DataRow
         6         0         0  UnsupportedControlFlow: property System.Dynamic.UnaryOperationBinder
+        1         1         0  UnsupportedControlFlow: property System.Linq.Expressions.ConstantExpression
         0         0         4  UnsupportedControlFlow: property System.Net.IPNetwork
         6         6         0  UnsupportedControlFlow: property System.Net.Sockets.SocketException
         1         1         0  UnsupportedControlFlow: property System.Reflection.Metadata.EntityHandle
         1         0         0  UnsupportedControlFlow: property System.Text.RegularExpressions.GroupCollection
-       13        13         0  UnsupportedControlFlow: property System.Xml.Linq.XDocument
-       70        57        61  UnsupportedControlFlow: property source class
+        1         0         0  UnsupportedControlFlow: property System.TimeSpan
+       16        16         0  UnsupportedControlFlow: property System.Xml.Linq.XDocument
+       90        74        61  UnsupportedControlFlow: property source class
         6         0         0  UnsupportedControlFlow: property source class static
-        8         6         1  UnsupportedControlFlow: property source struct
-      362       362         0  UnsupportedControlFlow: ref local
+       11         9         1  UnsupportedControlFlow: property source struct
+      430       430         2  UnsupportedControlFlow: ref local
         1         1         0  UnsupportedControlFlow: type pattern on class [constant,declaration,list,property,recursive]
         2         2         0  UnsupportedControlFlow: type pattern on interface [constant,or,property,recursive]
        20        18         0  UnsupportedControlFlow: type pattern on interface [constant,property,recursive]
@@ -485,45 +362,53 @@ Each row gives the number of methods reporting the label, the number of methods 
 
 ```text
   Methods      Sole     Other  Reason
-        2         2         0  UnsupportedInvocationShape: Await of System_Object
+        6         6         0  UnsupportedInvocationShape: Await of System_Object
+       16        16         0  UnsupportedInvocationShape: Await of array
         1         1         0  UnsupportedInvocationShape: Await of class
-       23        15         4  UnsupportedInvocationShape: InterpolatedString of System_String
-        0         0         2  UnsupportedInvocationShape: SimpleAssignment of class to field of this
+       75        53         8  UnsupportedInvocationShape: InterpolatedString of System_String
+        3         3         2  UnsupportedInvocationShape: SimpleAssignment of class to field of this
         3         0         0  UnsupportedInvocationShape: SimpleAssignment of class to local
         2         2         0  UnsupportedInvocationShape: SimpleAssignment of class to parameter
         6         6         0  UnsupportedInvocationShape: SimpleAssignment of class to property source auto
         1         0         0  UnsupportedInvocationShape: SimpleAssignment of interface to property source auto
+        2         0         0  UnsupportedInvocationShape: SimpleAssignment of struct to local
         1         1         0  UnsupportedInvocationShape: as class
         2         0         0  UnsupportedInvocationShape: binary Equals on System_Boolean
         6         1         2  UnsupportedInvocationShape: call Dapper.SqlMapper static
         6         3         0  UnsupportedInvocationShape: call Dapper.SqlMapper static generic
+        7         6         0  UnsupportedInvocationShape: call Microsoft.CodeAnalysis.CSharp.SyntaxFactory static
+        1         1         0  UnsupportedInvocationShape: call Microsoft.CodeAnalysis.CSharp.SyntaxFactory static generic
+        5         3         0  UnsupportedInvocationShape: call Microsoft.CodeAnalysis.VisualBasic.SyntaxFactory static
         5         3         0  UnsupportedInvocationShape: call Microsoft.Extensions.Configuration.ConfigurationBinder static
         2         2         0  UnsupportedInvocationShape: call Microsoft.Extensions.Configuration.ConfigurationBinder static generic
-        6         4         0  UnsupportedInvocationShape: call Microsoft.Extensions.DependencyInjection.OpenApiServiceCollectionExtensions static
+        8         6         0  UnsupportedInvocationShape: call Microsoft.Extensions.DependencyInjection.OpenApiServiceCollectionExtensions static
         1         1         0  UnsupportedInvocationShape: call Microsoft.Extensions.DependencyInjection.OptionsBuilderConfigurationExtensions static generic
         3         1         0  UnsupportedInvocationShape: call Microsoft.Extensions.DependencyInjection.OptionsConfigurationServiceCollectionExtensions static generic
         4         4         0  UnsupportedInvocationShape: call ReactiveUI.Binding.ReactiveUIBindingExtensions static generic
         1         1         0  UnsupportedInvocationShape: call System.Collections.Generic.ICollection interface
         1         1         0  UnsupportedInvocationShape: call System.Collections.Generic.List instance
         1         1         0  UnsupportedInvocationShape: call System.Linq.Enumerable static generic
-      111        79         6  UnsupportedInvocationShape: call source class instance
-       36        21         2  UnsupportedInvocationShape: call source class instance [same-type]
+      112        80        10  UnsupportedInvocationShape: call source class instance
+      124       100         2  UnsupportedInvocationShape: call source class instance [same-type]
         3         2         0  UnsupportedInvocationShape: call source class instance [throws]
-       20        17         0  UnsupportedInvocationShape: call source class instance [throws] [same-type]
+       22        19         0  UnsupportedInvocationShape: call source class instance [throws] [same-type]
+       16         9         0  UnsupportedInvocationShape: call source class instance [type-initializer]
         3         3         0  UnsupportedInvocationShape: call source class instance generic
-       55        55         0  UnsupportedInvocationShape: call source class instance generic [same-type]
-        1         1         0  UnsupportedInvocationShape: call source class instance ref/out [same-type]
+       58        58         0  UnsupportedInvocationShape: call source class instance generic [same-type]
+        3         3         0  UnsupportedInvocationShape: call source class instance ref/out [same-type]
         2         2         0  UnsupportedInvocationShape: call source class instance ref/out [type-initializer]
-       11         5         0  UnsupportedInvocationShape: call source class static
+       21        11         0  UnsupportedInvocationShape: call source class static
         4         0         2  UnsupportedInvocationShape: call source class static [same-type]
        36        32         0  UnsupportedInvocationShape: call source class static [throws]
         9         9         0  UnsupportedInvocationShape: call source class static [throws] [same-type]
         1         1         0  UnsupportedInvocationShape: call source class static [type-initializer] [throws]
-        1         1         0  UnsupportedInvocationShape: call source class static generic
+       10         2         0  UnsupportedInvocationShape: call source class static generic
+        1         1         0  UnsupportedInvocationShape: call source class static generic [same-type]
         1         1         0  UnsupportedInvocationShape: call source class static generic [type-initializer]
         2         2         0  UnsupportedInvocationShape: call source class static generic [type-initializer] [throws]
+       21        20         0  UnsupportedInvocationShape: call source class virtual [same-type]
         2         0         0  UnsupportedInvocationShape: field source class static
-       22        19         0  UnsupportedInvocationShape: new source class
+      110        90         0  UnsupportedInvocationShape: new source class
         1         0         0  UnsupportedInvocationShape: property source class static
 ```
 
@@ -532,42 +417,46 @@ Each row gives the number of methods reporting the label, the number of methods 
 ```text
   Methods      Sole     Other  Reason
         3         0         0  UnsupportedMutation: ArrayCreation of array [initializer,struct elements]
-       44        44         0  UnsupportedMutation: CompoundAssignment of System_DateTime to local
+       54        52         0  UnsupportedMutation: CompoundAssignment of System_DateTime to local
        10        10         1  UnsupportedMutation: CompoundAssignment of System_DateTime to parameter
        10         0         0  UnsupportedMutation: CompoundAssignment of System_IntPtr to local
         8         1         0  UnsupportedMutation: CompoundAssignment of System_IntPtr to parameter
        41         0         0  UnsupportedMutation: CompoundAssignment of System_UIntPtr to local
         1         0         0  UnsupportedMutation: CompoundAssignment of class to field of another object
-        3         3         0  UnsupportedMutation: CompoundAssignment of class to field of this
-       33        23         4  UnsupportedMutation: CompoundAssignment of class to local
+       27        24         0  UnsupportedMutation: CompoundAssignment of class to field of this
+       88        50         8  UnsupportedMutation: CompoundAssignment of class to local
+        4         4         0  UnsupportedMutation: CompoundAssignment of class to parameter
         2         2         0  UnsupportedMutation: CompoundAssignment of class to property source auto
-        1         1         0  UnsupportedMutation: CompoundAssignment of delegate to field of another object
-       49        49         0  UnsupportedMutation: CompoundAssignment of delegate to field of this
-       13        12         0  UnsupportedMutation: CompoundAssignment of delegate to local
-       28        27         0  UnsupportedMutation: CompoundAssignment of delegate to parameter
-       33        33         2  UnsupportedMutation: CompoundAssignment of delegate to property source auto
+        1         1         2  UnsupportedMutation: CompoundAssignment of delegate to field of another object
+       53        53         0  UnsupportedMutation: CompoundAssignment of delegate to field of this
+       14        12         0  UnsupportedMutation: CompoundAssignment of delegate to local
+       29        28         0  UnsupportedMutation: CompoundAssignment of delegate to parameter
+       36        36         2  UnsupportedMutation: CompoundAssignment of delegate to property source auto
         3         1         3  UnsupportedMutation: CompoundAssignment of delegate to static field
         2         1         0  UnsupportedMutation: CompoundAssignment of enum to local
         7         7         0  UnsupportedMutation: CompoundAssignment of enum to property metadata virtual
         2         0         0  UnsupportedMutation: CompoundAssignment of interface to local
-       12         8         0  UnsupportedMutation: CompoundAssignment of nullable to local
+       23        16         0  UnsupportedMutation: CompoundAssignment of nullable to local
+        2         2         0  UnsupportedMutation: CompoundAssignment of nullable to parameter
        44         6         2  UnsupportedMutation: CompoundAssignment of struct to array element
         8         0         0  UnsupportedMutation: CompoundAssignment of struct to field of a struct value
         3         0         0  UnsupportedMutation: CompoundAssignment of struct to indexer
-    1,599       770        76  UnsupportedMutation: CompoundAssignment of struct to local
-      155        78         9  UnsupportedMutation: CompoundAssignment of struct to parameter
-        8         4         0  UnsupportedMutation: CompoundAssignment of type parameter to array element
-       10         4         0  UnsupportedMutation: CompoundAssignment of type parameter to local
-       24        20         0  UnsupportedMutation: CompoundAssignment of type parameter to parameter
+    1,636       787        76  UnsupportedMutation: CompoundAssignment of struct to local
+      164        82         9  UnsupportedMutation: CompoundAssignment of struct to parameter
+        9         5         0  UnsupportedMutation: CompoundAssignment of type parameter to array element
+       19         4         0  UnsupportedMutation: CompoundAssignment of type parameter to local
+       38        20         0  UnsupportedMutation: CompoundAssignment of type parameter to parameter
         2         0         0  UnsupportedMutation: Decrement of System_IntPtr to local
+        4         0         0  UnsupportedMutation: Decrement of class to local
         9         0         0  UnsupportedMutation: Decrement of struct to local
-        2         0         0  UnsupportedMutation: Decrement of struct to parameter
+        4         2         0  UnsupportedMutation: Decrement of struct to parameter
        28         0         0  UnsupportedMutation: Increment of System_IntPtr to local
         1         0         0  UnsupportedMutation: Increment of System_IntPtr to parameter
        61         0         1  UnsupportedMutation: Increment of System_UIntPtr to local
+       28        19         2  UnsupportedMutation: Increment of class to local
         1         0         0  UnsupportedMutation: Increment of enum to property source virtual auto
        71        17         0  UnsupportedMutation: Increment of struct to local
-        4         0         0  UnsupportedMutation: Increment of struct to parameter
+        6         2         0  UnsupportedMutation: Increment of struct to parameter
         6         0         0  UnsupportedMutation: Unary of struct
 ```
 
@@ -576,44 +465,45 @@ Each row gives the number of methods reporting the label, the number of methods 
 ```text
   Methods      Sole     Other  Reason
        25        19         0  UnsupportedOperationKind: AddressOf of function pointer
-       22        13         4  UnsupportedOperationKind: AddressOf of pointer
-    6,787     4,757       380  UnsupportedOperationKind: AnonymousFunction
+       35        16         4  UnsupportedOperationKind: AddressOf of pointer
+    8,130     5,798       478  UnsupportedOperationKind: AnonymousFunction
         1         1         0  UnsupportedOperationKind: AnonymousObjectCreation of class
         0         0         1  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Byte elements]
-        4         4         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_DateTime elements]
-        9         6        18  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Decimal elements]
+        5         5         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_DateTime elements]
+       12         9        18  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Decimal elements]
        35        32         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Double elements,multi-dimensional]
-      164        89        21  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Double elements]
+      170        94        22  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Double elements]
        84        84         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_IDisposable elements]
-        4         2         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Int32 elements,multi-dimensional]
+        7         5         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Int32 elements,multi-dimensional]
         0         0         5  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Int32 elements]
         2         0         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Int64 elements,multi-dimensional]
         3         0         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_IntPtr elements]
         1         1         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements,multi-dimensional]
-       99        97         1  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]
+      105       102         1  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]
         1         0         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_RuntimeTypeHandle elements]
         2         0         5  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Single elements,multi-dimensional]
-       39        23         9  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Single elements]
+       45        28         9  UnsupportedOperationKind: ArrayCreation of array [initializer,System_Single elements]
         3         2         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_String elements,multi-dimensional]
-      113        90        37  UnsupportedOperationKind: ArrayCreation of array [initializer,System_String elements]
+      136       105        45  UnsupportedOperationKind: ArrayCreation of array [initializer,System_String elements]
+        3         3         0  UnsupportedOperationKind: ArrayCreation of array [initializer,System_UInt16 elements,multi-dimensional]
        51        30         1  UnsupportedOperationKind: ArrayCreation of array [initializer,array elements]
-      176       130        38  UnsupportedOperationKind: ArrayCreation of array [initializer,class elements]
-       13         9         5  UnsupportedOperationKind: ArrayCreation of array [initializer,interface elements]
-       26        22         0  UnsupportedOperationKind: ArrayCreation of array [initializer,nullable elements]
-      610       404        86  UnsupportedOperationKind: ArrayCreation of array [initializer,struct elements]
-       70        69        13  UnsupportedOperationKind: ArrayCreation of array [initializer,type parameter elements]
+      331       269        41  UnsupportedOperationKind: ArrayCreation of array [initializer,class elements]
+       25        18         5  UnsupportedOperationKind: ArrayCreation of array [initializer,interface elements]
+       29        24         1  UnsupportedOperationKind: ArrayCreation of array [initializer,nullable elements]
+      686       468        92  UnsupportedOperationKind: ArrayCreation of array [initializer,struct elements]
+       86        81        15  UnsupportedOperationKind: ArrayCreation of array [initializer,type parameter elements]
        11         9         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Boolean elements,multi-dimensional]
         1         0         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Boolean elements]
        18        12         5  UnsupportedOperationKind: ArrayCreation of array [sized,System_Byte elements,multi-dimensional]
-      328       220         5  UnsupportedOperationKind: ArrayCreation of array [sized,System_Byte elements]
+      401       273         5  UnsupportedOperationKind: ArrayCreation of array [sized,System_Byte elements]
         3         0         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Char elements,multi-dimensional]
-       20         8         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Char elements]
+       24         9         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Char elements]
         1         0         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_DateTime elements]
         3         3         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Decimal elements,multi-dimensional]
-       70        51         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Double elements,multi-dimensional]
+       73        52         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Double elements,multi-dimensional]
         7         5         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Double elements]
         3         0         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Int16 elements]
-       31        13         3  UnsupportedOperationKind: ArrayCreation of array [sized,System_Int32 elements,multi-dimensional]
+       37        18         3  UnsupportedOperationKind: ArrayCreation of array [sized,System_Int32 elements,multi-dimensional]
         3         2         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Int32 elements]
         4         4         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Int64 elements,multi-dimensional]
        13         1         1  UnsupportedOperationKind: ArrayCreation of array [sized,System_Int64 elements]
@@ -621,112 +511,120 @@ Each row gives the number of methods reporting the label, the number of methods 
        19        13         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Object elements,multi-dimensional]
         6         2         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Object elements]
         8         7         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_Single elements,multi-dimensional]
-       10         8         1  UnsupportedOperationKind: ArrayCreation of array [sized,System_Single elements]
-        3         2         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_String elements,multi-dimensional]
-        7         1         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_String elements]
+       11         9         2  UnsupportedOperationKind: ArrayCreation of array [sized,System_Single elements]
+        5         4         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_String elements,multi-dimensional]
+        7         1         2  UnsupportedOperationKind: ArrayCreation of array [sized,System_String elements]
         2         1         0  UnsupportedOperationKind: ArrayCreation of array [sized,System_UInt16 elements,multi-dimensional]
         9         4         1  UnsupportedOperationKind: ArrayCreation of array [sized,System_UInt32 elements]
         1         0         1  UnsupportedOperationKind: ArrayCreation of array [sized,System_UInt64 elements]
-       18         4         0  UnsupportedOperationKind: ArrayCreation of array [sized,class elements,multi-dimensional]
-       20        18         2  UnsupportedOperationKind: ArrayCreation of array [sized,class elements]
+       19         4         1  UnsupportedOperationKind: ArrayCreation of array [sized,class elements,multi-dimensional]
+       26        24         2  UnsupportedOperationKind: ArrayCreation of array [sized,class elements]
         1         0         0  UnsupportedOperationKind: ArrayCreation of array [sized,enum elements,multi-dimensional]
         1         0         2  UnsupportedOperationKind: ArrayCreation of array [sized,enum elements]
         6         6         0  UnsupportedOperationKind: ArrayCreation of array [sized,interface elements]
         9         4         0  UnsupportedOperationKind: ArrayCreation of array [sized,nullable elements,multi-dimensional]
         1         1         0  UnsupportedOperationKind: ArrayCreation of array [sized,nullable elements]
         6         0         6  UnsupportedOperationKind: ArrayCreation of array [sized,struct elements,multi-dimensional]
-       29        11         5  UnsupportedOperationKind: ArrayCreation of array [sized,struct elements]
-       21         6         0  UnsupportedOperationKind: ArrayCreation of array [sized,type parameter elements,multi-dimensional]
+       31        11         5  UnsupportedOperationKind: ArrayCreation of array [sized,struct elements]
+       25         6         0  UnsupportedOperationKind: ArrayCreation of array [sized,type parameter elements,multi-dimensional]
        11         1         2  UnsupportedOperationKind: ArrayCreation of array [sized,type parameter elements]
         2         2         0  UnsupportedOperationKind: ArrayElementReference of System_Boolean
-       33        27        10  UnsupportedOperationKind: ArrayElementReference of System_Byte
+       39        33        10  UnsupportedOperationKind: ArrayElementReference of System_Byte
         4         2         6  UnsupportedOperationKind: ArrayElementReference of System_Char
        11         0         0  UnsupportedOperationKind: ArrayElementReference of System_DateTime
-       13         8         0  UnsupportedOperationKind: ArrayElementReference of System_Int32
-       54        26         0  UnsupportedOperationKind: ArrayElementReference of System_Int64
+       14         9         0  UnsupportedOperationKind: ArrayElementReference of System_Int32
+       54        26         1  UnsupportedOperationKind: ArrayElementReference of System_Int64
         5         5         0  UnsupportedOperationKind: ArrayElementReference of System_IntPtr
        12         1         0  UnsupportedOperationKind: ArrayElementReference of System_Object
         2         0         0  UnsupportedOperationKind: ArrayElementReference of System_Single
-       11         6         0  UnsupportedOperationKind: ArrayElementReference of System_String
+       20         6         0  UnsupportedOperationKind: ArrayElementReference of System_String
         8         2         0  UnsupportedOperationKind: ArrayElementReference of System_UInt32
-       10         7         0  UnsupportedOperationKind: ArrayElementReference of System_UInt64
+       13        10         0  UnsupportedOperationKind: ArrayElementReference of System_UInt64
         2         0         1  UnsupportedOperationKind: ArrayElementReference of array
-       49        15         1  UnsupportedOperationKind: ArrayElementReference of class
+       58        21         1  UnsupportedOperationKind: ArrayElementReference of class
         2         1         0  UnsupportedOperationKind: ArrayElementReference of interface
         4         3         0  UnsupportedOperationKind: ArrayElementReference of nullable
-      314        66         5  UnsupportedOperationKind: ArrayElementReference of struct
+      383        68         6  UnsupportedOperationKind: ArrayElementReference of struct
        12         1         1  UnsupportedOperationKind: ArrayElementReference of type parameter
-       61        54         0  UnsupportedOperationKind: ArrayInitializer
-      147        62         0  UnsupportedOperationKind: Await of System_Boolean
+       64        57         0  UnsupportedOperationKind: ArrayInitializer
+      161        69         0  UnsupportedOperationKind: Await of System_Boolean
         1         0         0  UnsupportedOperationKind: Await of System_DateTime
-       28        24         0  UnsupportedOperationKind: Await of System_IDisposable
-      218        81         0  UnsupportedOperationKind: Await of System_Int32
+       29        24         0  UnsupportedOperationKind: Await of System_IDisposable
+      225        88         0  UnsupportedOperationKind: Await of System_Int32
        28        11         0  UnsupportedOperationKind: Await of System_Int64
-       18        11         0  UnsupportedOperationKind: Await of System_Object
-      168        69         0  UnsupportedOperationKind: Await of System_String
+       21        13         0  UnsupportedOperationKind: Await of System_Object
+      189        70         0  UnsupportedOperationKind: Await of System_String
         1         0         0  UnsupportedOperationKind: Await of System_UInt32
         2         2         0  UnsupportedOperationKind: Await of System_UInt64
-      776       334         0  UnsupportedOperationKind: Await of System_Void
-       91        64         0  UnsupportedOperationKind: Await of array
-      746       388         0  UnsupportedOperationKind: Await of class
-       12         5         0  UnsupportedOperationKind: Await of dynamic
-       12         8         0  UnsupportedOperationKind: Await of enum
-      164       112         0  UnsupportedOperationKind: Await of interface
-       19        15         0  UnsupportedOperationKind: Await of nullable
-      119        70         5  UnsupportedOperationKind: Await of struct
-       59        54         0  UnsupportedOperationKind: Await of type parameter
-        5         1         1  UnsupportedOperationKind: BinaryPattern
-        6         0         0  UnsupportedOperationKind: Coalesce of System_String
-        1         1        22  UnsupportedOperationKind: Coalesce of array
+      840       374         0  UnsupportedOperationKind: Await of System_Void
+      119        90         0  UnsupportedOperationKind: Await of array
+      809       411         0  UnsupportedOperationKind: Await of class
+       13         6         0  UnsupportedOperationKind: Await of dynamic
+       14         9         0  UnsupportedOperationKind: Await of enum
+      167       113         0  UnsupportedOperationKind: Await of interface
+       22        16         0  UnsupportedOperationKind: Await of nullable
+      158        93         5  UnsupportedOperationKind: Await of struct
+       60        55         0  UnsupportedOperationKind: Await of type parameter
+        6         1         1  UnsupportedOperationKind: BinaryPattern
+        7         1         0  UnsupportedOperationKind: Coalesce of System_String
+        1         1        23  UnsupportedOperationKind: Coalesce of array
         1         1         0  UnsupportedOperationKind: CoalesceAssignment of System_Double to array element
         1         1         0  UnsupportedOperationKind: CoalesceAssignment of System_Int32 to array element
+        1         1         0  UnsupportedOperationKind: CoalesceAssignment of System_Int32 to field of this struct
         2         2         0  UnsupportedOperationKind: CoalesceAssignment of System_String to array element
         2         0         0  UnsupportedOperationKind: CoalesceAssignment of System_String to field of a struct value
+        0         0         2  UnsupportedOperationKind: CoalesceAssignment of System_String to field of this
         1         0         0  UnsupportedOperationKind: CoalesceAssignment of System_String to field of this struct
+        2         0         0  UnsupportedOperationKind: CoalesceAssignment of System_String to property source struct explicit
         9         0         0  UnsupportedOperationKind: CoalesceAssignment of array to field of this struct
+        2         0         0  UnsupportedOperationKind: CoalesceAssignment of array to property source struct explicit
         0         0         1  UnsupportedOperationKind: CoalesceAssignment of array to static field
-       27        15         0  UnsupportedOperationKind: CoalesceAssignment of class to array element
+       30        18         0  UnsupportedOperationKind: CoalesceAssignment of class to array element
        16        15         0  UnsupportedOperationKind: CoalesceAssignment of class to field of a struct value
-       35        23        14  UnsupportedOperationKind: CoalesceAssignment of class to field of this
-       22        10        13  UnsupportedOperationKind: CoalesceAssignment of class to field of this struct
+       39        27        14  UnsupportedOperationKind: CoalesceAssignment of class to field of this
+       33        21        13  UnsupportedOperationKind: CoalesceAssignment of class to field of this struct
        15         8         0  UnsupportedOperationKind: CoalesceAssignment of class to indexer
         2         2         0  UnsupportedOperationKind: CoalesceAssignment of class to property source explicit
         3         0         0  UnsupportedOperationKind: CoalesceAssignment of class to property source struct auto
-        0         0         6  UnsupportedOperationKind: CoalesceAssignment of class to static field
-        7         7         6  UnsupportedOperationKind: CoalesceAssignment of class to static property
+        1         1         6  UnsupportedOperationKind: CoalesceAssignment of class to static field
+        8         8         6  UnsupportedOperationKind: CoalesceAssignment of class to static property
         1         1         0  UnsupportedOperationKind: CoalesceAssignment of delegate to indexer
         7         0         0  UnsupportedOperationKind: CoalesceAssignment of delegate to static property
         3         3         0  UnsupportedOperationKind: CoalesceAssignment of enum to array element
         1         0         0  UnsupportedOperationKind: CoalesceAssignment of enum to field of a struct value
         1         1         0  UnsupportedOperationKind: CoalesceAssignment of enum to indexer
         2         2         0  UnsupportedOperationKind: CoalesceAssignment of interface to array element
-        2         0         8  UnsupportedOperationKind: CoalesceAssignment of interface to field of this
+        3         0         8  UnsupportedOperationKind: CoalesceAssignment of interface to field of this
         2         2         0  UnsupportedOperationKind: CoalesceAssignment of interface to property source interface virtual auto
         6         0        12  UnsupportedOperationKind: CoalesceAssignment of interface to static field
-       17         9         0  UnsupportedOperationKind: CoalesceAssignment of interface to static property
+       33        24         0  UnsupportedOperationKind: CoalesceAssignment of interface to static property
+        1         0         0  UnsupportedOperationKind: CoalesceAssignment of struct to field of a struct value
         0         0        10  UnsupportedOperationKind: CoalesceAssignment of type parameter to array element
         1         1         6  UnsupportedOperationKind: CoalesceAssignment of type parameter to field of this
-      385       314       143  UnsupportedOperationKind: CollectionExpression of array [elements]
-      206       177        35  UnsupportedOperationKind: CollectionExpression of array [empty]
-      231       127        16  UnsupportedOperationKind: CollectionExpression of array [spread]
-      105        48        16  UnsupportedOperationKind: CollectionExpression of class [elements]
-      595       514        27  UnsupportedOperationKind: CollectionExpression of class [empty]
-      188       164         8  UnsupportedOperationKind: CollectionExpression of class [spread]
-       45        30        38  UnsupportedOperationKind: CollectionExpression of interface [empty]
-       53        38        32  UnsupportedOperationKind: CollectionExpression of interface [spread]
-      465       272       166  UnsupportedOperationKind: CollectionExpression of struct [elements]
-       54        34         3  UnsupportedOperationKind: CollectionExpression of struct [empty]
-       91        71         1  UnsupportedOperationKind: CollectionExpression of struct [spread]
-        1         0         0  UnsupportedOperationKind: ComplexElementInitializerExpression
+      429       347       144  UnsupportedOperationKind: CollectionExpression of array [elements]
+      395       347        56  UnsupportedOperationKind: CollectionExpression of array [empty]
+      247       136        16  UnsupportedOperationKind: CollectionExpression of array [spread]
+      107        49        16  UnsupportedOperationKind: CollectionExpression of class [elements]
+      598       516        31  UnsupportedOperationKind: CollectionExpression of class [empty]
+      218       176         8  UnsupportedOperationKind: CollectionExpression of class [spread]
+       62        45        39  UnsupportedOperationKind: CollectionExpression of interface [empty]
+       57        39        32  UnsupportedOperationKind: CollectionExpression of interface [spread]
+      490       287       205  UnsupportedOperationKind: CollectionExpression of struct [elements]
+       61        38         3  UnsupportedOperationKind: CollectionExpression of struct [empty]
+      103        83         1  UnsupportedOperationKind: CollectionExpression of struct [spread]
+        3         2         0  UnsupportedOperationKind: ComplexElementInitializerExpression
         1         0         0  UnsupportedOperationKind: CompoundAssignment of System_Boolean to array element
         9         7         2  UnsupportedOperationKind: CompoundAssignment of System_Boolean to field of another object
+        1         0         0  UnsupportedOperationKind: CompoundAssignment of System_Boolean to field of this
         2         1         0  UnsupportedOperationKind: CompoundAssignment of System_Boolean to field of this struct
        10         9         0  UnsupportedOperationKind: CompoundAssignment of System_Boolean to indexer
-        5         5         0  UnsupportedOperationKind: CompoundAssignment of System_Boolean to property source auto
+        1         0         0  UnsupportedOperationKind: CompoundAssignment of System_Boolean to property metadata
+        8         7         0  UnsupportedOperationKind: CompoundAssignment of System_Boolean to property source auto
         0         0         3  UnsupportedOperationKind: CompoundAssignment of System_Boolean to property source explicit
         2         0         0  UnsupportedOperationKind: CompoundAssignment of System_Boolean to static field
         1         1         0  UnsupportedOperationKind: CompoundAssignment of System_Byte to ImplicitIndexerReference
-        5         1         0  UnsupportedOperationKind: CompoundAssignment of System_Byte to array element
+        1         0         0  UnsupportedOperationKind: CompoundAssignment of System_Byte to None
+        9         2         0  UnsupportedOperationKind: CompoundAssignment of System_Byte to array element
         1         0         0  UnsupportedOperationKind: CompoundAssignment of System_Byte to field of a struct value
         1         1         0  UnsupportedOperationKind: CompoundAssignment of System_Byte to field of another object
         0         0         1  UnsupportedOperationKind: CompoundAssignment of System_Byte to field of this struct
@@ -738,10 +636,10 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         3         0  UnsupportedOperationKind: CompoundAssignment of System_DateTime to static property
         3         0         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to field of a struct value
         4         3         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to indexer
-        2         2         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property metadata
+       10        10         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property metadata
         2         1         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property metadata virtual
        12         9         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property source auto
-        9         0         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property source explicit
+       15         2         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property source explicit
         8         8         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property source virtual auto
         3         3         0  UnsupportedOperationKind: CompoundAssignment of System_Decimal to property source virtual explicit
         1         1         0  UnsupportedOperationKind: CompoundAssignment of System_Double to InlineArrayAccess
@@ -749,63 +647,70 @@ Each row gives the number of methods reporting the label, the number of methods 
        44        22         0  UnsupportedOperationKind: CompoundAssignment of System_Double to field of a struct value
         2         1         0  UnsupportedOperationKind: CompoundAssignment of System_Double to field of another object
         3         1         0  UnsupportedOperationKind: CompoundAssignment of System_Double to field of this
-       92        16         0  UnsupportedOperationKind: CompoundAssignment of System_Double to field of this struct
-       22        18         0  UnsupportedOperationKind: CompoundAssignment of System_Double to indexer
+       93        16         0  UnsupportedOperationKind: CompoundAssignment of System_Double to field of this struct
+      102        87         5  UnsupportedOperationKind: CompoundAssignment of System_Double to indexer
        17        13         0  UnsupportedOperationKind: CompoundAssignment of System_Double to property metadata
         1         1         0  UnsupportedOperationKind: CompoundAssignment of System_Double to property metadata interface virtual
        96        78         0  UnsupportedOperationKind: CompoundAssignment of System_Double to property metadata struct
-        1         1         0  UnsupportedOperationKind: CompoundAssignment of System_Double to property source auto
-       31        29         5  UnsupportedOperationKind: CompoundAssignment of System_Double to property source explicit
+        3         3         0  UnsupportedOperationKind: CompoundAssignment of System_Double to property source auto
+       32        30         5  UnsupportedOperationKind: CompoundAssignment of System_Double to property source explicit
         5         0         0  UnsupportedOperationKind: CompoundAssignment of System_Double to property source struct auto
        48        18         0  UnsupportedOperationKind: CompoundAssignment of System_Double to property source struct explicit
        24        24         0  UnsupportedOperationKind: CompoundAssignment of System_Double to property source virtual explicit
+        1         1         0  UnsupportedOperationKind: CompoundAssignment of System_Double to static field
        45        27         0  UnsupportedOperationKind: CompoundAssignment of System_Int16 to field of a struct value
        25        12         0  UnsupportedOperationKind: CompoundAssignment of System_Int16 to field of another object
         5         5         0  UnsupportedOperationKind: CompoundAssignment of System_Int16 to indexer
         5         0         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to Invocation
         5         3         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to array element
-       70        16         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of a struct value
-       76        32         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of another object
-        8         2        12  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of this
-      321       215        11  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of this struct
-       52        42         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to indexer
-        3         0         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to local
+       72        16         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of a struct value
+      122        66         2  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of another object
+        9         2        12  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of this
+      341       227        11  UnsupportedOperationKind: CompoundAssignment of System_Int32 to field of this struct
+       63        51         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to indexer
+        4         0         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to local
         2         2         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to parameter
         3         3         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to property metadata
        14        10         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to property metadata struct
-       28        20        12  UnsupportedOperationKind: CompoundAssignment of System_Int32 to property source auto
+       43        28        12  UnsupportedOperationKind: CompoundAssignment of System_Int32 to property source auto
         2         0         4  UnsupportedOperationKind: CompoundAssignment of System_Int32 to property source explicit
         1         1         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to property source interface virtual auto
-      224        64        10  UnsupportedOperationKind: CompoundAssignment of System_Int32 to property source struct auto
+      239        75        10  UnsupportedOperationKind: CompoundAssignment of System_Int32 to property source struct auto
        27        18         2  UnsupportedOperationKind: CompoundAssignment of System_Int32 to property source struct explicit
        13        12         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to static field
         3         3         0  UnsupportedOperationKind: CompoundAssignment of System_Int32 to static property
         5         0         0  UnsupportedOperationKind: CompoundAssignment of System_Int64 to None
-       15         1         0  UnsupportedOperationKind: CompoundAssignment of System_Int64 to field of a struct value
-       45        18         0  UnsupportedOperationKind: CompoundAssignment of System_Int64 to field of another object
+       16         1         0  UnsupportedOperationKind: CompoundAssignment of System_Int64 to field of a struct value
+       65        28         0  UnsupportedOperationKind: CompoundAssignment of System_Int64 to field of another object
        11        10         2  UnsupportedOperationKind: CompoundAssignment of System_Int64 to field of this
-       57        50        65  UnsupportedOperationKind: CompoundAssignment of System_Int64 to field of this struct
+       58        50        68  UnsupportedOperationKind: CompoundAssignment of System_Int64 to field of this struct
        10         8         0  UnsupportedOperationKind: CompoundAssignment of System_Int64 to indexer
+       17         0         0  UnsupportedOperationKind: CompoundAssignment of System_Int64 to local
         1         0         0  UnsupportedOperationKind: CompoundAssignment of System_Int64 to property metadata
-       13         7         0  UnsupportedOperationKind: CompoundAssignment of System_Int64 to property source auto
+       36        18         0  UnsupportedOperationKind: CompoundAssignment of System_Int64 to property source auto
        35         0         0  UnsupportedOperationKind: CompoundAssignment of System_Int64 to property source struct auto
-        1         1         0  UnsupportedOperationKind: CompoundAssignment of System_Object to indexer
+        2         2         0  UnsupportedOperationKind: CompoundAssignment of System_Object to indexer
         1         0         0  UnsupportedOperationKind: CompoundAssignment of System_Object to property metadata
         1         0         0  UnsupportedOperationKind: CompoundAssignment of System_Single to array element
-       52        25         1  UnsupportedOperationKind: CompoundAssignment of System_Single to field of a struct value
-        1         0         0  UnsupportedOperationKind: CompoundAssignment of System_Single to field of another object
-       28        20         0  UnsupportedOperationKind: CompoundAssignment of System_Single to field of this struct
-        3         1         0  UnsupportedOperationKind: CompoundAssignment of System_Single to indexer
+      100        31         3  UnsupportedOperationKind: CompoundAssignment of System_Single to field of a struct value
+        2         1         0  UnsupportedOperationKind: CompoundAssignment of System_Single to field of another object
+        1         0         0  UnsupportedOperationKind: CompoundAssignment of System_Single to field of this
+       36        28         0  UnsupportedOperationKind: CompoundAssignment of System_Single to field of this struct
+        4         1         0  UnsupportedOperationKind: CompoundAssignment of System_Single to indexer
         1         0         0  UnsupportedOperationKind: CompoundAssignment of System_Single to local
         1         1         0  UnsupportedOperationKind: CompoundAssignment of System_Single to property metadata struct
-        8         5         0  UnsupportedOperationKind: CompoundAssignment of System_String to ImplicitIndexerReference
+        2         0         0  UnsupportedOperationKind: CompoundAssignment of System_Single to property source auto
+        7         6         0  UnsupportedOperationKind: CompoundAssignment of System_Single to property source explicit
+        9         5         0  UnsupportedOperationKind: CompoundAssignment of System_String to ImplicitIndexerReference
         1         1         0  UnsupportedOperationKind: CompoundAssignment of System_String to array element
         2         0         0  UnsupportedOperationKind: CompoundAssignment of System_String to field of a struct value
-        2         0         0  UnsupportedOperationKind: CompoundAssignment of System_String to field of another object
+       10         0         0  UnsupportedOperationKind: CompoundAssignment of System_String to field of another object
         1         1         9  UnsupportedOperationKind: CompoundAssignment of System_String to field of this
+        1         0         0  UnsupportedOperationKind: CompoundAssignment of System_String to field of this struct
         3         2         0  UnsupportedOperationKind: CompoundAssignment of System_String to property metadata
         9         9         0  UnsupportedOperationKind: CompoundAssignment of System_String to property metadata struct
        25        14         0  UnsupportedOperationKind: CompoundAssignment of System_String to property source auto
+        1         1         4  UnsupportedOperationKind: CompoundAssignment of System_String to property source explicit
         1         0         0  UnsupportedOperationKind: CompoundAssignment of System_UInt16 to field of a struct value
        16         0         0  UnsupportedOperationKind: CompoundAssignment of System_UInt16 to field of another object
         2         2         0  UnsupportedOperationKind: CompoundAssignment of System_UInt16 to field of this struct
@@ -813,73 +718,88 @@ Each row gives the number of methods reporting the label, the number of methods 
        23         0         0  UnsupportedOperationKind: CompoundAssignment of System_UInt32 to field of another object
         1         1         2  UnsupportedOperationKind: CompoundAssignment of System_UInt32 to field of this
         3         3         1  UnsupportedOperationKind: CompoundAssignment of System_UInt32 to field of this struct
+        2         2         0  UnsupportedOperationKind: CompoundAssignment of System_UInt32 to indexer
         1         0         0  UnsupportedOperationKind: CompoundAssignment of System_UInt32 to property source struct explicit
+        4         0         0  UnsupportedOperationKind: CompoundAssignment of System_UInt64 to None
         1         0         0  UnsupportedOperationKind: CompoundAssignment of System_UInt64 to array element
        12         1         0  UnsupportedOperationKind: CompoundAssignment of System_UInt64 to field of a struct value
        21        18         0  UnsupportedOperationKind: CompoundAssignment of System_UInt64 to field of another object
        35        20         2  UnsupportedOperationKind: CompoundAssignment of System_UInt64 to field of this struct
+        6         4         0  UnsupportedOperationKind: CompoundAssignment of System_UInt64 to indexer
+        1         0         0  UnsupportedOperationKind: CompoundAssignment of System_UInt64 to property source auto
         1         1         0  UnsupportedOperationKind: CompoundAssignment of System_UInt64 to property source struct auto
         6         3         0  UnsupportedOperationKind: CompoundAssignment of System_UInt64 to property source struct explicit
         3         0         0  UnsupportedOperationKind: CompoundAssignment of class to array element
+        2         0         0  UnsupportedOperationKind: CompoundAssignment of class to indexer
         6         0         0  UnsupportedOperationKind: CompoundAssignment of class to property metadata
       145       145         8  UnsupportedOperationKind: CompoundAssignment of class to property source explicit
+       14         2         0  UnsupportedOperationKind: CompoundAssignment of delegate to field of another object
         0         0         4  UnsupportedOperationKind: CompoundAssignment of delegate to field of this
         6         6         0  UnsupportedOperationKind: CompoundAssignment of delegate to indexer
        30        30         0  UnsupportedOperationKind: CompoundAssignment of delegate to property metadata
-       30        30         0  UnsupportedOperationKind: CompoundAssignment of delegate to property source auto
-       13         8         0  UnsupportedOperationKind: CompoundAssignment of delegate to static field
-        3         3         0  UnsupportedOperationKind: CompoundAssignment of delegate to static property
+       32        32         0  UnsupportedOperationKind: CompoundAssignment of delegate to property source auto
+       15         8         0  UnsupportedOperationKind: CompoundAssignment of delegate to static field
+        4         4         0  UnsupportedOperationKind: CompoundAssignment of delegate to static property
        46         9         0  UnsupportedOperationKind: CompoundAssignment of enum to field of a struct value
         1         0         0  UnsupportedOperationKind: CompoundAssignment of enum to field of another object
         4         4         2  UnsupportedOperationKind: CompoundAssignment of enum to field of this
-       23         5        25  UnsupportedOperationKind: CompoundAssignment of enum to field of this struct
+       23         5        30  UnsupportedOperationKind: CompoundAssignment of enum to field of this struct
         1         1         0  UnsupportedOperationKind: CompoundAssignment of enum to indexer
+        2         2         0  UnsupportedOperationKind: CompoundAssignment of enum to property metadata
         7         4         0  UnsupportedOperationKind: CompoundAssignment of enum to property metadata struct
        12        10         0  UnsupportedOperationKind: CompoundAssignment of enum to property source auto
         0         0         1  UnsupportedOperationKind: CompoundAssignment of enum to property source struct auto
         4         4         0  UnsupportedOperationKind: CompoundAssignment of enum to property source struct explicit
         1         1         0  UnsupportedOperationKind: CompoundAssignment of enum to static property
-        1         0         1  UnsupportedOperationKind: CompoundAssignment of nullable to field of this
+        9         3         0  UnsupportedOperationKind: CompoundAssignment of nullable to field of another object
+        6         5         1  UnsupportedOperationKind: CompoundAssignment of nullable to field of this
         4         3         0  UnsupportedOperationKind: CompoundAssignment of nullable to property metadata
-       16         3         6  UnsupportedOperationKind: CompoundAssignment of nullable to property source auto
+       33        15         6  UnsupportedOperationKind: CompoundAssignment of nullable to property source auto
         3         2         0  UnsupportedOperationKind: CompoundAssignment of nullable to property source explicit
        42        36         0  UnsupportedOperationKind: CompoundAssignment of struct to InstanceReference
         1         1         0  UnsupportedOperationKind: CompoundAssignment of struct to Invocation
         3         2         0  UnsupportedOperationKind: CompoundAssignment of struct to array element
-        9         0         0  UnsupportedOperationKind: CompoundAssignment of struct to field of a struct value
+       13         0         0  UnsupportedOperationKind: CompoundAssignment of struct to field of a struct value
         2         0         2  UnsupportedOperationKind: CompoundAssignment of struct to field of another object
-      196       122         4  UnsupportedOperationKind: CompoundAssignment of struct to field of this
+      197       122         8  UnsupportedOperationKind: CompoundAssignment of struct to field of this
        59        34         0  UnsupportedOperationKind: CompoundAssignment of struct to field of this struct
-        3         2         0  UnsupportedOperationKind: CompoundAssignment of struct to indexer
+        5         2         0  UnsupportedOperationKind: CompoundAssignment of struct to indexer
+        2         0         0  UnsupportedOperationKind: CompoundAssignment of struct to local
         3         1         0  UnsupportedOperationKind: CompoundAssignment of struct to property metadata
+        2         0         0  UnsupportedOperationKind: CompoundAssignment of struct to property metadata struct
        29        26         1  UnsupportedOperationKind: CompoundAssignment of struct to property source auto
-       14         8         1  UnsupportedOperationKind: CompoundAssignment of struct to property source explicit
+       16         8         2  UnsupportedOperationKind: CompoundAssignment of struct to property source explicit
+        3         3         0  UnsupportedOperationKind: CompoundAssignment of struct to property source interface virtual auto
         1         0         0  UnsupportedOperationKind: CompoundAssignment of struct to property source struct explicit
        24        12         0  UnsupportedOperationKind: CompoundAssignment of struct to property source virtual auto
         1         1         0  UnsupportedOperationKind: CompoundAssignment of struct to static field
+        2         0         0  UnsupportedOperationKind: CompoundAssignment of type parameter to Invocation
        20        10         5  UnsupportedOperationKind: Conditional of System_String
         1         1         9  UnsupportedOperationKind: Conditional of array
-        2         0         0  UnsupportedOperationKind: Conditional of class
+        5         0         0  UnsupportedOperationKind: Conditional of class
         2         0         0  UnsupportedOperationKind: Conditional of nullable
         2         0         0  UnsupportedOperationKind: Conditional of struct
         0         0         3  UnsupportedOperationKind: ConditionalAccess of System_String
-        0         0         3  UnsupportedOperationKind: ConditionalAccess of array
+        8         4         3  UnsupportedOperationKind: ConditionalAccess of array
         7         5         0  UnsupportedOperationKind: ConditionalAccess of nullable
-       92        27         2  UnsupportedOperationKind: DeclarationExpression of struct
-       40        17         0  UnsupportedOperationKind: DeclarationPattern
+       96        29         2  UnsupportedOperationKind: DeclarationExpression of struct
+       43        20         0  UnsupportedOperationKind: DeclarationPattern
         1         0         0  UnsupportedOperationKind: DeconstructionAssignment of struct from long tuple to discard,local
-        3         1         0  UnsupportedOperationKind: DeconstructionAssignment of struct from long tuple to local
-       28        13         1  UnsupportedOperationKind: DeconstructionAssignment of struct from source Deconstruct to discard,local
+        5         1         0  UnsupportedOperationKind: DeconstructionAssignment of struct from long tuple to local
+        1         1         0  UnsupportedOperationKind: DeconstructionAssignment of struct from metadata class to discard,local,property source auto
+        2         2         0  UnsupportedOperationKind: DeconstructionAssignment of struct from metadata class to discard,property source auto
+        1         1         0  UnsupportedOperationKind: DeconstructionAssignment of struct from metadata struct to local,property metadata
+       30        14         1  UnsupportedOperationKind: DeconstructionAssignment of struct from source Deconstruct to discard,local
         6         0         0  UnsupportedOperationKind: DeconstructionAssignment of struct from source Deconstruct to field of this,local,property source auto
         4         0         0  UnsupportedOperationKind: DeconstructionAssignment of struct from source Deconstruct to field of this,parameter
-       84        61         0  UnsupportedOperationKind: DeconstructionAssignment of struct from source Deconstruct to local
+      101        69         0  UnsupportedOperationKind: DeconstructionAssignment of struct from source Deconstruct to local
        17        17         0  UnsupportedOperationKind: DeconstructionAssignment of struct from source Deconstruct to local,parameter
-      103        52         2  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to array element
+      111        60         2  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to array element
         3         0         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to array element,discard
         3         0         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to array element,local
         1         1         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to discard,field of this
         2         0         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to discard,field of this,local
-      860        67         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to discard,local
+      864        71         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to discard,local
         2         2         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to discard,parameter
         7         5         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to discard,property source auto
         2         1         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of a struct value
@@ -887,75 +807,83 @@ Each row gives the number of methods reporting the label, the number of methods 
         7         1         5  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of another object
         1         0         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of another object,field of this
         3         2         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of another object,field of this,local
-      102        79        42  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of this
-        0         0         2  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of this struct
+      107        82        47  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of this
+        1         1         2  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of this struct
         5         1         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of this,local
         2         2         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of this,parameter
-        1         1         1  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of this,property source explicit
-       56        49         2  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to indexer
-      196        77         5  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to local
-       44        28         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to local,parameter
+        1         0         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of this,property source auto
+        1         1         2  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to field of this,property source explicit
+       63        56         2  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to indexer
+        3         3         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to indexer,local
+      201        77         5  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to local
+       51        34         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to local,parameter
        11         7         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to local,property source auto
         2         0         9  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to local,property source explicit
-       52        35         1  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to parameter
+       73        52         1  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to parameter
        45        36         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property metadata
         1         1         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property metadata struct
         1         1         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property metadata virtual,property source explicit
         3         3         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property metadata,property metadata virtual
-       26        14         7  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property source auto
+       28        16         7  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property source auto
         0         0         2  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property source auto init
-        7         7         8  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property source explicit
+        0         0         1  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property source auto,property source explicit
+        8         8        18  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property source explicit
         0         0         1  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property source struct auto
-        0         0         4  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property source struct explicit
+        0         0         5  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to property source struct explicit
         4         3         1  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to static field
-        1         1         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to static property
+        2         2         0  UnsupportedOperationKind: DeconstructionAssignment of struct from tuple to static property
         1         0         0  UnsupportedOperationKind: Decrement of System_Double to field of this struct
         4         0         0  UnsupportedOperationKind: Decrement of System_Int16 to field of a struct value
        18         0         0  UnsupportedOperationKind: Decrement of System_Int16 to field of another object
         1         1         0  UnsupportedOperationKind: Decrement of System_Int16 to indexer
-       13         2         0  UnsupportedOperationKind: Decrement of System_Int32 to field of a struct value
-       24         5         0  UnsupportedOperationKind: Decrement of System_Int32 to field of another object
-        6         4         0  UnsupportedOperationKind: Decrement of System_Int32 to field of this
-       50        15         0  UnsupportedOperationKind: Decrement of System_Int32 to field of this struct
-       44        36         0  UnsupportedOperationKind: Decrement of System_Int32 to indexer
+       18         2         0  UnsupportedOperationKind: Decrement of System_Int32 to field of a struct value
+       27         8         0  UnsupportedOperationKind: Decrement of System_Int32 to field of another object
+       11         7         0  UnsupportedOperationKind: Decrement of System_Int32 to field of this
+       63        21         0  UnsupportedOperationKind: Decrement of System_Int32 to field of this struct
+       50        40         0  UnsupportedOperationKind: Decrement of System_Int32 to indexer
         2         0         0  UnsupportedOperationKind: Decrement of System_Int32 to local
        11         0         0  UnsupportedOperationKind: Decrement of System_Int32 to property metadata struct
-       12         8         2  UnsupportedOperationKind: Decrement of System_Int32 to property source auto
-      285        45         3  UnsupportedOperationKind: Decrement of System_Int32 to property source struct auto
-       17         0         0  UnsupportedOperationKind: Decrement of System_Int32 to property source struct explicit
-        6         6         0  UnsupportedOperationKind: Decrement of System_Int32 to static field
+       26        12         4  UnsupportedOperationKind: Decrement of System_Int32 to property source auto
+      286        45         3  UnsupportedOperationKind: Decrement of System_Int32 to property source struct auto
+       20         3         0  UnsupportedOperationKind: Decrement of System_Int32 to property source struct explicit
+       20         8         3  UnsupportedOperationKind: Decrement of System_Int32 to static field
         1         0         0  UnsupportedOperationKind: Decrement of System_Int64 to field of a struct value
-        4         0         0  UnsupportedOperationKind: Decrement of System_Int64 to field of another object
+        7         3         0  UnsupportedOperationKind: Decrement of System_Int64 to field of another object
+        2         0         0  UnsupportedOperationKind: Decrement of System_Int64 to local
         1         0         0  UnsupportedOperationKind: Decrement of System_UInt16 to None
         1         0         0  UnsupportedOperationKind: Decrement of System_UInt16 to field of a struct value
         1         0         0  UnsupportedOperationKind: Decrement of System_UInt16 to field of another object
+        3         3         0  UnsupportedOperationKind: Decrement of nullable to field of another object
         3         3         0  UnsupportedOperationKind: Decrement of nullable to property source explicit
-      116       102        11  UnsupportedOperationKind: DelegateCreation of delegate
+        5         5         0  UnsupportedOperationKind: DelegateCreation of System_AsyncCallback
+      139       122        11  UnsupportedOperationKind: DelegateCreation of delegate
         4         1         0  UnsupportedOperationKind: DynamicIndexerAccess of dynamic
-      335       158         4  UnsupportedOperationKind: DynamicInvocation of dynamic
-      101        14         4  UnsupportedOperationKind: DynamicMemberReference of dynamic
-        6         2         0  UnsupportedOperationKind: DynamicObjectCreation of class
-       77        27         0  UnsupportedOperationKind: EventAssignment of System_Void
-        0         0         6  UnsupportedOperationKind: FromClause
-       16        15         0  UnsupportedOperationKind: FunctionPointerInvocation of System_Boolean
-        1         1         0  UnsupportedOperationKind: FunctionPointerInvocation of System_Double
-      403       233         8  UnsupportedOperationKind: FunctionPointerInvocation of System_Int32
+      370       176         4  UnsupportedOperationKind: DynamicInvocation of dynamic
+      112        18         4  UnsupportedOperationKind: DynamicMemberReference of dynamic
+        6         2         1  UnsupportedOperationKind: DynamicObjectCreation of class
+      191       138         0  UnsupportedOperationKind: EventAssignment of System_Void
+        8         4         0  UnsupportedOperationKind: EventReference of delegate
+        2         2         6  UnsupportedOperationKind: FromClause
+       76        75         0  UnsupportedOperationKind: FunctionPointerInvocation of System_Boolean
+        3         3         0  UnsupportedOperationKind: FunctionPointerInvocation of System_Byte
+        2         1         0  UnsupportedOperationKind: FunctionPointerInvocation of System_Double
+      409       238         8  UnsupportedOperationKind: FunctionPointerInvocation of System_Int32
         1         1         0  UnsupportedOperationKind: FunctionPointerInvocation of System_Int64
-       31        29         0  UnsupportedOperationKind: FunctionPointerInvocation of System_IntPtr
+       42        40         0  UnsupportedOperationKind: FunctionPointerInvocation of System_IntPtr
         4         4         0  UnsupportedOperationKind: FunctionPointerInvocation of System_Object
         4         4         0  UnsupportedOperationKind: FunctionPointerInvocation of System_String
-        1         1         0  UnsupportedOperationKind: FunctionPointerInvocation of System_UInt32
+        4         3         0  UnsupportedOperationKind: FunctionPointerInvocation of System_UInt32
         1         1         0  UnsupportedOperationKind: FunctionPointerInvocation of System_UInt64
         1         1         0  UnsupportedOperationKind: FunctionPointerInvocation of System_UIntPtr
-       45        32         0  UnsupportedOperationKind: FunctionPointerInvocation of System_Void
-       17        15         0  UnsupportedOperationKind: FunctionPointerInvocation of enum
+       51        38         0  UnsupportedOperationKind: FunctionPointerInvocation of System_Void
+       98        93         0  UnsupportedOperationKind: FunctionPointerInvocation of enum
         1         1         0  UnsupportedOperationKind: FunctionPointerInvocation of interface
         8         8         0  UnsupportedOperationKind: FunctionPointerInvocation of nullable
-      104       101         0  UnsupportedOperationKind: FunctionPointerInvocation of struct
+      107       104         0  UnsupportedOperationKind: FunctionPointerInvocation of struct
        12         0         0  UnsupportedOperationKind: GenericName
-      157       127         0  UnsupportedOperationKind: IdentifierName
+      162       127         0  UnsupportedOperationKind: IdentifierName
         0         0         6  UnsupportedOperationKind: ImplicitIndexerReference of System_Char
-        8         6         0  UnsupportedOperationKind: ImplicitIndexerReference of System_String
+        9         7         0  UnsupportedOperationKind: ImplicitIndexerReference of System_String
         2         0         0  UnsupportedOperationKind: Increment of System_Byte to field of another object
         1         1         0  UnsupportedOperationKind: Increment of System_Byte to indexer
         4         0         0  UnsupportedOperationKind: Increment of System_Int16 to field of a struct value
@@ -964,33 +892,35 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: Increment of System_Int16 to indexer
         1         1         0  UnsupportedOperationKind: Increment of System_Int32 to ImplicitIndexerReference
         1         1         1  UnsupportedOperationKind: Increment of System_Int32 to Invocation
-       49        20         1  UnsupportedOperationKind: Increment of System_Int32 to field of a struct value
-       52        18         0  UnsupportedOperationKind: Increment of System_Int32 to field of another object
-       40        25         4  UnsupportedOperationKind: Increment of System_Int32 to field of this
-      376       135         1  UnsupportedOperationKind: Increment of System_Int32 to field of this struct
-       61        48         0  UnsupportedOperationKind: Increment of System_Int32 to indexer
+       60        22         1  UnsupportedOperationKind: Increment of System_Int32 to field of a struct value
+       64        25         0  UnsupportedOperationKind: Increment of System_Int32 to field of another object
+       54        31         4  UnsupportedOperationKind: Increment of System_Int32 to field of this
+      470       173         1  UnsupportedOperationKind: Increment of System_Int32 to field of this struct
+       87        65         2  UnsupportedOperationKind: Increment of System_Int32 to indexer
         5         0         0  UnsupportedOperationKind: Increment of System_Int32 to local
-      111        83         8  UnsupportedOperationKind: Increment of System_Int32 to property source auto
+      125        87        10  UnsupportedOperationKind: Increment of System_Int32 to property source auto
         3         0         4  UnsupportedOperationKind: Increment of System_Int32 to property source explicit
-       97        28         0  UnsupportedOperationKind: Increment of System_Int32 to property source struct auto
-        3         3         0  UnsupportedOperationKind: Increment of System_Int32 to property source struct explicit
-       10        10         0  UnsupportedOperationKind: Increment of System_Int32 to static field
+      103        32         0  UnsupportedOperationKind: Increment of System_Int32 to property source struct auto
+        9         9         1  UnsupportedOperationKind: Increment of System_Int32 to property source struct explicit
+       21        15         9  UnsupportedOperationKind: Increment of System_Int32 to static field
         2         0         0  UnsupportedOperationKind: Increment of System_Int64 to array element
        13         3         0  UnsupportedOperationKind: Increment of System_Int64 to field of a struct value
-       27        14         0  UnsupportedOperationKind: Increment of System_Int64 to field of another object
-        2         1         0  UnsupportedOperationKind: Increment of System_Int64 to field of this
-       18         0         0  UnsupportedOperationKind: Increment of System_Int64 to field of this struct
+       31        18         0  UnsupportedOperationKind: Increment of System_Int64 to field of another object
+        7         1         0  UnsupportedOperationKind: Increment of System_Int64 to field of this
+       19         1         0  UnsupportedOperationKind: Increment of System_Int64 to field of this struct
        20        20         6  UnsupportedOperationKind: Increment of System_Int64 to indexer
-        8         5         0  UnsupportedOperationKind: Increment of System_Int64 to property source auto
+        2         0         0  UnsupportedOperationKind: Increment of System_Int64 to local
+       23        20         0  UnsupportedOperationKind: Increment of System_Int64 to property source auto
         9         0         0  UnsupportedOperationKind: Increment of System_Int64 to property source struct auto
         1         0         0  UnsupportedOperationKind: Increment of System_UInt16 to field of a struct value
         2         0         0  UnsupportedOperationKind: Increment of System_UInt16 to field of another object
+        2         0         0  UnsupportedOperationKind: Increment of System_UInt32 to field of this struct
         3         3         0  UnsupportedOperationKind: Increment of System_UInt32 to property source auto
         2         2         0  UnsupportedOperationKind: Increment of System_UInt32 to static field
         3         3         0  UnsupportedOperationKind: Increment of System_UInt64 to field of a struct value
         6         0         1  UnsupportedOperationKind: Increment of System_UInt64 to field of another object
         7         0         0  UnsupportedOperationKind: Increment of System_UInt64 to field of this struct
-        3         3         0  UnsupportedOperationKind: Increment of nullable to property source auto
+        9         4         0  UnsupportedOperationKind: Increment of nullable to property source auto
        18         7         0  UnsupportedOperationKind: Increment of struct to field of this
         0         0         2  UnsupportedOperationKind: Increment of struct to static field
         0         0         1  UnsupportedOperationKind: InlineArrayAccess of System_Double
@@ -998,17 +928,17 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         1         0  UnsupportedOperationKind: InlineArrayAccess of System_UInt32
         1         1         6  UnsupportedOperationKind: InlineArrayAccess of struct
        27        27         0  UnsupportedOperationKind: InstanceReference of System_ValueType
-        0         0       528  UnsupportedOperationKind: InstanceReference of class
-      734       559       143  UnsupportedOperationKind: InstanceReference of struct
-      141        10         1  UnsupportedOperationKind: InterpolatedString of System_String
+        0         0       571  UnsupportedOperationKind: InstanceReference of class
+      801       606       146  UnsupportedOperationKind: InstanceReference of struct
+      227        14         6  UnsupportedOperationKind: InterpolatedString of System_String
       137        11         1  UnsupportedOperationKind: Interpolation
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Char [and,constant,declaration,not]
-        3         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Double [and,declaration,relational]
+        4         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Double [and,declaration,relational]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [and,constant,declaration,not]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [and,constant,declaration,or]
         7         5         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [and,declaration,not,relational]
-       67        33         2  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [and,declaration,relational]
-       12         2         2  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [declaration]
+       81        44         2  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [and,declaration,relational]
+       14         3         2  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [declaration]
         3         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int32 [recursive]
         1         0         1  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int64 [and,constant,declaration,not]
         5         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Int64 [and,declaration,relational]
@@ -1019,14 +949,17 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [and,declaration,not]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [and,declaration,relational]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [and,declaration]
-        1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [and,not,null,type]
+        3         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [and,not,null,type]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [and,not,or,recursive,type]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [and,relational,type]
+        4         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [constant,not,property,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [constant,or,property,recursive,type]
         3         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [constant,or,property,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [declaration,not,recursive,type]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [declaration,not,recursive]
-        1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [not,property,recursive,relational]
+        1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [not,or,property,recursive,type]
+        2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_Object [not,property,recursive,relational]
+        1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_String [and,constant,declaration,not,or]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_String [and,constant,list,not,property,recursive,relational,slice]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_String [and,constant,not,or,property,recursive,relational]
         1         1         1  UnsupportedOperationKind: IsPattern of System_Boolean on System_String [and,list,relational,slice]
@@ -1042,24 +975,27 @@ Each row gives the number of methods reporting the label, the number of methods 
         7         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_String [declaration,list]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_UInt16 [and,declaration,relational]
         3         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on System_UInt32 [and,constant,declaration,not]
+        1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,declaration,discard,list,not,or]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,declaration,list,property,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,declaration,list,slice]
-        1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,declaration,list]
+        2         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,declaration,list]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,discard,list,not,slice]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,discard,list,or]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,discard,list]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,not,or]
+        3         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,not,slice]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,null,property,recursive]
         6         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,or,slice]
-        6         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,property,recursive]
+        7         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,property,recursive]
        13         9         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,slice]
-        3         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list]
+        4         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,not,null,or,property,recursive]
         5         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,null,or,property,recursive]
+        1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [declaration,discard,list,not]
         2         0         1  UnsupportedOperationKind: IsPattern of System_Boolean on array [declaration,discard,list,slice]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [declaration,discard,list]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [declaration,list,not,slice]
-       28        17         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [declaration,list,not]
+       30        17         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [declaration,list,not]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on array [declaration,list,property,recursive,slice]
         6         6         1  UnsupportedOperationKind: IsPattern of System_Boolean on array [declaration,list,slice]
        18        10         2  UnsupportedOperationKind: IsPattern of System_Boolean on array [declaration,list]
@@ -1099,8 +1035,8 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [constant,not,or,property,recursive]
         3         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [constant,not,property,recursive]
        18        16         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [constant,null,or,property,recursive]
-       13         8         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [constant,or,property,recursive,type]
-       11        11        10  UnsupportedOperationKind: IsPattern of System_Boolean on class [constant,or,property,recursive]
+       15        10         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [constant,or,property,recursive,type]
+       12        12        10  UnsupportedOperationKind: IsPattern of System_Boolean on class [constant,or,property,recursive]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [declaration,discard,list,slice]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [declaration,discard,list]
         5         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [declaration,list,not,property,recursive]
@@ -1109,6 +1045,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        11         8         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [declaration,list,slice]
        13         7         1  UnsupportedOperationKind: IsPattern of System_Boolean on class [declaration,list]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [discard,list,property,recursive,slice]
+        3         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [list,not,null,property,recursive,type]
         6         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [list,not,null,property,recursive]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [list,not,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [list,null,property,recursive]
@@ -1116,18 +1053,19 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [list]
         3         1         2  UnsupportedOperationKind: IsPattern of System_Boolean on class [not,null,or,property,recursive,type]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [not,null,or,property,recursive]
-        1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [not,null,property,recursive]
+        2         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [not,null,property,recursive]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [not,or,property,recursive,relational,type]
-        6         2         2  UnsupportedOperationKind: IsPattern of System_Boolean on class [not,or,property,recursive,type]
-        2         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [not,property,recursive,relational]
-        4         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [not,property,recursive]
-        2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [null,or,property,recursive,type]
-        2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [null,or,property,recursive]
+        8         2         2  UnsupportedOperationKind: IsPattern of System_Boolean on class [not,or,property,recursive,type]
+        6         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [not,property,recursive,relational]
+        6         6         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [not,property,recursive]
+        3         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [null,or,property,recursive,type]
+        2         2         1  UnsupportedOperationKind: IsPattern of System_Boolean on class [null,or,property,recursive]
         2         0         1  UnsupportedOperationKind: IsPattern of System_Boolean on class [or,property,recursive,relational,type]
-        1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [or,property,recursive,relational]
-        8         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [or,property,recursive,type]
+        8         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [or,property,recursive,relational]
+        9         5         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [or,property,recursive,type]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on class [or,type]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on dynamic [declaration,not]
+        1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on enum [and,constant,declaration,not]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on function pointer [null]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [and,constant,declaration,not,property,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [and,constant,declaration,property,recursive]
@@ -1144,18 +1082,20 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,list,null,or,property,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,list,or,property,recursive]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,list,property,recursive,relational]
-        2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,list,property,recursive,slice]
+        3         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,list,property,recursive,slice]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,list,property,recursive,type]
         1         0         1  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,list,property,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,list,slice]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,list]
+        1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,not,null,or,property,recursive]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,not,or,property,recursive,relational,type]
         6         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,not,or,property,recursive,type]
         3         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,not,or,property,recursive]
-       27        27         1  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,null,or,property,recursive]
+       28        28         1  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,null,or,property,recursive]
         2         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,or,property,recursive,relational,type]
+        1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,or,property,recursive,relational]
        13         9         3  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,or,property,recursive,type]
-        6         6         2  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,or,property,recursive]
+        8         8         2  UnsupportedOperationKind: IsPattern of System_Boolean on interface [constant,or,property,recursive]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [declaration,discard,list,not,property,recursive]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [declaration,discard,list,slice]
         7         5         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [declaration,discard,list]
@@ -1185,11 +1125,11 @@ Each row gives the number of methods reporting the label, the number of methods 
         6         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on interface [or,type]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,constant,declaration,not,or]
         2         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,constant,declaration,not]
-        4         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,constant,not,recursive]
+        5         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,constant,not,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,not,relational]
-       19        11         2  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,relational]
+       24        15         2  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,relational]
         1         0         1  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,property,recursive,relational]
-        9         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,recursive,relational]
+       11         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,recursive,relational]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,relational,type]
         6         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,relational]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,declaration,discard,not,property,recursive]
@@ -1197,56 +1137,63 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,declaration,recursive]
         3         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,not,or,property,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,not,property,recursive,relational]
-       30        15         4  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,not,property,recursive]
+       34        17         4  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,not,property,recursive]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,not]
         1         1         2  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,null,or,property,recursive]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,null,or]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,or]
-       49        47         9  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,property,recursive]
+       54        48         9  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant,property,recursive]
         7         7         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [constant]
         3         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [declaration,discard,not,recursive]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [declaration,discard,recursive]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [declaration,not,property,recursive]
        10         6         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [declaration,not,recursive]
-        9         3         1  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [declaration,recursive]
+        3         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [declaration,property,recursive]
+       10         3         1  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [declaration,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [declaration]
         3         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [discard,not,recursive]
         3         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [not,null,property,recursive]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [not,or,relational]
-        6         6         1  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [not,property,recursive,relational]
+        7         6         1  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [not,property,recursive,relational]
+        1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [not,property,recursive]
         2         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [not,recursive]
-        2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [not,relational]
+        7         5         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [not,relational]
         5         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [null,or,relational]
         1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [or,property,recursive,relational]
-        9         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [or,relational]
-       13         6         2  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive,relational]
-        2         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive]
+       10         4         1  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [or,relational]
+       16         8         3  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive,relational]
+        5         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive]
         3         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [recursive]
-       27        16         1  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [relational]
+       40        27         4  UnsupportedOperationKind: IsPattern of System_Boolean on nullable [relational]
         4         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on pointer [not,null]
-        3         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on pointer [null]
+        7         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on pointer [null]
         2         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [and,constant,declaration,not,null,property,recursive]
         0         0         1  UnsupportedOperationKind: IsPattern of System_Boolean on struct [and,constant,list,not,or,relational,slice]
+        2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [and,constant,list,not,slice]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [and,declaration,property,recursive,relational]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,declaration,list,not,property,recursive]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,declaration,list,property,recursive,slice]
         4         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,declaration,list,property,recursive]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,discard,list,property,recursive,slice]
+        1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,list,not,or,slice]
+        6         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,list,not,slice]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,list,or,property,recursive,slice]
+        4         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,list,or,slice]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,list,property,recursive,slice]
         4         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,list,property,recursive]
-        1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,list,slice]
-        2         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,list]
+       10         5         1  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,list,slice]
+        3         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,list]
         4         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,not,null,property,recursive]
+        1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,not,or,property,recursive,type]
         2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,not,or,property,recursive]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,not,property,recursive]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,not]
-        1         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,or,property,recursive]
-        4         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,or,recursive]
-        2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,or]
+        2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,or,property,recursive]
+        4         4         3  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,or,recursive]
+        9         5         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,or]
         0         0         2  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,property,recursive,relational]
-        8         7         2  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,property,recursive]
-        5         3         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant]
+       12         7         2  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant,property,recursive]
+        6         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [constant]
         8         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [declaration,list,not,property,recursive]
        14        12         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [declaration,list,not]
         7         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [declaration,list,property,recursive,slice]
@@ -1262,6 +1209,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0         1  UnsupportedOperationKind: IsPattern of System_Boolean on struct [null,property,recursive]
         9         8         1  UnsupportedOperationKind: IsPattern of System_Boolean on struct [property,recursive,relational]
         1         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [property,recursive,type]
+        2         1         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [property,recursive]
         6         4         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [recursive]
         5         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on struct [type]
         7         7         0  UnsupportedOperationKind: IsPattern of System_Boolean on type parameter [and,declaration,not,type]
@@ -1269,201 +1217,212 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on type parameter [constant,not,property,recursive]
         7         7         0  UnsupportedOperationKind: IsPattern of System_Boolean on type parameter [constant,null,or,property,recursive]
         4         2        54  UnsupportedOperationKind: IsPattern of System_Boolean on type parameter [constant]
+        3         0         0  UnsupportedOperationKind: IsPattern of System_Boolean on type parameter [not,or,type]
         7         7         0  UnsupportedOperationKind: IsPattern of System_Boolean on type parameter [null,or,type]
-        2         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on type parameter [or,type]
+        6         2         0  UnsupportedOperationKind: IsPattern of System_Boolean on type parameter [or,type]
         7         6         0  UnsupportedOperationKind: ListPattern
         3         0         0  UnsupportedOperationKind: Literal
         1         0         6  UnsupportedOperationKind: Literal of System_Int32
       271        17        13  UnsupportedOperationKind: Literal of System_String
        35         0         0  UnsupportedOperationKind: LocalReference of System_Byte
         3         0         0  UnsupportedOperationKind: LocalReference of System_Char
-       20         0         2  UnsupportedOperationKind: LocalReference of System_Int32
-        1         0         0  UnsupportedOperationKind: LocalReference of System_Int64
+        2         0         0  UnsupportedOperationKind: LocalReference of System_Double
+       21         0         2  UnsupportedOperationKind: LocalReference of System_Int32
+        7         0         0  UnsupportedOperationKind: LocalReference of System_Int64
        15         0         0  UnsupportedOperationKind: LocalReference of System_Object
-        1         0         0  UnsupportedOperationKind: LocalReference of System_Single
-       49        14         1  UnsupportedOperationKind: LocalReference of System_String
+        3         0         0  UnsupportedOperationKind: LocalReference of System_Single
+       57        14         1  UnsupportedOperationKind: LocalReference of System_String
         1         0         0  UnsupportedOperationKind: LocalReference of System_UInt16
         6         0         0  UnsupportedOperationKind: LocalReference of System_UInt32
        17         0         0  UnsupportedOperationKind: LocalReference of System_UInt64
-       61        35        15  UnsupportedOperationKind: LocalReference of array
+       64        36        22  UnsupportedOperationKind: LocalReference of array
        81         6         3  UnsupportedOperationKind: LocalReference of class
-       34        30         0  UnsupportedOperationKind: LocalReference of delegate
-        6         0         0  UnsupportedOperationKind: LocalReference of dynamic
+       35        31         0  UnsupportedOperationKind: LocalReference of delegate
+        7         0         0  UnsupportedOperationKind: LocalReference of dynamic
         8         0         0  UnsupportedOperationKind: LocalReference of interface
         2         1         0  UnsupportedOperationKind: LocalReference of nullable
         1         0         0  UnsupportedOperationKind: LocalReference of pointer
-      496        21        25  UnsupportedOperationKind: LocalReference of struct
+      564        23        25  UnsupportedOperationKind: LocalReference of struct
        33         0         2  UnsupportedOperationKind: LocalReference of type parameter
-    2,177     1,573       496  UnsupportedOperationKind: MethodReference
-        3         0         0  UnsupportedOperationKind: None of System_Byte
+    2,316     1,660       554  UnsupportedOperationKind: MethodReference
+       10         0         0  UnsupportedOperationKind: None of System_Byte
         1         0         0  UnsupportedOperationKind: None of System_Char
         3         0         0  UnsupportedOperationKind: None of System_Int32
         1         0         0  UnsupportedOperationKind: None of System_IntPtr
-       11         2         0  UnsupportedOperationKind: None of struct
+       28         2         0  UnsupportedOperationKind: None of struct
         1         0         0  UnsupportedOperationKind: ParameterReference of System_Char
         0         0         2  UnsupportedOperationKind: ParameterReference of System_Collections_IEnumerable
        10        10         9  UnsupportedOperationKind: ParameterReference of System_DateTime
-       88        52         1  UnsupportedOperationKind: ParameterReference of System_Double
+       90        54         1  UnsupportedOperationKind: ParameterReference of System_Double
         3         1         0  UnsupportedOperationKind: ParameterReference of System_Int32
         1         1         0  UnsupportedOperationKind: ParameterReference of System_IntPtr
-       62        51        52  UnsupportedOperationKind: ParameterReference of System_String
-      187       138        81  UnsupportedOperationKind: ParameterReference of array
-      301       273        42  UnsupportedOperationKind: ParameterReference of class
-      243       243         0  UnsupportedOperationKind: ParameterReference of delegate
-        0         0         3  UnsupportedOperationKind: ParameterReference of enum
-    2,190     1,815        12  UnsupportedOperationKind: ParameterReference of interface
+       64        53        52  UnsupportedOperationKind: ParameterReference of System_String
+      214       151       125  UnsupportedOperationKind: ParameterReference of array
+      301       273        44  UnsupportedOperationKind: ParameterReference of class
+      249       249         0  UnsupportedOperationKind: ParameterReference of delegate
+        0         0        16  UnsupportedOperationKind: ParameterReference of enum
+    2,190     1,815        14  UnsupportedOperationKind: ParameterReference of interface
        58        33        11  UnsupportedOperationKind: ParameterReference of nullable
-      274       146       102  UnsupportedOperationKind: ParameterReference of struct
-       30        27        10  UnsupportedOperationKind: ParameterReference of type parameter
+      288       152       105  UnsupportedOperationKind: ParameterReference of struct
+       50        47        10  UnsupportedOperationKind: ParameterReference of type parameter
+        3         0         0  UnsupportedOperationKind: PropertyPatternClause
         9         2         0  UnsupportedOperationKind: Range of struct
-       10         4         0  UnsupportedOperationKind: RecursivePattern
+       13         4         0  UnsupportedOperationKind: RecursivePattern
         2         1         0  UnsupportedOperationKind: RelationalPattern
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_AsyncCallback to field of this struct
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to Discard
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to Invocation
         6         6         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to None
        21         6         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to array element
-      174        18        42  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of a struct value
-      184        70        12  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of another object
-      887       517       133  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of this
-      414        39        58  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of this struct
+      210        25        42  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of a struct value
+      201        77        15  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of another object
+    1,107       678       165  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of this
+      450        48        58  UnsupportedOperationKind: SimpleAssignment of System_Boolean to field of this struct
        20        16        11  UnsupportedOperationKind: SimpleAssignment of System_Boolean to indexer
         0         0         1  UnsupportedOperationKind: SimpleAssignment of System_Boolean to local
         2         0         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to parameter
         2         0         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property metadata struct
-       39        13        13  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source auto
-       24        11        67  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source explicit
-       78        11         4  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct auto
-      102        25        19  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct auto init
-      101        20       181  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct explicit
-       40         9         2  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct explicit init
+       43        14        15  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source auto
+       42        19        81  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source explicit
+       90        15         4  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct auto
+      104        25        22  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct auto init
+      101        20       205  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct explicit
+       47        14         6  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source struct explicit init
         6         5         1  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source virtual auto
         0         0         6  UnsupportedOperationKind: SimpleAssignment of System_Boolean to property source virtual explicit
-      164       103        13  UnsupportedOperationKind: SimpleAssignment of System_Boolean to static field
-       20         8         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to static property
-        4         3         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to ImplicitIndexerReference
+      195       106        18  UnsupportedOperationKind: SimpleAssignment of System_Boolean to static field
+       21         9         0  UnsupportedOperationKind: SimpleAssignment of System_Boolean to static property
+        9         3         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to ImplicitIndexerReference
        85        16         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to Invocation
-    5,284         0         4  UnsupportedOperationKind: SimpleAssignment of System_Byte to None
-       97        75         6  UnsupportedOperationKind: SimpleAssignment of System_Byte to array element
-       85        23         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to field of a struct value
+    5,299         6         4  UnsupportedOperationKind: SimpleAssignment of System_Byte to None
+      112        87         7  UnsupportedOperationKind: SimpleAssignment of System_Byte to array element
+       89        23         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to field of a struct value
         5         3         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to field of another object
-      233        18        10  UnsupportedOperationKind: SimpleAssignment of System_Byte to field of this
-       80         5        46  UnsupportedOperationKind: SimpleAssignment of System_Byte to field of this struct
+      233        18        11  UnsupportedOperationKind: SimpleAssignment of System_Byte to field of this
+       87         8        53  UnsupportedOperationKind: SimpleAssignment of System_Byte to field of this struct
        24        22         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to indexer
        14         0         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to local
-        2         0         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to property source struct auto
-       10         4         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to property source struct explicit
+        5         0         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to property source struct auto
+        2         0         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to property source struct auto init
+       10         4        36  UnsupportedOperationKind: SimpleAssignment of System_Byte to property source struct explicit
         5         2         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to property source struct explicit init
         6         0         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to property source virtual auto
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Byte to static field
-        6         2         1  UnsupportedOperationKind: SimpleAssignment of System_Char to ImplicitIndexerReference
+        6         2         3  UnsupportedOperationKind: SimpleAssignment of System_Char to ImplicitIndexerReference
        10         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to Invocation
-        6         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to None
-       33        33         0  UnsupportedOperationKind: SimpleAssignment of System_Char to array element
-       22         3         6  UnsupportedOperationKind: SimpleAssignment of System_Char to field of a struct value
-       14         5         6  UnsupportedOperationKind: SimpleAssignment of System_Char to field of this
-       32         0         1  UnsupportedOperationKind: SimpleAssignment of System_Char to field of this struct
+       13         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to None
+       39        39         1  UnsupportedOperationKind: SimpleAssignment of System_Char to array element
+       23         3         6  UnsupportedOperationKind: SimpleAssignment of System_Char to field of a struct value
+       17         5         6  UnsupportedOperationKind: SimpleAssignment of System_Char to field of this
+       33         0         1  UnsupportedOperationKind: SimpleAssignment of System_Char to field of this struct
         2         2         0  UnsupportedOperationKind: SimpleAssignment of System_Char to indexer
         7         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to local
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to parameter
        54         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to property source struct auto
+        2         0         0  UnsupportedOperationKind: SimpleAssignment of System_Char to property source struct auto init
+        0         0         2  UnsupportedOperationKind: SimpleAssignment of System_Char to property source struct explicit init
         0         0         4  UnsupportedOperationKind: SimpleAssignment of System_Collections_IEnumerable to field of this
-       11         0         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to array element
+       12         1         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to array element
         8         0         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to field of a struct value
-        7         1         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to field of another object
-       20         2         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to field of this
-       28         0         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to field of this struct
-        2         1         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to indexer
+        8         2         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to field of another object
+       20         2        64  UnsupportedOperationKind: SimpleAssignment of System_DateTime to field of this
+       31         0         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to field of this struct
+        3         2         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to indexer
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to property source auto
         0         0        15  UnsupportedOperationKind: SimpleAssignment of System_DateTime to property source explicit
         8         5         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to property source struct auto
         6         0         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to property source struct auto init
-        1         0         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to property source struct explicit init
+        1         0         1  UnsupportedOperationKind: SimpleAssignment of System_DateTime to property source struct explicit init
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_DateTime to static property
+        3         0         0  UnsupportedOperationKind: SimpleAssignment of System_Decimal to None
         6         3         0  UnsupportedOperationKind: SimpleAssignment of System_Decimal to array element
         3         0         0  UnsupportedOperationKind: SimpleAssignment of System_Decimal to field of a struct value
         0         0         1  UnsupportedOperationKind: SimpleAssignment of System_Decimal to field of this
         0         0         3  UnsupportedOperationKind: SimpleAssignment of System_Decimal to property source explicit
-      519       159         5  UnsupportedOperationKind: SimpleAssignment of System_Double to array element
-      203       105        26  UnsupportedOperationKind: SimpleAssignment of System_Double to field of a struct value
-        1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Double to field of another object
-       25         1        16  UnsupportedOperationKind: SimpleAssignment of System_Double to field of this
-      346        56       170  UnsupportedOperationKind: SimpleAssignment of System_Double to field of this struct
-       63        14         8  UnsupportedOperationKind: SimpleAssignment of System_Double to indexer
-        2         1         0  UnsupportedOperationKind: SimpleAssignment of System_Double to property source explicit
-       34        25         5  UnsupportedOperationKind: SimpleAssignment of System_Double to property source struct auto
+        3         0         0  UnsupportedOperationKind: SimpleAssignment of System_Double to None
+      524       162         5  UnsupportedOperationKind: SimpleAssignment of System_Double to array element
+      204       106        27  UnsupportedOperationKind: SimpleAssignment of System_Double to field of a struct value
+        2         1         0  UnsupportedOperationKind: SimpleAssignment of System_Double to field of another object
+       31         1        16  UnsupportedOperationKind: SimpleAssignment of System_Double to field of this
+      353        57       174  UnsupportedOperationKind: SimpleAssignment of System_Double to field of this struct
+       76        25        12  UnsupportedOperationKind: SimpleAssignment of System_Double to indexer
+        0         0         1  UnsupportedOperationKind: SimpleAssignment of System_Double to property source auto
+       10         5         4  UnsupportedOperationKind: SimpleAssignment of System_Double to property source explicit
+       35        26         5  UnsupportedOperationKind: SimpleAssignment of System_Double to property source struct auto
        18         4         0  UnsupportedOperationKind: SimpleAssignment of System_Double to property source struct auto init
-       79        36        67  UnsupportedOperationKind: SimpleAssignment of System_Double to property source struct explicit
-        9         2         0  UnsupportedOperationKind: SimpleAssignment of System_Double to property source struct explicit init
+       88        36        67  UnsupportedOperationKind: SimpleAssignment of System_Double to property source struct explicit
+       10         2         0  UnsupportedOperationKind: SimpleAssignment of System_Double to property source struct explicit init
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Double to static property
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_IAsyncResult to field of this struct
-        4         2         0  UnsupportedOperationKind: SimpleAssignment of System_IDisposable to field of this
-       40         0         2  UnsupportedOperationKind: SimpleAssignment of System_Int16 to None
+        5         2         0  UnsupportedOperationKind: SimpleAssignment of System_IDisposable to field of this
+       43         0         2  UnsupportedOperationKind: SimpleAssignment of System_Int16 to None
        10         8         0  UnsupportedOperationKind: SimpleAssignment of System_Int16 to array element
        75        37         0  UnsupportedOperationKind: SimpleAssignment of System_Int16 to field of a struct value
        33         5         0  UnsupportedOperationKind: SimpleAssignment of System_Int16 to field of this
-       40         1         2  UnsupportedOperationKind: SimpleAssignment of System_Int16 to field of this struct
+       41         1         2  UnsupportedOperationKind: SimpleAssignment of System_Int16 to field of this struct
         1         1         0  UnsupportedOperationKind: SimpleAssignment of System_Int16 to indexer
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_Int16 to parameter
-        0         0         3  UnsupportedOperationKind: SimpleAssignment of System_Int16 to property source struct auto
+        3         0         3  UnsupportedOperationKind: SimpleAssignment of System_Int16 to property source struct auto
        21         3         0  UnsupportedOperationKind: SimpleAssignment of System_Int32 to Invocation
-      450         2         7  UnsupportedOperationKind: SimpleAssignment of System_Int32 to None
-       61        38         0  UnsupportedOperationKind: SimpleAssignment of System_Int32 to array element
-      541       141        27  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of a struct value
-       51         4         1  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of another object
-      268        54       126  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of this
-    1,034       303       236  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of this struct
-       78        42         3  UnsupportedOperationKind: SimpleAssignment of System_Int32 to indexer
-       12         0         2  UnsupportedOperationKind: SimpleAssignment of System_Int32 to local
+      465         8         7  UnsupportedOperationKind: SimpleAssignment of System_Int32 to None
+       75        47         0  UnsupportedOperationKind: SimpleAssignment of System_Int32 to array element
+      583       149        31  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of a struct value
+      123        21         1  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of another object
+      307        67       268  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of this
+    1,158       347       255  UnsupportedOperationKind: SimpleAssignment of System_Int32 to field of this struct
+       81        45         3  UnsupportedOperationKind: SimpleAssignment of System_Int32 to indexer
+       13         0         2  UnsupportedOperationKind: SimpleAssignment of System_Int32 to local
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_Int32 to parameter
         1         1         0  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property metadata struct
-        1         0         2  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source auto
-        9         0        21  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source explicit
+        4         3         2  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source auto
+       11         0        28  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source explicit
         0         0         4  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source explicit init
-      801       126        51  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source struct auto
-       25         2         2  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source struct auto init
-      123        28       346  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source struct explicit
-       26         7         7  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source struct explicit init
+      819       135        52  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source struct auto
+       26         3         2  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source struct auto init
+      142        34       355  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source struct explicit
+       29         7         9  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source struct explicit init
        11         0        12  UnsupportedOperationKind: SimpleAssignment of System_Int32 to property source virtual auto
-       13         3         0  UnsupportedOperationKind: SimpleAssignment of System_Int32 to static field
+       24         6         1  UnsupportedOperationKind: SimpleAssignment of System_Int32 to static field
        12         8         5  UnsupportedOperationKind: SimpleAssignment of System_Int32 to static property
-      182         8         5  UnsupportedOperationKind: SimpleAssignment of System_Int64 to None
+      185         8         5  UnsupportedOperationKind: SimpleAssignment of System_Int64 to None
        30         9         0  UnsupportedOperationKind: SimpleAssignment of System_Int64 to array element
-      296        43         5  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of a struct value
-        6         0         1  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of another object
-       39         6        10  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of this
-      306        91        49  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of this struct
+      298        43        11  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of a struct value
+       67        19         1  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of another object
+       49        10        36  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of this
+      321        92        51  UnsupportedOperationKind: SimpleAssignment of System_Int64 to field of this struct
        13         9         7  UnsupportedOperationKind: SimpleAssignment of System_Int64 to indexer
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Int64 to local
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_Int64 to parameter
         6         2         0  UnsupportedOperationKind: SimpleAssignment of System_Int64 to property source auto
-        5         0         5  UnsupportedOperationKind: SimpleAssignment of System_Int64 to property source explicit
-       49         4         5  UnsupportedOperationKind: SimpleAssignment of System_Int64 to property source struct auto
-       17         2         6  UnsupportedOperationKind: SimpleAssignment of System_Int64 to property source struct auto init
-       77         7         8  UnsupportedOperationKind: SimpleAssignment of System_Int64 to property source struct explicit
+        6         0         5  UnsupportedOperationKind: SimpleAssignment of System_Int64 to property source explicit
+       60         5         5  UnsupportedOperationKind: SimpleAssignment of System_Int64 to property source struct auto
+       37         2         8  UnsupportedOperationKind: SimpleAssignment of System_Int64 to property source struct auto init
+       79         7         9  UnsupportedOperationKind: SimpleAssignment of System_Int64 to property source struct explicit
         9         3         0  UnsupportedOperationKind: SimpleAssignment of System_Int64 to property source struct explicit init
         5         1         0  UnsupportedOperationKind: SimpleAssignment of System_Int64 to static field
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Int64 to static property
         9         0         0  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to None
         0         0         3  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to array element
-       45         4         4  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to field of a struct value
+       51         8         4  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to field of a struct value
        16         8         0  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to field of this
-      153        26        28  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to field of this struct
+      159        26        28  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to field of this struct
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to property source explicit
         8         1         1  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to property source struct auto
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_IntPtr to static field
         2         1         0  UnsupportedOperationKind: SimpleAssignment of System_Object to ImplicitIndexerReference
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Object to Invocation
-       28        23         1  UnsupportedOperationKind: SimpleAssignment of System_Object to array element
+       63        45         1  UnsupportedOperationKind: SimpleAssignment of System_Object to array element
        21         3         0  UnsupportedOperationKind: SimpleAssignment of System_Object to field of a struct value
         2         1         0  UnsupportedOperationKind: SimpleAssignment of System_Object to field of another object
-       17        10        11  UnsupportedOperationKind: SimpleAssignment of System_Object to field of this
-       81         7        14  UnsupportedOperationKind: SimpleAssignment of System_Object to field of this struct
-      278       174        60  UnsupportedOperationKind: SimpleAssignment of System_Object to indexer
+       17        10        18  UnsupportedOperationKind: SimpleAssignment of System_Object to field of this
+       84         7        14  UnsupportedOperationKind: SimpleAssignment of System_Object to field of this struct
+      316       208        60  UnsupportedOperationKind: SimpleAssignment of System_Object to indexer
        13         0         0  UnsupportedOperationKind: SimpleAssignment of System_Object to local
+        5         0         0  UnsupportedOperationKind: SimpleAssignment of System_Object to property source auto
         0         0        10  UnsupportedOperationKind: SimpleAssignment of System_Object to property source explicit
-        2         0         0  UnsupportedOperationKind: SimpleAssignment of System_Object to property source struct auto
-       72         0         2  UnsupportedOperationKind: SimpleAssignment of System_Object to property source struct explicit
+       12         0         0  UnsupportedOperationKind: SimpleAssignment of System_Object to property source struct auto
+       22         2         4  UnsupportedOperationKind: SimpleAssignment of System_Object to property source struct auto init
+       76         0         2  UnsupportedOperationKind: SimpleAssignment of System_Object to property source struct explicit
         0         0        48  UnsupportedOperationKind: SimpleAssignment of System_Object to property source virtual explicit
         1         1         0  UnsupportedOperationKind: SimpleAssignment of System_Object to static field
         3         2         0  UnsupportedOperationKind: SimpleAssignment of System_SByte to array element
@@ -1471,13 +1430,13 @@ Each row gives the number of methods reporting the label, the number of methods 
        13         6         0  UnsupportedOperationKind: SimpleAssignment of System_SByte to field of this
        15        12        14  UnsupportedOperationKind: SimpleAssignment of System_SByte to field of this struct
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_SByte to parameter
-        3         0         0  UnsupportedOperationKind: SimpleAssignment of System_Single to None
-        4         1         2  UnsupportedOperationKind: SimpleAssignment of System_Single to array element
-      152        65        75  UnsupportedOperationKind: SimpleAssignment of System_Single to field of a struct value
-        6         5         1  UnsupportedOperationKind: SimpleAssignment of System_Single to field of another object
-       15         5        10  UnsupportedOperationKind: SimpleAssignment of System_Single to field of this
-      152        35       114  UnsupportedOperationKind: SimpleAssignment of System_Single to field of this struct
-       22         8         4  UnsupportedOperationKind: SimpleAssignment of System_Single to indexer
+        7         0         2  UnsupportedOperationKind: SimpleAssignment of System_Single to None
+        4         1         3  UnsupportedOperationKind: SimpleAssignment of System_Single to array element
+      594       369       147  UnsupportedOperationKind: SimpleAssignment of System_Single to field of a struct value
+       21         7         1  UnsupportedOperationKind: SimpleAssignment of System_Single to field of another object
+       21         5        21  UnsupportedOperationKind: SimpleAssignment of System_Single to field of this
+      195        50       150  UnsupportedOperationKind: SimpleAssignment of System_Single to field of this struct
+       25        10         4  UnsupportedOperationKind: SimpleAssignment of System_Single to indexer
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Single to local
         8         3         0  UnsupportedOperationKind: SimpleAssignment of System_Single to property metadata struct
        18        18         0  UnsupportedOperationKind: SimpleAssignment of System_Single to property source struct auto
@@ -1486,112 +1445,115 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_Single to property source struct explicit init
         4         0         4  UnsupportedOperationKind: SimpleAssignment of System_Single to property source virtual auto
         1         0         2  UnsupportedOperationKind: SimpleAssignment of System_Single to static property
-        2         2         0  UnsupportedOperationKind: SimpleAssignment of System_String to ImplicitIndexerReference
+        3         3         0  UnsupportedOperationKind: SimpleAssignment of System_String to ImplicitIndexerReference
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_String to Invocation
-       62        53         9  UnsupportedOperationKind: SimpleAssignment of System_String to array element
-       89        33         2  UnsupportedOperationKind: SimpleAssignment of System_String to field of a struct value
-       44        12         0  UnsupportedOperationKind: SimpleAssignment of System_String to field of another object
-      193        41       181  UnsupportedOperationKind: SimpleAssignment of System_String to field of this
-      141        50        35  UnsupportedOperationKind: SimpleAssignment of System_String to field of this struct
-      144       129         5  UnsupportedOperationKind: SimpleAssignment of System_String to indexer
-        2         0         0  UnsupportedOperationKind: SimpleAssignment of System_String to local
-       19         6         8  UnsupportedOperationKind: SimpleAssignment of System_String to property source auto
-       35        16       417  UnsupportedOperationKind: SimpleAssignment of System_String to property source explicit
-      103        11         7  UnsupportedOperationKind: SimpleAssignment of System_String to property source struct auto
-      244         0         3  UnsupportedOperationKind: SimpleAssignment of System_String to property source struct auto init
-       25         6       320  UnsupportedOperationKind: SimpleAssignment of System_String to property source struct explicit
-       61        12         0  UnsupportedOperationKind: SimpleAssignment of System_String to property source struct explicit init
+       73        63         9  UnsupportedOperationKind: SimpleAssignment of System_String to array element
+      125        50         2  UnsupportedOperationKind: SimpleAssignment of System_String to field of a struct value
+       58        17         0  UnsupportedOperationKind: SimpleAssignment of System_String to field of another object
+      218        50       342  UnsupportedOperationKind: SimpleAssignment of System_String to field of this
+      150        50        39  UnsupportedOperationKind: SimpleAssignment of System_String to field of this struct
+      196       164         5  UnsupportedOperationKind: SimpleAssignment of System_String to indexer
+        8         0         0  UnsupportedOperationKind: SimpleAssignment of System_String to local
+       21         7         8  UnsupportedOperationKind: SimpleAssignment of System_String to property source auto
+       43        22       533  UnsupportedOperationKind: SimpleAssignment of System_String to property source explicit
+      120        18         7  UnsupportedOperationKind: SimpleAssignment of System_String to property source struct auto
+      244         0         5  UnsupportedOperationKind: SimpleAssignment of System_String to property source struct auto init
+       27         6       324  UnsupportedOperationKind: SimpleAssignment of System_String to property source struct explicit
+       61        12         2  UnsupportedOperationKind: SimpleAssignment of System_String to property source struct explicit init
         4         1         2  UnsupportedOperationKind: SimpleAssignment of System_String to property source virtual auto
         0         0         9  UnsupportedOperationKind: SimpleAssignment of System_String to property source virtual explicit
-       12         2         0  UnsupportedOperationKind: SimpleAssignment of System_String to static field
+       15         3         1  UnsupportedOperationKind: SimpleAssignment of System_String to static field
        19         8         1  UnsupportedOperationKind: SimpleAssignment of System_String to static property
         4         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to InlineArrayAccess
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to Invocation
-        7         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to None
+       10         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to None
         4         2         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to array element
        34         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to field of a struct value
        29         3         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to field of another object
        62         5         3  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to field of this
-      132         2        15  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to field of this struct
+      134         2        38  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to field of this struct
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to local
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to parameter
-        1         0         3  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to property source struct auto
+        7         0         3  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to property source struct auto
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to property source struct auto init
-       14         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to property source struct explicit
+       15         1         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to property source struct explicit
         3         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt16 to property source virtual auto
         6         2         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to Invocation
-        8         1         1  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to None
+       28         1         1  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to None
         7         3         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to array element
-      129        28         1  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of a struct value
-        6         3         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of another object
-      430        36         7  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of this
-      310        22        48  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of this struct
+      135        28         1  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of a struct value
+        7         3         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of another object
+      431        36         7  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of this
+      324        23        60  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to field of this struct
        17         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to local
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to parameter
         1         0         1  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to property source explicit
-        9         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to property source struct auto
+       14         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to property source struct auto
        10         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to property source struct auto init
-        2         0         3  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to property source struct explicit
+        5         1         3  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to property source struct explicit
+        1         1         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to property source struct explicit init
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt32 to static property
         2         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to Invocation
-       10         0         3  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to None
+       15         0         3  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to None
         2         1         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to array element
        74        17         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to field of a struct value
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to field of another object
        45         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to field of this
-       77        24        16  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to field of this struct
+       81        26        16  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to field of this struct
        10         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to local
         5         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to parameter
-        0         0         3  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to property source explicit
-       66         8         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to property source struct auto
+        0         0         6  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to property source explicit
+       67         9         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to property source struct auto
         4         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to property source struct auto init
         1         0         0  UnsupportedOperationKind: SimpleAssignment of System_UInt64 to property source struct explicit
-        1         0         0  UnsupportedOperationKind: SimpleAssignment of System_UIntPtr to field of a struct value
+        2         0         0  UnsupportedOperationKind: SimpleAssignment of System_UIntPtr to field of a struct value
         5         5         0  UnsupportedOperationKind: SimpleAssignment of System_UIntPtr to field of this
         7         0         0  UnsupportedOperationKind: SimpleAssignment of System_UIntPtr to field of this struct
         6         0         0  UnsupportedOperationKind: SimpleAssignment of array to array element
-       62        19        13  UnsupportedOperationKind: SimpleAssignment of array to field of a struct value
-       10         2         0  UnsupportedOperationKind: SimpleAssignment of array to field of another object
-      124        75       135  UnsupportedOperationKind: SimpleAssignment of array to field of this
-      247        54         9  UnsupportedOperationKind: SimpleAssignment of array to field of this struct
+       71        25        13  UnsupportedOperationKind: SimpleAssignment of array to field of a struct value
+       17         4         0  UnsupportedOperationKind: SimpleAssignment of array to field of another object
+      147        89       142  UnsupportedOperationKind: SimpleAssignment of array to field of this
+      295        59        17  UnsupportedOperationKind: SimpleAssignment of array to field of this struct
         3         3         2  UnsupportedOperationKind: SimpleAssignment of array to indexer
         2         0         0  UnsupportedOperationKind: SimpleAssignment of array to local
-       15         7         2  UnsupportedOperationKind: SimpleAssignment of array to property source auto
-        1         1        49  UnsupportedOperationKind: SimpleAssignment of array to property source explicit
-       38        11        10  UnsupportedOperationKind: SimpleAssignment of array to property source struct auto
+       15         7         3  UnsupportedOperationKind: SimpleAssignment of array to property source auto
+        1         1        57  UnsupportedOperationKind: SimpleAssignment of array to property source explicit
+       51        21        10  UnsupportedOperationKind: SimpleAssignment of array to property source struct auto
        29         0         6  UnsupportedOperationKind: SimpleAssignment of array to property source struct auto init
-       21         5         0  UnsupportedOperationKind: SimpleAssignment of array to static field
-        0         0         3  UnsupportedOperationKind: SimpleAssignment of array to static property
-       20        11         0  UnsupportedOperationKind: SimpleAssignment of class to ImplicitIndexerReference
-      167       112        10  UnsupportedOperationKind: SimpleAssignment of class to array element
-      146        42         8  UnsupportedOperationKind: SimpleAssignment of class to field of a struct value
-       53        22        28  UnsupportedOperationKind: SimpleAssignment of class to field of another object
-      545       304     1,085  UnsupportedOperationKind: SimpleAssignment of class to field of this
-      415       117        34  UnsupportedOperationKind: SimpleAssignment of class to field of this struct
-      522       368        23  UnsupportedOperationKind: SimpleAssignment of class to indexer
+        2         0         3  UnsupportedOperationKind: SimpleAssignment of array to property source struct explicit
+       36         5         0  UnsupportedOperationKind: SimpleAssignment of array to static field
+        1         1         3  UnsupportedOperationKind: SimpleAssignment of array to static property
+       21        12         0  UnsupportedOperationKind: SimpleAssignment of class to ImplicitIndexerReference
+      177       116        25  UnsupportedOperationKind: SimpleAssignment of class to array element
+      196        56        12  UnsupportedOperationKind: SimpleAssignment of class to field of a struct value
+      135        46        28  UnsupportedOperationKind: SimpleAssignment of class to field of another object
+      735       435     1,293  UnsupportedOperationKind: SimpleAssignment of class to field of this
+      512       146        59  UnsupportedOperationKind: SimpleAssignment of class to field of this struct
+      606       433        24  UnsupportedOperationKind: SimpleAssignment of class to indexer
        15         1         0  UnsupportedOperationKind: SimpleAssignment of class to local
-        3         1         0  UnsupportedOperationKind: SimpleAssignment of class to parameter
+        8         6         0  UnsupportedOperationKind: SimpleAssignment of class to parameter
         1         0         0  UnsupportedOperationKind: SimpleAssignment of class to property metadata struct
-       28        14         8  UnsupportedOperationKind: SimpleAssignment of class to property source auto
-       15         1       472  UnsupportedOperationKind: SimpleAssignment of class to property source explicit
-       85        21         8  UnsupportedOperationKind: SimpleAssignment of class to property source struct auto
-      257         9         3  UnsupportedOperationKind: SimpleAssignment of class to property source struct auto init
-       36        18         9  UnsupportedOperationKind: SimpleAssignment of class to property source struct explicit
-       15         0        29  UnsupportedOperationKind: SimpleAssignment of class to property source struct explicit init
+       43        20        10  UnsupportedOperationKind: SimpleAssignment of class to property source auto
+       26         4       524  UnsupportedOperationKind: SimpleAssignment of class to property source explicit
+        5         1         0  UnsupportedOperationKind: SimpleAssignment of class to property source explicit init
+      111        26         9  UnsupportedOperationKind: SimpleAssignment of class to property source struct auto
+      259         9         5  UnsupportedOperationKind: SimpleAssignment of class to property source struct auto init
+       46        18        10  UnsupportedOperationKind: SimpleAssignment of class to property source struct explicit
+       16         0        29  UnsupportedOperationKind: SimpleAssignment of class to property source struct explicit init
        15        13         6  UnsupportedOperationKind: SimpleAssignment of class to property source virtual auto
         0         0        21  UnsupportedOperationKind: SimpleAssignment of class to property source virtual explicit
-      198        69        47  UnsupportedOperationKind: SimpleAssignment of class to static field
-       36        18         4  UnsupportedOperationKind: SimpleAssignment of class to static property
-       28        24        13  UnsupportedOperationKind: SimpleAssignment of delegate to EventReference
+      267       105        61  UnsupportedOperationKind: SimpleAssignment of class to static field
+       40        22         4  UnsupportedOperationKind: SimpleAssignment of class to static property
+       37        32        13  UnsupportedOperationKind: SimpleAssignment of delegate to EventReference
         2         2         0  UnsupportedOperationKind: SimpleAssignment of delegate to array element
        12         0         0  UnsupportedOperationKind: SimpleAssignment of delegate to field of a struct value
-       81        45         1  UnsupportedOperationKind: SimpleAssignment of delegate to field of another object
-       36        17       219  UnsupportedOperationKind: SimpleAssignment of delegate to field of this
-       58         7         2  UnsupportedOperationKind: SimpleAssignment of delegate to field of this struct
+       93        45         1  UnsupportedOperationKind: SimpleAssignment of delegate to field of another object
+       41        19       260  UnsupportedOperationKind: SimpleAssignment of delegate to field of this
+       79         7         2  UnsupportedOperationKind: SimpleAssignment of delegate to field of this struct
         4         4         0  UnsupportedOperationKind: SimpleAssignment of delegate to indexer
         1         1         0  UnsupportedOperationKind: SimpleAssignment of delegate to parameter
         2         0         8  UnsupportedOperationKind: SimpleAssignment of delegate to property source auto
-        0         0        38  UnsupportedOperationKind: SimpleAssignment of delegate to property source explicit
+        0         0        47  UnsupportedOperationKind: SimpleAssignment of delegate to property source explicit
         0         0         3  UnsupportedOperationKind: SimpleAssignment of delegate to property source struct auto
        18         7         4  UnsupportedOperationKind: SimpleAssignment of delegate to property source struct auto init
         3         0         0  UnsupportedOperationKind: SimpleAssignment of delegate to property source struct explicit
@@ -1599,104 +1561,105 @@ Each row gives the number of methods reporting the label, the number of methods 
        57        28         0  UnsupportedOperationKind: SimpleAssignment of delegate to static field
        18        18         0  UnsupportedOperationKind: SimpleAssignment of delegate to static property
       345        15         0  UnsupportedOperationKind: SimpleAssignment of enum to array element
-      190        12        50  UnsupportedOperationKind: SimpleAssignment of enum to field of a struct value
-       38        10         2  UnsupportedOperationKind: SimpleAssignment of enum to field of another object
-      527        96       102  UnsupportedOperationKind: SimpleAssignment of enum to field of this
-      359        24       103  UnsupportedOperationKind: SimpleAssignment of enum to field of this struct
-        6         5         0  UnsupportedOperationKind: SimpleAssignment of enum to indexer
+      209        15        51  UnsupportedOperationKind: SimpleAssignment of enum to field of a struct value
+       45        15         2  UnsupportedOperationKind: SimpleAssignment of enum to field of another object
+      560       117       130  UnsupportedOperationKind: SimpleAssignment of enum to field of this
+      393        25       105  UnsupportedOperationKind: SimpleAssignment of enum to field of this struct
+        8         6         0  UnsupportedOperationKind: SimpleAssignment of enum to indexer
         0         0        84  UnsupportedOperationKind: SimpleAssignment of enum to parameter
-        4         2         0  UnsupportedOperationKind: SimpleAssignment of enum to property metadata struct
-        2         1         7  UnsupportedOperationKind: SimpleAssignment of enum to property source auto
-       11         4        43  UnsupportedOperationKind: SimpleAssignment of enum to property source explicit
-      107        13        10  UnsupportedOperationKind: SimpleAssignment of enum to property source struct auto
+        5         2         0  UnsupportedOperationKind: SimpleAssignment of enum to property metadata struct
+        2         1        10  UnsupportedOperationKind: SimpleAssignment of enum to property source auto
+       12         4        46  UnsupportedOperationKind: SimpleAssignment of enum to property source explicit
+      116        13        10  UnsupportedOperationKind: SimpleAssignment of enum to property source struct auto
        30         0         1  UnsupportedOperationKind: SimpleAssignment of enum to property source struct auto init
-      176        20        13  UnsupportedOperationKind: SimpleAssignment of enum to property source struct explicit
-       10         3        28  UnsupportedOperationKind: SimpleAssignment of enum to property source struct explicit init
+      180        22        21  UnsupportedOperationKind: SimpleAssignment of enum to property source struct explicit
+       13         4        28  UnsupportedOperationKind: SimpleAssignment of enum to property source struct explicit init
         5         2         1  UnsupportedOperationKind: SimpleAssignment of enum to property source virtual auto
         1         1         0  UnsupportedOperationKind: SimpleAssignment of enum to property source virtual explicit
-       13         7         0  UnsupportedOperationKind: SimpleAssignment of enum to static field
-       10         5         0  UnsupportedOperationKind: SimpleAssignment of enum to static property
+       13         7         3  UnsupportedOperationKind: SimpleAssignment of enum to static field
+       11         6         0  UnsupportedOperationKind: SimpleAssignment of enum to static property
         3         3         0  UnsupportedOperationKind: SimpleAssignment of interface to Invocation
-       15         9         1  UnsupportedOperationKind: SimpleAssignment of interface to array element
+       19        12         1  UnsupportedOperationKind: SimpleAssignment of interface to array element
       104         8         0  UnsupportedOperationKind: SimpleAssignment of interface to field of a struct value
-       20        11         0  UnsupportedOperationKind: SimpleAssignment of interface to field of another object
-       88        46       874  UnsupportedOperationKind: SimpleAssignment of interface to field of this
-      137        39        22  UnsupportedOperationKind: SimpleAssignment of interface to field of this struct
-       72        69         3  UnsupportedOperationKind: SimpleAssignment of interface to indexer
+       27        17         0  UnsupportedOperationKind: SimpleAssignment of interface to field of another object
+      116        62       967  UnsupportedOperationKind: SimpleAssignment of interface to field of this
+      145        46        27  UnsupportedOperationKind: SimpleAssignment of interface to field of this struct
+       77        74         3  UnsupportedOperationKind: SimpleAssignment of interface to indexer
         1         0         0  UnsupportedOperationKind: SimpleAssignment of interface to local
         3         0         0  UnsupportedOperationKind: SimpleAssignment of interface to property metadata struct
-       12         0         8  UnsupportedOperationKind: SimpleAssignment of interface to property source auto
-        9         0       253  UnsupportedOperationKind: SimpleAssignment of interface to property source explicit
-        8         4         0  UnsupportedOperationKind: SimpleAssignment of interface to property source struct auto
+       12         0         9  UnsupportedOperationKind: SimpleAssignment of interface to property source auto
+       11         0       317  UnsupportedOperationKind: SimpleAssignment of interface to property source explicit
+       24         5         0  UnsupportedOperationKind: SimpleAssignment of interface to property source struct auto
        77         4         0  UnsupportedOperationKind: SimpleAssignment of interface to property source struct auto init
-        3         0         6  UnsupportedOperationKind: SimpleAssignment of interface to property source struct explicit
+        3         0         9  UnsupportedOperationKind: SimpleAssignment of interface to property source struct explicit
        13        12        14  UnsupportedOperationKind: SimpleAssignment of interface to property source virtual auto
         0         0        42  UnsupportedOperationKind: SimpleAssignment of interface to property source virtual explicit
-       23        21         0  UnsupportedOperationKind: SimpleAssignment of interface to static field
-       19        16         6  UnsupportedOperationKind: SimpleAssignment of interface to static property
+       31        25         3  UnsupportedOperationKind: SimpleAssignment of interface to static field
+       25        22         6  UnsupportedOperationKind: SimpleAssignment of interface to static property
        68        43         0  UnsupportedOperationKind: SimpleAssignment of nullable to array element
-        6         0         0  UnsupportedOperationKind: SimpleAssignment of nullable to field of a struct value
-       34         6       177  UnsupportedOperationKind: SimpleAssignment of nullable to field of this
-        9         2        11  UnsupportedOperationKind: SimpleAssignment of nullable to field of this struct
-        3         3         0  UnsupportedOperationKind: SimpleAssignment of nullable to indexer
+        7         0         0  UnsupportedOperationKind: SimpleAssignment of nullable to field of a struct value
+       47        12       197  UnsupportedOperationKind: SimpleAssignment of nullable to field of this
+        9         2        16  UnsupportedOperationKind: SimpleAssignment of nullable to field of this struct
+        5         3         0  UnsupportedOperationKind: SimpleAssignment of nullable to indexer
         1         0         0  UnsupportedOperationKind: SimpleAssignment of nullable to local
-       11         0         0  UnsupportedOperationKind: SimpleAssignment of nullable to property source auto
-       24         7        21  UnsupportedOperationKind: SimpleAssignment of nullable to property source explicit
+       16         5         0  UnsupportedOperationKind: SimpleAssignment of nullable to property source auto
+       25         8        27  UnsupportedOperationKind: SimpleAssignment of nullable to property source explicit
         0         0         4  UnsupportedOperationKind: SimpleAssignment of nullable to property source explicit init
-       16         2         9  UnsupportedOperationKind: SimpleAssignment of nullable to property source struct auto
+       25         3         9  UnsupportedOperationKind: SimpleAssignment of nullable to property source struct auto
        29         4         2  UnsupportedOperationKind: SimpleAssignment of nullable to property source struct auto init
-       39        15         2  UnsupportedOperationKind: SimpleAssignment of nullable to property source struct explicit init
-        4         4         0  UnsupportedOperationKind: SimpleAssignment of nullable to static field
+       42        18         3  UnsupportedOperationKind: SimpleAssignment of nullable to property source struct explicit init
+        4         4         2  UnsupportedOperationKind: SimpleAssignment of nullable to static field
         1         1         0  UnsupportedOperationKind: SimpleAssignment of nullable to static property
-       14        10         0  UnsupportedOperationKind: SimpleAssignment of struct to ImplicitIndexerReference
+        1         0         0  UnsupportedOperationKind: SimpleAssignment of pointer to property source auto init
+       17        12         0  UnsupportedOperationKind: SimpleAssignment of struct to ImplicitIndexerReference
         2         0         0  UnsupportedOperationKind: SimpleAssignment of struct to InlineArrayAccess
-      239       131        15  UnsupportedOperationKind: SimpleAssignment of struct to InstanceReference
+      246       131        15  UnsupportedOperationKind: SimpleAssignment of struct to InstanceReference
        18         3         0  UnsupportedOperationKind: SimpleAssignment of struct to Invocation
-       19         9         0  UnsupportedOperationKind: SimpleAssignment of struct to None
-      394        98         5  UnsupportedOperationKind: SimpleAssignment of struct to array element
-      288        45         4  UnsupportedOperationKind: SimpleAssignment of struct to field of a struct value
-      294        60       258  UnsupportedOperationKind: SimpleAssignment of struct to field of another object
-    1,362       507       201  UnsupportedOperationKind: SimpleAssignment of struct to field of this
-      662        86        53  UnsupportedOperationKind: SimpleAssignment of struct to field of this struct
-       88        41         6  UnsupportedOperationKind: SimpleAssignment of struct to indexer
-       64         3         2  UnsupportedOperationKind: SimpleAssignment of struct to local
-        3         0         0  UnsupportedOperationKind: SimpleAssignment of struct to parameter
+       25         9         0  UnsupportedOperationKind: SimpleAssignment of struct to None
+      408       104         5  UnsupportedOperationKind: SimpleAssignment of struct to array element
+      386        54         5  UnsupportedOperationKind: SimpleAssignment of struct to field of a struct value
+      324        64       258  UnsupportedOperationKind: SimpleAssignment of struct to field of another object
+    1,426       547       213  UnsupportedOperationKind: SimpleAssignment of struct to field of this
+      750       104        76  UnsupportedOperationKind: SimpleAssignment of struct to field of this struct
+      137        54         8  UnsupportedOperationKind: SimpleAssignment of struct to indexer
+       68         3         2  UnsupportedOperationKind: SimpleAssignment of struct to local
+        5         0         0  UnsupportedOperationKind: SimpleAssignment of struct to parameter
         5         1         0  UnsupportedOperationKind: SimpleAssignment of struct to property metadata struct
-      656       437       534  UnsupportedOperationKind: SimpleAssignment of struct to property source auto
+      719       481       552  UnsupportedOperationKind: SimpleAssignment of struct to property source auto
        10         9         4  UnsupportedOperationKind: SimpleAssignment of struct to property source auto init
-       17         9        51  UnsupportedOperationKind: SimpleAssignment of struct to property source explicit
-      242        20        10  UnsupportedOperationKind: SimpleAssignment of struct to property source struct auto
+       18        10        55  UnsupportedOperationKind: SimpleAssignment of struct to property source explicit
+      259        20        11  UnsupportedOperationKind: SimpleAssignment of struct to property source struct auto
        79         9         6  UnsupportedOperationKind: SimpleAssignment of struct to property source struct auto init
-       30         6         4  UnsupportedOperationKind: SimpleAssignment of struct to property source struct explicit
+       44         8         6  UnsupportedOperationKind: SimpleAssignment of struct to property source struct explicit
        16         5         0  UnsupportedOperationKind: SimpleAssignment of struct to property source struct explicit init
-        1         1         0  UnsupportedOperationKind: SimpleAssignment of struct to property source virtual auto
+        1         1         2  UnsupportedOperationKind: SimpleAssignment of struct to property source virtual auto
         0         0        26  UnsupportedOperationKind: SimpleAssignment of struct to property source virtual explicit
        10         7         0  UnsupportedOperationKind: SimpleAssignment of struct to static field
         3         2         1  UnsupportedOperationKind: SimpleAssignment of struct to static property
-       11        10         0  UnsupportedOperationKind: SimpleAssignment of type parameter to Invocation
+       14        10         0  UnsupportedOperationKind: SimpleAssignment of type parameter to Invocation
        18         1         0  UnsupportedOperationKind: SimpleAssignment of type parameter to None
        16        13         1  UnsupportedOperationKind: SimpleAssignment of type parameter to array element
-       86        59         4  UnsupportedOperationKind: SimpleAssignment of type parameter to field of a struct value
-       16        13         1  UnsupportedOperationKind: SimpleAssignment of type parameter to field of another object
-      373       301       488  UnsupportedOperationKind: SimpleAssignment of type parameter to field of this
-       75         1         0  UnsupportedOperationKind: SimpleAssignment of type parameter to field of this struct
-       22         9         1  UnsupportedOperationKind: SimpleAssignment of type parameter to indexer
-       27         0         0  UnsupportedOperationKind: SimpleAssignment of type parameter to local
-        4         0         0  UnsupportedOperationKind: SimpleAssignment of type parameter to parameter
-      458       401       191  UnsupportedOperationKind: SimpleAssignment of type parameter to property source auto
-        8         8        11  UnsupportedOperationKind: SimpleAssignment of type parameter to property source auto init
-        0         0       396  UnsupportedOperationKind: SimpleAssignment of type parameter to property source explicit
+      113        68         8  UnsupportedOperationKind: SimpleAssignment of type parameter to field of a struct value
+       79        70        10  UnsupportedOperationKind: SimpleAssignment of type parameter to field of another object
+      497       414       581  UnsupportedOperationKind: SimpleAssignment of type parameter to field of this
+       96         2         1  UnsupportedOperationKind: SimpleAssignment of type parameter to field of this struct
+       24        11         1  UnsupportedOperationKind: SimpleAssignment of type parameter to indexer
+       30         0         0  UnsupportedOperationKind: SimpleAssignment of type parameter to local
+       64         0         0  UnsupportedOperationKind: SimpleAssignment of type parameter to parameter
+      519       455       227  UnsupportedOperationKind: SimpleAssignment of type parameter to property source auto
+        9         9        11  UnsupportedOperationKind: SimpleAssignment of type parameter to property source auto init
+        0         0       450  UnsupportedOperationKind: SimpleAssignment of type parameter to property source explicit
         4         4         0  UnsupportedOperationKind: SimpleAssignment of type parameter to property source explicit init
         4         0         0  UnsupportedOperationKind: SimpleAssignment of type parameter to property source interface virtual explicit
-       16        11         0  UnsupportedOperationKind: SimpleAssignment of type parameter to property source struct auto
+       34        11         0  UnsupportedOperationKind: SimpleAssignment of type parameter to property source struct auto
         3         0         1  UnsupportedOperationKind: SimpleAssignment of type parameter to property source struct auto init
-       12         0         4  UnsupportedOperationKind: SimpleAssignment of type parameter to static field
-        2         2         0  UnsupportedOperationKind: SimpleAssignment of type parameter to static property
+       13         1         9  UnsupportedOperationKind: SimpleAssignment of type parameter to static field
+        3         3         0  UnsupportedOperationKind: SimpleAssignment of type parameter to static property
         3         0         0  UnsupportedOperationKind: SimpleMemberAccessExpression
         1         1         0  UnsupportedOperationKind: SwitchExpression of System_String
-      145       113         7  UnsupportedOperationKind: SwitchExpressionArm
-    1,171       682        39  UnsupportedOperationKind: Tuple of struct
-       48        19         1  UnsupportedOperationKind: TupleBinaryOperator of System_Boolean
+      163       124         7  UnsupportedOperationKind: SwitchExpressionArm
+    1,246       696        51  UnsupportedOperationKind: Tuple of struct
+       62        26         3  UnsupportedOperationKind: TupleBinaryOperator of System_Boolean
         0         0         1  UnsupportedOperationKind: TypeOf of class
         2         1         1  UnsupportedOperationKind: Unary of System_Boolean
         1         0         0  UnsupportedOperationKind: Unary of System_Double
@@ -1708,23 +1671,27 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: binary Add on System_Double
         1         0         0  UnsupportedOperationKind: binary Add on System_Int32
         6         2         0  UnsupportedOperationKind: binary Add on System_IntPtr
-       20        14         0  UnsupportedOperationKind: binary Add on System_String
+       28        18         0  UnsupportedOperationKind: binary Add on System_String
         8         0         0  UnsupportedOperationKind: binary Add on System_UIntPtr
         1         0         0  UnsupportedOperationKind: binary Add on class (BidAsk: source class static [type-initializer])
         2         0         0  UnsupportedOperationKind: binary Add on class (InsertedNode: source class static [type-initializer])
         0         0         2  UnsupportedOperationKind: binary Add on class (MapInternal: source class static [type-initializer])
         3         0         0  UnsupportedOperationKind: binary Add on class (VariableAverageExpression: source class static [type-initializer])
-       12        12         0  UnsupportedOperationKind: binary Add on delegate
+       13        13         0  UnsupportedOperationKind: binary Add on delegate
         3         1         1  UnsupportedOperationKind: binary Add on enum
        68        37         6  UnsupportedOperationKind: binary Add on struct
         1         1         0  UnsupportedOperationKind: binary Add on struct (Arr: source struct static [type-initializer])
         3         0         0  UnsupportedOperationKind: binary Add on struct (Ball: source struct static [type-initializer])
+        0         0         3  UnsupportedOperationKind: binary Add on struct (Color: source struct static [type-initializer])
         0         0         3  UnsupportedOperationKind: binary Add on struct (DiscordPermissions: source struct static [type-initializer])
         5         2         0  UnsupportedOperationKind: binary Add on struct (Fraction: source struct static [type-initializer])
         2         2         0  UnsupportedOperationKind: binary Add on struct (HashMap: source struct static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Add on struct (HashSet: source struct static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Add on struct (Lst: source struct static [type-initializer])
         1         1         1  UnsupportedOperationKind: binary Add on struct (Map: source struct static [type-initializer])
+        2         2         0  UnsupportedOperationKind: binary Add on struct (MondValue: source struct static ref/out [type-initializer])
+        1         1         0  UnsupportedOperationKind: binary Add on struct (MondValue: source struct static ref/out)
+        4         4         0  UnsupportedOperationKind: binary Add on struct (PaginationHelper: source struct static [type-initializer])
         3         0         0  UnsupportedOperationKind: binary Add on struct (ParabolicStopValue: source struct static [type-initializer])
         4         0         0  UnsupportedOperationKind: binary Add on struct (RationalTime: source struct static [type-initializer])
         5         3         0  UnsupportedOperationKind: binary Add on struct (Seq: source struct static [type-initializer])
@@ -1736,13 +1703,14 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: binary Add on struct (WPos: source struct static ref/out)
         1         1         0  UnsupportedOperationKind: binary Add on struct (WVec: source struct static ref/out)
         2         2         0  UnsupportedOperationKind: binary Add on struct (bigint: source struct static [type-initializer])
-        2         2        20  UnsupportedOperationKind: binary Add on type parameter
+       20        10        21  UnsupportedOperationKind: binary Add on type parameter
        11        11         1  UnsupportedOperationKind: binary Add on type parameter (Semigroup: source interface interface [type-initializer])
         5         2         0  UnsupportedOperationKind: binary And on System_IntPtr
         1         1         0  UnsupportedOperationKind: binary And on struct
+        2         2         0  UnsupportedOperationKind: binary And on struct (MondValue: source struct static ref/out [type-initializer])
         1         1         0  UnsupportedOperationKind: binary And on struct (bigint: source struct static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary And on type parameter
-       17         7         1  UnsupportedOperationKind: binary ConditionalAnd on System_Boolean
+       18         8         1  UnsupportedOperationKind: binary ConditionalAnd on System_Boolean
        11         1         0  UnsupportedOperationKind: binary ConditionalOr on System_Boolean
         0         0         1  UnsupportedOperationKind: binary Divide on System_Double (PhpNumber: source struct static [type-initializer])
         4         2         0  UnsupportedOperationKind: binary Divide on class (ActorPath: source class static [type-initializer])
@@ -1750,12 +1718,14 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         0         0  UnsupportedOperationKind: binary Divide on class (VariableAverageExpression: source class static [type-initializer] [throws])
         4         2         0  UnsupportedOperationKind: binary Divide on struct
         0         0         2  UnsupportedOperationKind: binary Divide on struct (Angle: source struct static [type-initializer])
+        2         2         0  UnsupportedOperationKind: binary Divide on struct (MondValue: source struct static ref/out [type-initializer])
         1         0         0  UnsupportedOperationKind: binary Divide on struct (PhpNumber: source struct static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary Divide on struct (TechnicalRatingValue: source struct static [type-initializer])
+       16        12         4  UnsupportedOperationKind: binary Divide on struct (UPath: source struct static [type-initializer])
         6         0         0  UnsupportedOperationKind: binary Divide on struct (Vector3f: source struct static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Divide on struct (WVec: source struct static ref/out)
         1         1         0  UnsupportedOperationKind: binary Divide on struct (bigint: source struct static [type-initializer])
-        7         1         4  UnsupportedOperationKind: binary Divide on type parameter
+       13         1         4  UnsupportedOperationKind: binary Divide on type parameter
         4         4         0  UnsupportedOperationKind: binary Equals on System_DateTime
         2         1         0  UnsupportedOperationKind: binary Equals on System_Delegate
         8         0         0  UnsupportedOperationKind: binary Equals on System_Int32
@@ -1767,9 +1737,12 @@ Each row gives the number of methods reporting the label, the number of methods 
         5         4         0  UnsupportedOperationKind: binary Equals on class (Address: source class static [type-initializer])
         2         1         0  UnsupportedOperationKind: binary Equals on class (AdvancedSearchFilter: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (AdvancedSearchResult: source class static)
+        1         0         0  UnsupportedOperationKind: binary Equals on class (AgentSchedule: source class static)
         3         3         0  UnsupportedOperationKind: binary Equals on class (AlterationDescriptor: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (ApiKeyEntry: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (AppRule: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (ArtistPage: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (AudioFormat: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Equals on class (BackendActionProgress: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (BackupAndScheduleInputDto: source class static)
         2         0         0  UnsupportedOperationKind: binary Equals on class (BackupInputDto: source class static)
@@ -1779,12 +1752,17 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         3         0  UnsupportedOperationKind: binary Equals on class (BluRayDiscParameters: source class static [throws])
         6         0         0  UnsupportedOperationKind: binary Equals on class (BodyParameter: source class static [throws])
         3         0         0  UnsupportedOperationKind: binary Equals on class (BookmarkBinding: source class static)
+        2         2         0  UnsupportedOperationKind: binary Equals on class (BoolExpr: source class static)
+        2         2         0  UnsupportedOperationKind: binary Equals on class (BuildHostProject: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (CACertificatePair: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (CachedBuild: source class static)
         4         3         0  UnsupportedOperationKind: binary Equals on class (CachedFileEntry: source class static [type-initializer])
         3         1         0  UnsupportedOperationKind: binary Equals on class (CalibrationParameters: source class static [throws])
         1         1         0  UnsupportedOperationKind: binary Equals on class (CatalogState: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (CategoryModel: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (CellStyle: source class static [type-initializer])
+        1         1         0  UnsupportedOperationKind: binary Equals on class (ChangedValueDescriptor: source class static)
+        1         0         0  UnsupportedOperationKind: binary Equals on class (ChartOverlay: source class static [throws])
         1         0         0  UnsupportedOperationKind: binary Equals on class (ChatCompletionSnapshot: source class static)
         2         2         0  UnsupportedOperationKind: binary Equals on class (ChatMessageViewDto: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (ChatTokenUsage: source class static [type-initializer])
@@ -1799,30 +1777,39 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: binary Equals on class (CommandRequestMessage: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (CommandResponseMessage: source class static)
         4         2         0  UnsupportedOperationKind: binary Equals on class (CompanionDocumentSnapshot: source class static)
+        1         0         0  UnsupportedOperationKind: binary Equals on class (Connection: source class static)
         3         0         0  UnsupportedOperationKind: binary Equals on class (ConnectionLifecycleScope: source class static)
         9         9         3  UnsupportedOperationKind: binary Equals on class (ConnectionScope: source class static [type-initializer])
         2         2         0  UnsupportedOperationKind: binary Equals on class (ContractWithdrawalLink: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (ConvertRequest: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (CountryModel: source class static)
+        2         0         0  UnsupportedOperationKind: binary Equals on class (CoverImage: source class static [type-initializer])
         6         3         0  UnsupportedOperationKind: binary Equals on class (CredentialEnvelope: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Equals on class (Currency: source class static [type-initializer] [throws])
         0         0         1  UnsupportedOperationKind: binary Equals on class (CustomFormatFieldData: source class static)
         0         0         1  UnsupportedOperationKind: binary Equals on class (CustomFormatSpecificationData: source class static [throws])
         1         1         0  UnsupportedOperationKind: binary Equals on class (Customer: source class static [throws])
         0         0         6  UnsupportedOperationKind: binary Equals on class (DashboardSnapshot: source class static)
+        3         3         0  UnsupportedOperationKind: binary Equals on class (DataProperty: source class static [throws])
         2         0         0  UnsupportedOperationKind: binary Equals on class (DawnsMusicInfo: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (DeployDependencies: source class static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary Equals on class (DeploymentDirectory: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (DeploymentInfo: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (DotNetSdkVersion: source class static)
         2         2         0  UnsupportedOperationKind: binary Equals on class (DownloadedImage: source class static)
+        2         2         0  UnsupportedOperationKind: binary Equals on class (EditorFileFormat: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (Entry: source class static)
         2         2         0  UnsupportedOperationKind: binary Equals on class (EstimateShippingModel: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (EventMethodInfo: source class static)
         0         0         2  UnsupportedOperationKind: binary Equals on class (Exchange: source class static [type-initializer])
+        1         1         0  UnsupportedOperationKind: binary Equals on class (ExistingObject: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (ExistingProcedure: source class static)
         3         3         0  UnsupportedOperationKind: binary Equals on class (ExternalAuthenticationPkceTransaction: source class static)
         3         3         0  UnsupportedOperationKind: binary Equals on class (ExternalAuthenticationTokenSet: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (ExternalListSnapshot: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (ExternalRegistrationIdentity: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (FileEntry: source class static)
+        5         1         0  UnsupportedOperationKind: binary Equals on class (FileStamp: source class static)
         4         0         0  UnsupportedOperationKind: binary Equals on class (FilenFileEntry: source class static)
         0         0         2  UnsupportedOperationKind: binary Equals on class (FilterInfo: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (FilterLevelValueModel: source class static)
@@ -1840,6 +1827,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         0  UnsupportedOperationKind: binary Equals on class (ImageBrowseEntry: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (ImageGenerationRequest: source class static)
        12         3         0  UnsupportedOperationKind: binary Equals on class (IncludedMember: source class static)
+        1         0         0  UnsupportedOperationKind: binary Equals on class (IndexUsageSent: source class static)
         3         3         0  UnsupportedOperationKind: binary Equals on class (IndexedWorkflowTriggers: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (InterfaceMembersModel: source class static)
         2         2         0  UnsupportedOperationKind: binary Equals on class (InvoicePdfResult: source class static)
@@ -1848,13 +1836,17 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         3         0  UnsupportedOperationKind: binary Equals on class (KernelProcessStepState: source class static [type-initializer])
         2         2         0  UnsupportedOperationKind: binary Equals on class (KeyInstance: source class static [throws])
         1         1         0  UnsupportedOperationKind: binary Equals on class (KeySettings: source class static)
+        2         1         0  UnsupportedOperationKind: binary Equals on class (KnownVersion: source class static [type-initializer])
         3         0         0  UnsupportedOperationKind: binary Equals on class (Language: source class static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary Equals on class (LatticeNode: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Equals on class (LicenseData: source class static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary Equals on class (LinuxGraphicsInfo: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (LogModel: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (LogRow: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (LogSearchHit: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (MacOSGraphicsInfo: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (MailcowAppPassword: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (ManagerBuild: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (ManualAllowlistSettings: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (ManufacturerModel: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (MatchedItem: source class static)
@@ -1870,8 +1862,10 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         0  UnsupportedOperationKind: binary Equals on class (NeutralToolChoice: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (NeutralToolResponseGroup: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (NewsItemModel: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (NotificationMessage: source class static)
         2         2         0  UnsupportedOperationKind: binary Equals on class (NvidiaInfo: source class static)
         6         6         0  UnsupportedOperationKind: binary Equals on class (OAuth2TokenResponse: source class static)
+        4         0         0  UnsupportedOperationKind: binary Equals on class (ObjectDescriptor: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (ObjectSerializationInfo: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (OmniSharpRuntimeRequirement: source class static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary Equals on class (OpenTelemetryTraceDetail: source class static)
@@ -1887,13 +1881,18 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: binary Equals on class (PathReplaceResult: source class static)
         6         5         0  UnsupportedOperationKind: binary Equals on class (PaymentMethodId: source class static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary Equals on class (PaymentMethodModel: source class static)
+        5         5         0  UnsupportedOperationKind: binary Equals on class (PaymentRefundResult: source class static)
+        5         5         0  UnsupportedOperationKind: binary Equals on class (PaymentRequestResult: source class static)
+        5         5         0  UnsupportedOperationKind: binary Equals on class (PaymentVerifyResult: source class static)
         3         3         0  UnsupportedOperationKind: binary Equals on class (PermissionReachResponse: source class static)
         3         0         0  UnsupportedOperationKind: binary Equals on class (PermissionResourceDescriptor: source class static)
+        2         2         0  UnsupportedOperationKind: binary Equals on class (PersistenceProvider: source class static)
         3         3         0  UnsupportedOperationKind: binary Equals on class (PersistenceStorageUnit: source class static)
         2         1         0  UnsupportedOperationKind: binary Equals on class (PixivRankingInfo: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (PixivUserProfileInfo: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (PluginCandidate: source class static)
         8         8         0  UnsupportedOperationKind: binary Equals on class (Point: source class static [type-initializer])
+        1         1         0  UnsupportedOperationKind: binary Equals on class (Point: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (PororocaRequestAuthClientCertificate: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (PostgreSQLArchiveEntry: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (PredefinedProductAttributeValueModel: source class static)
@@ -1904,29 +1903,39 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: binary Equals on class (ProductModel: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (ProductSpecificationAttributeModel: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (ProductTagModel: source class static)
+        2         1         0  UnsupportedOperationKind: binary Equals on class (ProjectItem: source class static [type-initializer])
         2         2         0  UnsupportedOperationKind: binary Equals on class (ProviderFileReference: source class static)
         2         2         0  UnsupportedOperationKind: binary Equals on class (ProviderFileTarget: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (ProviderOffer: source class static)
+        0         0         1  UnsupportedOperationKind: binary Equals on class (PublishedSet: source class static)
         0         0         1  UnsupportedOperationKind: binary Equals on class (Quality: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Equals on class (QualityDefinitionItem: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (QueryPlan: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Equals on class (RawEntry: source class static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary Equals on class (RawMessageCapture: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (RawMessageContent: source class static)
+        3         0         0  UnsupportedOperationKind: binary Equals on class (ReadNextBlockResult: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Equals on class (RecurringPaymentModel: source class static)
+        2         1         2  UnsupportedOperationKind: binary Equals on class (Region: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (RegisterServiceInstanceCommand: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (ReleaseFile: source class static [type-initializer])
         2         0         0  UnsupportedOperationKind: binary Equals on class (RemoteEntry: source class static [type-initializer])
         3         1         0  UnsupportedOperationKind: binary Equals on class (RemoteSource: source class static)
+        1         0         0  UnsupportedOperationKind: binary Equals on class (ReportCellStyle: source class static)
         2         2         0  UnsupportedOperationKind: binary Equals on class (RequestTraceDetailsDto: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (ResolutionInfo: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (ResolvedTaskConfigMode: source class static)
         3         3         0  UnsupportedOperationKind: binary Equals on class (ResolvedTool: source class static)
         9         0         0  UnsupportedOperationKind: binary Equals on class (ResolvedUserTaskForm: source class static)
        59         0         0  UnsupportedOperationKind: binary Equals on class (RestoreTargetData: source class static [type-initializer])
+        2         2         0  UnsupportedOperationKind: binary Equals on class (Run: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (ScanFolderJob: source class static)
         2         2         0  UnsupportedOperationKind: binary Equals on class (ScanFolderTarget: source class static [type-initializer])
         2         0         0  UnsupportedOperationKind: binary Equals on class (ScheduleInputDto: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (ScriptOutput: source class static)
         2         2         0  UnsupportedOperationKind: binary Equals on class (SearchFilterLevelValueModel: source class static)
         2         2         0  UnsupportedOperationKind: binary Equals on class (SearchModel: source class static)
+        2         2         0  UnsupportedOperationKind: binary Equals on class (SearchOptions: source class static)
         1         0         0  UnsupportedOperationKind: binary Equals on class (SecurityIdentifier: source class static [type-initializer])
         6         0         0  UnsupportedOperationKind: binary Equals on class (SerializerRecord: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (ServerCertificatePair: source class static)
@@ -1941,13 +1950,17 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: binary Equals on class (SoftInstallSelection: source class static [type-initializer])
         2         2         0  UnsupportedOperationKind: binary Equals on class (SourceCodePath: source class static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary Equals on class (SourceCodePath: source class static)
+        0         0         1  UnsupportedOperationKind: binary Equals on class (SourceGeneratedFileInfo: source class static)
         2         1         0  UnsupportedOperationKind: binary Equals on class (SourceProviderState: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (SpecificationAttributeFilterModel: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (SpeedClassEntry: source class static [type-initializer])
         2         2         0  UnsupportedOperationKind: binary Equals on class (StepGenerateInfoDto: source class static)
+        1         0         0  UnsupportedOperationKind: binary Equals on class (StfsDetails: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Equals on class (StoreRoleId: source class static [type-initializer] [throws])
         3         3         0  UnsupportedOperationKind: binary Equals on class (StructuredLogException: source class static)
+        5         2         0  UnsupportedOperationKind: binary Equals on class (SubsonicCredentials: source class static)
        18         8         3  UnsupportedOperationKind: binary Equals on class (Symbol: source class static [type-initializer])
+        1         0         0  UnsupportedOperationKind: binary Equals on class (TabDrop: source class static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary Equals on class (TelemetryResource: source class static)
         3         3         0  UnsupportedOperationKind: binary Equals on class (TelemetryTrace: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (TextResourceContent: source class static)
@@ -1958,10 +1971,12 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         3         1  UnsupportedOperationKind: binary Equals on class (Track: source class static)
         2         1         0  UnsupportedOperationKind: binary Equals on class (TurnMeta: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (TypeContainer: source class static)
+        1         0         0  UnsupportedOperationKind: binary Equals on class (TypeModel: source class static)
         3         2         0  UnsupportedOperationKind: binary Equals on class (UnresolvedUri: source class static)
         4         1         0  UnsupportedOperationKind: binary Equals on class (UpdateInfo: source class static)
         3         0         0  UnsupportedOperationKind: binary Equals on class (UpdatedWorkflowDefinition: source class static)
         1         1         0  UnsupportedOperationKind: binary Equals on class (Urls: source class static [type-initializer])
+        1         0         0  UnsupportedOperationKind: binary Equals on class (UserSettings: source class static)
         3         0         0  UnsupportedOperationKind: binary Equals on class (UserTaskAction: source class static)
        51        36         0  UnsupportedOperationKind: binary Equals on class (UserTaskActor: source class static)
         3         0         0  UnsupportedOperationKind: binary Equals on class (UserTaskCapabilities: source class static)
@@ -1986,6 +2001,12 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0         3  UnsupportedOperationKind: binary Equals on class (WorkflowImportFailure: source class static)
         2         0         2  UnsupportedOperationKind: binary Equals on class (XLColor: source class static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary Equals on class (XRechnungInfo: source class static)
+        1         0         0  UnsupportedOperationKind: binary Equals on class (XexDetails: source class static [type-initializer])
+        1         1         0  UnsupportedOperationKind: binary Equals on class (YAxisConfiguration: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (YandexArtist: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (YandexArtistDirectAlbums: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (YandexPlaylist: source class static)
+        1         1         0  UnsupportedOperationKind: binary Equals on class (YandexPlaylistTracks: source class static)
        23        16         5  UnsupportedOperationKind: binary Equals on delegate
         1         0         0  UnsupportedOperationKind: binary Equals on enum
         2         2         0  UnsupportedOperationKind: binary Equals on nullable (Area: source struct static [type-initializer])
@@ -1999,26 +2020,32 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: binary Equals on nullable (HLineSpacing: source struct static)
         1         1         0  UnsupportedOperationKind: binary Equals on nullable (Hotkey: source struct static)
         4         4         0  UnsupportedOperationKind: binary Equals on nullable (MaskOption: source struct static)
+        1         0         0  UnsupportedOperationKind: binary Equals on nullable (PlanTableInstance: source struct static)
         1         1         0  UnsupportedOperationKind: binary Equals on nullable (Point3D: source struct static [type-initializer])
         2         0         2  UnsupportedOperationKind: binary Equals on nullable (Point: source struct static)
         2         2         0  UnsupportedOperationKind: binary Equals on nullable (SheetPoint: source struct static)
         1         0         0  UnsupportedOperationKind: binary Equals on nullable (Size: source struct static ref/out)
         1         0         0  UnsupportedOperationKind: binary Equals on nullable (Size: source struct static)
         1         1         0  UnsupportedOperationKind: binary Equals on nullable (UniqueAddress: source struct static)
-       11         4         2  UnsupportedOperationKind: binary Equals on struct
+       14         6         2  UnsupportedOperationKind: binary Equals on struct
         3         0         0  UnsupportedOperationKind: binary Equals on struct (AnsiStyle: source struct static)
         2         2         2  UnsupportedOperationKind: binary Equals on struct (Area: source struct static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary Equals on struct (BluRayDiffractionChannelState: source struct static)
         1         1         0  UnsupportedOperationKind: binary Equals on struct (BoundItemsBag: source struct static)
         1         1         0  UnsupportedOperationKind: binary Equals on struct (CanaryPoint: source struct static [type-initializer])
+        1         0         0  UnsupportedOperationKind: binary Equals on struct (CaretRange: source struct static)
         1         0         0  UnsupportedOperationKind: binary Equals on struct (CellBorder: source struct static [type-initializer])
         0         0         1  UnsupportedOperationKind: binary Equals on struct (Character: source struct static ref/out)
+        1         0         0  UnsupportedOperationKind: binary Equals on struct (ClipReference: source struct static [type-initializer] [throws])
         1         1         1  UnsupportedOperationKind: binary Equals on struct (Color: source struct static ref/out)
         1         1         0  UnsupportedOperationKind: binary Equals on struct (Compositions: source struct static [type-initializer])
+        1         0         0  UnsupportedOperationKind: binary Equals on struct (Coord: source struct static)
         1         0         0  UnsupportedOperationKind: binary Equals on struct (Corner: source struct static)
         1         1         0  UnsupportedOperationKind: binary Equals on struct (CropQuad: source struct static [throws])
+        4         0         0  UnsupportedOperationKind: binary Equals on struct (DirectedConnection: source struct static ref/out)
         1         1         0  UnsupportedOperationKind: binary Equals on struct (DurableTaskSubscriber: source struct static)
         1         0         0  UnsupportedOperationKind: binary Equals on struct (Edge: source struct static)
+        2         2         0  UnsupportedOperationKind: binary Equals on struct (FileStamp: source struct static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary Equals on struct (Generation: source struct static)
         1         0         0  UnsupportedOperationKind: binary Equals on struct (GerberPoint: source struct static)
         1         0         0  UnsupportedOperationKind: binary Equals on struct (HBorder: source struct static [type-initializer])
@@ -2032,11 +2059,13 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: binary Equals on struct (LogDraftId: source struct static)
         1         0         0  UnsupportedOperationKind: binary Equals on struct (MTextFormat: source struct static)
         3         3         0  UnsupportedOperationKind: binary Equals on struct (MemberPath: source struct static [type-initializer])
+        2         2         0  UnsupportedOperationKind: binary Equals on struct (MondValue: source struct static ref/out [type-initializer])
        30         5         0  UnsupportedOperationKind: binary Equals on struct (MouseButton: source struct static)
         0         0         6  UnsupportedOperationKind: binary Equals on struct (NewId: source struct static ref/out)
         3         3         0  UnsupportedOperationKind: binary Equals on struct (Part: source struct static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Equals on struct (Patch: source struct static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary Equals on struct (PhpValue: source struct static [type-initializer])
+        1         1         1  UnsupportedOperationKind: binary Equals on struct (PixelInsets: source struct static [type-initializer])
         2         2         1  UnsupportedOperationKind: binary Equals on struct (Position: source struct static ref/out)
         1         1         0  UnsupportedOperationKind: binary Equals on struct (PresetJudgement: source struct static)
         1         1         0  UnsupportedOperationKind: binary Equals on struct (PreviewScreen: source struct static)
@@ -2053,6 +2082,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         3         3  UnsupportedOperationKind: binary Equals on struct (TypePair: source struct static)
         1         1         0  UnsupportedOperationKind: binary Equals on struct (UInt128: source struct static ref/out [type-initializer])
         0         0         1  UnsupportedOperationKind: binary Equals on struct (UInt128: source struct static ref/out)
+       44         6         0  UnsupportedOperationKind: binary Equals on struct (UPath: source struct static [type-initializer])
         0         0         2  UnsupportedOperationKind: binary Equals on struct (Vector3f: source struct static [type-initializer])
         2         1         1  UnsupportedOperationKind: binary Equals on struct (Vector: source struct static ref/out)
         0         0         1  UnsupportedOperationKind: binary Equals on struct (WAngle: source struct static [type-initializer])
@@ -2062,9 +2092,10 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         1  UnsupportedOperationKind: binary Equals on struct (WVec: source struct static ref/out)
         1         1         0  UnsupportedOperationKind: binary Equals on struct (WalProviderState: source struct static [type-initializer])
         4         4         0  UnsupportedOperationKind: binary Equals on struct (bigint: source struct static [type-initializer])
-        7         1         0  UnsupportedOperationKind: binary Equals on type parameter
+        8         1         0  UnsupportedOperationKind: binary Equals on type parameter
         5         0         0  UnsupportedOperationKind: binary ExclusiveOr on System_IntPtr
         8         0         0  UnsupportedOperationKind: binary ExclusiveOr on System_UIntPtr
+        2         2         0  UnsupportedOperationKind: binary ExclusiveOr on struct (MondValue: source struct static ref/out [type-initializer])
         1         1         0  UnsupportedOperationKind: binary ExclusiveOr on struct (bigint: source struct static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary ExclusiveOr on type parameter
         1         0         0  UnsupportedOperationKind: binary GreaterThan on System_DateTime
@@ -2073,18 +2104,22 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         1         0  UnsupportedOperationKind: binary GreaterThan on nullable
         2         1         0  UnsupportedOperationKind: binary GreaterThan on struct
         2         2         0  UnsupportedOperationKind: binary GreaterThan on struct (DefunctSiloEntryPriority: source struct static [type-initializer])
+        2         0         0  UnsupportedOperationKind: binary GreaterThan on struct (DirectedConnection: source struct static ref/out)
+        2         2         0  UnsupportedOperationKind: binary GreaterThan on struct (MondValue: source struct static ref/out [type-initializer])
        11         0         0  UnsupportedOperationKind: binary GreaterThan on struct (ParabolicStopValue: source struct static [type-initializer])
         6         0         0  UnsupportedOperationKind: binary GreaterThan on struct (Priority: source struct static [type-initializer])
         2         0         0  UnsupportedOperationKind: binary GreaterThan on struct (RationalTime: source struct static [type-initializer])
-        7         2         0  UnsupportedOperationKind: binary GreaterThan on type parameter
+        3         0         0  UnsupportedOperationKind: binary GreaterThan on struct (SemVersion: source struct static [type-initializer])
+       25         2         0  UnsupportedOperationKind: binary GreaterThan on type parameter
        15         0         0  UnsupportedOperationKind: binary GreaterThanOrEqual on System_IntPtr
        18         0         0  UnsupportedOperationKind: binary GreaterThanOrEqual on System_UIntPtr
         0         0         1  UnsupportedOperationKind: binary GreaterThanOrEqual on class (ClientVersion: source class static [type-initializer])
         3         0         0  UnsupportedOperationKind: binary GreaterThanOrEqual on nullable
         4         2         0  UnsupportedOperationKind: binary GreaterThanOrEqual on nullable (DateTimeUtc: source struct static)
         1         0         0  UnsupportedOperationKind: binary GreaterThanOrEqual on struct
+        2         2         0  UnsupportedOperationKind: binary GreaterThanOrEqual on struct (MondValue: source struct static ref/out [type-initializer])
         3         0         0  UnsupportedOperationKind: binary GreaterThanOrEqual on struct (ParabolicStopValue: source struct static [type-initializer])
-        7         0         4  UnsupportedOperationKind: binary GreaterThanOrEqual on type parameter
+       11         0         4  UnsupportedOperationKind: binary GreaterThanOrEqual on type parameter
         1         0         0  UnsupportedOperationKind: binary LeftShift on System_UIntPtr
         2         2         0  UnsupportedOperationKind: binary LeftShift on struct
        34         0         2  UnsupportedOperationKind: binary LessThan on System_IntPtr
@@ -2094,17 +2129,20 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: binary LessThan on nullable (Snowflake: source struct static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary LessThan on struct
         1         0         0  UnsupportedOperationKind: binary LessThan on struct (Cost: source struct static [type-initializer])
+        2         0         0  UnsupportedOperationKind: binary LessThan on struct (DirectedConnection: source struct static ref/out)
+        2         2         0  UnsupportedOperationKind: binary LessThan on struct (MondValue: source struct static ref/out [type-initializer])
         9         0         0  UnsupportedOperationKind: binary LessThan on struct (ParabolicStopValue: source struct static [type-initializer])
         2         0         0  UnsupportedOperationKind: binary LessThan on struct (RationalTime: source struct static [type-initializer])
-       17         1         0  UnsupportedOperationKind: binary LessThan on type parameter
+       51         6         0  UnsupportedOperationKind: binary LessThan on type parameter
         3         0         0  UnsupportedOperationKind: binary LessThanOrEqual on System_IntPtr
         3         0         0  UnsupportedOperationKind: binary LessThanOrEqual on nullable
         1         0         0  UnsupportedOperationKind: binary LessThanOrEqual on struct
         1         0         0  UnsupportedOperationKind: binary LessThanOrEqual on struct (Cost: source struct static [type-initializer])
+        2         2         0  UnsupportedOperationKind: binary LessThanOrEqual on struct (MondValue: source struct static ref/out [type-initializer])
         3         0         0  UnsupportedOperationKind: binary LessThanOrEqual on struct (ParabolicStopValue: source struct static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary LessThanOrEqual on struct (RationalTime: source struct static [type-initializer])
         0         0         1  UnsupportedOperationKind: binary LessThanOrEqual on struct (Size: source struct static ref/out)
-        8         1         0  UnsupportedOperationKind: binary LessThanOrEqual on type parameter
+       13         1         0  UnsupportedOperationKind: binary LessThanOrEqual on type parameter
         0         0         2  UnsupportedOperationKind: binary Multiply on System_Decimal
         0         0         3  UnsupportedOperationKind: binary Multiply on System_Int32
         2         2         0  UnsupportedOperationKind: binary Multiply on System_Single (Colorf: source struct static [type-initializer])
@@ -2112,15 +2150,16 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: binary Multiply on System_UIntPtr
         1         0         0  UnsupportedOperationKind: binary Multiply on class (BidAsk: source class static [type-initializer])
        11         3         0  UnsupportedOperationKind: binary Multiply on class (VariableAverageExpression: source class static [type-initializer])
-        0         0        17  UnsupportedOperationKind: binary Multiply on delegate (: source class static)
+        0         0        18  UnsupportedOperationKind: binary Multiply on delegate (: source class static)
         9         0         2  UnsupportedOperationKind: binary Multiply on struct
         0         0         3  UnsupportedOperationKind: binary Multiply on struct (Ball: source struct static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Multiply on struct (Color: source struct static ref/out)
+        2         2         0  UnsupportedOperationKind: binary Multiply on struct (MondValue: source struct static ref/out [type-initializer])
         4         2         0  UnsupportedOperationKind: binary Multiply on struct (Vector3f: source struct static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Multiply on struct (WVec: source struct static ref/out)
         0         0         6  UnsupportedOperationKind: binary Multiply on struct (XMatrix: source struct static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Multiply on struct (bigint: source struct static [type-initializer])
-       11        11         4  UnsupportedOperationKind: binary Multiply on type parameter
+       39        22         6  UnsupportedOperationKind: binary Multiply on type parameter
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (AccessToken: source class static)
         0         0         1  UnsupportedOperationKind: binary NotEquals on class (ActivitySnapshot: source class static)
         4         3         0  UnsupportedOperationKind: binary NotEquals on class (ActorPath: source class static [type-initializer])
@@ -2128,15 +2167,19 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0         3  UnsupportedOperationKind: binary NotEquals on class (AddNewsCommentModel: source class static)
         0         0         3  UnsupportedOperationKind: binary NotEquals on class (AddProductReviewModel: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (Address: source class static [type-initializer])
+        4         4         1  UnsupportedOperationKind: binary NotEquals on class (AgentSchedule: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (AnalyzerOptions: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (ApiKeyEntry: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (AssemblySnapshot: source class static [type-initializer])
+        3         3         0  UnsupportedOperationKind: binary NotEquals on class (AsusKeyboardExtraMapping: source class static)
+        1         1         0  UnsupportedOperationKind: binary NotEquals on class (AudioFormat: source class static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (AuthResponse: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (BaseAggregateRoot: source class static [throws])
         2         2         1  UnsupportedOperationKind: binary NotEquals on class (BidAsk: source class static [type-initializer])
         5         3         0  UnsupportedOperationKind: binary NotEquals on class (BluRayDiscParameters: source class static [throws])
         6         6         0  UnsupportedOperationKind: binary NotEquals on class (BodyParameter: source class static [throws])
         3         3         0  UnsupportedOperationKind: binary NotEquals on class (BpmnDiagnosticLogPayload: source class static)
+        3         0         0  UnsupportedOperationKind: binary NotEquals on class (CachedBuild: source class static)
         3         3         0  UnsupportedOperationKind: binary NotEquals on class (CallBridgedPayload: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (CanaryReport: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (CatalogState: source class static)
@@ -2154,15 +2197,21 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         0  UnsupportedOperationKind: binary NotEquals on class (CompilerCommand: source class static)
         3         0         0  UnsupportedOperationKind: binary NotEquals on class (ConnectionLifecycleResult: source class static)
         3         3         0  UnsupportedOperationKind: binary NotEquals on class (ConnectionScope: source class static [type-initializer])
+        0         0         1  UnsupportedOperationKind: binary NotEquals on class (ContextModel: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (ContractWithdrawalLink: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (ConverterDelegateFactory: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (CostItem: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (CredentialsResponse: source class static [type-initializer])
         2         2         0  UnsupportedOperationKind: binary NotEquals on class (Currency: source class static [type-initializer] [throws])
+        3         3         0  UnsupportedOperationKind: binary NotEquals on class (Currency: source class static [type-initializer])
         0         0         1  UnsupportedOperationKind: binary NotEquals on class (CurrencyPair: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (CustomerEmail: source class static [throws])
         6         6         0  UnsupportedOperationKind: binary NotEquals on class (DashboardSnapshot: source class static)
+        0         0         1  UnsupportedOperationKind: binary NotEquals on class (DataContract: source class static)
+        4         2         0  UnsupportedOperationKind: binary NotEquals on class (DataProperty: source class static [throws])
+        0         0         1  UnsupportedOperationKind: binary NotEquals on class (Declaration: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (DeploymentDirectory: source class static)
+        1         0         0  UnsupportedOperationKind: binary NotEquals on class (DiffResult: source class static)
         3         3         1  UnsupportedOperationKind: binary NotEquals on class (DirectoryPath: source class static)
         2         2         0  UnsupportedOperationKind: binary NotEquals on class (DiscoveryLookupResult: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (DlssNrOnAmdRelease: source class static)
@@ -2171,9 +2220,11 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (DowngradeMarker: source class static)
         3         3         0  UnsupportedOperationKind: binary NotEquals on class (DueCandidateCursor: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (DvdTitleChoice: source class static)
+        1         0         0  UnsupportedOperationKind: binary NotEquals on class (EditorFileFormat: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (Entry: source class static)
         0         0         1  UnsupportedOperationKind: binary NotEquals on class (EventMethodInfo: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (FileFormat: source class static)
+        4         1         0  UnsupportedOperationKind: binary NotEquals on class (FileStamp: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (FilenFileEntry: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (FolderAudit: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (ForwardRequest: source class static [type-initializer])
@@ -2182,13 +2233,18 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0         1  UnsupportedOperationKind: binary NotEquals on class (GlobalOptionInfo: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (GptHeader: source class static [type-initializer])
         2         2         0  UnsupportedOperationKind: binary NotEquals on class (HPage: source class static)
+        0         0         1  UnsupportedOperationKind: binary NotEquals on class (HandlerExit: source class static)
+        1         1         0  UnsupportedOperationKind: binary NotEquals on class (HandlerRegion: source class static)
         2         1         0  UnsupportedOperationKind: binary NotEquals on class (HardInstallSelection: source class static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary NotEquals on class (HttpWorkflowLookupResult: source class static)
         3         3         0  UnsupportedOperationKind: binary NotEquals on class (IncludedMember: source class static)
+        1         0         0  UnsupportedOperationKind: binary NotEquals on class (IndexDefinitionsSent: source class static)
+        1         0         0  UnsupportedOperationKind: binary NotEquals on class (IndexUsageSent: source class static)
         2         1         0  UnsupportedOperationKind: binary NotEquals on class (InlineIcon: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (InventoryItem: source class static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary NotEquals on class (InvitationReference: source class static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary NotEquals on class (JournalEntry: source class static)
+        0         0         1  UnsupportedOperationKind: binary NotEquals on class (Jump: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (LabelFonts: source class static)
         5         1         1  UnsupportedOperationKind: binary NotEquals on class (Language: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (LicenseData: source class static [type-initializer])
@@ -2196,6 +2252,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         4         0  UnsupportedOperationKind: binary NotEquals on class (LiveControlEvent: source class static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (LoaderBlockCache: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (MachineCpuSample: source class static [type-initializer])
+        3         0         0  UnsupportedOperationKind: binary NotEquals on class (ManagerBuild: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (MatchedItem: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (McpTokenEntry: source class static)
         4         0         0  UnsupportedOperationKind: binary NotEquals on class (MessageTemplateHolder: source class static)
@@ -2207,6 +2264,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         3         0  UnsupportedOperationKind: binary NotEquals on class (NeutralMessage: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (NeutralSystemMessage: source class static)
         3         0         0  UnsupportedOperationKind: binary NotEquals on class (NeutralToolChoice: source class static)
+        1         0         0  UnsupportedOperationKind: binary NotEquals on class (NoteEvent: source class static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary NotEquals on class (OpenTelemetryDroppedItemSummary: source class static)
         3         0         0  UnsupportedOperationKind: binary NotEquals on class (OtlpLogRecord: source class static)
         3         3         0  UnsupportedOperationKind: binary NotEquals on class (Outcomes: source class static [type-initializer])
@@ -2214,6 +2272,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         0         0  UnsupportedOperationKind: binary NotEquals on class (OutputConverterRegistration: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (PackageCheckResult: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (PackageEntry: source class static)
+        1         0         0  UnsupportedOperationKind: binary NotEquals on class (Paragraph: source class static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (ParagraphBorderGroup: source class static [type-initializer])
         6         6         0  UnsupportedOperationKind: binary NotEquals on class (Parameter: source class static [throws])
         0         0         1  UnsupportedOperationKind: binary NotEquals on class (ParseIssue: source class static)
@@ -2227,18 +2286,24 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (PluginLoadProblem: source class static)
         2         1         0  UnsupportedOperationKind: binary NotEquals on class (PluginManifest: source class static)
         4         4         0  UnsupportedOperationKind: binary NotEquals on class (Point: source class static [type-initializer])
+        1         1         0  UnsupportedOperationKind: binary NotEquals on class (Point: source class static)
+        3         2         0  UnsupportedOperationKind: binary NotEquals on class (PoolRarityRef: source class static)
         2         0         0  UnsupportedOperationKind: binary NotEquals on class (PororocaCollection: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (PororocaEnvironment: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (PororocaHttpRequestBody: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (PororocaRequest: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (PororocaRequestAuth: source class static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (PortMapping: source class static [type-initializer])
+        1         0         0  UnsupportedOperationKind: binary NotEquals on class (PreCheck: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (ProcessModuleInfo: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (ProductAttributeValueModel: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (ProductReviewOverviewModel: source class static)
+        4         2         1  UnsupportedOperationKind: binary NotEquals on class (ProjectItem: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (ProviderFileReference: source class static)
+        1         0         0  UnsupportedOperationKind: binary NotEquals on class (QueueItem: source class static)
         3         2         0  UnsupportedOperationKind: binary NotEquals on class (RawMessageContent: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (RawMessageIntegrityFailure: source class static)
+        1         0         1  UnsupportedOperationKind: binary NotEquals on class (Region: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (RemoteChild: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (RemoteControlConfig: source class static)
         2         1         0  UnsupportedOperationKind: binary NotEquals on class (RemoteEntry: source class static [type-initializer])
@@ -2250,11 +2315,15 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         0         0  UnsupportedOperationKind: binary NotEquals on class (ResolvedUserTaskForm: source class static)
         2         2         0  UnsupportedOperationKind: binary NotEquals on class (RestoreTargetData: source class static [type-initializer])
         0         0         1  UnsupportedOperationKind: binary NotEquals on class (Result: source class static [throws])
+        1         1         0  UnsupportedOperationKind: binary NotEquals on class (ResumedElement: source class static)
         4         4         0  UnsupportedOperationKind: binary NotEquals on class (SankeyEdge: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (ScannedFile: source class static [type-initializer])
+        0         0         1  UnsupportedOperationKind: binary NotEquals on class (ScheduleChange: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (ScriptDeployState: source class static)
+        1         0         0  UnsupportedOperationKind: binary NotEquals on class (SearchOptions: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (SecurityIdentifier: source class static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (ServiceIdentity: source class static)
+        1         0         0  UnsupportedOperationKind: binary NotEquals on class (ServiceRegistryBody: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (Settings: source class static [throws])
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (ShippingMethodModel: source class static)
         2         2         0  UnsupportedOperationKind: binary NotEquals on class (ShoppingCartItemModel: source class static)
@@ -2269,9 +2338,11 @@ Each row gives the number of methods reporting the label, the number of methods 
         6         3         0  UnsupportedOperationKind: binary NotEquals on class (StructuredLogDroppedEventSummary: source class static)
         3         0         0  UnsupportedOperationKind: binary NotEquals on class (StructuredLogEvent: source class static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (SubscribePO: source class static)
+        2         1         0  UnsupportedOperationKind: binary NotEquals on class (SubsonicCredentials: source class static)
         5         5         0  UnsupportedOperationKind: binary NotEquals on class (SummaryStyle: source class static [type-initializer])
        20        15         4  UnsupportedOperationKind: binary NotEquals on class (Symbol: source class static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary NotEquals on class (SystemStatusProcessDto: source class static)
+        1         1         0  UnsupportedOperationKind: binary NotEquals on class (Target: source class static [throws])
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (TaskResultSummary: source class static)
         3         0         0  UnsupportedOperationKind: binary NotEquals on class (TelemetryTrace: source class static)
         5         5         0  UnsupportedOperationKind: binary NotEquals on class (TextStyle: source class static [type-initializer])
@@ -2281,6 +2352,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         1         0  UnsupportedOperationKind: binary NotEquals on class (TokenFamilyReference: source class static)
         0         0         3  UnsupportedOperationKind: binary NotEquals on class (ToolInfo: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (TurnMeta: source class static)
+        5         2         0  UnsupportedOperationKind: binary NotEquals on class (TypeModel: source class static)
         2         1         0  UnsupportedOperationKind: binary NotEquals on class (UnresolvedUri: source class static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (UpdateChatSpanRequest: source class static [throws])
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (UsageChatSegment: source class static)
@@ -2301,6 +2373,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: binary NotEquals on class (XRechnungInfo: source class static)
         7         6         4  UnsupportedOperationKind: binary NotEquals on delegate
         4         4         0  UnsupportedOperationKind: binary NotEquals on enum
+        0         0         3  UnsupportedOperationKind: binary NotEquals on nullable (Color: source struct static [type-initializer])
         5         5         0  UnsupportedOperationKind: binary NotEquals on nullable (Color: source struct static)
         3         0         0  UnsupportedOperationKind: binary NotEquals on nullable (ConverterRequestKey: source struct static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on nullable (FileVersion: source struct static)
@@ -2309,26 +2382,34 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: binary NotEquals on nullable (Size: source struct static)
         3         0         0  UnsupportedOperationKind: binary NotEquals on nullable (TypePair: source struct static)
        14         7         0  UnsupportedOperationKind: binary NotEquals on struct
+        1         1         0  UnsupportedOperationKind: binary NotEquals on struct (AcmeChallengeType: source struct static)
         2         2         0  UnsupportedOperationKind: binary NotEquals on struct (Area: source struct static [type-initializer])
         4         4         0  UnsupportedOperationKind: binary NotEquals on struct (AutoSizingVisualState: source struct static)
         0         0         1  UnsupportedOperationKind: binary NotEquals on struct (BoundingBox: source struct static)
         0         0         1  UnsupportedOperationKind: binary NotEquals on struct (Character: source struct static ref/out)
         7         1         0  UnsupportedOperationKind: binary NotEquals on struct (Color: source struct static [type-initializer])
+        1         0         0  UnsupportedOperationKind: binary NotEquals on struct (Coord: source struct static)
         0         0         2  UnsupportedOperationKind: binary NotEquals on struct (FieldIndex: source struct static [throws])
         1         1         0  UnsupportedOperationKind: binary NotEquals on struct (FileSignature: source struct static)
+        5         4         0  UnsupportedOperationKind: binary NotEquals on struct (FileStamp: source struct static [type-initializer])
         3         0         0  UnsupportedOperationKind: binary NotEquals on struct (Generation: source struct static)
         2         1         0  UnsupportedOperationKind: binary NotEquals on struct (GerberPoint: source struct static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on struct (HCharFormat: source struct static)
         3         2         0  UnsupportedOperationKind: binary NotEquals on struct (HeaderProviderState: source struct static [type-initializer])
         1         0         0  UnsupportedOperationKind: binary NotEquals on struct (KeySignature: source struct static)
         6         0         0  UnsupportedOperationKind: binary NotEquals on struct (LocationId: source struct static [type-initializer])
+        4         2         0  UnsupportedOperationKind: binary NotEquals on struct (MondValue: source struct static ref/out [type-initializer])
         0         0         1  UnsupportedOperationKind: binary NotEquals on struct (Position: source struct static ref/out)
+        1         1         0  UnsupportedOperationKind: binary NotEquals on struct (SearchMarkerLayout: source struct static)
+        1         0         0  UnsupportedOperationKind: binary NotEquals on struct (SelectionRun: source struct static [type-initializer])
         2         2         2  UnsupportedOperationKind: binary NotEquals on struct (Size: source struct static ref/out)
         1         1         0  UnsupportedOperationKind: binary NotEquals on struct (Snowflake: source struct static [type-initializer])
         2         0         0  UnsupportedOperationKind: binary NotEquals on struct (SqlRowLimit: source struct static)
         4         4         0  UnsupportedOperationKind: binary NotEquals on struct (Substring: source struct static ref/out)
+        0         0         4  UnsupportedOperationKind: binary NotEquals on struct (TableLayoutOverrides: source struct static)
         1         0         0  UnsupportedOperationKind: binary NotEquals on struct (TimeSignature: source struct static)
         1         1         0  UnsupportedOperationKind: binary NotEquals on struct (TimelineEntityKey: source struct static)
+        4         0         0  UnsupportedOperationKind: binary NotEquals on struct (UPath: source struct static [type-initializer])
         0         0         2  UnsupportedOperationKind: binary NotEquals on struct (Vector3f: source struct static [type-initializer])
         2         1         0  UnsupportedOperationKind: binary NotEquals on struct (WalProviderState: source struct static [type-initializer])
         4         4         0  UnsupportedOperationKind: binary NotEquals on struct (XLBorderLine: source struct static [type-initializer])
@@ -2339,8 +2420,11 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         0  UnsupportedOperationKind: binary Or on System_UIntPtr
         1         1         0  UnsupportedOperationKind: binary Or on struct
         0         0         1  UnsupportedOperationKind: binary Or on struct (DiscordPermissions: source struct static [type-initializer])
+        2         2         0  UnsupportedOperationKind: binary Or on struct (MondValue: source struct static ref/out [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Or on struct (bigint: source struct static [type-initializer])
         1         1         0  UnsupportedOperationKind: binary Or on type parameter
+        2         2         0  UnsupportedOperationKind: binary Remainder on struct (MondValue: source struct static ref/out [type-initializer])
+        2         0         0  UnsupportedOperationKind: binary Remainder on type parameter
         1         0         0  UnsupportedOperationKind: binary RightShift on System_IntPtr
         2         0         0  UnsupportedOperationKind: binary RightShift on System_UIntPtr
         0         0         1  UnsupportedOperationKind: binary RightShift on interface (: source class static)
@@ -2358,6 +2442,8 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: binary Subtract on struct (Fraction: source struct static [type-initializer])
         5         0         0  UnsupportedOperationKind: binary Subtract on struct (GcStats: source struct static [type-initializer])
         0         0         1  UnsupportedOperationKind: binary Subtract on struct (Map: source struct static [type-initializer])
+        2         2         0  UnsupportedOperationKind: binary Subtract on struct (MondValue: source struct static ref/out [type-initializer])
+        1         1         0  UnsupportedOperationKind: binary Subtract on struct (MondValue: source struct static ref/out)
         3         0         0  UnsupportedOperationKind: binary Subtract on struct (ParabolicStopValue: source struct static [type-initializer])
         4         0         0  UnsupportedOperationKind: binary Subtract on struct (RationalTime: source struct static [type-initializer])
         3         3         0  UnsupportedOperationKind: binary Subtract on struct (TechnicalRatingValue: source struct static [type-initializer])
@@ -2367,23 +2453,53 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         3         0  UnsupportedOperationKind: binary Subtract on struct (WPos: source struct static ref/out)
         3         3         0  UnsupportedOperationKind: binary Subtract on struct (WVec: source struct static ref/out)
         1         1         0  UnsupportedOperationKind: binary Subtract on struct (bigint: source struct static [type-initializer])
-       10         5         4  UnsupportedOperationKind: binary Subtract on type parameter
+       27         7         4  UnsupportedOperationKind: binary Subtract on type parameter
+        1         0         0  UnsupportedOperationKind: call AgileConfig.Server.IService.ISettingService interface ref/out
         4         2         0  UnsupportedOperationKind: call Akka.Serialization.V2.AddressFormatter instance ref/out
         8         6         0  UnsupportedOperationKind: call Akka.Serialization.V2.AkkaSerializer instance ref/out
         2         1         0  UnsupportedOperationKind: call Akka.Serialization.V2.AkkaSerializer instance ref/out generic
-        0         0         3  UnsupportedOperationKind: call Avalonia.AvaloniaObject instance ref/out generic
+        6         2         0  UnsupportedOperationKind: call Autarkysoft.Bitcoin.Cryptography.EllipticCurve.Calc instance ref/out
+        2         0         0  UnsupportedOperationKind: call Autarkysoft.Bitcoin.Cryptography.EllipticCurve.PointJacobian instance ref/out
+        1         0         0  UnsupportedOperationKind: call Autarkysoft.Bitcoin.Cryptography.EllipticCurve.Primitives.Scalar4x64 instance ref/out
+        3         2         0  UnsupportedOperationKind: call Autarkysoft.Bitcoin.Encoders.Address static ref/out
+        1         1        10  UnsupportedOperationKind: call Avalonia.AvaloniaObject instance ref/out generic
+       17         6         0  UnsupportedOperationKind: call BEPUutilities.AffineTransform static ref/out
+       22        17         0  UnsupportedOperationKind: call BEPUutilities.BoundingBox instance ref/out
+       16         6         0  UnsupportedOperationKind: call BEPUutilities.BoundingBox static ref/out
+        4         0         0  UnsupportedOperationKind: call BEPUutilities.DataStructures.QuickList instance ref/out
+        3         0         0  UnsupportedOperationKind: call BEPUutilities.DataStructures.RawValueList instance ref/out
+        5         0         0  UnsupportedOperationKind: call BEPUutilities.DataStructures.TinyStructList instance ref/out
+        4         0         2  UnsupportedOperationKind: call BEPUutilities.Matrix static ref/out
+        8         1         0  UnsupportedOperationKind: call BEPUutilities.Matrix2x2 static ref/out
+        1         0         0  UnsupportedOperationKind: call BEPUutilities.Matrix2x3 static ref/out
+      101        14        67  UnsupportedOperationKind: call BEPUutilities.Matrix3x3 static ref/out
+       57         3        13  UnsupportedOperationKind: call BEPUutilities.Quaternion static ref/out
+       11         7         0  UnsupportedOperationKind: call BEPUutilities.Ray instance ref/out
+       23         2         2  UnsupportedOperationKind: call BEPUutilities.RigidTransform static ref/out
+       22         5         0  UnsupportedOperationKind: call BEPUutilities.Toolbox static ref/out
+        6         0         1  UnsupportedOperationKind: call BEPUutilities.Vector2 static ref/out
+      296        89        32  UnsupportedOperationKind: call BEPUutilities.Vector3 static ref/out
         1         1         0  UnsupportedOperationKind: call BTCPayServer.Rating.Extensions static ref/out
        15        15         0  UnsupportedOperationKind: call Blazilla.EditContextExtensions static
+       29        26         7  UnsupportedOperationKind: call C5.DictionaryBase virtual ref/out
+        2         0         0  UnsupportedOperationKind: call C5.HashSet virtual ref/out
+        4         4         0  UnsupportedOperationKind: call C5.IDictionary interface ref/out
+        3         1         0  UnsupportedOperationKind: call C5.IPriorityQueue interface ref/out
         0         0         3  UnsupportedOperationKind: call Common.Streams.BitStream virtual ref/out
         1         0         0  UnsupportedOperationKind: call CommunityToolkit.HighPerformance.Helpers.BitHelper static ref/out
-        0         0         7  UnsupportedOperationKind: call CommunityToolkit.Mvvm.ComponentModel.ObservableObject instance ref/out generic
+        0         0        19  UnsupportedOperationKind: call CommunityToolkit.Mvvm.ComponentModel.ObservableObject instance ref/out generic
         1         1         0  UnsupportedOperationKind: call Concentus.Common.SpeexResampler instance ref/out
         1         1         0  UnsupportedOperationKind: call CsvHelper.CsvWriter instance
+        1         1         0  UnsupportedOperationKind: call DBADash.DBCollector static ref/out
         9         9         0  UnsupportedOperationKind: call DotNetCore.CAP.Internal.Helper static ref/out generic
         8         5         0  UnsupportedOperationKind: call Duplicati.Library.AutoUpdater.PreloadSettingsLoader static ref/out
         1         0         0  UnsupportedOperationKind: call Duplicati.Library.Main.IOperationProgress interface ref/out
         1         0         0  UnsupportedOperationKind: call Duplicati.Library.Modules.Builtin.ReportHelper virtual ref/out
         2         2         0  UnsupportedOperationKind: call Duplicati.Library.Utility.Win32 static ref/out
+        2         2         0  UnsupportedOperationKind: call ET.IAddBuffWatcher interface ref/out
+        2         2         0  UnsupportedOperationKind: call ET.IRemoveBuffWatcher interface ref/out
+       12         7         0  UnsupportedOperationKind: call ET.StepParaHelper static ref/out
+       32         9         0  UnsupportedOperationKind: call ET.TimerComponentSystem static ref/out
        23        19         0  UnsupportedOperationKind: call FASTER.core.ClientSession instance ref/out
         8         8         0  UnsupportedOperationKind: call FASTER.core.LockableUnsafeContext instance ref/out
         1         1         0  UnsupportedOperationKind: call FASTER.core.LongFasterEqualityComparer instance ref/out
@@ -2395,6 +2511,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         1         0  UnsupportedOperationKind: call FluentIL.Statements static ref/out
         7         7         0  UnsupportedOperationKind: call FluentIL.TypeMembers static ref/out
        12        10         0  UnsupportedOperationKind: call FluentIL.Values static ref/out
+        2         0         0  UnsupportedOperationKind: call Fluxzy.Core.ClientH2FingerprintRecorder instance ref/out
        14         4         0  UnsupportedOperationKind: call Foster.Framework.Batcher instance ref/out
        15         6         0  UnsupportedOperationKind: call Foster.Framework.Calc static ref/out
         1         0         0  UnsupportedOperationKind: call Foster.Framework.Line instance ref/out
@@ -2443,14 +2560,17 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: call Iced.Intel.InstructionInfoFactory instance ref/out
         1         0         0  UnsupportedOperationKind: call ImGuiNET.ImFontAtlasPtr instance ref/out
         2         0         0  UnsupportedOperationKind: call ImGuiNET.ImGui static ref/out
+        2         0         0  UnsupportedOperationKind: call JetBrains.Util.Internal.Memory static ref/out generic
         3         3         0  UnsupportedOperationKind: call Jint.Engine instance ref/out
         4         4         0  UnsupportedOperationKind: call Kogel.Dapper.Extension.Core.Interfaces.IProviderOption virtual ref/out
       112       112         0  UnsupportedOperationKind: call Kogel.Dapper.Extension.Core.Interfaces.IResolveExpression virtual ref/out
        18        18         0  UnsupportedOperationKind: call Magicodes.ExporterAndImporter.Core.Extension.Extension static ref/out
+        1         1         0  UnsupportedOperationKind: call Markdig.Helpers.LinkHelper static ref/out generic
        24        24         4  UnsupportedOperationKind: call MassTransit.INewIdFormatter interface ref/out
         4         4         0  UnsupportedOperationKind: call MassTransit.PipeContext interface ref/out generic
         9         9         0  UnsupportedOperationKind: call MassTransit.Response instance ref/out
         4         4         0  UnsupportedOperationKind: call MassTransit.Transports.ITransportSetHeaderAdapter interface ref/out
+        1         1         0  UnsupportedOperationKind: call McMaster.Extensions.CommandLineUtils.DebugHelper static ref/out
         5         5         0  UnsupportedOperationKind: call Medallion.Threading.Internal.RefBox static ref/out generic
         2         2         0  UnsupportedOperationKind: call MediaBrowser.Common.Net.NetworkUtils static ref/out
         1         1         0  UnsupportedOperationKind: call MemoryPack.MemoryPackSerializer static ref/out generic
@@ -2465,8 +2585,9 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         0  UnsupportedOperationKind: call MessagePack.MessagePackSerializer static ref/out generic
        84        52         0  UnsupportedOperationKind: call Microsoft.AspNetCore.Components.Forms.EditContext instance ref/out
         0         0        68  UnsupportedOperationKind: call Microsoft.AspNetCore.Components.Forms.EditContextFieldClassExtensions static ref/out
-       26        26         0  UnsupportedOperationKind: call Microsoft.AspNetCore.Components.Forms.ValidationMessageStore instance ref/out
+       27        27         0  UnsupportedOperationKind: call Microsoft.AspNetCore.Components.Forms.ValidationMessageStore instance ref/out
         9         9         0  UnsupportedOperationKind: call Microsoft.AspNetCore.Components.ParameterView instance ref/out generic
+        5         5         0  UnsupportedOperationKind: call Microsoft.AspNetCore.Mvc.ControllerBase virtual
         1         1         0  UnsupportedOperationKind: call Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http.HttpParser instance ref/out
         3         2         0  UnsupportedOperationKind: call Microsoft.CodeAnalysis.Compilation instance ref/out
        78         2         0  UnsupportedOperationKind: call Microsoft.CodeAnalysis.Diagnostics.AnalysisContext virtual
@@ -2479,14 +2600,20 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         0  UnsupportedOperationKind: call Microsoft.EntityFrameworkCore.Metadata.Conventions.RelationalValueGenerationConvention static ref/out
         1         1         0  UnsupportedOperationKind: call Microsoft.EntityFrameworkCore.Metadata.Conventions.SharedTableConvention virtual ref/out
         1         0         0  UnsupportedOperationKind: call Microsoft.EntityFrameworkCore.Metadata.Conventions.StoreGenerationConvention virtual ref/out
-       28        13         0  UnsupportedOperationKind: call Microsoft.EntityFrameworkCore.RelationalPropertyExtensions static ref/out
+       37        22         1  UnsupportedOperationKind: call Microsoft.EntityFrameworkCore.RelationalPropertyExtensions static ref/out
         4         1         0  UnsupportedOperationKind: call Microsoft.EntityFrameworkCore.Storage.RelationalTypeMapping virtual ref/out
         1         0         0  UnsupportedOperationKind: call Microsoft.EntityFrameworkCore.Storage.RelationalTypeMappingSource virtual ref/out
         0         0         1  UnsupportedOperationKind: call Microsoft.Extensions.Primitives.StringValues static ref/out
         2         2         0  UnsupportedOperationKind: call Microsoft.Xna.Framework.Vector2 static ref/out
+        1         0         0  UnsupportedOperationKind: call Mond.MondState instance
         4         4         0  UnsupportedOperationKind: call NATS.Client.Core.NatsConnection instance ref/out generic
         2         1         0  UnsupportedOperationKind: call NLog.Logger instance
+       15         5         0  UnsupportedOperationKind: call NPoco.IDatabaseType interface ref/out
+       10        10         0  UnsupportedOperationKind: call NPoco.PagingHelper static ref/out
+        2         2         0  UnsupportedOperationKind: call NSubstitute.Arg static generic
         0         0         1  UnsupportedOperationKind: call NUnit.Framework.Constraints.NUnitEqualityComparer instance ref/out
+        2         0         0  UnsupportedOperationKind: call Natasha.DynamicLoad.Base.INatashaDynamicLoadContextCreator interface ref/out
+        1         1         0  UnsupportedOperationKind: call NewLife.Caching.RedisClient instance ref/out
         3         2         0  UnsupportedOperationKind: call NzbDrone.Common.Serializer.STJson static ref/out generic
         2         2         0  UnsupportedOperationKind: call OPCAutomation.OPCBrowser interface ref/out
         1         1         1  UnsupportedOperationKind: call OpenAL.AL10 static ref/out
@@ -2589,8 +2716,19 @@ Each row gives the number of methods reporting the label, the number of methods 
         6         6         0  UnsupportedOperationKind: call Quartz.IListenerManager interface
         2         0         0  UnsupportedOperationKind: call RBush.Envelope instance ref/out
         2         2         0  UnsupportedOperationKind: call RBush.RBush instance ref/out
-        0         0        38  UnsupportedOperationKind: call ReactiveUI. instance ref/out generic
+       13         0         0  UnsupportedOperationKind: call REDox.DocumentWriter instance
+        1         0         0  UnsupportedOperationKind: call REDox.LocalStack instance
+        6         4         0  UnsupportedOperationKind: call REDox.Serialization.DataConverter virtual ref/out
+        6         3         0  UnsupportedOperationKind: call REDox.Utf8Helper static ref/out
+        0         0        36  UnsupportedOperationKind: call RGB.NET.Core.AbstractBindable instance ref/out generic
+        0         0       101  UnsupportedOperationKind: call ReactiveUI. instance ref/out generic
         0         0       194  UnsupportedOperationKind: call ReactiveUI.IReactiveObjectExtensions static ref/out generic
+        4         2         1  UnsupportedOperationKind: call Redzen.Collections.LightweightStack instance ref/out
+        1         1         0  UnsupportedOperationKind: call Redzen.Sorting.TimSort static ref/out generic
+        2         2         0  UnsupportedOperationKind: call Redzen.Structures.KeyedCircularBuffer instance ref/out
+        1         1         0  UnsupportedOperationKind: call Redzen.VariableUtils static ref/out generic
+        2         0         0  UnsupportedOperationKind: call Reloaded.Memory.Streams.BufferedStreamReader instance ref/out generic
+        6         6         0  UnsupportedOperationKind: call Reloaded.Messaging.Messages.MessageWriterExtensions static ref/out generic
         4         2         3  UnsupportedOperationKind: call Roslyn.Utilities.InterlockedOperations static ref/out generic
        15        15         0  UnsupportedOperationKind: call Roslyn.Utilities.ThreadSafeFlagOperations static ref/out
         0         0         1  UnsupportedOperationKind: call SQLitePCL.raw static ref/out
@@ -2612,11 +2750,15 @@ Each row gives the number of methods reporting the label, the number of methods 
        38        35         1  UnsupportedOperationKind: call Server.Utility static generic
        10         9         0  UnsupportedOperationKind: call Server.Utility static ref/out
         3         2         0  UnsupportedOperationKind: call SharpHook.GlobalHookBase instance ref/out
+        0         0         1  UnsupportedOperationKind: call Sharpmake.Util static ref/out
+        5         4         0  UnsupportedOperationKind: call Sharpmake.WithArgOption static ref/out generic
         0         0         1  UnsupportedOperationKind: call Silk.NET.OpenGL.GL instance ref/out
-       11        10         0  UnsupportedOperationKind: call SkiaSharp.SKCanvas instance ref/out
+       36        35         0  UnsupportedOperationKind: call SkiaSharp.SKCanvas instance ref/out
         1         0         0  UnsupportedOperationKind: call SkiaSharp.SKColor instance ref/out
         5         5         0  UnsupportedOperationKind: call SkiaSharp.SKPaint instance ref/out
         8         7         0  UnsupportedOperationKind: call SkiaSharp.SKPath instance ref/out
+        1         0         0  UnsupportedOperationKind: call SmartSql.DataSource.DbProviderManager instance ref/out
+        2         2         0  UnsupportedOperationKind: call SqlSugar.ISugarQueryable interface ref/out
         3         1         0  UnsupportedOperationKind: call Statiq.Common.IDocumentCloneExtensions static ref/out
         5         2         0  UnsupportedOperationKind: call Statiq.Common.IDocumentFactoryCreateDocumentExtensions static ref/out
         5         3         0  UnsupportedOperationKind: call Statiq.Common.IExecutionStateGetLinkExtensions static ref/out
@@ -2626,24 +2768,25 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedOperationKind: call Statiq.Common.ZipFileHelper static ref/out
         1         0         0  UnsupportedOperationKind: call System.Array instance
         0         0         5  UnsupportedOperationKind: call System.Array static generic
-      343       216        17  UnsupportedOperationKind: call System.Array static ref/out generic
+      423       282        20  UnsupportedOperationKind: call System.Array static ref/out generic
         6         1         0  UnsupportedOperationKind: call System.Boolean static ref/out
        12         0         0  UnsupportedOperationKind: call System.Buffers.Binary.BinaryPrimitives static
         1         1         0  UnsupportedOperationKind: call System.Buffers.Binary.BinaryPrimitives static ref/out
-      274       140         1  UnsupportedOperationKind: call System.Buffers.BuffersExtensions static ref/out generic
+      292       150         1  UnsupportedOperationKind: call System.Buffers.BuffersExtensions static ref/out generic
        28         0         0  UnsupportedOperationKind: call System.Buffers.ReadOnlySequence instance ref/out
         6         6         0  UnsupportedOperationKind: call System.Buffers.SequenceReader instance ref/out
        20        18         0  UnsupportedOperationKind: call System.Buffers.SequenceReaderExtensions static ref/out
-        4         0         0  UnsupportedOperationKind: call System.Buffers.Text.Base64 static ref/out
+        5         1         0  UnsupportedOperationKind: call System.Buffers.Text.Base64 static ref/out
+        1         1         0  UnsupportedOperationKind: call System.Buffers.Text.Base64Url static ref/out
        20        20         0  UnsupportedOperationKind: call System.Buffers.Text.Utf8Formatter static ref/out
-       35        21         0  UnsupportedOperationKind: call System.Buffers.Text.Utf8Parser static ref/out
-       12        12         5  UnsupportedOperationKind: call System.Byte instance
-        0         0         1  UnsupportedOperationKind: call System.Byte instance ref/out
-       14         2         0  UnsupportedOperationKind: call System.Byte static ref/out
+       42        25         0  UnsupportedOperationKind: call System.Buffers.Text.Utf8Parser static ref/out
+       13        13         5  UnsupportedOperationKind: call System.Byte instance
+        1         0         1  UnsupportedOperationKind: call System.Byte instance ref/out
+       15         3         0  UnsupportedOperationKind: call System.Byte static ref/out
         3         0         0  UnsupportedOperationKind: call System.Char static ref/out
         1         1         0  UnsupportedOperationKind: call System.Collections.Concurrent.ConcurrentQueue instance ref/out
         1         0         0  UnsupportedOperationKind: call System.Collections.Frozen.AlternateLookup instance ref/out
-        5         5         0  UnsupportedOperationKind: call System.Collections.Generic.AlternateLookup instance ref/out
+        8         6         0  UnsupportedOperationKind: call System.Collections.Generic.AlternateLookup instance ref/out
         2         2         0  UnsupportedOperationKind: call System.Collections.Generic.CollectionExtensions static generic
         0         0         2  UnsupportedOperationKind: call System.Collections.Generic.Dictionary instance ref/out
         1         0         0  UnsupportedOperationKind: call System.Collections.Generic.ICollection interface
@@ -2657,22 +2800,24 @@ Each row gives the number of methods reporting the label, the number of methods 
        33        28         9  UnsupportedOperationKind: call System.Collections.Immutable.ImmutableInterlocked static ref/out generic
         1         1         2  UnsupportedOperationKind: call System.Collections.Immutable.ImmutableList static generic
         1         0         0  UnsupportedOperationKind: call System.Collections.Immutable.ImmutableSortedDictionary instance
-        9         6         0  UnsupportedOperationKind: call System.Console static
+       10         7         0  UnsupportedOperationKind: call System.Console static
         1         0         0  UnsupportedOperationKind: call System.Convert static
-        6         2         0  UnsupportedOperationKind: call System.Convert static ref/out
+        7         3         0  UnsupportedOperationKind: call System.Convert static ref/out
         2         2         0  UnsupportedOperationKind: call System.DataTimeExtension static ref/out
         1         1         0  UnsupportedOperationKind: call System.DateOnly static ref/out
         1         0         0  UnsupportedOperationKind: call System.DateTime instance
-        2         0         0  UnsupportedOperationKind: call System.DateTime static ref/out
+        3         1         0  UnsupportedOperationKind: call System.DateTime instance ref/out
+        7         0         0  UnsupportedOperationKind: call System.DateTime static ref/out
+        2         1         0  UnsupportedOperationKind: call System.DateTimeOffset instance ref/out
         2         0         0  UnsupportedOperationKind: call System.DateTimeOffset static ref/out
         1         0         0  UnsupportedOperationKind: call System.Decimal instance
-        3         2         0  UnsupportedOperationKind: call System.Decimal static ref/out
-       22        17         0  UnsupportedOperationKind: call System.Diagnostics.Activity instance ref/out
+        5         4         0  UnsupportedOperationKind: call System.Decimal static ref/out
+       23        18         0  UnsupportedOperationKind: call System.Diagnostics.Activity instance ref/out
       158        77         0  UnsupportedOperationKind: call System.Diagnostics.Metrics.Counter instance ref/out
       118        21         0  UnsupportedOperationKind: call System.Diagnostics.Metrics.Histogram instance ref/out
         4         0         0  UnsupportedOperationKind: call System.Diagnostics.Metrics.UpDownCounter instance ref/out
         2         0         0  UnsupportedOperationKind: call System.Double instance ref/out
-       13         9         0  UnsupportedOperationKind: call System.Double static ref/out
+       15        11         0  UnsupportedOperationKind: call System.Double static ref/out
         1         0         0  UnsupportedOperationKind: call System.Enum instance
         0         0         1  UnsupportedOperationKind: call System.Enum static generic
         6         2         1  UnsupportedOperationKind: call System.Enum static ref/out generic
@@ -2687,19 +2832,20 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         1         0  UnsupportedOperationKind: call System.IO.Compression.IGzipBinding instance ref/out
         0         0         5  UnsupportedOperationKind: call System.IO.Directory static
         0         0         5  UnsupportedOperationKind: call System.IO.DirectoryInfo instance
-       85        66         1  UnsupportedOperationKind: call System.IO.Path static
+        0         0         1  UnsupportedOperationKind: call System.IO.File static
+      103        75         2  UnsupportedOperationKind: call System.IO.Path static
         2         1         0  UnsupportedOperationKind: call System.IO.StreamWriter virtual
-        8         5         0  UnsupportedOperationKind: call System.IO.TextWriter virtual
+        9         6         0  UnsupportedOperationKind: call System.IO.TextWriter virtual
        11         7         0  UnsupportedOperationKind: call System.ISpanFormattable interface ref/out
         3         0         0  UnsupportedOperationKind: call System.ISpanParsable interface ref/out
         7         1         0  UnsupportedOperationKind: call System.Int16 static ref/out
-        6         6        28  UnsupportedOperationKind: call System.Int32 instance
-       56        37         1  UnsupportedOperationKind: call System.Int32 static ref/out
+        7         7        33  UnsupportedOperationKind: call System.Int32 instance
+       63        41         1  UnsupportedOperationKind: call System.Int32 static ref/out
         2         1         0  UnsupportedOperationKind: call System.Int32 virtual
         6         5         7  UnsupportedOperationKind: call System.Int64 instance
         4         2         0  UnsupportedOperationKind: call System.Int64 instance ref/out
-        9         8         0  UnsupportedOperationKind: call System.Int64 static ref/out
-       50        40        26  UnsupportedOperationKind: call System.Linq.Enumerable static generic
+       11         9         0  UnsupportedOperationKind: call System.Int64 static ref/out
+       74        54        31  UnsupportedOperationKind: call System.Linq.Enumerable static generic
         1         0         0  UnsupportedOperationKind: call System.Linq.Expressions.Expression instance
         0         0         1  UnsupportedOperationKind: call System.Linq.ImmutableArrayExtensions static generic
         4         4         0  UnsupportedOperationKind: call System.Management.Automation.Cmdlet instance ref/out
@@ -2707,33 +2853,34 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0         7  UnsupportedOperationKind: call System.Net.Dns static
         2         2         0  UnsupportedOperationKind: call System.Net.IPAddress instance ref/out
         4         0         0  UnsupportedOperationKind: call System.Net.IPAddress static ref/out
-        1         1         0  UnsupportedOperationKind: call System.Net.Sockets.Socket instance ref/out
-        3         2         0  UnsupportedOperationKind: call System.Net.Sockets.UdpClient instance ref/out
-       31        25        14  UnsupportedOperationKind: call System.Nullable virtual
+        6         2         0  UnsupportedOperationKind: call System.Net.Sockets.Socket instance ref/out
+       19        15         0  UnsupportedOperationKind: call System.Net.Sockets.UdpClient instance ref/out
+       37        31        15  UnsupportedOperationKind: call System.Nullable virtual
         3         0         0  UnsupportedOperationKind: call System.Numerics.BigInteger static ref/out
         8         8         0  UnsupportedOperationKind: call System.Numerics.IBinaryInteger interface ref/out
         1         0         0  UnsupportedOperationKind: call System.Numerics.Matrix4x4 static ref/out
         7         4         0  UnsupportedOperationKind: call System.Numerics.Vector static ref/out generic
         6         0         0  UnsupportedOperationKind: call System.ReadOnlySpan instance
-        0         0        43  UnsupportedOperationKind: call System.Reflection.Assembly virtual
+        0         0        78  UnsupportedOperationKind: call System.Reflection.Assembly virtual
         8         8         0  UnsupportedOperationKind: call System.Reflection.Binder virtual ref/out
-        0         0         6  UnsupportedOperationKind: call System.Reflection.MemberInfo virtual
+        0         0        14  UnsupportedOperationKind: call System.Reflection.MemberInfo virtual
         0         0         6  UnsupportedOperationKind: call System.Reflection.Metadata.AssemblyExtensions static ref/out
         2         2         0  UnsupportedOperationKind: call System.Reflection.Metadata.BlobReader instance ref/out
         0         0         7  UnsupportedOperationKind: call System.Reflection.MethodBase virtual
         2         2         0  UnsupportedOperationKind: call System.Runtime.CompilerServices.RuntimeHelpers static ref/out
         6         4         0  UnsupportedOperationKind: call System.Runtime.CompilerServices.Unsafe static generic
         9         1         0  UnsupportedOperationKind: call System.Runtime.CompilerServices.Unsafe static ref/out
-      753       329        46  UnsupportedOperationKind: call System.Runtime.CompilerServices.Unsafe static ref/out generic
-        5         0         0  UnsupportedOperationKind: call System.Runtime.InteropServices.CollectionsMarshal static generic
-       43         2         3  UnsupportedOperationKind: call System.Runtime.InteropServices.CollectionsMarshal static ref/out generic
+      829       330        46  UnsupportedOperationKind: call System.Runtime.CompilerServices.Unsafe static ref/out generic
+        7         0         0  UnsupportedOperationKind: call System.Runtime.InteropServices.CollectionsMarshal static generic
+       45         2         3  UnsupportedOperationKind: call System.Runtime.InteropServices.CollectionsMarshal static ref/out generic
        19         4         1  UnsupportedOperationKind: call System.Runtime.InteropServices.Marshal static ref/out
-      167         0         0  UnsupportedOperationKind: call System.Runtime.InteropServices.MemoryMarshal static generic
-       93        34        10  UnsupportedOperationKind: call System.Runtime.InteropServices.MemoryMarshal static ref/out generic
+      173         0         0  UnsupportedOperationKind: call System.Runtime.InteropServices.MemoryMarshal static generic
+       98        38        10  UnsupportedOperationKind: call System.Runtime.InteropServices.MemoryMarshal static ref/out generic
+       18        15         0  UnsupportedOperationKind: call System.Runtime.InteropServices.NativeLibrary static ref/out
         1         0         0  UnsupportedOperationKind: call System.Runtime.InteropServices.SafeBuffer instance ref/out
        13         3         2  UnsupportedOperationKind: call System.Runtime.InteropServices.SafeHandle instance ref/out
-       55         9         6  UnsupportedOperationKind: call System.Runtime.Intrinsics.Vector128 static ref/out generic
-       26         5         0  UnsupportedOperationKind: call System.Runtime.Intrinsics.Vector256 static ref/out generic
+       57         9         6  UnsupportedOperationKind: call System.Runtime.Intrinsics.Vector128 static ref/out generic
+       28         5         0  UnsupportedOperationKind: call System.Runtime.Intrinsics.Vector256 static ref/out generic
         9         2         0  UnsupportedOperationKind: call System.Runtime.Intrinsics.Vector512 static ref/out generic
         5         0         0  UnsupportedOperationKind: call System.SByte static ref/out
         1         0         0  UnsupportedOperationKind: call System.Security.Cryptography.AsymmetricAlgorithm virtual ref/out
@@ -2742,51 +2889,54 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         0  UnsupportedOperationKind: call System.Security.Cryptography.HMACSHA256 static ref/out
         2         2         0  UnsupportedOperationKind: call System.Security.Cryptography.HMACSHA384 static ref/out
         2         2         0  UnsupportedOperationKind: call System.Security.Cryptography.HMACSHA512 static ref/out
-       21        20         0  UnsupportedOperationKind: call System.Security.Cryptography.RSA virtual ref/out
+        4         0         0  UnsupportedOperationKind: call System.Security.Cryptography.HashAlgorithm instance ref/out
+       22        21         0  UnsupportedOperationKind: call System.Security.Cryptography.RSA virtual ref/out
         2         0         0  UnsupportedOperationKind: call System.Single instance ref/out
         6         3        10  UnsupportedOperationKind: call System.Single static ref/out
         2         2         0  UnsupportedOperationKind: call System.Span instance
-       99        70        43  UnsupportedOperationKind: call System.String instance
-      265       237        21  UnsupportedOperationKind: call System.String static
+      107        78        56  UnsupportedOperationKind: call System.String instance
+      294       261        22  UnsupportedOperationKind: call System.String static
         1         0         0  UnsupportedOperationKind: call System.String static ref/out
         1         1         0  UnsupportedOperationKind: call System.Text.Decoder virtual ref/out
         1         1         0  UnsupportedOperationKind: call System.Text.Encoder virtual ref/out
         1         1         0  UnsupportedOperationKind: call System.Text.Encoding instance
+        0         0         3  UnsupportedOperationKind: call System.Text.Encoding virtual
         1         0         0  UnsupportedOperationKind: call System.Text.Encoding virtual ref/out
        11         8         0  UnsupportedOperationKind: call System.Text.EncodingExtensions static ref/out
-       92        72         0  UnsupportedOperationKind: call System.Text.Json.JsonDocument static ref/out
-      410       311         1  UnsupportedOperationKind: call System.Text.Json.JsonElement instance ref/out
-       14        11         0  UnsupportedOperationKind: call System.Text.Json.JsonElement static ref/out
-       33        17         0  UnsupportedOperationKind: call System.Text.Json.JsonSerializer static ref/out
-      108        96         0  UnsupportedOperationKind: call System.Text.Json.JsonSerializer static ref/out generic
-       13         7         0  UnsupportedOperationKind: call System.Text.Json.Nodes.JsonNode static ref/out
-       17        13         0  UnsupportedOperationKind: call System.Text.Json.Serialization.JsonConverter virtual ref/out
+      131        93         0  UnsupportedOperationKind: call System.Text.Json.JsonDocument static ref/out
+      525       394         1  UnsupportedOperationKind: call System.Text.Json.JsonElement instance ref/out
+       16        12         0  UnsupportedOperationKind: call System.Text.Json.JsonElement static ref/out
+       36        17         0  UnsupportedOperationKind: call System.Text.Json.JsonSerializer static ref/out
+      116       103         0  UnsupportedOperationKind: call System.Text.Json.JsonSerializer static ref/out generic
+       16         7         0  UnsupportedOperationKind: call System.Text.Json.Nodes.JsonNode static ref/out
+       19        15         0  UnsupportedOperationKind: call System.Text.Json.Serialization.JsonConverter virtual ref/out
         1         1         0  UnsupportedOperationKind: call System.Text.Json.Serialization.Metadata.JsonTypeInfoResolver static
         1         0         0  UnsupportedOperationKind: call System.Text.Json.Utf8JsonReader instance ref/out
         0         0         3  UnsupportedOperationKind: call System.Text.RegularExpressions.Regex virtual
-       14        13         0  UnsupportedOperationKind: call System.Text.StringBuilder instance
+       18        17         0  UnsupportedOperationKind: call System.Text.StringBuilder instance
+        1         0         0  UnsupportedOperationKind: call System.Text.Unicode.Utf8 static ref/out
         4         3         0  UnsupportedOperationKind: call System.Threading.CancellationTokenSource static
-      798       544        52  UnsupportedOperationKind: call System.Threading.Interlocked static ref/out
-      273       197         7  UnsupportedOperationKind: call System.Threading.Interlocked static ref/out generic
+      979       685        69  UnsupportedOperationKind: call System.Threading.Interlocked static ref/out
+      293       208         7  UnsupportedOperationKind: call System.Threading.Interlocked static ref/out generic
         6         6        49  UnsupportedOperationKind: call System.Threading.LazyInitializer static ref/out generic
-       35        33         1  UnsupportedOperationKind: call System.Threading.Monitor static ref/out
-       88        46         0  UnsupportedOperationKind: call System.Threading.SpinLock instance ref/out
-      114        91         0  UnsupportedOperationKind: call System.Threading.Tasks.Task static
-       23        19         0  UnsupportedOperationKind: call System.Threading.Tasks.Task static generic
-        6         3         6  UnsupportedOperationKind: call System.Threading.Thread static ref/out
-      154        80        62  UnsupportedOperationKind: call System.Threading.Volatile static ref/out
-      125        74        35  UnsupportedOperationKind: call System.Threading.Volatile static ref/out generic
+       38        36         2  UnsupportedOperationKind: call System.Threading.Monitor static ref/out
+       90        47         0  UnsupportedOperationKind: call System.Threading.SpinLock instance ref/out
+      141       114         0  UnsupportedOperationKind: call System.Threading.Tasks.Task static
+       25        20         0  UnsupportedOperationKind: call System.Threading.Tasks.Task static generic
+       18         9         9  UnsupportedOperationKind: call System.Threading.Thread static ref/out
+      171        94        67  UnsupportedOperationKind: call System.Threading.Volatile static ref/out
+      153        84        35  UnsupportedOperationKind: call System.Threading.Volatile static ref/out generic
         2         2         0  UnsupportedOperationKind: call System.TimeSpan instance ref/out
         3         0         0  UnsupportedOperationKind: call System.TimeSpan static ref/out
-        0         0        20  UnsupportedOperationKind: call System.Type instance
-        6         0        60  UnsupportedOperationKind: call System.Type virtual
+        0         0        29  UnsupportedOperationKind: call System.Type instance
+        6         0        67  UnsupportedOperationKind: call System.Type virtual
         1         1         5  UnsupportedOperationKind: call System.UInt16 instance
-       11         1         0  UnsupportedOperationKind: call System.UInt16 static ref/out
-        0         0         5  UnsupportedOperationKind: call System.UInt32 instance
+       14         4         0  UnsupportedOperationKind: call System.UInt16 static ref/out
+        1         1         6  UnsupportedOperationKind: call System.UInt32 instance
        11         3         4  UnsupportedOperationKind: call System.UInt32 static ref/out
         1         0         6  UnsupportedOperationKind: call System.UInt64 instance
         1         1         0  UnsupportedOperationKind: call System.UInt64 instance ref/out
-        6         1         0  UnsupportedOperationKind: call System.UInt64 static ref/out
+        8         3         0  UnsupportedOperationKind: call System.UInt64 static ref/out
         2         2         0  UnsupportedOperationKind: call Tesseract.Pix static ref/out
         1         0         0  UnsupportedOperationKind: call Throw.ValidatableExtensions static ref/out generic
        15         1         0  UnsupportedOperationKind: call Tsavorite.core.BasicContext instance ref/out
@@ -2812,197 +2962,206 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         0  UnsupportedOperationKind: call ZLogger.ZLoggerEntry static ref/out
        32        23         0  UnsupportedOperationKind: call nietras.SeparatedValues.SepReaderExtensions static ref/out
         7         4         0  UnsupportedOperationKind: call nietras.SeparatedValues.SepWriterExtensions static ref/out
-      133        89         6  UnsupportedOperationKind: call source class instance
+      181       117         7  UnsupportedOperationKind: call source class instance
        13        13         0  UnsupportedOperationKind: call source class instance [iterator]
-      413        57         5  UnsupportedOperationKind: call source class instance [iterator] [same-type]
+      421        59         5  UnsupportedOperationKind: call source class instance [iterator] [same-type]
        11        11         0  UnsupportedOperationKind: call source class instance [iterator] [throws] [same-type]
-       42        20         0  UnsupportedOperationKind: call source class instance [non-value-domain]
-      141        53         0  UnsupportedOperationKind: call source class instance [non-value-domain] [same-type]
+       50        24         0  UnsupportedOperationKind: call source class instance [non-value-domain]
+      168        58         0  UnsupportedOperationKind: call source class instance [non-value-domain] [same-type]
         4         4         0  UnsupportedOperationKind: call source class instance [non-value-domain] [throws]
-       19        15         0  UnsupportedOperationKind: call source class instance [non-value-domain] [throws] [same-type]
+       20        15         0  UnsupportedOperationKind: call source class instance [non-value-domain] [throws] [same-type]
        11         8         0  UnsupportedOperationKind: call source class instance [non-value-domain] [type-initializer]
         6         6         0  UnsupportedOperationKind: call source class instance [non-value-domain] [type-initializer] [same-type]
-    1,219       583        70  UnsupportedOperationKind: call source class instance [same-type]
-        8         0         0  UnsupportedOperationKind: call source class instance [throws]
-      132        40         0  UnsupportedOperationKind: call source class instance [throws] [same-type]
-    6,602     3,930       940  UnsupportedOperationKind: call source class instance [type-initializer]
+    1,370       651        71  UnsupportedOperationKind: call source class instance [same-type]
+       10         2         0  UnsupportedOperationKind: call source class instance [throws]
+      149        53         0  UnsupportedOperationKind: call source class instance [throws] [same-type]
+    7,072     4,264       958  UnsupportedOperationKind: call source class instance [type-initializer]
        48        13         0  UnsupportedOperationKind: call source class instance [type-initializer] [iterator]
        30        16         0  UnsupportedOperationKind: call source class instance [type-initializer] [iterator] [throws]
-      230       170         1  UnsupportedOperationKind: call source class instance [type-initializer] [same-type]
-      998       622        75  UnsupportedOperationKind: call source class instance [type-initializer] [throws]
-       35        26         0  UnsupportedOperationKind: call source class instance [type-initializer] [throws] [same-type]
+      238       178         4  UnsupportedOperationKind: call source class instance [type-initializer] [same-type]
+    1,063       670        76  UnsupportedOperationKind: call source class instance [type-initializer] [throws]
+       37        27         0  UnsupportedOperationKind: call source class instance [type-initializer] [throws] [same-type]
        11         9         0  UnsupportedOperationKind: call source class instance generic
         1         1         0  UnsupportedOperationKind: call source class instance generic [iterator]
         5         4         0  UnsupportedOperationKind: call source class instance generic [non-value-domain] [same-type]
+        5         5         0  UnsupportedOperationKind: call source class instance generic [non-value-domain] [type-initializer] [iterator]
         6         6         0  UnsupportedOperationKind: call source class instance generic [non-value-domain] [type-initializer] [same-type]
-       46        35         0  UnsupportedOperationKind: call source class instance generic [same-type]
+       67        50         0  UnsupportedOperationKind: call source class instance generic [same-type]
         4         4         0  UnsupportedOperationKind: call source class instance generic [throws] [same-type]
-      825       655       115  UnsupportedOperationKind: call source class instance generic [type-initializer]
-        6         6         0  UnsupportedOperationKind: call source class instance generic [type-initializer] [iterator]
+      832       660       115  UnsupportedOperationKind: call source class instance generic [type-initializer]
+       11        11         0  UnsupportedOperationKind: call source class instance generic [type-initializer] [iterator]
        12        12         0  UnsupportedOperationKind: call source class instance generic [type-initializer] [iterator] [throws]
         6         1         0  UnsupportedOperationKind: call source class instance generic [type-initializer] [same-type]
-      198       152         4  UnsupportedOperationKind: call source class instance generic [type-initializer] [throws]
-      329       100         7  UnsupportedOperationKind: call source class instance ref/out
+      204       158         4  UnsupportedOperationKind: call source class instance generic [type-initializer] [throws]
+        1         0         0  UnsupportedOperationKind: call source class instance generic [type-initializer] [throws] [same-type]
+      381       114        15  UnsupportedOperationKind: call source class instance ref/out
         3         0         0  UnsupportedOperationKind: call source class instance ref/out [non-value-domain]
        13         1         0  UnsupportedOperationKind: call source class instance ref/out [non-value-domain] [same-type]
         4         4         0  UnsupportedOperationKind: call source class instance ref/out [non-value-domain] [type-initializer]
-      475       175        29  UnsupportedOperationKind: call source class instance ref/out [same-type]
-       36        14         8  UnsupportedOperationKind: call source class instance ref/out [throws]
-       75        22         9  UnsupportedOperationKind: call source class instance ref/out [throws] [same-type]
-      389       121        16  UnsupportedOperationKind: call source class instance ref/out [type-initializer]
+      621       269        29  UnsupportedOperationKind: call source class instance ref/out [same-type]
+       58        14         8  UnsupportedOperationKind: call source class instance ref/out [throws]
+      122        49         9  UnsupportedOperationKind: call source class instance ref/out [throws] [same-type]
+      409       133        16  UnsupportedOperationKind: call source class instance ref/out [type-initializer]
        36        18         0  UnsupportedOperationKind: call source class instance ref/out [type-initializer] [same-type]
-      131        61         2  UnsupportedOperationKind: call source class instance ref/out [type-initializer] [throws]
-       40        21         0  UnsupportedOperationKind: call source class instance ref/out generic
+      158        88         2  UnsupportedOperationKind: call source class instance ref/out [type-initializer] [throws]
+       40        21         3  UnsupportedOperationKind: call source class instance ref/out generic
         1         0         0  UnsupportedOperationKind: call source class instance ref/out generic [non-value-domain] [same-type]
-      124        47         5  UnsupportedOperationKind: call source class instance ref/out generic [same-type]
-        8         8        12  UnsupportedOperationKind: call source class instance ref/out generic [throws]
+      125        48         6  UnsupportedOperationKind: call source class instance ref/out generic [same-type]
+        8         8        13  UnsupportedOperationKind: call source class instance ref/out generic [throws]
        22        21         0  UnsupportedOperationKind: call source class instance ref/out generic [throws] [same-type]
        26        15        22  UnsupportedOperationKind: call source class instance ref/out generic [type-initializer]
         2         2         0  UnsupportedOperationKind: call source class instance ref/out generic [type-initializer] [same-type]
        14         9         0  UnsupportedOperationKind: call source class instance ref/out generic [type-initializer] [throws]
-      155        61        19  UnsupportedOperationKind: call source class static
+      181        76        19  UnsupportedOperationKind: call source class static
        21        21         0  UnsupportedOperationKind: call source class static [iterator] [same-type]
         1         1         0  UnsupportedOperationKind: call source class static [iterator] [throws] [same-type]
-    6,562       841         2  UnsupportedOperationKind: call source class static [non-value-domain]
-      261        77         3  UnsupportedOperationKind: call source class static [non-value-domain] [same-type]
+    6,575       841         2  UnsupportedOperationKind: call source class static [non-value-domain]
+      287        88         3  UnsupportedOperationKind: call source class static [non-value-domain] [same-type]
        32        31         0  UnsupportedOperationKind: call source class static [non-value-domain] [throws]
         4         4         0  UnsupportedOperationKind: call source class static [non-value-domain] [throws] [same-type]
-      114        31         6  UnsupportedOperationKind: call source class static [non-value-domain] [type-initializer]
+      130        31         6  UnsupportedOperationKind: call source class static [non-value-domain] [type-initializer]
        27         0         0  UnsupportedOperationKind: call source class static [non-value-domain] [type-initializer] [same-type]
         1         1         0  UnsupportedOperationKind: call source class static [non-value-domain] [type-initializer] [throws]
-      138        88        30  UnsupportedOperationKind: call source class static [same-type]
-        2         1         0  UnsupportedOperationKind: call source class static [throws]
-       11         6         0  UnsupportedOperationKind: call source class static [throws] [same-type]
-   19,125    11,937     2,052  UnsupportedOperationKind: call source class static [type-initializer]
-      134        98        11  UnsupportedOperationKind: call source class static [type-initializer] [iterator]
-        0         0         2  UnsupportedOperationKind: call source class static [type-initializer] [iterator] [same-type]
-       17         5         1  UnsupportedOperationKind: call source class static [type-initializer] [iterator] [throws]
-      549       385        36  UnsupportedOperationKind: call source class static [type-initializer] [same-type]
-    3,785     1,505       264  UnsupportedOperationKind: call source class static [type-initializer] [throws]
-       25        14         2  UnsupportedOperationKind: call source class static [type-initializer] [throws] [same-type]
+      162        98        31  UnsupportedOperationKind: call source class static [same-type]
+       16         1         0  UnsupportedOperationKind: call source class static [throws]
+       13         7         0  UnsupportedOperationKind: call source class static [throws] [same-type]
+   21,399    13,517     2,287  UnsupportedOperationKind: call source class static [type-initializer]
+      137        98        11  UnsupportedOperationKind: call source class static [type-initializer] [iterator]
+        2         0         2  UnsupportedOperationKind: call source class static [type-initializer] [iterator] [same-type]
+       21         9         1  UnsupportedOperationKind: call source class static [type-initializer] [iterator] [throws]
+      620       423        36  UnsupportedOperationKind: call source class static [type-initializer] [same-type]
+    4,002     1,613       301  UnsupportedOperationKind: call source class static [type-initializer] [throws]
+       30        16         2  UnsupportedOperationKind: call source class static [type-initializer] [throws] [same-type]
        86        21         5  UnsupportedOperationKind: call source class static generic
        14        13         0  UnsupportedOperationKind: call source class static generic [non-value-domain]
        30        30         0  UnsupportedOperationKind: call source class static generic [non-value-domain] [same-type]
-       25        22         0  UnsupportedOperationKind: call source class static generic [same-type]
+        1         1         0  UnsupportedOperationKind: call source class static generic [non-value-domain] [throws] [same-type]
+       30        24         0  UnsupportedOperationKind: call source class static generic [same-type]
        10         6         0  UnsupportedOperationKind: call source class static generic [throws] [same-type]
-    2,237     1,412       591  UnsupportedOperationKind: call source class static generic [type-initializer]
-       16        14         2  UnsupportedOperationKind: call source class static generic [type-initializer] [iterator]
+    2,445     1,533       607  UnsupportedOperationKind: call source class static generic [type-initializer]
+       19        17         2  UnsupportedOperationKind: call source class static generic [type-initializer] [iterator]
         7         7         0  UnsupportedOperationKind: call source class static generic [type-initializer] [iterator] [same-type]
        31        31         0  UnsupportedOperationKind: call source class static generic [type-initializer] [same-type]
-      609       351        15  UnsupportedOperationKind: call source class static generic [type-initializer] [throws]
+      614       353        15  UnsupportedOperationKind: call source class static generic [type-initializer] [throws]
         6         6         0  UnsupportedOperationKind: call source class static generic [type-initializer] [throws] [same-type]
-      411       228        85  UnsupportedOperationKind: call source class static ref/out
+      467       249        89  UnsupportedOperationKind: call source class static ref/out
        44        36        10  UnsupportedOperationKind: call source class static ref/out [non-value-domain]
        81        31         0  UnsupportedOperationKind: call source class static ref/out [non-value-domain] [same-type]
         1         1         0  UnsupportedOperationKind: call source class static ref/out [non-value-domain] [throws]
        14         0         0  UnsupportedOperationKind: call source class static ref/out [non-value-domain] [type-initializer]
-    1,145       605        67  UnsupportedOperationKind: call source class static ref/out [same-type]
-       75         5         2  UnsupportedOperationKind: call source class static ref/out [throws]
-       72        11         1  UnsupportedOperationKind: call source class static ref/out [throws] [same-type]
-    1,263       558        74  UnsupportedOperationKind: call source class static ref/out [type-initializer]
-       20         6         0  UnsupportedOperationKind: call source class static ref/out [type-initializer] [same-type]
-       87        40        15  UnsupportedOperationKind: call source class static ref/out [type-initializer] [throws]
+    1,321       716        77  UnsupportedOperationKind: call source class static ref/out [same-type]
+       84         5         2  UnsupportedOperationKind: call source class static ref/out [throws]
+       89        16         1  UnsupportedOperationKind: call source class static ref/out [throws] [same-type]
+    2,371     1,534        87  UnsupportedOperationKind: call source class static ref/out [type-initializer]
+       29         8         0  UnsupportedOperationKind: call source class static ref/out [type-initializer] [same-type]
+       92        40        16  UnsupportedOperationKind: call source class static ref/out [type-initializer] [throws]
         1         1         0  UnsupportedOperationKind: call source class static ref/out [type-initializer] [throws] [same-type]
-      206        77        26  UnsupportedOperationKind: call source class static ref/out generic
+      224        83        26  UnsupportedOperationKind: call source class static ref/out generic
         1         1         0  UnsupportedOperationKind: call source class static ref/out generic [non-value-domain]
         0         0         4  UnsupportedOperationKind: call source class static ref/out generic [non-value-domain] [same-type]
-      115        65         9  UnsupportedOperationKind: call source class static ref/out generic [same-type]
+      116        66         9  UnsupportedOperationKind: call source class static ref/out generic [same-type]
        57        18         0  UnsupportedOperationKind: call source class static ref/out generic [throws] [same-type]
        48        22        42  UnsupportedOperationKind: call source class static ref/out generic [type-initializer]
         6         6         0  UnsupportedOperationKind: call source class static ref/out generic [type-initializer] [same-type]
        10        10         0  UnsupportedOperationKind: call source class static ref/out generic [type-initializer] [throws] [same-type]
-      107        16         0  UnsupportedOperationKind: call source class virtual
+      108        17         0  UnsupportedOperationKind: call source class virtual
         4         0         0  UnsupportedOperationKind: call source class virtual [non-value-domain] [same-type]
        16         2         0  UnsupportedOperationKind: call source class virtual [same-type]
        14         0         0  UnsupportedOperationKind: call source class virtual [type-initializer]
-       23         7         0  UnsupportedOperationKind: call source class virtual ref/out
-       58        31         0  UnsupportedOperationKind: call source class virtual ref/out [same-type]
-       10         2         0  UnsupportedOperationKind: call source class virtual ref/out [throws]
-        6         6         0  UnsupportedOperationKind: call source class virtual ref/out [throws] [same-type]
-       36        24         0  UnsupportedOperationKind: call source class virtual ref/out [type-initializer]
+      100        30         0  UnsupportedOperationKind: call source class virtual ref/out
+       67        36         0  UnsupportedOperationKind: call source class virtual ref/out [same-type]
+       11         2         0  UnsupportedOperationKind: call source class virtual ref/out [throws]
+        8         7         0  UnsupportedOperationKind: call source class virtual ref/out [throws] [same-type]
+       96        80         3  UnsupportedOperationKind: call source class virtual ref/out [type-initializer]
       180       144         0  UnsupportedOperationKind: call source class virtual ref/out [type-initializer] [same-type]
+        3         3         0  UnsupportedOperationKind: call source class virtual ref/out [type-initializer] [throws]
         2         2        15  UnsupportedOperationKind: call source class virtual ref/out generic
         4         0         0  UnsupportedOperationKind: call source class virtual ref/out generic [same-type]
        30         6         0  UnsupportedOperationKind: call source class virtual ref/out generic [type-initializer] [same-type]
        31        31         0  UnsupportedOperationKind: call source delegate virtual
-       74        44         0  UnsupportedOperationKind: call source delegate virtual ref/out
-       11         2         0  UnsupportedOperationKind: call source delegate virtual ref/out [type-initializer]
+       80        46         0  UnsupportedOperationKind: call source delegate virtual ref/out
+       14         3         0  UnsupportedOperationKind: call source delegate virtual ref/out [type-initializer]
        35        17         0  UnsupportedOperationKind: call source interface interface
         1         1         0  UnsupportedOperationKind: call source interface interface [iterator] [same-type]
         6         5         0  UnsupportedOperationKind: call source interface interface [same-type]
         2         2         0  UnsupportedOperationKind: call source interface interface generic
-      578       177        20  UnsupportedOperationKind: call source interface interface ref/out
+      581       177        20  UnsupportedOperationKind: call source interface interface ref/out
         5         1         0  UnsupportedOperationKind: call source interface interface ref/out [non-value-domain]
        43         0         6  UnsupportedOperationKind: call source interface interface ref/out [non-value-domain] [same-type]
-        1         1         0  UnsupportedOperationKind: call source interface interface ref/out [same-type]
-        6         0         0  UnsupportedOperationKind: call source interface interface ref/out [type-initializer]
+        7         3         0  UnsupportedOperationKind: call source interface interface ref/out [same-type]
+        7         1         0  UnsupportedOperationKind: call source interface interface ref/out [type-initializer]
       197        45         4  UnsupportedOperationKind: call source interface interface ref/out generic
-    1,424       495     1,766  UnsupportedOperationKind: call source struct instance
+    1,631       547     1,777  UnsupportedOperationKind: call source struct instance
        23         2         0  UnsupportedOperationKind: call source struct instance [non-value-domain]
        14         0        12  UnsupportedOperationKind: call source struct instance [non-value-domain] [same-type]
         8         8         0  UnsupportedOperationKind: call source struct instance [non-value-domain] [throws] [same-type]
-      252        68         2  UnsupportedOperationKind: call source struct instance [same-type]
-      124        20        16  UnsupportedOperationKind: call source struct instance [throws]
+      267        68         4  UnsupportedOperationKind: call source struct instance [same-type]
+      149        20        19  UnsupportedOperationKind: call source struct instance [throws]
        15        14         0  UnsupportedOperationKind: call source struct instance [throws] [same-type]
-    2,334     1,446       121  UnsupportedOperationKind: call source struct instance [type-initializer]
+    2,359     1,467       123  UnsupportedOperationKind: call source struct instance [type-initializer]
         5         5         0  UnsupportedOperationKind: call source struct instance [type-initializer] [iterator]
+        2         0         0  UnsupportedOperationKind: call source struct instance [type-initializer] [iterator] [throws]
         0         0         1  UnsupportedOperationKind: call source struct instance [type-initializer] [same-type]
-      122        76        29  UnsupportedOperationKind: call source struct instance [type-initializer] [throws]
+      125        79        29  UnsupportedOperationKind: call source struct instance [type-initializer] [throws]
         0         0         1  UnsupportedOperationKind: call source struct instance [type-initializer] [throws] [same-type]
-       71         2         0  UnsupportedOperationKind: call source struct instance generic
+       73         2         0  UnsupportedOperationKind: call source struct instance generic
       122         2         0  UnsupportedOperationKind: call source struct instance generic [same-type]
        29         0         0  UnsupportedOperationKind: call source struct instance generic [throws] [same-type]
-      160        77         1  UnsupportedOperationKind: call source struct instance generic [type-initializer]
+      161        77         1  UnsupportedOperationKind: call source struct instance generic [type-initializer]
        11        10         2  UnsupportedOperationKind: call source struct instance generic [type-initializer] [iterator]
-      227        43        28  UnsupportedOperationKind: call source struct instance ref/out
+        3         3         0  UnsupportedOperationKind: call source struct instance generic [type-initializer] [throws]
+      280        61        28  UnsupportedOperationKind: call source struct instance ref/out
        28        14         0  UnsupportedOperationKind: call source struct instance ref/out [non-value-domain]
-      105        38         0  UnsupportedOperationKind: call source struct instance ref/out [same-type]
+      109        39         0  UnsupportedOperationKind: call source struct instance ref/out [same-type]
        76        45         0  UnsupportedOperationKind: call source struct instance ref/out [throws]
-        2         2         0  UnsupportedOperationKind: call source struct instance ref/out [throws] [same-type]
-      223        66         6  UnsupportedOperationKind: call source struct instance ref/out [type-initializer]
-       63        46         5  UnsupportedOperationKind: call source struct instance ref/out [type-initializer] [throws]
+       63        16         2  UnsupportedOperationKind: call source struct instance ref/out [throws] [same-type]
+      229        72         6  UnsupportedOperationKind: call source struct instance ref/out [type-initializer]
+       69        46         5  UnsupportedOperationKind: call source struct instance ref/out [type-initializer] [throws]
         2         2         0  UnsupportedOperationKind: call source struct instance ref/out generic
        13        11         0  UnsupportedOperationKind: call source struct instance ref/out generic [same-type]
        12         0         0  UnsupportedOperationKind: call source struct instance ref/out generic [type-initializer]
-       18         5         1  UnsupportedOperationKind: call source struct static
+       20         5         4  UnsupportedOperationKind: call source struct static
         3         3         0  UnsupportedOperationKind: call source struct static [iterator] [same-type]
        51        36         2  UnsupportedOperationKind: call source struct static [non-value-domain]
        36        26         0  UnsupportedOperationKind: call source struct static [non-value-domain] [same-type]
       234       230         1  UnsupportedOperationKind: call source struct static [same-type]
        87         1         0  UnsupportedOperationKind: call source struct static [throws]
-      593       265        42  UnsupportedOperationKind: call source struct static [type-initializer]
-       27         6         4  UnsupportedOperationKind: call source struct static [type-initializer] [throws]
+      652       280        52  UnsupportedOperationKind: call source struct static [type-initializer]
+       41        12         4  UnsupportedOperationKind: call source struct static [type-initializer] [throws]
        16         0         0  UnsupportedOperationKind: call source struct static generic
        32        20         6  UnsupportedOperationKind: call source struct static generic [type-initializer]
-      277       140        22  UnsupportedOperationKind: call source struct static ref/out
+      349       184        26  UnsupportedOperationKind: call source struct static ref/out
         3         0         0  UnsupportedOperationKind: call source struct static ref/out [non-value-domain] [same-type]
-      657       564        16  UnsupportedOperationKind: call source struct static ref/out [same-type]
+      742       642        27  UnsupportedOperationKind: call source struct static ref/out [same-type]
         6         3         0  UnsupportedOperationKind: call source struct static ref/out [throws]
-      125         5       119  UnsupportedOperationKind: call source struct static ref/out [throws] [same-type]
-       92        49        15  UnsupportedOperationKind: call source struct static ref/out [type-initializer]
+      138        18       119  UnsupportedOperationKind: call source struct static ref/out [throws] [same-type]
+      107        56        15  UnsupportedOperationKind: call source struct static ref/out [type-initializer]
        16        11         0  UnsupportedOperationKind: call source struct static ref/out [type-initializer] [throws]
        17         5         0  UnsupportedOperationKind: call source struct static ref/out generic [same-type]
         1         1         0  UnsupportedOperationKind: call source struct static ref/out generic [type-initializer]
         2         2         0  UnsupportedOperationKind: call source struct virtual [same-type]
         1         0         9  UnsupportedOperationKind: conversion to System_Int32
-        7         6         0  UnsupportedOperationKind: conversion to System_String
+       47        36         0  UnsupportedOperationKind: conversion to System_String
         2         2         1  UnsupportedOperationKind: conversion to array
-        8         0        19  UnsupportedOperationKind: conversion to class
+        8         0        37  UnsupportedOperationKind: conversion to class
         2         0         0  UnsupportedOperationKind: conversion to dynamic
-        1         0         8  UnsupportedOperationKind: conversion to interface
+        1         0        14  UnsupportedOperationKind: conversion to interface
         3         3         1  UnsupportedOperationKind: downcast to System_String
-       15         9        71  UnsupportedOperationKind: downcast to class
+       15         9       110  UnsupportedOperationKind: downcast to class
         1         1         0  UnsupportedOperationKind: field Common.Logging.LogLevel static
+        0         0         1  UnsupportedOperationKind: field Dora.OpenTelemetry.Tracing.ActivitySourceProvider static
         1         0         0  UnsupportedOperationKind: field Microsoft.Cci.MetadataWriter static
         0         0         8  UnsupportedOperationKind: field OpenRA.DescAttribute
         0         0         1  UnsupportedOperationKind: field OpenRA.IncludeChromeLogicArgsFluentReferencesAttribute
+        3         3         0  UnsupportedOperationKind: field System.Double static
         4         2         0  UnsupportedOperationKind: field System.String static
-       18        18        10  UnsupportedOperationKind: field System.ValueTuple
-      105        39        36  UnsupportedOperationKind: field source class
-    8,876     6,132     1,446  UnsupportedOperationKind: field source class static
+       18        18        13  UnsupportedOperationKind: field System.ValueTuple
+      107        39        36  UnsupportedOperationKind: field source class
+   10,751     7,484     1,683  UnsupportedOperationKind: field source class static
         7         3         6  UnsupportedOperationKind: field source interface static
-       77         0        11  UnsupportedOperationKind: field source struct
-      420       189       344  UnsupportedOperationKind: field source struct static
+       92         6        11  UnsupportedOperationKind: field source struct
+      597       275       363  UnsupportedOperationKind: field source struct static
+        7         3         0  UnsupportedOperationKind: new Autarkysoft.Bitcoin.Cryptography.EllipticCurve.Primitives.Scalar4x64
         3         1         0  UnsupportedOperationKind: new DSharpPlus.Entities.DiscordPermissions
         9         8         0  UnsupportedOperationKind: new DigitalRuby.IPBanCore.TempConfigChanger
        62        11         0  UnsupportedOperationKind: new Garnet.common.RespMemoryWriter
@@ -3013,19 +3172,20 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: new Python.Runtime.PyObject
         0         0         2  UnsupportedOperationKind: new System.Byte
         1         1        10  UnsupportedOperationKind: new System.Diagnostics.Metrics.Measurement
-       49        33         9  UnsupportedOperationKind: new System.Nullable
-       94        44        11  UnsupportedOperationKind: new System.ReadOnlySpan
-      197        64        13  UnsupportedOperationKind: new System.Span
-       35         5         0  UnsupportedOperationKind: new System.String
-        6         5         0  UnsupportedOperationKind: new System.Text.Json.Nodes.JsonArray
+       51        35        23  UnsupportedOperationKind: new System.Nullable
+       98        45        15  UnsupportedOperationKind: new System.ReadOnlySpan
+      208        69        13  UnsupportedOperationKind: new System.Span
+       39         8         2  UnsupportedOperationKind: new System.String
+       21        19         0  UnsupportedOperationKind: new System.Text.Json.Nodes.JsonArray
         0         0         1  UnsupportedOperationKind: new System.Text.RegularExpressions.RegexOptions
-        6         5         2  UnsupportedOperationKind: new System.Threading.Mutex
+        7         5         2  UnsupportedOperationKind: new System.Threading.Mutex
         2         2         0  UnsupportedOperationKind: new YamlDotNet.Core.YamlException
-    5,380     3,807       735  UnsupportedOperationKind: new source class
+    5,723     4,041       825  UnsupportedOperationKind: new source class
         7         7         0  UnsupportedOperationKind: new source struct
         1         0         0  UnsupportedOperationKind: new source struct AABB [mutable]
        24        20         0  UnsupportedOperationKind: new source struct ActiveMqEndpointAddress
        12        12         0  UnsupportedOperationKind: new source struct ActiveMqHostAddress
+        3         3         0  UnsupportedOperationKind: new source struct AllowTerminationUnderExecutionCookie [mutable]
        24        20         0  UnsupportedOperationKind: new source struct AmazonSqsEndpointAddress
         4         4         0  UnsupportedOperationKind: new source struct AmazonSqsHostAddress
         5         5         0  UnsupportedOperationKind: new source struct Angle [mutable]
@@ -3036,6 +3196,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         6         0         0  UnsupportedOperationKind: new source struct AuthorRole
        16        16         0  UnsupportedOperationKind: new source struct AxisAlignedBox3d [mutable]
         4         2         2  UnsupportedOperationKind: new source struct AxisAlignedBox3f [mutable]
+        2         2         0  UnsupportedOperationKind: new source struct BaseTypeRegistration
         4         0         0  UnsupportedOperationKind: new source struct BigInteger [mutable]
         2         2         0  UnsupportedOperationKind: new source struct BorderStyle
         1         1         0  UnsupportedOperationKind: new source struct BorderedRegionRenderable
@@ -3049,12 +3210,13 @@ Each row gives the number of methods reporting the label, the number of methods 
        10         0         0  UnsupportedOperationKind: new source struct CodeBuilder [mutable]
         2         0         0  UnsupportedOperationKind: new source struct CollectedActivation
         2         0         0  UnsupportedOperationKind: new source struct CollectionItemResult
-        6         6         0  UnsupportedOperationKind: new source struct Color
+       77        75         0  UnsupportedOperationKind: new source struct Color
        18         6         0  UnsupportedOperationKind: new source struct Color [mutable]
         2         2         0  UnsupportedOperationKind: new source struct Colorf [mutable]
         1         0         0  UnsupportedOperationKind: new source struct ComfyBackendData [mutable]
         3         3         0  UnsupportedOperationKind: new source struct Compositions [mutable] [generic]
         1         0         0  UnsupportedOperationKind: new source struct ConditionallyHoistedKey [mutable]
+        1         1         0  UnsupportedOperationKind: new source struct ConnectionGene [generic]
         1         0         0  UnsupportedOperationKind: new source struct Cost [mutable]
         3         3         0  UnsupportedOperationKind: new source struct CouldNotOpenSocketState
         2         0         0  UnsupportedOperationKind: new source struct CustomProcedureInput [mutable]
@@ -3067,11 +3229,14 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedOperationKind: new source struct DiskLogRecord [mutable]
        42         0         0  UnsupportedOperationKind: new source struct DocListBuilder [mutable]
         1         1         0  UnsupportedOperationKind: new source struct Duration [mutable]
+        4         2         0  UnsupportedOperationKind: new source struct Edge [mutable] [generic]
         8         0         0  UnsupportedOperationKind: new source struct EdgeConstraint [mutable]
        12        12         0  UnsupportedOperationKind: new source struct EntryIndex [generic]
         1         1         0  UnsupportedOperationKind: new source struct Enumerator [mutable]
         1         1         0  UnsupportedOperationKind: new source struct Enumerator [mutable] [generic]
         7         2         3  UnsupportedOperationKind: new source struct EquatableArray [generic]
+        1         0         0  UnsupportedOperationKind: new source struct EventStorageContactCreated [mutable]
+        1         0         0  UnsupportedOperationKind: new source struct EventStorageContactRemoved [mutable]
         1         1         0  UnsupportedOperationKind: new source struct ExclusiveRangeIndexLock
        10        10         0  UnsupportedOperationKind: new source struct ExecutionContextSuppressor [mutable]
         0         0         1  UnsupportedOperationKind: new source struct FastEnumerator [mutable]
@@ -3113,6 +3278,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        90        45         0  UnsupportedOperationKind: new source struct IndexRange
        14         9         2  UnsupportedOperationKind: new source struct IntStringKey
        32        32         8  UnsupportedOperationKind: new source struct JEnumerable [generic]
+        4         4         1  UnsupportedOperationKind: new source struct JEnumerable [mutable] [generic]
         1         0         0  UnsupportedOperationKind: new source struct JsonCommandReader [mutable]
         3         0         0  UnsupportedOperationKind: new source struct Key
         1         1         0  UnsupportedOperationKind: new source struct LatencyMetricsEntry [mutable]
@@ -3136,13 +3302,17 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0        15  UnsupportedOperationKind: new source struct NullTerminatedString [mutable]
        63         1         0  UnsupportedOperationKind: new source struct ObjectInput [mutable]
         3         2         0  UnsupportedOperationKind: new source struct OperationState [mutable] [generic]
+        1         1         0  UnsupportedOperationKind: new source struct PairSimplex [mutable]
         4         4         0  UnsupportedOperationKind: new source struct ParameterChangedContext
         5         5         0  UnsupportedOperationKind: new source struct Patch [generic]
         4         0         0  UnsupportedOperationKind: new source struct PathSegment
         1         1         0  UnsupportedOperationKind: new source struct PeIndexResult
        12         4         0  UnsupportedOperationKind: new source struct PendingContext [mutable] [generic]
+        5         0         0  UnsupportedOperationKind: new source struct Permutation [mutable]
         2         0         0  UnsupportedOperationKind: new source struct PhpValue
+        3         0         0  UnsupportedOperationKind: new source struct PngChunkType
         2         0         0  UnsupportedOperationKind: new source struct Pointer [mutable]
+        1         1         0  UnsupportedOperationKind: new source struct ProjectRule
        17        13         2  UnsupportedOperationKind: new source struct PropertyDescriptor [mutable]
         2         0         0  UnsupportedOperationKind: new source struct QEdge [mutable]
         2         0         0  UnsupportedOperationKind: new source struct QuadricError [mutable]
@@ -3162,6 +3332,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         0         0  UnsupportedOperationKind: new source struct RmwAsyncResult [mutable] [generic]
         0         0         2  UnsupportedOperationKind: new source struct RoleMention
         6         0         0  UnsupportedOperationKind: new source struct ScaledTicks
+        4         4         0  UnsupportedOperationKind: new source struct SearchPattern [mutable]
         1         1         0  UnsupportedOperationKind: new source struct SectionData
         3         3         0  UnsupportedOperationKind: new source struct Seed
         1         0         1  UnsupportedOperationKind: new source struct Sep
@@ -3193,7 +3364,9 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         0         0  UnsupportedOperationKind: new source struct Substring
         6         3         0  UnsupportedOperationKind: new source struct TechnicalRatingValue
         9         9         0  UnsupportedOperationKind: new source struct Temperature
+        0         0         4  UnsupportedOperationKind: new source struct TextBufferVersion [mutable]
         2         2         8  UnsupportedOperationKind: new source struct TextRotation
+        3         0         0  UnsupportedOperationKind: new source struct ThreadLocalDebugInfo
         1         0         0  UnsupportedOperationKind: new source struct TileInfo
         4         0         0  UnsupportedOperationKind: new source struct Timestamp
         6         2         0  UnsupportedOperationKind: new source struct TrackingHashMap [generic]
@@ -3206,6 +3379,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        13         7         2  UnsupportedOperationKind: new source struct TypeRef
         6         6         0  UnsupportedOperationKind: new source struct TypeRewriter [mutable] [generic]
         2         0         0  UnsupportedOperationKind: new source struct UInt128
+       44        20        12  UnsupportedOperationKind: new source struct UPath
         0         0    14,496  UnsupportedOperationKind: new source struct UnicodeSequence [mutable]
         4         0         0  UnsupportedOperationKind: new source struct UpsertAsyncResult [mutable] [generic]
         8         0         0  UnsupportedOperationKind: new source struct UpsertInfo [mutable]
@@ -3230,8 +3404,17 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0         3  UnsupportedOperationKind: new source struct ZooKeeperPath
         1         1         0  UnsupportedOperationKind: property Acornima.Ast.Program
         0         0         1  UnsupportedOperationKind: property Amazon.Auth.AccessControlPolicy.Condition
+        0         0         1  UnsupportedOperationKind: property Ape.Volo.Application.Contracts.Authorization.HasPermAttribute
+        0         0         1  UnsupportedOperationKind: property Ape.Volo.Application.Contracts.Authorization.HasRoleAttribute
+        1         0         0  UnsupportedOperationKind: property Autarkysoft.Bitcoin.Cryptography.EllipticCurve.Point static
         0         0         1  UnsupportedOperationKind: property BTCPayServer.Data.PendingTransaction
         0         0         5  UnsupportedOperationKind: property BenchmarkDotNet.Attributes.BenchmarkCategoryAttribute
+        1         1         0  UnsupportedOperationKind: property Contracts.Services.Account.AccountActivated
+        1         1         0  UnsupportedOperationKind: property Contracts.Services.Account.AccountCreated
+        1         1         0  UnsupportedOperationKind: property Contracts.Services.Account.AccountDeleted
+        1         1         0  UnsupportedOperationKind: property Contracts.Services.Order.OrderConfirmed
+        1         1         0  UnsupportedOperationKind: property Contracts.Services.Payment.PaymentCompleted
+        1         1         0  UnsupportedOperationKind: property Contracts.Services.Payment.PaymentNotCompleted
         1         0         0  UnsupportedOperationKind: property FASTER.core.CompletedOutput
         3         2         0  UnsupportedOperationKind: property FASTER.core.CompletedOutputIterator
         1         0         0  UnsupportedOperationKind: property Hexa.NET.ImGui.ImDrawCmdPtr
@@ -3252,15 +3435,16 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         0         0  UnsupportedOperationKind: property ImGuiNET.ImVector
         0         0         7  UnsupportedOperationKind: property MassTransit.Fault
         5         0         5  UnsupportedOperationKind: property Medallion.Threading.Internal.RefBox
-        0         0         5  UnsupportedOperationKind: property MediaBrowser.Controller.Entities.BaseItem
+        0         0         9  UnsupportedOperationKind: property MediaBrowser.Controller.Entities.BaseItem
         0         0         2  UnsupportedOperationKind: property MediaBrowser.Controller.Entities.CollectionFolder
         0         0         1  UnsupportedOperationKind: property MediaBrowser.Controller.Entities.Folder
         0         0         3  UnsupportedOperationKind: property MediaBrowser.Model.Entities.VirtualFolderInfo
-       35        34         0  UnsupportedOperationKind: property MediatR.Unit static
+       39        34         0  UnsupportedOperationKind: property MediatR.Unit static
         1         1         0  UnsupportedOperationKind: property Microsoft.AspNetCore.Routing.Matching.CandidateSet
         8         3         0  UnsupportedOperationKind: property Microsoft.CodeAnalysis.ISymbol
         1         1         0  UnsupportedOperationKind: property Microsoft.CodeAnalysis.SeparatedSyntaxList
         8         6         0  UnsupportedOperationKind: property Microsoft.CodeAnalysis.SyntaxToken
+        1         0         0  UnsupportedOperationKind: property Mond.MondValue
         3         3         0  UnsupportedOperationKind: property OpenAI.Chat.ChatCompletionOptions
        49        37         0  UnsupportedOperationKind: property OpenRA.Order
         2         0         0  UnsupportedOperationKind: property OpenTelemetry.Metrics.Enumerator
@@ -3272,40 +3456,46 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         4         0  UnsupportedOperationKind: property Piranha.Models.DynamicSiteContent
        14        14         0  UnsupportedOperationKind: property Piranha.Models.IDynamicContent
         1         1         0  UnsupportedOperationKind: property QuantConnect.Data.Slice
+        1         0         0  UnsupportedOperationKind: property REDox.LocalList
+        3         3         0  UnsupportedOperationKind: property RGB.NET.Core.Color static
         7         0         0  UnsupportedOperationKind: property Refit.ValueStringBuilder
         2         2         0  UnsupportedOperationKind: property Server.Mobile
         1         0         0  UnsupportedOperationKind: property SnapX.Core.Job.OcrTextLine
-      220        11        26  UnsupportedOperationKind: property System.Array
+      236        11        31  UnsupportedOperationKind: property System.Array
         1         0         0  UnsupportedOperationKind: property System.Buffers.MemoryHandle
-       33        26         0  UnsupportedOperationKind: property System.Collections.Frozen.FrozenDictionary
-        0         0         3  UnsupportedOperationKind: property System.Collections.Generic.Dictionary
+       34        26         0  UnsupportedOperationKind: property System.Collections.Frozen.FrozenDictionary
+        2         2         4  UnsupportedOperationKind: property System.Collections.Generic.Dictionary
         1         0         0  UnsupportedOperationKind: property System.Collections.Generic.ICollection
         0         0        18  UnsupportedOperationKind: property System.Collections.Generic.IReadOnlyDictionary
-        7         7         6  UnsupportedOperationKind: property System.Collections.Generic.KeyValuePair
+        7         7        15  UnsupportedOperationKind: property System.Collections.Generic.KeyValuePair
         1         0         0  UnsupportedOperationKind: property System.Collections.Generic.List
         1         0         0  UnsupportedOperationKind: property System.Collections.Immutable.ImmutableDictionary
         1         0         0  UnsupportedOperationKind: property System.Collections.Immutable.ImmutableSortedDictionary
-      608       477        21  UnsupportedOperationKind: property System.Enumerator
+        1         0         0  UnsupportedOperationKind: property System.Data.DataRow
+      773       602        25  UnsupportedOperationKind: property System.Enumerator
         1         0         0  UnsupportedOperationKind: property System.Nullable
         0         0         4  UnsupportedOperationKind: property System.Numerics.INumberBase static
-       86        35         5  UnsupportedOperationKind: property System.ReadOnlySpan
+       95        35         5  UnsupportedOperationKind: property System.ReadOnlySpan
         1         0         0  UnsupportedOperationKind: property System.Reflection.Metadata.BlobReader
         1         1         0  UnsupportedOperationKind: property System.Reflection.Metadata.MetadataReader
         1         1         2  UnsupportedOperationKind: property System.Reflection.PortableExecutable.PEMemoryBlock
-       79        14         4  UnsupportedOperationKind: property System.Span
+      102        29         4  UnsupportedOperationKind: property System.Span
         0         0         2  UnsupportedOperationKind: property System.Threading.Tasks.Task
         2         2         0  UnsupportedOperationKind: property System.Threading.ThreadLocal
-       21        18         0  UnsupportedOperationKind: property System.Xml.XmlAttribute
+        0         0         1  UnsupportedOperationKind: property System.Tuple
+       36        33         0  UnsupportedOperationKind: property System.Xml.XmlAttribute
         2         0         0  UnsupportedOperationKind: property Tsavorite.core.CompletedOutput
         9         5         1  UnsupportedOperationKind: property Tsavorite.core.CompletedOutputIterator
         0         0         7  UnsupportedOperationKind: property Volo.Abp.DependencyInjection.ReplaceDbContextAttribute
         0         0         2  UnsupportedOperationKind: property Volo.Abp.Modularity.IAbpModuleDescriptor
-    1,662       869       707  UnsupportedOperationKind: property source class
-    4,762     3,040       832  UnsupportedOperationKind: property source class static
+    1,868     1,025       788  UnsupportedOperationKind: property source class
+    5,890     3,944       989  UnsupportedOperationKind: property source class static
        20         6        15  UnsupportedOperationKind: property source interface
-    5,940     3,240     2,317  UnsupportedOperationKind: property source struct
-      308       224        26  UnsupportedOperationKind: property source struct static
-        0         0         5  UnsupportedOperationKind: type pattern on System_Object [constant,property,recursive,to-array]
+    6,254     3,430     2,448  UnsupportedOperationKind: property source struct
+      314       227        50  UnsupportedOperationKind: property source struct static
+        1         1         0  UnsupportedOperationKind: type pattern on System_Object [constant,not,null,property,recursive]
+        1         1         0  UnsupportedOperationKind: type pattern on System_Object [constant,null,property,recursive]
+        3         0         5  UnsupportedOperationKind: type pattern on System_Object [constant,property,recursive,to-array]
         1         1         0  UnsupportedOperationKind: type pattern on System_Object [declaration,recursive,to-value-type]
         1         0         0  UnsupportedOperationKind: type pattern on class [and,constant,declaration,property,recursive,relational,to-value-type]
        12        12         0  UnsupportedOperationKind: type pattern on class [and,declaration,not,null,property,recursive]
@@ -3324,24 +3514,25 @@ Each row gives the number of methods reporting the label, the number of methods 
         0         0         1  UnsupportedOperationKind: type pattern on class [constant,not,property,recursive,relational]
        14        13         6  UnsupportedOperationKind: type pattern on class [constant,null,property,recursive]
         3         3         0  UnsupportedOperationKind: type pattern on class [constant,or,property,recursive]
-        5         0         0  UnsupportedOperationKind: type pattern on class [constant,property,recursive,relational]
-        3         1         0  UnsupportedOperationKind: type pattern on class [constant,property,recursive,to-value-type]
-       28        21         1  UnsupportedOperationKind: type pattern on class [constant,property,recursive]
+        6         1         0  UnsupportedOperationKind: type pattern on class [constant,property,recursive,relational]
+        5         2         0  UnsupportedOperationKind: type pattern on class [constant,property,recursive,to-value-type]
+       28        21         2  UnsupportedOperationKind: type pattern on class [constant,property,recursive]
         1         0         0  UnsupportedOperationKind: type pattern on class [declaration,discard,list,property,recursive]
         1         0         0  UnsupportedOperationKind: type pattern on class [declaration,list,or,property,recursive,type]
         1         0         0  UnsupportedOperationKind: type pattern on class [declaration,list,property,recursive,slice]
        11         3         0  UnsupportedOperationKind: type pattern on class [declaration,list,property,recursive]
-        3         3         0  UnsupportedOperationKind: type pattern on class [declaration,property,recursive,to-value-type]
+        6         3         0  UnsupportedOperationKind: type pattern on class [declaration,property,recursive,to-value-type]
         0         0         3  UnsupportedOperationKind: type pattern on class [discard,list,property,recursive]
         1         1         0  UnsupportedOperationKind: type pattern on class [list,null,property,recursive]
-       27        19         0  UnsupportedOperationKind: type pattern on class [not,null,property,recursive]
-        2         2         0  UnsupportedOperationKind: type pattern on class [not,or,property,recursive,type]
-        1         1         0  UnsupportedOperationKind: type pattern on class [null,or,property,recursive,type]
-        9         6         1  UnsupportedOperationKind: type pattern on class [null,property,recursive]
-        8         1         0  UnsupportedOperationKind: type pattern on class [or,property,recursive,type]
-       11         5         4  UnsupportedOperationKind: type pattern on class [property,recursive,relational]
+       27        19         1  UnsupportedOperationKind: type pattern on class [not,null,property,recursive]
+        3         3         0  UnsupportedOperationKind: type pattern on class [not,or,property,recursive,type]
+        1         1         1  UnsupportedOperationKind: type pattern on class [null,or,property,recursive,type]
+       11         7         1  UnsupportedOperationKind: type pattern on class [null,property,recursive]
+        9         2         0  UnsupportedOperationKind: type pattern on class [or,property,recursive,type]
+        3         3         0  UnsupportedOperationKind: type pattern on class [property,recursive,relational,to-value-type]
+       12         6         4  UnsupportedOperationKind: type pattern on class [property,recursive,relational]
         2         1         0  UnsupportedOperationKind: type pattern on class [property,recursive,to-string,to-value-type]
-       13        10         0  UnsupportedOperationKind: type pattern on class [property,recursive,to-value-type]
+       19        10         0  UnsupportedOperationKind: type pattern on class [property,recursive,to-value-type]
         1         1         0  UnsupportedOperationKind: type pattern on dynamic [constant,property,recursive,to-value-type]
         3         3         0  UnsupportedOperationKind: type pattern on dynamic [declaration]
         2         2         0  UnsupportedOperationKind: type pattern on interface [and,constant,or,property,recursive,relational]
@@ -3380,17 +3571,19 @@ Each row gives the number of methods reporting the label, the number of methods 
 
 ```text
   Methods      Sole     Other  Reason
-       28        17        16  UnsupportedType
+       29        18        16  UnsupportedType
         0         0         1  UnsupportedType: AddressOf of function pointer
-       97         2         5  UnsupportedType: AddressOf of pointer
+      100         2         5  UnsupportedType: AddressOf of pointer
        11         0         0  UnsupportedType: ArrayCreation of array [initializer,array elements]
-       60         0         6  UnsupportedType: ArrayCreation of array [sized,array elements]
+       62         0         6  UnsupportedType: ArrayCreation of array [sized,array elements]
         1         1         0  UnsupportedType: ArrayElementReference of System_String
        31        12        10  UnsupportedType: ArrayElementReference of array
         2         2         0  UnsupportedType: ArrayElementReference of struct
         1         1         0  UnsupportedType: ArrayElementReference of type parameter
-        1         0         0  UnsupportedType: Await of array
-        3         3         0  UnsupportedType: Await of class
+        2         0         0  UnsupportedType: Await of array
+        6         3         0  UnsupportedType: Await of class
+        4         0         0  UnsupportedType: Await of dynamic
+        1         1         0  UnsupportedType: Await of nullable
        21        20         0  UnsupportedType: Await of struct
         4         3         0  UnsupportedType: Await of type parameter
        18         0         0  UnsupportedType: BracketedArgumentList
@@ -3399,12 +3592,12 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         0  UnsupportedType: CompoundAssignment of dynamic to local
         1         0         0  UnsupportedType: CompoundAssignment of pointer to None
         2         0         0  UnsupportedType: CompoundAssignment of pointer to field of another object
-       13         1         0  UnsupportedType: CompoundAssignment of pointer to field of this
+       28         7         0  UnsupportedType: CompoundAssignment of pointer to field of this
         2         0         0  UnsupportedType: CompoundAssignment of pointer to field of this struct
-       47         0         0  UnsupportedType: CompoundAssignment of pointer to local
+       55         0         0  UnsupportedType: CompoundAssignment of pointer to local
         0         0         1  UnsupportedType: CompoundAssignment of pointer to property source interface virtual explicit
         2         0         0  UnsupportedType: Conditional of System_Double
-        5         2         0  UnsupportedType: Conditional of System_Int32
+        8         2         0  UnsupportedType: Conditional of System_Int32
         3         0         0  UnsupportedType: Conditional of System_String
         2         2         0  UnsupportedType: Conditional of array
         5         4         1  UnsupportedType: Conditional of struct
@@ -3412,47 +3605,48 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         2         0  UnsupportedType: ConditionalAccess of nullable
         2         0         0  UnsupportedType: Decrement of pointer to local
        10         0         0  UnsupportedType: DefaultValue of pointer
-        3         0         0  UnsupportedType: DynamicIndexerAccess of dynamic
-       32         0         0  UnsupportedType: DynamicInvocation of dynamic
+        4         0         0  UnsupportedType: DynamicIndexerAccess of dynamic
+       34         0         0  UnsupportedType: DynamicInvocation of dynamic
        19         0         1  UnsupportedType: DynamicMemberReference of dynamic
         1         0         0  UnsupportedType: Increment of pointer to None
         2         0         0  UnsupportedType: Increment of pointer to field of this
-       61         0         0  UnsupportedType: Increment of pointer to local
+       64         0         0  UnsupportedType: Increment of pointer to local
         6         2         5  UnsupportedType: InstanceReference of class
-       92         1         5  UnsupportedType: InterpolatedString of System_String
+      166         1         9  UnsupportedType: InterpolatedString of System_String
         1         0         0  UnsupportedType: Invalid of class
         1         0         0  UnsupportedType: IsPattern of System_Boolean on System_Object [and,not,null,type]
-       62        48         0  UnsupportedType: Literal
+       70        48         0  UnsupportedType: Literal
         0         0         4  UnsupportedType: Literal of System_Boolean
         3         0         6  UnsupportedType: Literal of System_Double
-       32        18        23  UnsupportedType: Literal of System_Int32
-       51        31        15  UnsupportedType: Literal of System_String
+       34        18        23  UnsupportedType: Literal of System_Int32
+       54        34        22  UnsupportedType: Literal of System_String
         2         0         4  UnsupportedType: LocalReference of System_Boolean
         2         2         0  UnsupportedType: LocalReference of System_DateTime
-        9         0         0  UnsupportedType: LocalReference of System_Double
-       28         2         0  UnsupportedType: LocalReference of System_Int32
+       11         0         0  UnsupportedType: LocalReference of System_Double
+       40         5         0  UnsupportedType: LocalReference of System_Int32
+        4         0         0  UnsupportedType: LocalReference of System_Int64
         0         0         2  UnsupportedType: LocalReference of System_IntPtr
-        4         1         0  UnsupportedType: LocalReference of System_String
-      193         5         6  UnsupportedType: LocalReference of array
-       61        20         1  UnsupportedType: LocalReference of class
-       47         0        11  UnsupportedType: LocalReference of dynamic
+       10         3         0  UnsupportedType: LocalReference of System_String
+      200         5         6  UnsupportedType: LocalReference of array
+       64        21         1  UnsupportedType: LocalReference of class
+       51         0        11  UnsupportedType: LocalReference of dynamic
        18         0         4  UnsupportedType: LocalReference of enum
         1         0         1  UnsupportedType: LocalReference of function pointer
         7         2         0  UnsupportedType: LocalReference of nullable
-    3,742         0        30  UnsupportedType: LocalReference of pointer
-       48        11         0  UnsupportedType: LocalReference of struct
+    3,785         0        30  UnsupportedType: LocalReference of pointer
+       62        11         0  UnsupportedType: LocalReference of struct
        24         4         0  UnsupportedType: LocalReference of type parameter
-    6,507        16        55  UnsupportedType: None of pointer
+    6,610        16        61  UnsupportedType: None of pointer
         3         3         5  UnsupportedType: ParameterReference of System_Boolean
         4         1         7  UnsupportedType: ParameterReference of System_Double
-       20        14         5  UnsupportedType: ParameterReference of System_Int32
+       21        15         7  UnsupportedType: ParameterReference of System_Int32
         2         1         1  UnsupportedType: ParameterReference of System_Int64
-       14        10         9  UnsupportedType: ParameterReference of System_String
+       23        11         9  UnsupportedType: ParameterReference of System_String
         1         1         0  UnsupportedType: ParameterReference of System_UInt32
-       26        22         9  UnsupportedType: ParameterReference of class
+       42        25         9  UnsupportedType: ParameterReference of class
         0         0        38  UnsupportedType: ParameterReference of enum
         1         1         0  UnsupportedType: ParameterReference of nullable
-       63        46        20  UnsupportedType: ParameterReference of struct
+       69        52        20  UnsupportedType: ParameterReference of struct
        61        61         1  UnsupportedType: ParameterReference of type parameter
        11         0         0  UnsupportedType: SimpleAssignment of System_Boolean to field of this struct
         1         1         0  UnsupportedType: SimpleAssignment of System_Boolean to local
@@ -3461,11 +3655,11 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         0  UnsupportedType: SimpleAssignment of System_Boolean to property source struct explicit init
         0         0         1  UnsupportedType: SimpleAssignment of System_Double to field of this struct
         4         0         0  UnsupportedType: SimpleAssignment of System_Double to property source struct auto init
-       16         0         0  UnsupportedType: SimpleAssignment of System_Int32 to field of this struct
+       18         0         0  UnsupportedType: SimpleAssignment of System_Int32 to field of this struct
         1         0         0  UnsupportedType: SimpleAssignment of System_Int32 to local
         3         0         0  UnsupportedType: SimpleAssignment of System_Int32 to property source struct auto
         2         0         0  UnsupportedType: SimpleAssignment of System_Int32 to property source struct explicit
-       18         0         0  UnsupportedType: SimpleAssignment of System_Int64 to field of this struct
+       19         0         0  UnsupportedType: SimpleAssignment of System_Int64 to field of this struct
        20         0         0  UnsupportedType: SimpleAssignment of System_Int64 to property source struct auto
         1         0         0  UnsupportedType: SimpleAssignment of System_IntPtr to field of this struct
         1         0         0  UnsupportedType: SimpleAssignment of System_Single to field of this struct
@@ -3476,8 +3670,8 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         0  UnsupportedType: SimpleAssignment of System_UInt32 to property source struct auto init
         3         0         9  UnsupportedType: SimpleAssignment of array to array element
         2         0         0  UnsupportedType: SimpleAssignment of array to field of another object
-       75        19        62  UnsupportedType: SimpleAssignment of array to field of this
-        9         0         0  UnsupportedType: SimpleAssignment of array to field of this struct
+       81        25        63  UnsupportedType: SimpleAssignment of array to field of this
+       27         0         0  UnsupportedType: SimpleAssignment of array to field of this struct
        17         0         0  UnsupportedType: SimpleAssignment of array to local
         6         0         5  UnsupportedType: SimpleAssignment of array to property source auto
         0         0        16  UnsupportedType: SimpleAssignment of array to property source explicit
@@ -3486,15 +3680,17 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         0         0  UnsupportedType: SimpleAssignment of class to field of this struct
         4         0         0  UnsupportedType: SimpleAssignment of class to property source struct auto init
         5         3         0  UnsupportedType: SimpleAssignment of dynamic to DynamicIndexerAccess
-      150       107         4  UnsupportedType: SimpleAssignment of dynamic to DynamicMemberReference
+      154       111         4  UnsupportedType: SimpleAssignment of dynamic to DynamicMemberReference
         2         1         0  UnsupportedType: SimpleAssignment of dynamic to field of this
         1         1         0  UnsupportedType: SimpleAssignment of dynamic to indexer
         2         0         0  UnsupportedType: SimpleAssignment of dynamic to local
        18        15         0  UnsupportedType: SimpleAssignment of dynamic to property metadata
        81        66         1  UnsupportedType: SimpleAssignment of dynamic to property source auto
         7         7         0  UnsupportedType: SimpleAssignment of dynamic to property source interface virtual auto
+        2         2         0  UnsupportedType: SimpleAssignment of dynamic to static field
        14         0         0  UnsupportedType: SimpleAssignment of enum to property source struct auto init
         2         0         0  UnsupportedType: SimpleAssignment of function pointer to field of a struct value
+        6         3         0  UnsupportedType: SimpleAssignment of function pointer to static field
         1         1         0  UnsupportedType: SimpleAssignment of function pointer to static property
         1         0         0  UnsupportedType: SimpleAssignment of interface to property source struct auto init
         4         0         2  UnsupportedType: SimpleAssignment of nullable to property source struct auto init
@@ -3502,11 +3698,12 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         0         0  UnsupportedType: SimpleAssignment of pointer to array element
        33         3        94  UnsupportedType: SimpleAssignment of pointer to field of a struct value
        10         2         0  UnsupportedType: SimpleAssignment of pointer to field of another object
-       50        12         3  UnsupportedType: SimpleAssignment of pointer to field of this
+      121        16         3  UnsupportedType: SimpleAssignment of pointer to field of this
        59        11         0  UnsupportedType: SimpleAssignment of pointer to field of this struct
-    5,172         0         0  UnsupportedType: SimpleAssignment of pointer to local
+    5,175         0         0  UnsupportedType: SimpleAssignment of pointer to local
         2         1         0  UnsupportedType: SimpleAssignment of pointer to property metadata struct
         3         0         0  UnsupportedType: SimpleAssignment of pointer to property source auto
+        1         0         0  UnsupportedType: SimpleAssignment of pointer to property source auto init
         1         0         0  UnsupportedType: SimpleAssignment of pointer to property source interface virtual explicit
         1         0         0  UnsupportedType: SimpleAssignment of pointer to property source struct auto
         5         0         0  UnsupportedType: SimpleAssignment of pointer to static field
@@ -3514,22 +3711,24 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         0         0  UnsupportedType: SimpleAssignment of struct to property source struct auto
        18         0         0  UnsupportedType: SimpleAssignment of struct to property source struct auto init
         1         0         0  UnsupportedType: SimpleAssignment of type parameter to property source struct auto init
-        3         3         0  UnsupportedType: SwitchExpression of struct
-      304       237        19  UnsupportedType: Tuple of struct
+        8         8         0  UnsupportedType: SwitchExpression of struct
+      354       266        21  UnsupportedType: Tuple of struct
         0         0         8  UnsupportedType: Unary of System_Int32
         3         1         0  UnsupportedType: Unary of System_IntPtr
         2         2         0  UnsupportedType: Unary of class
        10         0         0  UnsupportedType: Unary of dynamic
-      276       142        47  UnsupportedType: Unary of struct
-        4         2         0  UnsupportedType: Unary of type parameter
+      315       173        48  UnsupportedType: Unary of struct
+        6         4         0  UnsupportedType: Unary of type parameter
         1         0         0  UnsupportedType: VariableDeclarator
+        1         0         1  UnsupportedType: as dynamic
        23        22         0  UnsupportedType: as nullable
         4         4         0  UnsupportedType: as type parameter
         0         0         2  UnsupportedType: binary Add on System_Double
+        3         0         0  UnsupportedType: binary Add on System_Int32
         0         0         1  UnsupportedType: binary Add on System_String
         1         0         0  UnsupportedType: binary Add on System_UInt32
        16         0         0  UnsupportedType: binary Add on dynamic
-      349        29         6  UnsupportedType: binary Add on pointer
+      365        33         6  UnsupportedType: binary Add on pointer
         8         1         0  UnsupportedType: binary ConditionalAnd on System_Boolean
         1         0         0  UnsupportedType: binary ConditionalOr on System_Boolean
         1         0         0  UnsupportedType: binary Divide on System_Decimal
@@ -3539,22 +3738,22 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedType: binary Equals on System_DateTime
         0         0         2  UnsupportedType: binary Equals on System_Double
         0         0         2  UnsupportedType: binary Equals on System_Int32
-       11         4         3  UnsupportedType: binary Equals on dynamic
+       14         4         4  UnsupportedType: binary Equals on dynamic
         0         0         2  UnsupportedType: binary GreaterThan on System_Int32
-        4         0         0  UnsupportedType: binary GreaterThan on dynamic
+        5         0         0  UnsupportedType: binary GreaterThan on dynamic
         0         0         2  UnsupportedType: binary GreaterThanOrEqual on System_Int32
         1         0         0  UnsupportedType: binary GreaterThanOrEqual on dynamic
         2         0         2  UnsupportedType: binary LessThan on System_Int32
-        2         0         0  UnsupportedType: binary LessThan on dynamic
+        3         0         0  UnsupportedType: binary LessThan on dynamic
         0         0         2  UnsupportedType: binary LessThanOrEqual on System_Int32
         1         0         0  UnsupportedType: binary LessThanOrEqual on dynamic
         0         0         2  UnsupportedType: binary Multiply on System_Double
-       13         3         2  UnsupportedType: binary Multiply on System_Int32
+       16         3         2  UnsupportedType: binary Multiply on System_Int32
         0         0         1  UnsupportedType: binary Multiply on System_Int32 (WVec: source struct static ref/out)
         4         0         0  UnsupportedType: binary Multiply on dynamic
         0         0         2  UnsupportedType: binary NotEquals on System_Double
         0         0         2  UnsupportedType: binary NotEquals on System_Int32
-       23         1         0  UnsupportedType: binary NotEquals on dynamic
+       28         2         0  UnsupportedType: binary NotEquals on dynamic
         0         0         2  UnsupportedType: binary Subtract on System_Double
         1         0         0  UnsupportedType: binary Subtract on System_Int32
         3         0         0  UnsupportedType: binary Subtract on dynamic
@@ -3564,12 +3763,17 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedType: call Hexa.NET.ImGui.ImFontAtlasPtr instance
         1         0         0  UnsupportedType: call Hexa.NET.ImGui.ImTextureDataPtr instance
        94        22        12  UnsupportedType: call Jil.JSON static
+        2         0         0  UnsupportedType: call JsonFlatFileDataStore.IDataStore interface
+        1         0         0  UnsupportedType: call Microsoft.AspNetCore.Mvc.ControllerBase virtual
+        1         1         0  UnsupportedType: call Microsoft.CodeAnalysis.IncrementalValueProviderExtensions static generic
         1         1         0  UnsupportedType: call Microsoft.Scripting.Hosting.ScriptSource instance
         6         0         0  UnsupportedType: call Newtonsoft.Json.JsonConvert static generic
         2         0         0  UnsupportedType: call QuantConnect.Extensions static
+        1         0         0  UnsupportedType: call SDL.SDL3 static
        11         1         0  UnsupportedType: call System.Array static generic
         0         0         6  UnsupportedType: call System.Boolean instance
-       24        24         0  UnsupportedType: call System.Collections.Generic.List instance
+        1         1         0  UnsupportedType: call System.Collections.Generic.IAlternateEqualityComparer interface
+       26        26         0  UnsupportedType: call System.Collections.Generic.List instance
         6         1         0  UnsupportedType: call System.Collections.Immutable.Builder instance
         9         2         1  UnsupportedType: call System.Collections.Immutable.ImmutableArray static generic
         1         0         6  UnsupportedType: call System.Convert static
@@ -3581,48 +3785,51 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         2         0  UnsupportedType: call System.Guid static
         2         2         0  UnsupportedType: call System.IO.Path static
         4         4         0  UnsupportedType: call System.IntPtr instance
-      107        41         0  UnsupportedType: call System.Linq.Enumerable static generic
+      113        42         0  UnsupportedType: call System.Linq.Enumerable static generic
         5         0         0  UnsupportedType: call System.Linq.Expressions.Expression instance
         1         1         0  UnsupportedType: call System.Linq.Queryable static generic
         0         0         2  UnsupportedType: call System.Math static
         2         0         0  UnsupportedType: call System.Numerics.BitOperations static
         6         1         0  UnsupportedType: call System.Object virtual
         3         3         0  UnsupportedType: call System.ReadOnlySpan instance
+       11         4         0  UnsupportedType: call System.ReadOnlySpan virtual
         1         0         0  UnsupportedType: call System.Runtime.CompilerServices.Unsafe static generic
        38         9         3  UnsupportedType: call System.Runtime.CompilerServices.Unsafe static ref/out generic
         2         0         0  UnsupportedType: call System.Runtime.InteropServices.Marshal static
+        0         0         2  UnsupportedType: call System.Runtime.InteropServices.NativeMemory static
         1         1         0  UnsupportedType: call System.Runtime.Intrinsics.Vector128 static generic
         1         1         0  UnsupportedType: call System.Runtime.Intrinsics.Vector256 static generic
         1         1         0  UnsupportedType: call System.Runtime.Intrinsics.Vector64 static generic
-        3         2         0  UnsupportedType: call System.String instance
+        7         2         0  UnsupportedType: call System.String instance
         0         0         6  UnsupportedType: call System.String static
-        4         0         0  UnsupportedType: call System.Text.StringBuilder virtual
+        8         0         0  UnsupportedType: call System.Text.StringBuilder virtual
         1         0         0  UnsupportedType: call System.Threading.Interlocked static ref/out generic
         4         0         0  UnsupportedType: call System.Threading.Volatile static ref/out generic
         1         0         0  UnsupportedType: call TerraFX.Interop.Mimalloc.Mimalloc static
        15         3         0  UnsupportedType: call Tsavorite.core.PinnedSpanByte instance
         7         0         0  UnsupportedType: call Tsavorite.core.SectorAlignedMemory instance
         3         3         0  UnsupportedType: call source class instance
-       32        21         6  UnsupportedType: call source class instance [non-value-domain]
-       13         8         0  UnsupportedType: call source class instance [non-value-domain] [same-type]
+       33        22         6  UnsupportedType: call source class instance [non-value-domain]
+       16         8         0  UnsupportedType: call source class instance [non-value-domain] [same-type]
        12        10         0  UnsupportedType: call source class instance [non-value-domain] [throws] [same-type]
         3         3         0  UnsupportedType: call source class instance [non-value-domain] [type-initializer]
-        4         2         0  UnsupportedType: call source class instance [same-type]
+       19        14         0  UnsupportedType: call source class instance [same-type]
         3         3         0  UnsupportedType: call source class instance [throws]
        14        12         0  UnsupportedType: call source class instance [type-initializer]
         2         2         0  UnsupportedType: call source class instance generic
         1         1         0  UnsupportedType: call source class instance generic [non-value-domain] [same-type]
         2         2         0  UnsupportedType: call source class instance generic [same-type]
-        1         1         0  UnsupportedType: call source class instance ref/out
+        7         1         0  UnsupportedType: call source class instance ref/out
        10         6         0  UnsupportedType: call source class instance ref/out [same-type]
         6         2         2  UnsupportedType: call source class static
-      249         4         7  UnsupportedType: call source class static [non-value-domain]
-       40         9         0  UnsupportedType: call source class static [non-value-domain] [same-type]
-        2         0         0  UnsupportedType: call source class static [non-value-domain] [throws] [same-type]
-       19        13         0  UnsupportedType: call source class static [non-value-domain] [type-initializer]
+      251         4         7  UnsupportedType: call source class static [non-value-domain]
+       47        10         0  UnsupportedType: call source class static [non-value-domain] [same-type]
+        6         0         0  UnsupportedType: call source class static [non-value-domain] [throws] [same-type]
+       23        13         0  UnsupportedType: call source class static [non-value-domain] [type-initializer]
         2         2         0  UnsupportedType: call source class static [non-value-domain] [type-initializer] [throws]
-        3         0         0  UnsupportedType: call source class static [same-type]
+        4         0         0  UnsupportedType: call source class static [same-type]
         2         1         0  UnsupportedType: call source class static [throws]
+       12        12         0  UnsupportedType: call source class static [throws] [same-type]
         1         0         0  UnsupportedType: call source class static [type-initializer]
        14         0         0  UnsupportedType: call source class static generic [non-value-domain]
        42        42         0  UnsupportedType: call source class static generic [non-value-domain] [type-initializer]
@@ -3631,7 +3838,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedType: call source class static generic [type-initializer]
         4         1         0  UnsupportedType: call source class static ref/out
         2         0         0  UnsupportedType: call source class static ref/out [non-value-domain] [same-type]
-       20        12         4  UnsupportedType: call source class static ref/out [same-type]
+       32        21         4  UnsupportedType: call source class static ref/out [same-type]
         4         4         1  UnsupportedType: call source class static ref/out [type-initializer]
         6         6         0  UnsupportedType: call source class virtual [non-value-domain] [throws] [same-type]
         3         3         0  UnsupportedType: call source class virtual [same-type]
@@ -3643,16 +3850,16 @@ Each row gives the number of methods reporting the label, the number of methods 
         3         0         0  UnsupportedType: call source struct static [non-value-domain] [same-type]
         1         0         0  UnsupportedType: call source struct static [type-initializer]
         5         5         0  UnsupportedType: call source struct static ref/out [same-type]
-        0         0        30  UnsupportedType: conversion to System_Double
-        3         2         0  UnsupportedType: conversion to System_Int32
-       47        18         2  UnsupportedType: conversion to System_IntPtr
+       18         4        38  UnsupportedType: conversion to System_Double
+       19         2        10  UnsupportedType: conversion to System_Int32
+       90        34         2  UnsupportedType: conversion to System_IntPtr
        25         4         0  UnsupportedType: conversion to System_UInt32
-      103        16         0  UnsupportedType: conversion to System_UIntPtr
+      137        41         0  UnsupportedType: conversion to System_UIntPtr
         5         0         0  UnsupportedType: conversion to array
-      128         6         5  UnsupportedType: conversion to dynamic
-        7         0         0  UnsupportedType: conversion to function pointer
-      861        39        10  UnsupportedType: conversion to pointer
-       65        39        27  UnsupportedType: conversion to struct
+      135         8         5  UnsupportedType: conversion to dynamic
+        9         0         0  UnsupportedType: conversion to function pointer
+      925        39        10  UnsupportedType: conversion to pointer
+       71        40        27  UnsupportedType: conversion to struct
        24        16         0  UnsupportedType: conversion to type parameter
         1         0         0  UnsupportedType: downcast to System_String
         5         0         0  UnsupportedType: downcast to delegate
@@ -3661,19 +3868,23 @@ Each row gives the number of methods reporting the label, the number of methods 
         2         1         0  UnsupportedType: field Microsoft.CodeAnalysis.AttributeDescription
         6         2         0  UnsupportedType: field Python.Runtime.Exceptions static
         2         2         0  UnsupportedType: field Python.Runtime.Runtime static
+        1         0         0  UnsupportedType: field REDox.Utf8Helper static
         1         0         0  UnsupportedType: field SDL2.SDL_TextInputEvent
         1         0         0  UnsupportedType: field System.Collections.Immutable.ImmutableArray static
         4         1         0  UnsupportedType: field System.String static
        11         6        17  UnsupportedType: field System.ValueTuple
        11         3         0  UnsupportedType: field Tsavorite.core.PinnedSpanByte
         2         2         0  UnsupportedType: field Tsavorite.core.SectorAlignedMemory
-      616       240        36  UnsupportedType: field source class
-      286       139         9  UnsupportedType: field source class static
+      677       272        47  UnsupportedType: field source class
+      308       145        11  UnsupportedType: field source class static
        28         6        12  UnsupportedType: field source enum static
        94        14       102  UnsupportedType: field source struct
-        5         2         0  UnsupportedType: field source struct static
+        7         2         0  UnsupportedType: field source struct static
         1         1         0  UnsupportedType: new DigitalRuby.IPBanCore.IPBanFirewallIPAddressDelta
         6         0         0  UnsupportedType: new Microsoft.SemanticKernel.ChatCompletion.AuthorRole
+        1         1         0  UnsupportedType: new OmniSharp.Roslyn.RoslynInternals.Formatting.OmniSharpLineFormattingOptions
+        1         0         0  UnsupportedType: new OmniSharp.Roslyn.RoslynInternals.InlayHints.OmniSharpInlineParameterHintsOptions
+        1         0         0  UnsupportedType: new OmniSharp.Roslyn.RoslynInternals.InlayHints.OmniSharpInlineTypeHintsOptions
         0         0         1  UnsupportedType: new Orleans.Durable.Tasks.DurableTaskAddress
        12        10         0  UnsupportedType: new Orleans.Runtime.GrainTimerCreationOptions
         1         1         0  UnsupportedType: new Quartz.AddJobOptions
@@ -3681,7 +3892,7 @@ Each row gives the number of methods reporting the label, the number of methods 
        31         6         0  UnsupportedType: new System.Diagnostics.TagList
         1         1         0  UnsupportedType: new System.Net.ServerSentEvents.SseItem
         1         1         0  UnsupportedType: new System.Text.Json.JsonWriterOptions
-       41        11         0  UnsupportedType: new source class
+       42        11         0  UnsupportedType: new source class
         5         5         0  UnsupportedType: new source struct Alignment
         2         0         0  UnsupportedType: new source struct CameraOverride [mutable]
         0         0         2  UnsupportedType: new source struct Character
@@ -3689,28 +3900,35 @@ Each row gives the number of methods reporting the label, the number of methods 
         4         4         0  UnsupportedType: new source struct Explanation
         2         0         0  UnsupportedType: new source struct FieldDeclarationInfo
         1         1         0  UnsupportedType: new source struct GeneratedSchemas
+        1         1         0  UnsupportedType: new source struct LogLineCheckpoint
         0         0         7  UnsupportedType: new source struct NullObject [generic]
         6         0         0  UnsupportedType: new source struct Outcome [generic]
         1         0         0  UnsupportedType: new source struct PdfMergePaper
         1         1         0  UnsupportedType: new source struct ProcessMemoryUsage
+        2         1         0  UnsupportedType: new source struct ScrollSelection
         2         0         0  UnsupportedType: new source struct SquareDiff
         1         1         0  UnsupportedType: new source struct StagedChild
+        1         0         0  UnsupportedType: new source struct TextMatch
+        2         0         0  UnsupportedType: new source struct TextScrollAnchor
         3         3         0  UnsupportedType: new source struct TypePair
         1         1         0  UnsupportedType: property Blog.Core.Model.Models.TasksQz
         1         0         0  UnsupportedType: property Hexa.NET.ImGui.ImVector
         2         0         0  UnsupportedType: property ImGuiNET.ImDrawListPtr
         1         1         0  UnsupportedType: property MediaBrowser.Controller.Entities.BaseItem
         1         1         0  UnsupportedType: property MediaBrowser.Controller.Entities.Video
+        1         1         0  UnsupportedType: property Meiam.System.Model.Sys_TasksQz
         6         0         0  UnsupportedType: property Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor
         3         0         0  UnsupportedType: property OpenAI.Chat.ChatToolCall
         6         3         0  UnsupportedType: property OpenAI.Responses.FunctionCallResponseItem
         2         0         0  UnsupportedType: property QuantConnect.Data.Slice
+        2         0         0  UnsupportedType: property REDox.Serialization.Metadata.DataContract
         6         3         0  UnsupportedType: property System.Array
         1         0         0  UnsupportedType: property System.Collections.Generic.Dictionary
         1         0         0  UnsupportedType: property System.Collections.Generic.IReadOnlyCollection
         2         0         0  UnsupportedType: property System.Collections.Generic.IReadOnlyList
-       17        15        15  UnsupportedType: property System.Collections.Generic.KeyValuePair
+       21        19        15  UnsupportedType: property System.Collections.Generic.KeyValuePair
         1         0         0  UnsupportedType: property System.Collections.ICollection
+        2         0         0  UnsupportedType: property System.Exception
         1         0         0  UnsupportedType: property System.IntPtr static
         1         0         0  UnsupportedType: property System.Memory
         3         3         1  UnsupportedType: property System.Nullable
@@ -3718,26 +3936,31 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         0         0  UnsupportedType: property System.Reflection.Metadata.BlobReader
         1         0         0  UnsupportedType: property System.Reflection.PortableExecutable.PEMemoryBlock
         1         0         0  UnsupportedType: property System.Version
-       65        37         8  UnsupportedType: property source class
+      109        57        24  UnsupportedType: property source class
        11         2         0  UnsupportedType: property source class static
         1         0         5  UnsupportedType: property source interface
         3         3         4  UnsupportedType: property source interface static
-      179         4         0  UnsupportedType: property source struct
+      197        16         0  UnsupportedType: property source struct
         0         0        17  UnsupportedType: property source struct static
         0         0         1  UnsupportedType: unboxing to System_Double
         1         0         0  UnsupportedType: unboxing to System_Int32
-       14        11         4  UnsupportedType: unboxing to struct
+        3         0         0  UnsupportedType: unboxing to nullable
+       17        12         6  UnsupportedType: unboxing to struct
 ```
 
 ### `UserDefinedOperator`
 
 ```text
   Methods      Sole     Other  Reason
-        3         3         0  UserDefinedOperator: LocalReference of struct
+       17         3         2  UserDefinedOperator: LocalReference of struct
+        6         2         2  UserDefinedOperator: ParameterReference of struct
         1         0         0  UserDefinedOperator: call source class instance [same-type]
         1         0         0  UserDefinedOperator: call source class static
         1         0         0  UserDefinedOperator: call source class static generic
+        8         4         0  UserDefinedOperator: conversion to System_Boolean
         1         1         0  UserDefinedOperator: conversion to System_UInt64
         0         0         2  UserDefinedOperator: field source class static
+        2         2         2  UserDefinedOperator: property System.Nullable
+       32        24         0  UserDefinedOperator: property source class
         4         2         2  UserDefinedOperator: unboxing to System_Int32
 ```
