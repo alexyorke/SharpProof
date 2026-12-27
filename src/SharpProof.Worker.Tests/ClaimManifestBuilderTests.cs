@@ -1514,7 +1514,7 @@ public sealed class ClaimManifestBuilderTests
     }
 
     [Test]
-    public void UnsupportedEffectCallablesCannotCarryConcreteEvidence()
+    public void UnsupportedAndOpaqueEffectCallablesCannotCarryConcreteEvidence()
     {
         var result = Build([(
             "Subject.cs",
@@ -1525,26 +1525,30 @@ public sealed class ClaimManifestBuilderTests
             static item => item,
             StringComparer.Ordinal);
 
+        Assert.That(targets, Has.Count.EqualTo(3));
         AssertUnsupportedEffectTargets(
-            ImmutableDictionaryCapture.Create(targets.Where(static pair => pair.Key != "DelegateCall"),
+            ImmutableDictionaryCapture.Create(targets.Where(static pair => pair.Key == "Generic"),
                 static pair => pair.Key,
                 static pair => pair.Value,
                 StringComparer.Ordinal),
-            ["Async", "Generic"]);
+            ["Generic"]);
 
-        var delegateTarget = targets["DelegateCall"];
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(delegateTarget.IsVerifierSupported, Is.True);
-            Assert.That(delegateTarget.EffectClaims.Single().Evidence.Outcome,
-                Is.EqualTo(WorkerClaimOutcome.Unknown));
-            Assert.That(delegateTarget.EffectClaims.Single().Evidence.Reason,
-                Is.EqualTo(WorkerClaimReason.EffectSummaryIncomplete));
+            foreach (var name in new[] { "Async", "DelegateCall" })
+            {
+                var target = targets[name];
+                Assert.That(target.IsVerifierSupported, Is.True);
+                Assert.That(target.EffectClaims.Single().Evidence.Outcome,
+                    Is.EqualTo(WorkerClaimOutcome.Unknown));
+                Assert.That(target.EffectClaims.Single().Evidence.Reason,
+                    Is.EqualTo(WorkerClaimReason.EffectSummaryIncomplete));
+            }
         }
     }
 
     [Test]
-    public void UnsupportedContractCallablesUseTheSharedSubsetGate()
+    public void ContractCallablesUseTheSharedSubsetGate()
     {
         var result = Build([(
             "Subject.cs",
@@ -1558,12 +1562,8 @@ public sealed class ClaimManifestBuilderTests
         using (Assert.EnterMultipleScope())
         {
             Assert.That(targets, Has.Count.EqualTo(2));
-            Assert.That(targets, Does.ContainKey("Async"));
-            Assert.That(targets, Does.ContainKey("Generic"));
-            Assert.That(
-                targets.Values.All(static target =>
-                    !target.IsVerifierSupported),
-                Is.True);
+            Assert.That(targets["Async"].IsVerifierSupported, Is.True);
+            Assert.That(targets["Generic"].IsVerifierSupported, Is.False);
             Assert.That(
                 targets.Values.SelectMany(static target =>
                     target.Claims).Count(),

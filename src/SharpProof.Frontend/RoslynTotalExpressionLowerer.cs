@@ -439,6 +439,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             return LowerExpressionTree(tree, block);
         }
+        if (depth < 256 && operation is IDelegateCreationOperation extensionGroup &&
+            CSharpOperationSemantics.ClosedExtensionReceiver(extensionGroup, _context.Compilation) is { } extensionReceiver &&
+            DelegateBinding?.Invoke(((IMethodReferenceOperation)extensionGroup.Target).Method) == true)
+        {
+            var receiver = LowerBodyValue(extensionReceiver, block, depth + 1);
+            if (!receiver.Classification.IsExact)
+            { return Approximate(operation, receiver.Continuation, receiver.Classification.Abstention); }
+            // The first argument of a static method can be null. Erasing
+            // the delegate still leaves evaluation of that argument.
+            return CSharpOperationSemantics.DelegateValueIsErased(extensionGroup, _context.Compilation)
+                ? new(_factory.Null(_context.Type(operation.Type)), receiver.Continuation, receiver.Classification)
+                : AllocateCapturedDelegate(operation, receiver.Value, receiver.Continuation);
+        }
         if (depth < 256 && operation is IDelegateCreationOperation delegateCreation &&
             (CSharpOperationSemantics.IsExplicitDelegateCreation(delegateCreation) ||
                 CSharpOperationSemantics.IsInstanceMethodGroupConversion(delegateCreation) ||

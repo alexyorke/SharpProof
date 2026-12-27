@@ -683,6 +683,11 @@ internal static class CompilerTotalCallableLowerer
     private static ImmutableArray<CompilerTotalExceptionConstraint> ExceptionConstraints(CSharpCompilation compilation,
         ManifestCallableTarget target, CancellationToken cancellationToken)
     {
+        // Async void delivers faults through the ambient context, whose
+        // builder callbacks can also fail. The body's exception exits do
+        // not describe either the call's exceptions or eventual delivery.
+        if (target.Method.IsAsync && target.Method.ReturnsVoid)
+        { return []; }
         bool? initializationSafe = null;
         var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
         return CompilerExceptionConstraintEvidence.Project(core, EligibleClaims());
