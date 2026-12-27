@@ -84,7 +84,9 @@ preset and `grype` as non-root `sharpproof` with zero Docker socket mount) on ma
 weekly schedules, manual dispatch, and pull requests that change `eng/container`, the lint
 packages, the scan script, `.grype.yaml` or `scan-tools.json`. The scanners are not part of the
 image: each scan downloads the releases pinned in [scan-tools.json](scan-tools.json) and checks
-their SHA-256. Fixed high/critical findings fail the job;
+their SHA-256. They are the official binaries, which in 1.58.0 and 0.124.0 include
+GO-2026-7051, a denial of service in hostname parsing in `golang.org/x/net`; move the pins
+when upstream releases builds with 0.64.0 or later. Fixed high/critical findings fail the job;
 the JSON report is retained for 14 days with the lane's evidence. Findings without a
 published fix are retained in release scan reports for triage; the toolchain scan uses
 Grype's `--only-fixed` filter. Release SBOM/scanner/OCI-copy tools are digest-pinned in
