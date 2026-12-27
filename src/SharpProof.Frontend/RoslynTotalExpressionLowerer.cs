@@ -2559,6 +2559,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         // A captured target of another object is read here, after the right-hand
         // side branched, so its null check would come too late.
+        else if (!captured && access is IFieldReferenceOperation && !field.IsStatic &&
+            operation is ICompoundAssignmentOperation update && IsDelegateUpdate(update))
+        {
+            // Both the receiver and its old field value precede the RHS. The
+            // RHS can replace either, including by writing through an alias.
+            var held = Pin(access, old);
+            if (receiver != null)
+            { receiver = Pin(instance!, receiver, held.Continuation); }
+            var right = LowerBodyValue(update.Value, held.Continuation, depth + 1);
+            if (!right.Classification.IsExact)
+            { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
+            if (held.Value.Type != right.Value.Type)
+            { return Approximate(operation, right.Continuation, FrontendAbstention.UnsupportedMutation); }
+            next = UpdateDelegate(update, held.Value, right.Value, right.Continuation);
+        }
         else if ((!captured || IsImplicitThis(instance)) && AdmitStringAppend(operation))
         {
             var held = Pin(access, old);
@@ -3026,16 +3041,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return result;
     }
 
-    private bool IsLocalDelegateUpdate(ICompoundAssignmentOperation operation, IFlowCaptureReferenceOperation? capturedTarget)
+    private bool IsDelegateUpdate(ICompoundAssignmentOperation operation)
     {
-        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            operation is not
+        return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
+            operation is
             {
                 OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract, OperatorMethod: null,
                 IsLifted: false, Type.TypeKind: TypeKind.Delegate
-            } || operation.InConversion is { Exists: true, IsIdentity: false } ||
-            operation.OutConversion is { Exists: true, IsIdentity: false } ||
-            !SymbolEqualityComparer.Default.Equals(operation.Type, operation.Value.Type))
+            } && operation.InConversion is not { Exists: true, IsIdentity: false } &&
+            operation.OutConversion is not { Exists: true, IsIdentity: false } &&
+            SymbolEqualityComparer.Default.Equals(operation.Type, operation.Value.Type);
+    }
+
+    private bool IsLocalDelegateUpdate(ICompoundAssignmentOperation operation, IFlowCaptureReferenceOperation? capturedTarget)
+    {
+        if (!IsDelegateUpdate(operation))
         { return false; }
 
         var local = capturedTarget == null ? (operation.Target as ILocalReferenceOperation)?.Local
