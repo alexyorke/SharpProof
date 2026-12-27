@@ -13,6 +13,9 @@ permissions: {}
 jobs:
   cancel:
     name: Cancel ${{ matrix.workflow }}
+    # A merged pull request already passed its required checks, so it has
+    # nothing to cancel and needs no runner.
+    if: github.event.pull_request.merged != true
     strategy:
       matrix:
         workflow: [CI]
