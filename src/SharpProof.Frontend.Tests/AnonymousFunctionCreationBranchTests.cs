@@ -78,6 +78,28 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(stores[1].Value, Is.EqualTo(CSharpOperationSemantics.Literal(context.Factory, context.Parameters[0].Parameter.Type, (byte)0)));
     }
 
+    [TestCase("foreach (var value in new[] { 1, 2, 4, 8 }) sink.Add(value);", 4)]
+    [TestCase("foreach (var value in new[] { -10, 0, 10 }) sink.Add(value);", 3)]
+    [TestCase("foreach (var value in new[] { 1, 2, 4, 8 }) { if (value == 4) break; sink.Add(value); }", 4)]
+    public void AnonymousArrayLoopRetainsInitializationAndCalls(string loop, int length)
+    {
+        ArgumentNullException.ThrowIfNull(loop);
+        var (compilation, tree) = Compile("public class Sink { public void Add(int value) { } } " +
+            "public class C { public System.Action<Sink> Target() => sink => { " + loop + " }; }");
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
+        var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token);
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var allocation = instructions.OfType<IrAllocationInstruction>().Single();
+        Assert.That(allocation.InitialValues, Has.Length.EqualTo(length));
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
     [TestCase("b => { var values = new byte[] { b, 0 }; return values; }")]
     [TestCase("b => { System.Collections.Generic.IEnumerable<byte> values = new byte[] { b, 0 }; return values; }")]
     public void AnonymousArrayWideningStillRequiresADirectReturn(string lambda)
