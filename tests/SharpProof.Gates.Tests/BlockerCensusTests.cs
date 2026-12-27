@@ -607,6 +607,11 @@ public sealed class BlockerCensusTests
     [TestCase("public struct C { static C() => System.Console.WriteLine(1); }", "(lowers exactly)")]
     [TestCase("public class C { public const int N = 1; public int Value = N; static C() { } }", "(lowers exactly)")]
     [TestCase("public class C { private static int value; static C() { value = 42; } }", "(lowers exactly)")]
+    [TestCase("public static class C { private static readonly object Value; static C() { Value = new object(); } }", "(lowers exactly)")]
+    [TestCase("public static class C { private static readonly int[] Values; static C() { Values = new int[2]; } }", "(lowers exactly)")]
+    [TestCase("public static class C<T> { internal static readonly System.Collections.Generic.IEnumerable<T> Value; " +
+        "static C() { Value = Lookup.Get(typeof(T)) as System.Collections.Generic.IEnumerable<T>; } } " +
+        "public static class Lookup { public static object Get(System.Type type) => null; }", "(lowers exactly)")]
     [TestCase("public class C { public static int Value = 1; static C() { } }", "UnsupportedCallable: static constructor")]
     [TestCase("public class C { public static int Value { get; } = 1; static C() { } }", "UnsupportedCallable: static constructor")]
     [TestCase("public class C { public static event System.Action Handler = delegate { }; static C() { } }", "UnsupportedCallable: static constructor")]
