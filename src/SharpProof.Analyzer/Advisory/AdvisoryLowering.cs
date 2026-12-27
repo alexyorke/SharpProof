@@ -57,12 +57,16 @@ internal static class AdvisoryLowering
         { return (null, "SourceOwnership"); }
         // An anonymous function carries only effect claims, which this pass
         // checks; the worker does not verify it.
-        if (!SourceBodyGraphs.IsBodyDeclaration(declaration) && declaration is not AnonymousFunctionExpressionSyntax)
+        var anonymous = declaration is AnonymousFunctionExpressionSyntax;
+        if (!SourceBodyGraphs.IsBodyDeclaration(declaration) && !anonymous)
         { return (null, "UnsupportedCallable"); }
         var paths = documents.Paths;
         var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), method,
             tree => paths.TryGetValue(tree, out var path) ? path : throw new InvalidOperationException("The syntax tree is not part of the compilation."))
-        { AdmitsAnonymousFunction = declaration is AnonymousFunctionExpressionSyntax };
+        {
+            AdmitsAnonymousFunction = anonymous,
+            AdmitsAsync = anonymous
+        };
         // A source base constructor runs on the object being constructed.
         if (method is { MethodKind: MethodKind.Constructor, ContainingType: { TypeKind: TypeKind.Class, BaseType.SpecialType: not SpecialType.System_Object } })
         { context.ModelReceiver(); }
@@ -79,7 +83,7 @@ internal static class AdvisoryLowering
             clauses = binding.Clauses;
             // Nothing checks a delegate invocation against a precondition, so
             // an anonymous function's clauses are not assumed.
-            if (declaration is AnonymousFunctionExpressionSyntax && !clauses.IsEmpty)
+            if (anonymous && !clauses.IsEmpty)
             { return (null, "UnsupportedCallable"); }
             var graph = SourceBodyGraphs.CreateGraph(declaration, method,
                 Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree), cancellationToken);
