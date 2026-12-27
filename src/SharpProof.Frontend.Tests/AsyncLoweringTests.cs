@@ -15,7 +15,24 @@ public sealed class AsyncLoweringTests
             public static async System.Threading.Tasks.Task<int> Next(int x) { return x + 1; }
             public static async System.Threading.Tasks.Task Wait(System.Threading.Tasks.Task t) { await t; }
         }
-        public struct Counter { public int N; public async System.Threading.Tasks.Task Bump() { N++; } }
+        public struct Counter
+        {
+            public int N;
+            public async System.Threading.Tasks.Task Bump() { N++; }
+            public async void Fire() { N++; }
+            public async System.Threading.Tasks.Task<int> Step(int amount)
+            {
+                N += amount;
+                return N;
+            }
+            public async System.Threading.Tasks.ValueTask<int> Read() => N;
+            public async System.Threading.Tasks.ValueTask<int> StepAfterAwait()
+            {
+                await System.Threading.Tasks.ValueTask.CompletedTask;
+                return ++N;
+            }
+        }
+        public struct GenericCounter<T> { public T N; public async System.Threading.Tasks.Task Bump() { } }
         public static class Pooled
         {
             [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(System.Runtime.CompilerServices.PoolingAsyncValueTaskMethodBuilder))]
@@ -200,9 +217,58 @@ public sealed class AsyncLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // A struct member runs on the state machine's copy of `this`, and a
-    // method-level builder runs its own code.
-    [TestCase("Counter", "Bump")]
+    [TestCase("Bump")]
+    [TestCase("Step")]
+    [TestCase("Read")]
+    [TestCase("StepAfterAwait")]
+    public void AsyncStructRootsOwnTheirReceiverCopy(string name)
+    {
+        System.ArgumentNullException.ThrowIfNull(name);
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", Helpers);
+        var method = subject.Compilation.GetTypeByMetadataName("Counter")!.GetMembers(name).OfType<IMethodSymbol>().Single();
+        var context = new TotalLoweringContext(subject.Factory, method) { AdmitsAsync = true };
+        context.ModelReceiver();
+        Assert.That(context.HasScalarSignature, Is.True);
+        Assert.That(context.CopiesReceiver, Is.True);
+        Assert.That(context.MutatesOwnReceiver, Is.True);
+        var declaration = method.DeclaringSyntaxReferences.Single().GetSyntax();
+        var model = subject.Compilation.GetSemanticModel(declaration.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, default)!;
+        Assert.That(RoslynProgramLowering.LowerCandidate(graph, context).IsExact, Is.True);
+    }
+
+    [TestCase("var c = new Counter(); c.N = x; await c.Bump(); return c.N;", 3)]
+    [TestCase("var c = new Counter(); c.N = x; int n = await c.Step(2); return n * 10 + c.N;", 53)]
+    [TestCase("var c = new Counter(); c.N = x; int n = await c.Step(c.N = 5); return n * 10 + c.N;", 105)]
+    [TestCase("var c = new Counter(); c.N = x; _ = c.Bump(); return c.N;", 3)]
+    [TestCase("var c = new Counter(); c.N = x; try { await c.Bump(); } finally { x = c.N; } return x;", 3)]
+    [TestCase("var c = new Counter(); c.N = x; return await c.Read();", 3)]
+    public async Task AsyncCallsReadTheReceiverAfterArgumentsAndNeverWriteItBack(string body, int expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create(
+            "async System.Threading.Tasks.Task<int> Target(int x) { " + body + " }", Helpers, admitsAsync: true);
+        Assert.That(await (Task<int>)subject.Invoke([3])!, Is.EqualTo(expected));
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
+        var inputs = ImmutableDictionaryCapture.Create(subject.Context.Parameters, binding => binding.Entry,
+            binding => subject.Value(binding.Entry, 3));
+        // The detached call produces an opaque task that the caller discards.
+        var options = new IrProgramReplayOptions(request =>
+        {
+            var type = subject.Factory.GetVariableInfo(request.Variable).Type;
+            Assert.That(type, Is.EqualTo(subject.Context.Type(subject.Compilation.GetTypeByMetadataName("System.Threading.Tasks.Task")!)));
+            return subject.Factory.CreateReferenceValue(type, new object());
+        });
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program, inputs, 10000,
+            options, TestContext.CurrentContext.CancellationToken);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.ToString());
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger(expected)));
+    }
+
+    [TestCase("Counter", "Fire")]
+    [TestCase("GenericCounter`1", "Bump")]
     [TestCase("Pooled", "Run")]
     public void AsyncMembersWithAnotherReceiverOrBuilderAreNotAdmitted(string type, string name)
     {

@@ -56,6 +56,35 @@ public sealed class BranchingCompoundLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase("System.Action Target(Box box, System.Action right) { return box.Handler += right; }")]
+    [TestCase("System.Action Target(Box box, System.Action right) { return box.Handler -= right; }")]
+    [TestCase("System.Action Target(Box box, System.Action right) { var copy = box; return copy.Handler += right; }")]
+    public void DelegateFieldUpdatesStoreTheResultAfterTheRuntimeCall(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, "public sealed class Box { public System.Action Handler; }");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>().Single().Arguments.Length, Is.EqualTo(2));
+        Assert.That(instructions.OfType<IrWriteInstruction>().Single(write => write.IsStore).Region,
+            Is.AnyOf(IrWriteRegion.Field, IrWriteRegion.Parameter));
+        Assert.That(lowered.Program.Blocks.Select(block => block.Terminator).OfType<IrThrowInstruction>()
+            .Any(thrown => thrown.ExceptionKind == IrExceptionKind.Unknown), Is.True);
+    }
+
+    [TestCase("void Target(System.Action h) { handler += h; } static System.Action handler;")]
+    [TestCase("void Target(Box b, System.Action h) { b.Handler += h; }")]
+    [TestCase("void Target(Box b, System.Action h) { b.Property -= h; }")]
+    [TestCase("void Target(Box b, System.Action h) { b.Other += (System.Action)((dynamic)h).GetHandler(); }")]
+    public void DelegateUpdatesRequireOrdinaryInstanceFields(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member,
+            "public sealed class Box { public volatile System.Action Handler; public System.Action Property { get; set; } public System.Action Other; }");
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     // The compiled result is the truth: the operator reads its target before the right-hand side runs.
     [TestCase("int Target(int t, bool h) { t -= h ? 1 : 0; return t; }", 5, true)]
     [TestCase("int Target(int t, bool h) { t -= h ? 1 : 0; return t; }", 5, false)]
