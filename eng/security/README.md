@@ -79,9 +79,12 @@ gates. Inspect the image vulnerability artifact before merging. Never disable th
 contract checks or vulnerability gate to accept a refresh.
 
 The `repository` job in `ci.yml` scans the actual assembled Linux amd64 tooling image
-root filesystem in place (`tooling scan-image`, running pinned `syft` with the `image` cataloger
-preset and `grype` as non-root `sharpproof` with zero Docker socket mount) on PRs, master
-pushes, weekly schedules and manual dispatch. Fixed high/critical findings fail the job;
+root filesystem in place (`tooling scan-image`, running `syft` with the `image` cataloger
+preset and `grype` as non-root `sharpproof` with zero Docker socket mount) on master pushes,
+weekly schedules, manual dispatch, and pull requests that change `eng/container`, the lint
+packages, the scan script, `.grype.yaml` or `scan-tools.json`. The scanners are not part of the
+image: each scan downloads the releases pinned in [scan-tools.json](scan-tools.json) and checks
+their SHA-256. Fixed high/critical findings fail the job;
 the JSON report is retained for 14 days with the lane's evidence. Findings without a
 published fix are retained in release scan reports for triage; the toolchain scan uses
 Grype's `--only-fixed` filter. Release SBOM/scanner/OCI-copy tools are digest-pinned in

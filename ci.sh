@@ -175,23 +175,23 @@ build_image() {
     --load --tag "$image" --label "io.sharpproof.tooling.tree=$(tooling_tag)" \
     --build-arg USER_UID=1000 --build-arg USER_GID=1000 \
     "${native_context[@]}" "${musl_context[@]}" "${freebsd_context[@]}" --progress plain .
-  local container=""
   if [[ -n "$cache" && ${#native_context[@]} -eq 0 ]]; then
-    rm -rf "$cache" && mkdir -p "$cache"
-    container="$(docker create "$image")"
-    docker cp "$container:/opt/sharpproof/windows-native" "$cache/payload"
+    save_native_payload windows-native "$cache"
   fi
   if [[ -n "$musl_cache" && ${#musl_context[@]} -eq 0 ]]; then
-    rm -rf "$musl_cache" && mkdir -p "$musl_cache"
-    if [[ -z "$container" ]]; then container="$(docker create "$image")"; fi
-    docker cp "$container:/opt/sharpproof/musl-native" "$musl_cache/payload"
+    save_native_payload musl-native "$musl_cache"
   fi
   if [[ -n "$freebsd_cache" && ${#freebsd_context[@]} -eq 0 ]]; then
-    rm -rf "$freebsd_cache" && mkdir -p "$freebsd_cache"
-    if [[ -z "$container" ]]; then container="$(docker create "$image")"; fi
-    docker cp "$container:/opt/sharpproof/freebsd-native" "$freebsd_cache/payload"
+    save_native_payload freebsd-native "$freebsd_cache"
   fi
-  if [[ -n "$container" ]]; then docker rm "$container" > /dev/null; fi
+}
+
+# Writes the payload of a stage that build_image has just compiled to <dir>/payload.
+# The stage comes from the build cache, so nothing compiles again.
+save_native_payload() {
+  rm -rf "$2" && mkdir -p "$2"
+  docker buildx build --platform linux/amd64 --file eng/container/Dockerfile --target "$1-export" \
+    --output "type=local,dest=$2" --progress plain .
 }
 
 # The tree hash selects a cache candidate. Provenance authorizes its use.
@@ -517,7 +517,18 @@ side_by_side() {
 # Lint mostly waits for the link check's requests, so the corpus and the image
 # scan run beside it.
 repository_checks() {
-  side_by_side lint scan_image gates_corpus_a
+  local scan=(scan_image)
+  # A pull request that leaves the image and the scan alone has nothing new to
+  # scan; advisories published since are found by the scan of every master push.
+  # Any failure to compare counts as a change.
+  if [[ -n "${SHARPPROOF_IMAGE_SCAN_BASE:-}" ]] &&
+    git diff --quiet "$SHARPPROOF_IMAGE_SCAN_BASE" HEAD -- eng/container eng/lint/package.json \
+      eng/lint/package-lock.json eng/security/scan-tools.json .grype.yaml \
+      eng/scripts/Invoke-SharpProofImageScan.ps1; then
+    echo "Image scan skipped: this pull request does not change the image or the scan."
+    scan=()
+  fi
+  side_by_side lint "${scan[@]+"${scan[@]}"}" gates_corpus_a
 }
 
 # Run every check, then fail if any did, so one CI run reports them all.

@@ -123,7 +123,7 @@ class ToolingTests(unittest.TestCase):
                     "SHARPPROOF_CONTAINER_CPU_LIMIT", "SHARPPROOF_CONTAINER_MEMORY_LIMIT",
                     "SHARPPROOF_TMPFS_SIZE", "SHARPPROOF_CI_PACKAGE_VERSION",
                     "SHARPPROOF_CLEAN_NUGET_VOLUME", "SHARPPROOF_CLEAN_DOTNET_VOLUME",
-                    "SHARPPROOF_REQUIRE_FRESH_IMAGE"):
+                    "SHARPPROOF_REQUIRE_FRESH_IMAGE", "SHARPPROOF_IMAGE_SCAN_BASE"):
             self.env.pop(key, None)
         # PowerShell initializes profile/cache directories before loading a script.
         # Keep those writes private to each fixture on the container's /tmp mount.
@@ -341,6 +341,32 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual(expected, (self.repo / "artifacts/result.txt").read_text())
         self.assertEqual("archive\n", (self.repo / "artifacts/archive.txt").read_text())
         self.assertEqual(command == "build", (self.repo / "artifacts/pending.txt").exists())
+
+    def test_pull_requests_scan_the_image_only_when_its_inputs_change(self):
+        self.write("eng/container/Dockerfile", "FROM scratch\n")
+        self.write("notes.txt", "base\n")
+        self.initialize_git()
+        base = self.git("rev-parse", "HEAD").stdout.strip()
+
+        def scans(base_sha):
+            self.log.unlink(missing_ok=True)
+            env = dict(self.env)
+            if base_sha is not None:
+                env["SHARPPROOF_IMAGE_SCAN_BASE"] = base_sha
+            result = self.ci("repository", env=env)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            return any(call["args"][-1:] == ["scan-image"] for call in self.calls())
+
+        self.write("notes.txt", "changed\n")
+        self.git("commit", "-qam", "unrelated")
+        self.assertFalse(scans(base))
+        # Master pushes and local runs give no base, so they always scan.
+        self.assertTrue(scans(None))
+        # A base that cannot be read counts as a change.
+        self.assertTrue(scans("0" * 40))
+        self.write("eng/container/Dockerfile", "FROM scratch\nRUN true\n")
+        self.git("commit", "-qam", "image")
+        self.assertTrue(scans(base))
 
     def test_image_override_reaches_build_lint_and_scan(self):
         self.initialize_git()
