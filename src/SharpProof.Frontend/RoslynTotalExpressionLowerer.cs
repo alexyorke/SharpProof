@@ -2570,9 +2570,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var right = LowerBodyValue(update.Value, held.Continuation, depth + 1);
             if (!right.Classification.IsExact)
             { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
-            if (held.Value.Type != right.Value.Type)
-            { return Approximate(operation, right.Continuation, FrontendAbstention.UnsupportedMutation); }
-            next = UpdateDelegate(update, held.Value, right.Value, right.Continuation);
+            next = ApplyDelegateUpdate(update, held.Value, right);
         }
         else if ((!captured || IsImplicitThis(instance)) && AdmitStringAppend(operation))
         {
@@ -3031,8 +3029,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             return Approximate(operation, right.Continuation, right.Classification.Abstention);
         }
-        var result = IsLocalDelegateUpdate(operation, capturedTarget) && old.Value.Type == right.Value.Type
-            ? UpdateDelegate(operation, old.Value, right.Value, right.Continuation)
+        var result = IsLocalDelegateUpdate(operation, capturedTarget)
+            ? ApplyDelegateUpdate(operation, old.Value, right)
             : ApplyClassifiedRule(operation, CompoundRule(operation, old.Value, right.Value, right.Continuation), right.Continuation);
         if (!result.Classification.IsExact)
         { return result; }
@@ -3064,6 +3062,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return false; }
         var captured = _context.OwnerCapturedStorage(Spend, Calls);
         return !captured.IsDefault && !captured.Contains(local, SymbolEqualityComparer.Default);
+    }
+
+    private TotalBodyValue ApplyDelegateUpdate(ICompoundAssignmentOperation operation, IrTerm old, TotalBodyValue right)
+    {
+        return old.Type == right.Value.Type
+            ? UpdateDelegate(operation, old, right.Value, right.Continuation)
+            : ApplyClassifiedRule(operation, CompoundRule(operation, old, right.Value, right.Continuation), right.Continuation);
     }
 
     // Delegate.Combine and Delegate.Remove return an operand unchanged when
