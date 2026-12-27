@@ -259,7 +259,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]")]
     // A type pattern over a reference names the kinds it is built from and an array it tests.
     [TestCase("public static bool M(object o) => o is string s;", "(lowers exactly)")]
-    [TestCase("public static bool M(object o) => o is int[][] a;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-array]")]
+    [TestCase("public static bool M(object o) => o is int[][] a;", "(lowers exactly)")]
+    [TestCase("public static bool M(object o) => o is int[][][] a;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-array]")]
     [TestCase("public static bool M<T>(object o) => o is T t;", "(lowers exactly)")]
     [TestCase("public static int M(System.Exception[] a) { var n = 0; foreach (var k in a) { if (k != null) { n++; } } return n; }", "(lowers exactly)")]
     [TestCase("public static int M(string[] a) { var n = 0; foreach (var k in a) { if (k != null) { n++; } } return n; }", "(lowers exactly)")]
