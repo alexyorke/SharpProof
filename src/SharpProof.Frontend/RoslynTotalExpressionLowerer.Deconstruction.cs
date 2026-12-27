@@ -5,19 +5,23 @@ namespace SharpProof.Frontend;
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     // `(a, b) = value` and `var (a, b) = value` where `value` is a framework
-    // tuple and each target is a local or a discard. C# evaluates `value`, then
-    // stores each element into its target from left to right. The tuple is a
-    // struct the heap model does not hold, so what an element holds is unknown,
-    // as a read of a field of one is: each local takes an unknown value of its
-    // type. A discard stores nothing. The value of the whole is the tuple.
-    // Null when a target has no storage the lowering can write, so that the
-    // operation is refused as before.
+    // tuple. C# evaluates the entire right side before storing into locals or
+    // owned by-value parameters, from left to right. A discard stores nothing.
     private TotalBodyValue? Deconstruction(IDeconstructionAssignmentOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var targets = CSharpOperationSemantics.FrameworkDeconstruction(operation);
-        if (targets.IsDefault || targets.Any(target => target is ILocalReferenceOperation local && !TryStorage(local, out _)))
+        if (targets.IsDefault || targets.Any(target => target is not IDiscardOperation && !TryStorage(target, out _)))
         { return targets.IsDefault ? DeconstructCall(operation, block, depth) : null; }
+        if (targets.Any(static target => target is IParameterReferenceOperation))
+        {
+            var captures = _context.OwnerCapturedStorage(Spend, Calls);
+            if (captures.IsDefault || targets.Any(target => target is IParameterReferenceOperation parameter &&
+                captures.Contains(parameter.Parameter, SymbolEqualityComparer.Default)))
+            { return null; }
+            if (CSharpOperationSemantics.FrameworkTupleLiteral(operation.Value) is { } tuple)
+            { return LowerTupleLiteral(tuple, block, depth + 1, targets, operation.Parent is IExpressionStatementOperation); }
+        }
         var lowered = LowerBodyValue(operation.Value, block, depth + 1);
         if (!lowered.Classification.IsExact)
         { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
@@ -26,16 +30,49 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(lowered.Value, block, FrontendSubsetClassification.Exact);
     }
 
-    // Each local target, from left to right, takes an unknown value of its type.
+    // Roslyn includes the element conversions. Keep their effects and faults
+    // in source order, pinning each value before the next element can change it.
+    // The tuple itself is opaque even when its components are available here.
+    private TotalBodyValue LowerTupleLiteral(ITupleOperation tuple, IrBlockId block, int depth,
+        ImmutableArray<IOperation> targets = default, bool discardResult = false)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var values = targets.IsDefault ? null : new IrTerm[targets.Length];
+        for (var i = 0; i < tuple.Elements.Length; i++)
+        {
+            var component = tuple.Elements[i];
+            var lowered = LowerBodyValue(component, block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(tuple, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            if (values != null && targets[i] is not IDiscardOperation)
+            { values[i] = Pin(component, lowered).Value; }
+        }
+        if (values != null)
+        {
+            for (var i = 0; i < targets.Length; i++)
+            {
+                if (TryStorage(targets[i], out var storage))
+                { StoreLocal(targets[i], targets[i], storage, new(values[i], block, FrontendSubsetClassification.Exact)); }
+            }
+        }
+        if (discardResult)
+        { return new(_factory.Boolean(false), block, FrontendSubsetClassification.Exact); }
+        var value = _context.Temporary(_context.Type(tuple.Type));
+        _builder!.Havoc(block, _context.Site(tuple), IrHavocKind.Variables, IrHavocOrigin.Approximation, value);
+        return new(_factory.Variable(value), block, FrontendSubsetClassification.Exact);
+    }
+
+    // Each target of a computed tuple takes an unknown value of its type.
     private void StoreUnknownElements(ImmutableArray<IOperation> targets, IrBlockId block, bool byCall)
     {
         foreach (var target in targets)
         {
-            if (target is not ILocalReferenceOperation local || !TryStorage(local, out var storage))
+            if (!TryStorage(target, out var storage))
             { continue; }
-            var element = _context.Temporary(_context.Type(local.Type));
-            _builder!.Havoc(block, _context.Site(local), IrHavocKind.Variables, IrHavocOrigin.Approximation, element);
-            StoreLocal(local, local, storage, new(_factory.Variable(element), block, FrontendSubsetClassification.Exact));
+            var element = _context.Temporary(_context.Type(target.Type));
+            _builder!.Havoc(block, _context.Site(target), IrHavocKind.Variables, IrHavocOrigin.Approximation, element);
+            StoreLocal(target, target, storage, new(_factory.Variable(element), block, FrontendSubsetClassification.Exact));
             // A handler's filter forgets what a call has written, as for an out argument.
             if (byCall)
             { _builder.CallWritten.Add(storage); }
