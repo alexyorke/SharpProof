@@ -7,6 +7,10 @@
 # repository with one commit of the copy. The commit only feeds version metadata; compiled code does not
 # depend on it. The submodule's own .git is never touched.
 
+# The copy keeps the checkout's file owner, which on a Linux host is not the container's user, and git
+# refuses such a repository. This trusts only the private build copy, inside the disposable container.
+git config --global --add safe.directory "${PWD}"
+
 if ! git rev-parse --git-dir > /dev/null 2>&1; then
   git init -q
   git add -A
