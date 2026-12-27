@@ -115,7 +115,9 @@ internal sealed partial class RoslynTotalProgramLowerer
     // all `out`, when the plain out retry cannot take the call because it is
     // inside a protected region or passes the root's own `ref` or `out`
     // parameter. The argument rules are those of a source call that takes
-    // writable arguments. Preconditions are bound only to a metadata method
+    // writable arguments. A readonly JsonElement method has an opaque value
+    // receiver and follows the same output rules as a class method.
+    // Preconditions are bound only to a metadata method
     // without by-reference parameters, so these methods have none; should one
     // ever be bound, the call stays refused rather than dropping it.
     private TotalBodyValue? InlineFrameworkReferenceCall(IInvocationOperation invocation, IrBlockId block, int depth)
@@ -129,7 +131,9 @@ internal sealed partial class RoslynTotalProgramLowerer
             } ||
             method.ReturnType.IsRefLikeType || method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
-            invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } ||
+            invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
+                !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
+                  CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation)) ||
             invocation.Instance == null != method.IsStatic)
         { return null; }
         var atomic = method.IsStatic && !invocation.IsVirtual &&
