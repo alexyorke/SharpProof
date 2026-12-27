@@ -47,6 +47,20 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     // constructs, which is that class's code and not the body's.
     internal Func<bool>? InConstructionInitializer { get; init; }
 
+    // Direct anonymous-body analysis checks effects only. Returning a fresh
+    // scalar array as IEnumerable<T> preserves its identity and ordered stores.
+    private bool CanWidenArray(IConversionOperation upcast)
+    {
+        return AdmitsArrayWidening ||
+            _context.AdmitsAnonymousFunction && _context.Target.MethodKind == MethodKind.AnonymousFunction &&
+            RootBody?.Invoke() == true && InConstructionInitializer?.Invoke() != true &&
+            upcast.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T } &&
+            upcast.Operand is IArrayCreationOperation creation &&
+            CSharpOperationSemantics.IsSupportedElementwiseArrayInitializer(creation) &&
+            creation.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LambdaExpressionSyntax or
+                Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax;
+    }
+
     // Whether an array of reference elements is lowered. Only the body being
     // verified holds one, so every callee with one stays an unknown call, and
     // so does a class the body constructs when its initializer holds one. An
@@ -503,7 +517,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (upcast.Operand.Type is not IArrayTypeSymbol ||
                 (_context.AdmitsUnknownInitializerCalls ||
                     upcast.Parent is not IInvocationOperation { IsImplicit: true, TargetMethod.Name: "GetEnumerator" }) &&
-                AdmitsArrayWidening))
+                CanWidenArray(upcast)))
         {
             var operand = LowerBodyValue(upcast.Operand, block, depth + 1);
             if (!operand.Classification.IsExact)

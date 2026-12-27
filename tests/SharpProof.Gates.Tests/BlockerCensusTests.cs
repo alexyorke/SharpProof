@@ -664,6 +664,24 @@ public sealed class BlockerCensusTests
         Assert.That(entries, Is.EqualTo(NonMethodRows), string.Join(Environment.NewLine, entries));
     }
 
+    [Test]
+    public void SelectManyLambdaReturnsItsFreshByteArrayAsAnEnumerable()
+    {
+        const string source = """
+            using System.Linq;
+            public static class C
+            {
+                public static byte[] M(byte[] data) => data.SelectMany(b => new byte[] { b, 0 }).ToArray();
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("public static partial class C { private static partial int Generated(); private static partial int Generated() => 1; public static int M() => Generated(); }")]
     [TestCase("public static partial class C { private static partial int Check(int n); private static partial int Check(int n) => n; public static int M() => Check(1); }")]
     public void ImplementedPartialMethodsLowerExactly(string source)
