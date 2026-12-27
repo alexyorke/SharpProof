@@ -340,7 +340,7 @@ internal static class BlockerCensus
     // The distinct constructs one callable abstains on, or the single marker
     // for a body that lowers exactly. A callable is a method, constructor,
     // accessor, expression-bodied property or indexer, operator, conversion,
-    // local function or anonymous function; any other declaration is
+    // destructor, local function or anonymous function; any other declaration is
     // UnsupportedCallable. An anonymous function is lowered as the analyzer
     // lowers it for its effect claims; the worker does not verify one.
     internal static ImmutableArray<string> Blockers(
@@ -358,7 +358,8 @@ internal static class BlockerCensus
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
         var anonymous = declaration is AnonymousFunctionExpressionSyntax;
-        if (!anonymous && !SourceBodyGraphs.IsBodyDeclaration(declaration))
+        var destructor = declaration is DestructorDeclarationSyntax;
+        if (!anonymous && !destructor && !SourceBodyGraphs.IsBodyDeclaration(declaration))
         {
             return (["UnsupportedCallable"], []);
         }
@@ -372,6 +373,10 @@ internal static class BlockerCensus
         {
             return (["UnsupportedCallable"], []);
         }
+        if (destructor && HasUnmodeledBaseFinalizer(method, cancellationToken))
+        {
+            return (["UnsupportedCallable: base finalizer"], []);
+        }
         var documents = Documents.GetValue(compilation, static value => new DocumentMaps(value));
         var paths = documents.Paths;
         // As the compiler collector does: `this` of an instance member is an
@@ -382,13 +387,14 @@ internal static class BlockerCensus
         FrontendProgramAbstention? beforeLimit = null;
         var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), method, tree => paths[tree])
         {
-            // The worker admits these; the analyzer, which alone lowers an
-            // anonymous function, does not.
-            AdmitsAsync = !anonymous,
+            AdmitsAsync = true,
+            // The analyzer alone lowers anonymous functions and does not
+            // admit these worker-only features.
             AdmitsOutParameters = !anonymous,
             AdmitsReferenceParameters = !anonymous,
             AdmitsUnknownInitializerCalls = !anonymous,
             AdmitsAnonymousFunction = anonymous,
+            AdmitsDestructor = destructor,
             ApproximationObserver = approximated.Add,
             FirstAbstentionObserver = abstention => beforeLimit ??= abstention
         };
@@ -537,6 +543,31 @@ internal static class BlockerCensus
         };
     }
 
+    // Roslyn's source CFG describes only the written body. The compiler also
+    // generates a nonvirtual call to the base finalizer in a finally region.
+    // Admit that hidden call only when its implementation is System.Object's
+    // empty finalizer. Source bases without their own finalizer inherit it.
+    private static bool HasUnmodeledBaseFinalizer(IMethodSymbol method, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        for (var ancestor = method.ContainingType.BaseType; ancestor != null; ancestor = ancestor.BaseType)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ancestor.SpecialType == SpecialType.System_Object)
+            { return !ancestor.DeclaringSyntaxReferences.IsEmpty; }
+            // An ordinary Finalize method can hide the runtime finalizer even
+            // without a destructor declaration (CS0465).
+            if (ancestor.TypeKind != TypeKind.Class || !seen.Add(ancestor) ||
+                ancestor.DeclaringSyntaxReferences.IsEmpty ||
+                !SymbolEqualityComparer.Default.Equals(ancestor.ContainingAssembly, method.ContainingAssembly) ||
+                ancestor.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor } or
+                    IMethodSymbol { Name: "Finalize", IsStatic: false, Parameters.IsEmpty: true }))
+            { return true; }
+        }
+        return true;
+    }
+
     // The first condition of a plain constructor that this one fails; see
     // CSharpOperationSemantics.IsPlainConstructor.
     private static string ConstructorBlocker(ConstructorDeclarationSyntax declaration, IMethodSymbol constructor,
@@ -581,11 +612,6 @@ internal static class BlockerCensus
             method.MethodKind == MethodKind.Ordinary && HasOnlyBodylessDeclarations(method))
         {
             return "declaration has no body";
-        }
-        // The analyzer lowers no async anonymous function.
-        if (method.IsAsync && method.MethodKind == MethodKind.AnonymousFunction)
-        {
-            return "async anonymous function";
         }
         // An admitted async method fails only on what follows.
         if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method, allowVoidRoot: context.AdmitsAsync) && !TotalLoweringContext.IsAsyncIterator(method))

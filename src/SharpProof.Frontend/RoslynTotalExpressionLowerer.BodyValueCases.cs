@@ -59,7 +59,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // An array initializer or collection expression whose elements are
     // evaluated and stored one by one. A scalar element is stored with its
-    // value. Other elements are stored as effects only.
+    // value. A string array argument also retains its elements for replay.
+    // Other elements are stored as effects only.
     private TotalBodyValue LowerElementwiseArray(IOperation operation, ImmutableArray<IOperation> elements, IrBlockId block, int depth)
     {
         var type = _context.Type(operation.Type);
@@ -75,8 +76,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IrTerm value;
             if (!CSharpOperationSemantics.IsScalar(element.Type))
             {
-                // Evaluate the element's effects and faults. The store names the
-                // array this body allocated and forgets memory.
+                // Evaluate each element before the next one can change its value.
                 var lowered = (AllowOpaqueCalls || ShadowCallSkeleton) && element is IConversionOperation boxing &&
                         CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
                     ? LowerOpaqueBoxing(element, boxing, block, depth)
@@ -90,7 +90,15 @@ internal sealed partial class RoslynTotalExpressionLowerer
                     { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
                     block = AskObject(element, lowered.Value, block);
                 }
-                ElementWrite(block, _context.FreshWriteSite(element), array);
+                if (operation is IArrayCreationOperation
+                    {
+                        Parent: IArgumentOperation,
+                        Type: IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String }
+                    } &&
+                    lowered.Value.Type == _factory.StringType)
+                { _builder.ElementStore(block, _context.FreshWriteSite(element), array, _factory.Integer(index), lowered.Value); }
+                else
+                { ElementWrite(block, _context.FreshWriteSite(element), array); }
                 continue;
             }
             if (element.ConstantValue.HasValue)
