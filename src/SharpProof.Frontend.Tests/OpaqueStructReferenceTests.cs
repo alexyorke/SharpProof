@@ -217,11 +217,30 @@ public sealed class OpaqueStructReferenceTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    // Modeled nullable values and reference returns stay refused: each needs
-    // an argument this admission does not make.
+    [TestCase("int Target(ref int? value) => value.GetValueOrDefault();", false)]
+    [TestCase("int Target(in int? value) => value.GetValueOrDefault();", false)]
+    [TestCase("void Target(out int? value) { value = null; }", true)]
+    [TestCase("void Target(out bool? value) { value = true; }", true)]
+    [TestCase("void Target(ref int? value) { value++; }", true)]
+    [TestCase("void Target(ref int? value) { value ??= 4; }", true)]
+    [TestCase("void Target(ref int? value) { value += 1; }", true)]
+    [TestCase("void Target(bool flag, out int? value) { value = flag ? 1 : null; }", true)]
+    public void NullableScalarsUseWholeValueStorage(string member, bool writes)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        subject.Context.AdmitsReferenceParameters = true;
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var stores = lowering.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(stores.Any(write => write.Region == IrWriteRegion.Parameter), Is.EqualTo(writes));
+    }
+
+    // Nullable structs and reference returns need separate alias analysis.
     [TestCase("ref Cell Target(ref Cell value) => ref value;", ModeledCell)]
-    [TestCase("int Target(ref int? value) => value.GetValueOrDefault();", "")]
-    [TestCase("int Target(in int? value) => value.GetValueOrDefault();", "")]
+    [TestCase("void Target(ref Cell? value) { value = null; }", ModeledCell)]
+    [TestCase("void Target(out Cell? value) { value = default; }", ModeledCell)]
+    [TestCase("void Target(in Cell? value) { }", ModeledCell)]
     [TestCase("ref Cell<int> Target(ref Cell<int> value) => ref value;", OpaqueCell)]
     public void NullableReferencesAndReferenceReturnsStayRefused(string member, string type)
     {
