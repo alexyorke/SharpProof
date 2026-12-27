@@ -28,7 +28,10 @@ public sealed class BlockerCensusTests
         "lambda = (lowers exactly)",
         "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = (lowers exactly)",
-        "lambda = ContractBinding: UnsupportedTarget: async anonymous function",
+        "lambda = (lowers exactly)",
+        "lambda = (lowers exactly)",
+        "anonymous method = (lowers exactly)",
+        "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = ContractBinding: UnsupportedTarget: by-reference parameters in a combination not admitted",
         "accessor = ContractBinding: UnsupportedTarget: declaration has no body",
         "constructor = UnsupportedCallable: constructor of a type with member initializers",
@@ -129,15 +132,18 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(ref System.DateTime d) { }", "(lowers exactly)")]
     [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
     [TestCase("public static void M(in System.DateTime d) { }", "(lowers exactly)")]
-    [TestCase("public static void M(ref System.DateTime admitted, in int? refused) { }", "ContractBinding: UnsupportedTarget: In parameter of nullable")]
+    [TestCase("public static void M(ref System.DateTime d, in int? n) { }", "(lowers exactly)")]
+    [TestCase("public static void M(bool flag, out int? n) { n = flag ? 1 : null; }", "(lowers exactly)")]
+    [TestCase("public static int M(ref int? n) { n ??= 1; return n.GetValueOrDefault(); }", "(lowers exactly)")]
+    [TestCase("public struct Cell { public int N; } public static void M(in Cell? value) { }", "ContractBinding: UnsupportedTarget: In parameter of nullable")]
     // A modeled struct held by ref, out or in is admitted.
     [TestCase("public struct Cell { public int Number; } public static void M(ref Cell c, Cell v) { c = v; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(in Cell c) { }", "(lowers exactly)")]
-    // A format clause on an integer or char lowers; a dynamic hole still names the interpolation.
+    // A format clause on an integer or char and a single object cast to dynamic lower.
     [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "(lowers exactly)")]
     [TestCase("public static int M(char c) { var text = $\"{c,3}\"; return text.Length; }", "(lowers exactly)")]
-    [TestCase("public static int M(object o) { var text = $\"{(dynamic)o}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
+    [TestCase("public static int M(object o) { var text = $\"{(dynamic)o}\"; return text.Length; }", "(lowers exactly)")]
     // A call whose argument does not lower is charged to that argument, not
     // to the call its statement records.
     [TestCase("static int Id(object o, int x) { return x; } public static int M(int x) { return Id(__refvalue(__makeref(x), int), x) + 1; }", "InvalidOperation: None of System_Int32")]
@@ -179,6 +185,8 @@ public sealed class BlockerCensusTests
     [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern int H(int x); public static int M(int x) => H(x);", "(lowers exactly)")]
     [TestCase("[System.Runtime.InteropServices.DllImport(\"native\")] static extern void H(out int x); public static int M() { H(out var x); return x; }", "(lowers exactly)")]
     [TestCase("static T[] Empty<T>() => System.Array.Empty<T>(); public static int[] M() => Empty<int>();", "(lowers exactly)")]
+    [TestCase("public static int M(object[] data, int size) { var local = data; System.Array.Resize(ref local, size); return local.Length; }", "(lowers exactly)")]
+    [TestCase("public static void M(int[] data) { System.Array.Resize(ref data, 1); }", "UnsupportedOperationKind: call System.Array static ref/out generic")]
     [TestCase("static T Get<T>() => default!; public static int? M() => Get<int?>();", "(lowers exactly)")]
     [TestCase("static System.ReadOnlySpan<T> Read<T>(T x) => default; public static System.ReadOnlySpan<int> M() => Read(1);", "(lowers exactly)")]
     [TestCase("static System.Span<T> Read<T>(System.Collections.Generic.List<T> x) => default; public static System.Span<int> M(System.Collections.Generic.List<int> x) => Read(x);", "(lowers exactly)")]
@@ -190,6 +198,8 @@ public sealed class BlockerCensusTests
     [TestCase("static T[] Read<T>() => null; public static System.Collections.Generic.IEnumerable<int> M() => Read<int>();", "(lowers exactly)")]
     [TestCase("public ref struct S { public ref int Value; } static void Write(ref S s, in int x) { s.Value = x; } public static void M(ref S s, int x) { Write(ref s, in x); }", "(lowers exactly)")]
     [TestCase("public struct Buffer { public System.DateTime Created; public int[] Data; public readonly System.ReadOnlySpan<int> View => Data; } static void Read(System.ReadOnlySpan<int> data, ref int n) { n = data[0]; } public static void M(Buffer b, ref int n) => Read(b.View, ref n);", "(lowers exactly)")]
+    [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
+    [TestCase("public static object M(dynamic value) => value;", "(lowers exactly)")]
     [TestCase("static int Read(int n, dynamic state = null) => n; public static int M() => Read(1);", "(lowers exactly)")]
     [TestCase("static ref T Read<T>(ref System.ArraySegment<T> s) => ref s.Array[0]; public static int M(System.ArraySegment<int> s) { var x = Read(ref s); return x; }", "(lowers exactly)")]
     [TestCase("static int Read<T>(T[] a) => a.Length; public static int M() => Read<string>(null!);", "(lowers exactly)")]
@@ -250,6 +260,11 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M(object[] a) { var n = 0; foreach (System.Exception k in a) { n++; } return n; }", "(lowers exactly)")]
     [TestCase("public static bool M(System.Exception e) => e is System.ArgumentException { InnerException: { Message: \"a\" } };", "(lowers exactly)")]
     [TestCase("public static bool M(int[] a) => a is [1, .., 3];", "UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,slice]")]
+    [TestCase("public static bool M(string s) => s is ['a', 'b'];", "(lowers exactly)")]
+    [TestCase("public static bool M(string s) => s is ['{', .., '}'];", "(lowers exactly)")]
+    [TestCase("public static bool M(string s) => s is ['a', _, ..];", "(lowers exactly)")]
+    [TestCase("public static bool M(string s) => s is not (\";\" or \":\" or ['z', '/' or '.' or ',']);", "(lowers exactly)")]
+    [TestCase("public static bool M(string s) => s is ['a', .. var rest] && rest.Length > 0;", "UnsupportedOperationKind: IsPattern of System_Boolean on System_String [constant,declaration,list,slice]")]
     [TestCase("public static bool M((int, int) p) => p is (1, > 2);", "(lowers exactly)")]
     [TestCase("public static object Use(object[] x) => x; public static object M(object a) => Use(new object[] { a });", "(lowers exactly)")]
     [TestCase("public static object Use(params object[] x) => x; public static object M(object a) => Use(new object[] { a });", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_Object elements]")]
@@ -477,6 +492,18 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
+    [TestCase("public struct S { public int N; public async System.Threading.Tasks.Task<int> T() { N++; return N; } }", "(lowers exactly)")]
+    [TestCase("public struct S { public int N; public async System.Threading.Tasks.ValueTask<int> T() { await System.Threading.Tasks.ValueTask.CompletedTask; return ++N; } }", "(lowers exactly)")]
+    [TestCase("public readonly struct S { public readonly int N; public async System.Threading.Tasks.Task<int> T() => N; }", "(lowers exactly)")]
+    [TestCase("public struct S<T> { public T N; public async System.Threading.Tasks.Task T() { } }", "ContractBinding: UnsupportedTarget: async struct member")]
+    public void AsyncStructMembersUseTheirStateMachineReceiver(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, declaration) = Compile(source);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
     // Calling an async iterator runs none of its body: the call allocates the compiler's object, which holds the receiver and the
     // arguments, and returns it. An async method that only returns the result of one is an ordinary async method.
     [TestCase("public sealed class C { public async System.Collections.Generic.IAsyncEnumerable<int> T(int n) { await System.Threading.Tasks.Task.Yield(); yield return n; } }", "(lowers exactly)")]
@@ -572,6 +599,46 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [TestCase("class C { ~C() { } }", "(lowers exactly)")]
+    [TestCase("class B { } class C : B { int value; ~C() => value = 1; }", "(lowers exactly)")]
+    [TestCase("class C { ~C() { throw new System.Exception(); } }", "(lowers exactly)")]
+    [TestCase("class C { int value; ~C() { var saved = value; value = __refvalue(__makeref(saved), int); } }", "InvalidOperation")]
+    [TestCase("class B { static int value; ~B() { value = 1; } } class I : B { } class C : I { ~C() { } }",
+        "UnsupportedCallable: base finalizer")]
+    [TestCase("class C : System.IO.MemoryStream { ~C() { } }", "UnsupportedCallable: base finalizer")]
+    [TestCase("class B { protected new virtual void Finalize() { } } class C : B { ~C() { } }",
+        "UnsupportedCallable: base finalizer")]
+    public void DestructorCensusAccountsForImplicitBaseFinalization(string source, string label)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("FinalizerCensus", [tree],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path))
+                .Append(MetadataReference.CreateFromFile(typeof(SharpProof.Attributes.Contract).Assembly.Location)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var finalizer = tree.GetRoot(token).DescendantNodes().OfType<DestructorDeclarationSyntax>()
+            .Single(static syntax => syntax.Identifier.ValueText == "C");
+
+        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(BlockerCensus.NonCallableKind(finalizer), Is.EqualTo("destructor"));
+        var labels = BlockerCensus.Blockers(compilation, finalizer, token);
+        Assert.That(labels, Has.Some.StartsWith(label));
+    }
+
+    // Floating-point values are opaque: an integer converted into one, an
+    // argument of a source helper and a field store lower
+    // without modeling the value. The last method is the one tabulated.
+    [TestCase("public static System.TimeSpan Seconds(double s) => System.TimeSpan.FromSeconds(s); public static System.TimeSpan M(int s) { return Seconds((double)s); }")]
+    [TestCase("public static decimal M(long x) { return x; }")]
+    [TestCase("public sealed class Box { public double Value; } public static void M(Box b, int v) { b.Value = v; }")]
+    public void FloatingValuesLowerExactly(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var (compilation, declaration) = Compile("public static class C { " + member + " }");
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
     [TestCase("double total = 0; for (int i = 0; i < Count; i++) total += this[i]; return total;", "(lowers exactly)")]
     [TestCase("return this[0] + this[1];", "(lowers exactly)")]
     [TestCase("return this[^1];", "UnsupportedOperationKind: InlineArrayAccess of System_Double")]
@@ -596,20 +663,6 @@ public sealed class BlockerCensusTests
         var getter = declaration.Parent!.DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
         var labels = BlockerCensus.Blockers(compilation, getter, token);
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
-    }
-
-    // Floating-point values are opaque: an integer converted into one, an
-    // argument of a source helper and a field store lower
-    // without modeling the value. The last method is the one tabulated.
-    [TestCase("public static System.TimeSpan Seconds(double s) => System.TimeSpan.FromSeconds(s); public static System.TimeSpan M(int s) { return Seconds((double)s); }")]
-    [TestCase("public static decimal M(long x) { return x; }")]
-    [TestCase("public sealed class Box { public double Value; } public static void M(Box b, int v) { b.Value = v; }")]
-    public void FloatingValuesLowerExactly(string member)
-    {
-        ArgumentNullException.ThrowIfNull(member);
-        var (compilation, declaration) = Compile("public static class C { " + member + " }");
-        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
-        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
     [TestCase("public static class C { static C() { } }", "(lowers exactly)")]
@@ -656,6 +709,9 @@ public sealed class BlockerCensusTests
                 public System.Func<int, int> Captured(int k) => y => y + k;
                 public System.Linq.Expressions.Expression<System.Func<int, int>> Tree() => y => y + 1;
                 public System.Func<System.Threading.Tasks.Task<int>> Later() => async () => 1;
+                public System.Action Fire() => async () => { await System.Threading.Tasks.Task.Yield(); };
+                public System.Func<System.Threading.Tasks.Task> Wait() => async delegate { await System.Threading.Tasks.Task.CompletedTask; };
+                public System.Func<System.Threading.Tasks.Task<int>> Capture(int k) => async () => k;
                 public delegate void Change(ref int value);
                 public Change Writer() => (ref int value) => value++;
             }
@@ -676,6 +732,24 @@ public sealed class BlockerCensusTests
             .ToArray();
 
         Assert.That(entries, Is.EqualTo(NonMethodRows), string.Join(Environment.NewLine, entries));
+    }
+
+    [Test]
+    public void SelectManyLambdaReturnsItsFreshByteArrayAsAnEnumerable()
+    {
+        const string source = """
+            using System.Linq;
+            public static class C
+            {
+                public static byte[] M(byte[] data) => data.SelectMany(b => new byte[] { b, 0 }).ToArray();
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
     [TestCase("public static partial class C { private static partial int Generated(); private static partial int Generated() => 1; public static int M() => Generated(); }")]
@@ -723,7 +797,7 @@ public sealed class BlockerCensusTests
 
     [TestCase("public static void M(int* value) { }", "parameter of pointer")]
     [TestCase("public static void M(delegate*<int> callback) { }", "parameter of function pointer")]
-    [TestCase("public static void M(dynamic value) { }", "parameter of dynamic")]
+    [TestCase("public static void M(ref dynamic value) { }", "Ref parameter of dynamic")]
     [TestCase("public static int* M(ref int x) => null;", "return of pointer")]
     [TestCase("public static int[][] M(ref int x) => new int[0][];", "return of array")]
     public void UnsupportedSignatureNamesTheTypeThatBlocksTheBody(string member, string expected)

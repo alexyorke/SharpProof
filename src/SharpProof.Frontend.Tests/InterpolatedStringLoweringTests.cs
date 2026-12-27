@@ -11,6 +11,28 @@ public sealed class InterpolatedStringLoweringTests
 {
     private const string Enums = "public enum Color { Red, Green }";
 
+    [Test]
+    public void ABoxedObjectCastToDynamicKeepsTheFormattingCall()
+    {
+        using var subject = TypedProgramSubject.Create("string Target(object value) => $\"{(dynamic)value}\";");
+        Assert.That(subject.Invoke([null!]), Is.EqualTo(""));
+        Assert.That(subject.Invoke(["text"]), Is.EqualTo("text"));
+        Assert.That(FormattingEffects(subject), Is.EqualTo(IrOpaqueCallEffects.All));
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
+    }
+
+    [TestCase("string Target(object o) => $\"{((dynamic)o).Read()}\";")]
+    [TestCase("string Target(object o) => $\"{(dynamic)o + 1}\";")]
+    [TestCase("string Target(object o) => $\"{(dynamic)o,4}\";")]
+    [TestCase("string Target(object o) => $\"{(dynamic)o}{o}\";")]
+    [TestCase("string Target(int n) => $\"{(dynamic)n}\";")]
+    public void DynamicOperationsAndOtherHoleShapesKeepTheirRefusal(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase("$\"{value}\"")]
     [TestCase("\"x\" + value")]
     public void ASourceGuidCanWriteStateWhenFormatted(string expression)

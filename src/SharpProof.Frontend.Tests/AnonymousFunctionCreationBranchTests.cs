@@ -56,6 +56,51 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(effects, Is.EqualTo(new[] { IrOpaqueCallEffects.Allocates }));
     }
 
+    [TestCase("b => new byte[] { b, 0 }")]
+    [TestCase("b => { return new byte[] { b, 0 }; }")]
+    public void AnonymousArrayReturnKeepsTheAllocationAndOrderedStores(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (context, lowered) = LowerEnumerableLambda(lambda);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var allocation = instructions.OfType<IrAllocationInstruction>().Single();
+        var stores = instructions.OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Element).ToArray();
+        Assert.That(allocation.Length, Is.EqualTo(context.Factory.Integer(2)));
+        Assert.That(stores, Has.Length.EqualTo(2));
+        Assert.That(stores[0].Target, Is.EqualTo(context.Factory.Variable(allocation.Target!.Value)));
+        Assert.That(stores[0].Target, Is.EqualTo(stores[1].Target));
+        Assert.That(stores[0].Index, Is.EqualTo(context.Factory.Integer(0)));
+        Assert.That(stores[1].Index, Is.EqualTo(context.Factory.Integer(1)));
+        var capture = instructions.OfType<IrAssignInstruction>().Single(assignment =>
+            context.Factory.Variable(assignment.Target) == stores[0].Value);
+        Assert.That(capture.Value, Is.EqualTo(context.Factory.Variable(context.Parameters[0].Current)));
+        Assert.That(stores[1].Value, Is.EqualTo(CSharpOperationSemantics.Literal(context.Factory, context.Parameters[0].Parameter.Type, (byte)0)));
+    }
+
+    [TestCase("b => { var values = new byte[] { b, 0 }; return values; }")]
+    [TestCase("b => { System.Collections.Generic.IEnumerable<byte> values = new byte[] { b, 0 }; return values; }")]
+    public void AnonymousArrayWideningStillRequiresADirectReturn(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (_, lowered) = LowerEnumerableLambda(lambda);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    private static (TotalLoweringContext Context, FrontendProgramLoweringResult Lowered) LowerEnumerableLambda(string lambda)
+    {
+        ArgumentNullException.ThrowIfNull(lambda);
+        var (compilation, tree) = Compile("public class C { public System.Func<byte, System.Collections.Generic.IEnumerable<byte>> Target() => " + lambda + "; }");
+        var model = compilation.GetSemanticModel(tree);
+        var syntax = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
+        var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
+        var graph = SourceBodyGraphs.CreateGraph(syntax, owner, model, Token);
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
+        return (context, lowered);
+    }
+
     [TestCase("y => x + y")]
     [TestCase("y => y + n")]
     [TestCase("y => y + Field")]
@@ -122,6 +167,20 @@ public sealed class AnonymousFunctionCreationBranchTests
         var owner = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(destructor)!;
         var captured = AnonymousFunctionCreation.OwnerCapturedStorage(owner, compilation, static () => { }, Token);
         Assert.That(captured.IsDefault, Is.True);
+    }
+
+    [Test]
+    public void DestructorSignatureRequiresCensusOptIn()
+    {
+        var (compilation, tree) = Compile("public sealed class C { ~C() { } }");
+        var declaration = tree.GetRoot().DescendantNodes().OfType<DestructorDeclarationSyntax>().Single();
+        var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
+        var context = new TotalLoweringContext(new IrFactory(), method);
+        var censusContext = new TotalLoweringContext(new IrFactory(), method) { AdmitsDestructor = true };
+
+        Assert.That(context.HasScalarSignature, Is.False);
+        Assert.That(censusContext.HasScalarSignature, Is.True);
+        Assert.That(SourceBodyGraphs.IsBodyDeclaration(declaration), Is.False);
     }
 
     [Test]
