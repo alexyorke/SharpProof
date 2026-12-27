@@ -36,6 +36,65 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(captured, Is.Empty);
     }
 
+    [TestCase("y => y + 1")]
+    [TestCase("static y => { int value = y; return value; }")]
+    [TestCase("delegate (int y) { System.Console.WriteLine(y); return y; }")]
+    public void AnalyzedOuterLambdaCreatesOnlyTheNestedCachedDelegate(string inner)
+    {
+        ArgumentNullException.ThrowIfNull(inner);
+        var (compilation, tree) = Compile("public class C { public System.Func<int, System.Func<int, int>> Target() => x => " + inner + "; }");
+        var model = compilation.GetSemanticModel(tree);
+        var outer = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().First();
+        var owner = SourceBodyGraphs.BodySymbol(outer, model, Token)!;
+        var graph = SourceBodyGraphs.CreateGraph(outer, owner, model, Token);
+        Assert.That(graph, Is.Not.Null);
+        var context = new TotalLoweringContext(new IrFactory(), owner) { Compilation = compilation, AdmitsAnonymousFunction = true };
+        var lowered = RoslynProgramLowering.LowerCandidate(graph!, context, static _ => true, null, Token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True);
+        var effects = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Select(call => IrOpaqueCallSite.Effects(context.Factory, call.Operation));
+        Assert.That(effects, Is.EqualTo(new[] { IrOpaqueCallEffects.Allocates }));
+    }
+
+    [TestCase("y => x + y")]
+    [TestCase("y => y + n")]
+    [TestCase("y => y + Field")]
+    [TestCase("y => y + Read()")]
+    public void OuterLambdaRefusesNestedCapturesIncludingIndirectOnes(string inner)
+    {
+        ArgumentNullException.ThrowIfNull(inner);
+        var (compilation, tree) = Compile("public class C { int Field; public System.Func<int, System.Func<int, int>> Target(int n) { " +
+            "int Read() => n; return x => " + inner + "; } }");
+        var model = compilation.GetSemanticModel(tree);
+        var outer = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().First();
+        var owner = SourceBodyGraphs.BodySymbol(outer, model, Token)!;
+        Assert.That(SourceBodyGraphs.CreateGraph(outer, owner, model, Token), Is.Null);
+        var creation = model.GetOperation(outer, Token)!.Descendants().OfType<IDelegateCreationOperation>().Single();
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+    }
+
+    [Test]
+    public void FieldInitializerHasNoMethodOwnerForNestedDelegateAdmission()
+    {
+        var (compilation, tree) = Compile("public static class C { public static System.Func<System.Func<int>> F = () => () => 1; }");
+        var model = compilation.GetSemanticModel(tree);
+        var outer = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().First();
+        var owner = SourceBodyGraphs.BodySymbol(outer, model, Token)!;
+        Assert.That(SourceBodyGraphs.CreateGraph(outer, owner, model, Token), Is.Null);
+        var creation = model.GetOperation(outer, Token)!.Descendants().OfType<IDelegateCreationOperation>().Single();
+        Assert.That(AnonymousFunctionCreation.Captures(creation, compilation, Token), Is.Null);
+    }
+
+    [Test]
+    public void NestedExpressionTreeDoesNotUseDelegateAdmission()
+    {
+        var (compilation, tree) = Compile("public static class C { public static System.Func<System.Linq.Expressions.Expression<System.Func<int>>> Target() => () => () => 1; }");
+        var model = compilation.GetSemanticModel(tree);
+        var inner = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Last();
+        var conversion = (IConversionOperation)model.GetOperation(inner, Token)!.Parent!;
+        Assert.That(AnonymousFunctionCreation.Captures(conversion, compilation, Token), Is.Null);
+    }
+
     [Test]
     public void ExpressionBodiedIndexerCapturesItsParameter()
     {
