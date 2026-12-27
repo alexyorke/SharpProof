@@ -139,6 +139,9 @@ public sealed class InterpolatedStringLoweringTests
     // Holes outside those shapes stay refused: a dynamic operand or ill-formed UTF-16 text.
     [TestCase("string Target(dynamic d) => $\"{d}\";", "")]
     [TestCase("string Target(int x) => $\"\\uD800{x}\";", "")]
+    [TestCase("string Target(object o, bool f) => $\"{(dynamic)o}{(f ? 1 : 2)}\";", "")]
+    [TestCase("async System.Threading.Tasks.Task<string> Target(object o, bool f, System.Threading.Tasks.Task<int> t) => " +
+        "$\"{o}{(f ? 1 : 2)}{await t}\";", "")]
     public void UnmodeledValueHolesStayRefused(string member, string declarations)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -146,6 +149,38 @@ public sealed class InterpolatedStringLoweringTests
         using var subject = TypedProgramSubject.Create(member, declarations);
         var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.False);
+    }
+
+    // The handler formats a hole before it evaluates a later hole with control
+    // flow, so the hole is appended where the graph captures its value.
+    [TestCase("string Target(object o, bool f) => $\"{o}{(f ? \"a\" : \"b\")}\";", "")]
+    [TestCase("string Target(int x, string s) => $\"{x}: {s ?? \"none\"}\";", "")]
+    [TestCase("string Target(object o, object p, int x) => $\"a {o} b {p?.ToString()} c {x}\";", "")]
+    [TestCase("string Target(string a, string b, string c) => $\"{a}-{b}-{c ?? a}{1:D2}\";", "")]
+    [TestCase("string Target(char c, bool g, int x, bool f) => $\"{x,4}{c}{g}{(f ? 1 : 2)}{(f ? c : 'z')}\";", "")]
+    [TestCase("string Target(System.DateTime t, int? n, bool f) => $\"{t:yyyy}{n}{(f ? 1 : 2)}\";", "")]
+    [TestCase("string Target(Box b, bool f) => b.Show(f);", "public sealed class Box { private readonly object _value = new(); " +
+        "public string Show(bool f) => $\"{this}{_value}{(f ? _value : null)}{(f ? 1 : 2)}\"; }")]
+    [TestCase("string Target(object o, bool f) => $\"{(f ? o : \"\")}{o ?? \"\"}{(f ? 1 : 2)}\";", "")]
+    [TestCase("string Target<T>(T t, bool f) { try { return $\"{t}{(f ? 1 : 2)}\"; } catch (System.FormatException) { return \"\"; } }", "")]
+    [TestCase("string Target(object o, bool f) => Show(o, f); static string Show(object o, bool f) => $\"{o}{(f ? 1 : 2)}\";", "")]
+    public void HolesBeforeAHoistedHoleAreLowered(string member, string declarations)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        System.ArgumentNullException.ThrowIfNull(declarations);
+        using var subject = TypedProgramSubject.Create(member, declarations);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
+    }
+
+    // Without unknown calls no hole is appended at its capture, so even the
+    // length check of an earlier string cannot be placed.
+    [TestCase("string Target(object o, bool f) => $\"{o}{(f ? 1 : 2)}\";")]
+    [TestCase("string Target(string a, char c, bool f) => $\"{a}{c}{(f ? c : 'z')}\";")]
+    public void AHoleBeforeAHoistedHoleNeedsUnknownCalls(string member)
+    {
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 
     // A callee whose struct, nullable or formatted hole binds is expanded where it used to be an

@@ -234,7 +234,7 @@ Each row gives the number of methods reporting the label, the number of methods 
         1         1         0  UnsupportedControlFlow: ExplicitThrow
        83        74        28  UnsupportedControlFlow: InlineSourceConstructionCore
         1         1         0  UnsupportedControlFlow: InstanceReference of class
-    1,042       820        78  UnsupportedControlFlow: InterpolatedString of System_String
+      986       787        74  UnsupportedControlFlow: InterpolatedString of System_String
         1         0         0  UnsupportedControlFlow: IsPattern of System_Boolean on array [declaration,list,property,recursive,slice]
         1         0         0  UnsupportedControlFlow: IsPattern of System_Boolean on array [not,null]
         5         1         0  UnsupportedControlFlow: Literal of System_Char
