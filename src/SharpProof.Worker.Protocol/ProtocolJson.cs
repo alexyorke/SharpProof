@@ -626,10 +626,9 @@ internal static partial class WorkerProtocolJson
         _ = ValidateUniqueIds(
             claims.Select(static value => value.ClaimId),
             prefix + ".claim_id", errors);
-        var callableIds = callableIdValues
+        var callableIds = new HashSet<string>(callableIdValues
             .Where(static value => !string.IsNullOrWhiteSpace(value))
-            .Select(static value => value!)
-            .ToImmutableHashSet(s_ordinal);
+            .Select(static value => value!), s_ordinal);
         var claimsByCallable = claims.ToLookup(
             static value => (string?)value.CallableId,
             s_ordinal);
@@ -927,7 +926,12 @@ internal static partial class WorkerProtocolJson
             return [];
         }
 
-        var ownedIds = ImmutableHashSet.CreateBuilder<string?>(s_ordinal);
+        if (callable.ClaimIds.Length == 1)
+        {
+            return claimsById[callable.ClaimIds[0]].ToImmutableArray();
+        }
+
+        var ownedIds = new HashSet<string?>(s_ordinal);
         var owned = ImmutableArray.CreateBuilder<WorkerClaimResult>();
         foreach (var claimId in callable.ClaimIds)
         {
@@ -1101,17 +1105,13 @@ internal static partial class WorkerProtocolJson
         IEnumerable<string?> values, string code, Validator errors)
     {
         var items = values.ToImmutableArray();
-        var seen = ImmutableHashSet.CreateBuilder<string?>(s_ordinal);
+        var seen = new HashSet<string?>(s_ordinal);
         var valid = true;
         foreach (var value in items)
         {
-            if (string.IsNullOrWhiteSpace(value) || seen.Contains(value))
+            if (string.IsNullOrWhiteSpace(value) || !seen.Add(value))
             {
                 valid = false;
-            }
-            else
-            {
-                seen.Add(value);
             }
         }
         errors.Check(valid, code);
@@ -1187,7 +1187,11 @@ internal static partial class WorkerProtocolJson
     private static ImmutableArray<(string Id, WorkerAssumptionKind Kind)>
         NormalizeAssumptionDeclarations(ImmutableArray<WorkerAssumptionEvidence> values)
     {
-        return [.. (EmptyIfDefault(values)).Where(static value => value != null)
+        if (values.IsDefaultOrEmpty)
+        {
+            return [];
+        }
+        return [.. values.Where(static value => value != null)
             .OrderBy(static value => value.Id, s_ordinal)
             .Select(static value => (value.Id, value.Kind))];
     }
@@ -1216,7 +1220,7 @@ internal static partial class WorkerProtocolJson
         internal ImmutableArray<WorkerClaimManifestEntry> Claims { get; }
         internal OrdinalIdentityIndex<WorkerCallableManifestEntry> CallablesById { get; }
         internal OrdinalIdentityIndex<WorkerClaimManifestEntry> ClaimsById { get; }
-        internal ImmutableDictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>> CallableAssumptionsById { get; }
+        private IReadOnlyDictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>> CallableAssumptionsById { get; }
 
         internal ImmutableArray<(string Id, WorkerAssumptionKind Kind)> GetCallableAssumptions(string? id)
         {
@@ -1225,11 +1229,11 @@ internal static partial class WorkerProtocolJson
                 : [];
         }
 
-        private static ImmutableDictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>>
+        private static IReadOnlyDictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>>
             CreateCallableAssumptions(ImmutableArray<WorkerCallableManifestEntry> callables)
         {
             RepositoryParameterGuard.RequireInitialized(callables.IsDefault, nameof(callables), "Array must be initialized.");
-            var result = ImmutableDictionary.CreateBuilder<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>>(s_ordinal);
+            var result = new Dictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>>(callables.Length, s_ordinal);
             foreach (var callable in callables)
             {
                 if (callable.CallableId != null && !result.ContainsKey(callable.CallableId))
@@ -1239,14 +1243,14 @@ internal static partial class WorkerProtocolJson
                         NormalizeAssumptionDeclarations(callable.Assumptions));
                 }
             }
-            return result.ToImmutable();
+            return result;
         }
     }
 
     private sealed class OrdinalIdentityIndex<T>
         where T : class
     {
-        private readonly ImmutableDictionary<string, T> _byId;
+        private readonly Dictionary<string, T> _byId;
         private readonly bool _hasNull;
         private readonly T? _nullValue;
 
@@ -1256,7 +1260,7 @@ internal static partial class WorkerProtocolJson
         {
             identity = RepositoryParameterGuard.NotNull(identity, nameof(identity));
             values = RepositoryParameterGuard.NotNull(values, nameof(values));
-            var byId = ImmutableDictionary.CreateBuilder<string, T>(s_ordinal);
+            _byId = new Dictionary<string, T>(s_ordinal);
             foreach (var value in values)
             {
                 var id = identity(value);
@@ -1268,12 +1272,11 @@ internal static partial class WorkerProtocolJson
                         _hasNull = true;
                     }
                 }
-                else if (!byId.ContainsKey(id))
+                else if (!_byId.ContainsKey(id))
                 {
-                    byId.Add(id, value);
+                    _byId.Add(id, value);
                 }
             }
-            _byId = byId.ToImmutable();
         }
 
         internal T? Find(string? id)
