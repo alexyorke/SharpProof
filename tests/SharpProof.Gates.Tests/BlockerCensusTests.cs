@@ -253,7 +253,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static object M(int n) => new string[n, 2];", "UnsupportedOperationKind: ArrayCreation of array [sized,System_String elements,multi-dimensional]")]
     [TestCase("public static object M(int n) => new int[n][];", "UnsupportedOperationKind: ArrayCreation of array [sized,array elements]")]
     [TestCase("public static object Use(string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "(lowers exactly)")]
-    [TestCase("public static object Use(params string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "UnsupportedOperationKind: ArrayCreation of array [initializer,System_String elements]")]
+    [TestCase("public static object Use(params string[] x) => x; public static object M(string a) => Use(new[] { a, a });", "(lowers exactly)")]
     [TestCase("public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M(int a) => [a, 1];", "UnsupportedOperationKind: CollectionExpression of class [elements]")]
     [TestCase("public sealed class Bag : System.Collections.Generic.List<int> { } public static Bag M(int[] a) => [..a, 1];", "UnsupportedOperationKind: CollectionExpression of class [spread]")]
     [TestCase("public static System.Collections.Generic.IEnumerable<int> M() => [];", "(lowers exactly)")]
