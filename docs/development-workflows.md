@@ -107,7 +107,9 @@ The [CI workflow](../.github/workflows/ci.yml) starts all 12 lanes alongside the
 - `perf-self` (in `nightly`): the same `src/` builds with `SharpProofVerify=true`. It packs the verifier from the bootstrap build and imports it into each build, so the worker runs on SharpProof's own code with the response cache off. Build exit codes go to `artifacts/perf/self-builds.json`. Refuted claims, timeouts and cost changes never fail it, because the input changes with every commit; it fails only when the tooling itself fails or no project publishes a result.
 - `repository`: `tooling lint`, `coverage -CoveragePart Semantic -TaskGroup GatesCorpusA`, and an in-container Grype scan (`tooling scan-image`) of the unified tooling image.
 
-The multi-check lanes (`build`, `gates-corpus-b`, and `repository`) run every component check and then fail if any failed.
+The 12 lanes run .NET with `DOTNET_TieredPGO=0`, which spends less CPU on their short-lived processes; other commands, including `nightly` and its performance measurements, keep the runtime default.
+
+The multi-check lanes (`build`, `gates-corpus-b`, and `repository`) run every component check and then fail if any failed. `gates-corpus-b` and `repository` run their checks side by side, after one short container has created the volumes they share.
 
 The required `build-and-test` check waits for every lane, the plan, dependency review on pull requests and tooling image publication on master pushes. It runs `./ci.sh coverage` on the same runner to merge every shard's `lines.tsv` and enforce 100% line coverage. Each test suite runs once under the coverage collector with the filter `TestCategory!=Performance&TestCategory!=Coverage`, so CI also runs `Corpus` tests.
 
