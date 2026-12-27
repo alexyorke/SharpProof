@@ -87,10 +87,8 @@ internal static partial class CSharpOperationSemantics
             field.ContainingType.IsReferenceType && !field.IsVolatile && (!field.IsReadOnly || initializing) && !field.IsConst &&
             (IsScalar(field.Type) || IsReferenceDomain(field.Type) || IsFloatingPoint(field.Type) ||
                 simpleAssignment && IsStructFieldType(field.Type) && !IsModeledStruct(field.Type)) &&
-            // An instance store never runs type initialization; a compiler-
-            // generated static constructor only runs static field initializers.
-            (field.ContainingType.StaticConstructors.Length == 0 ||
-                !field.IsStatic && field.ContainingType.StaticConstructors.All(constructor => constructor.IsImplicitlyDeclared));
+            // Only a static store can trigger the declaring type's initializer.
+            (!field.IsStatic || field.ContainingType.StaticConstructors.Length == 0);
     }
 
     // An open type parameter can alias a modeled field at a concrete
