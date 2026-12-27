@@ -1316,11 +1316,8 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(System.Collections.Concurrent.ConcurrentDictionary<string, int> d, string k) { try { return d.TryGetValue(k, out var v) ? v : 0; } finally { } }", true)]
     [TestCase("int Target(string s) { try { return int.TryParse(s, out var n) ? n : 0; } catch { return -1; } }", true)]
     [TestCase("int Target(int a) { try { return System.Math.DivRem(a, 3, out var r) + r; } catch { return -1; } }", true)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out int value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out var bytesConsumed, default) && bytesConsumed == source.Length;", true)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out long key) => System.Buffers.Text.Utf8Parser.TryParse(source, out key, out var len, 'X') && len == source.Length;", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, out float value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out _);", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, out double value, out int count) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out count);", true)]
-    [TestCase("decimal Target(System.ReadOnlySpan<byte> source) { try { return System.Buffers.Text.Utf8Parser.TryParse(source, out decimal value, out var count) && count == source.Length ? value : 0m; } catch { return 0m; } }", true)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, out int value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out value);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, int[] counts, out long value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out counts[0]);", false)]
     [TestCase("bool Target(System.ReadOnlySpan<byte> source, out System.Guid value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out _);", false)]
@@ -1348,6 +1345,20 @@ public sealed class TypedSourceCallLoweringTests
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
         }
+    }
+
+    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out int value) => System.Buffers.Text.Utf8Parser.TryParse(source, out value, out var bytesConsumed, default) && bytesConsumed == source.Length;")]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> source, out long key) => System.Buffers.Text.Utf8Parser.TryParse(source, out key, out var len, 'X') && len == source.Length;")]
+    [TestCase("decimal Target(System.ReadOnlySpan<byte> source) { try { return System.Buffers.Text.Utf8Parser.TryParse(source, out decimal value, out var count) && count == source.Length ? value : 0m; } catch { return 0m; } }")]
+    public void ParsingUtf8NumbersCanCompareTheByteCountWithTheSpanLength(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().ToArray();
+        Assert.That(calls, Has.Length.EqualTo(2));
+        Assert.That(calls.All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
     }
 
     [TestCase("System.DateTime Target(int y) => new System.DateTime(y, 1, 1);", true)]
