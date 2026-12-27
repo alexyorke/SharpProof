@@ -6,9 +6,8 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 // An array initializer or collection expression of class, interface, string or object elements allocates the array,
-// then evaluates each element and stores it, in order. The stored values are not kept: each store names the array
-// the body allocated and forgets memory. An array of arrays, a struct element, an array in a callee or in an initializer of a class the body constructs, and an array handed to a call keep
-// their refusal.
+// then evaluates each element and stores it, in order. A string array passed directly to a call
+// retains its elements for replay. Other reference stores name the array and forget memory.
 [TestFixture]
 public sealed class ReferenceArrayInitializerLoweringTests
 {
@@ -92,6 +91,47 @@ public sealed class ReferenceArrayInitializerLoweringTests
         var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
         Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ExplicitStringArrayArgumentsPreserveAliasesAndNulls(bool nullInput)
+    {
+        using var subject = TypedProgramSubject.Create(
+            "string[] Target(string a, string b) => Use(new[] { a, a, a = b, a, null }); " +
+            "static string[] Use(params string[] x) => x;", admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var a = nullInput ? null : new string('a', 2);
+        var b = new string('a', 2);
+        var expected = (string?[])subject.Invoke([a!, b])!;
+        var parameters = subject.Context.Parameters;
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty
+            .Add(parameters[0].Entry, a == null ? subject.Factory.CreateNullValue(subject.Factory.StringType) : subject.Factory.CreateStringValue(a))
+            .Add(parameters[1].Entry, subject.Factory.CreateStringValue(b));
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program, inputs);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Elements, Has.Length.EqualTo(expected.Length));
+        for (var index = 0; index < expected.Length; index++)
+        {
+            Assert.That(replay.Heap!.TryReadElement(replay.ReturnValue, index, out var stored), Is.True);
+            Assert.That(stored.Kind == IrValueKind.Null ? null : stored.String, Is.SameAs(expected[index]));
+        }
+    }
+
+    [TestCase("int Target(int x) => Use(new[] { Name(x++), Name(x++) }, x); static int Use(string[] a, int n) => a.Length * 100 + n;")]
+    [TestCase("int Target(int x) => Use(a: new[] { Name(x++), Name(x++) }, n: x); static int Use(int n, params string[] a) => a.Length * 100 + n;")]
+    public void ExplicitStringArrayArgumentsRunBeforeLaterArguments(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member + " " + Members, admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowering, [3]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), replay.Unsupported?.Detail);
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([3])));
     }
 
     // An array handed to a call, directly or through a conversion, keeps what the call did with it before.

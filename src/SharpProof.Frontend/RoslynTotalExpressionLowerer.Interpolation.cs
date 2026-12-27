@@ -145,7 +145,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             { format = FormattedToString(hole.Expression.Type!, compilation); }
             else if (kind is InterpolationPart.Reference or InterpolationPart.Value || shaped && kind == InterpolationPart.String)
             { format = objectFormat; }
-            var value = LowerBodyValue(hole.Expression, block, depth + 1);
+            var value = LowerBodyValue(CSharpOperationSemantics.InterpolationValue(hole), block, depth + 1);
             // A formatting hole with no method to call is refused like its value.
             var missing = format == null && (IsFormatting(kind) || shaped);
             if (missing || !value.Classification.IsExact)

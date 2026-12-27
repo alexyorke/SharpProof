@@ -32,6 +32,8 @@ public sealed class RuntimeTypeRelationsTests
             public Castable CastableValue; public Base BaseValue; public Derived DerivedValue; public Other OtherValue; public IThing ThingInterface; public Thing ThingValue;
             public int[] IntArray; public uint[] UIntArray; public long[] LongArray; public string[] StringArray; public object[] ObjectArray;
             public Base[] BaseArray; public Derived[] DerivedArray; public int[][] Jagged; public int[,] Multi; public Color[] ColorArray; public Shade[] ShadeArray;
+            public uint[][] UIntJagged; public long[][] LongJagged; public string[][] StringJagged; public object[][] ObjectJagged;
+            public int[,][] MixedJagged;
             public System.DateTime[] DateArray; public System.Guid[] GuidArray;
             public IList<string> StringList; public IList<object> ObjectList; public IEnumerable<int> IntSequence; public System.Collections.IEnumerable Sequence;
             public List<T> OpenList; public int?[] NullableArray;
@@ -87,6 +89,11 @@ public sealed class RuntimeTypeRelationsTests
     [TestCase("BaseArray", false, "DerivedArray", 'R', false)]
     [TestCase("StringArray", false, "ObjectArray", 'R', true)]
     [TestCase("Jagged", false, "ObjectArray", 'R', true)]
+    [TestCase("Jagged", false, "UIntJagged", 'R', null)]
+    [TestCase("Jagged", false, "LongJagged", 'R', false)]
+    [TestCase("Jagged", false, "MixedJagged", 'R', false)]
+    [TestCase("StringJagged", false, "ObjectJagged", 'R', true)]
+    [TestCase("ObjectJagged", false, "StringJagged", 'R', false)]
     [TestCase("DerivedValue", false, "BaseValue", 'R', true)]
     [TestCase("BaseValue", false, "DerivedValue", 'R', false)]
     [TestCase("ThingValue", false, "ThingInterface", 'R', true)]

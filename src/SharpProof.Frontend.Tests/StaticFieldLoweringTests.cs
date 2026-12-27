@@ -26,6 +26,88 @@ public sealed class StaticFieldLoweringTests
         "public static class EventHolder { public static event System.Action? OnTick; static EventHolder() { System.Console.WriteLine(); } } " +
         "public static class PlainStatic { public static string? Text; public static System.DateTime Stamp; }";
 
+    [TestCase("public class Holder { private static readonly object Value; static Holder() { Value = new object(); } }")]
+    [TestCase("public class Holder { public static readonly System.IDisposable Value; static Holder() { Value = null; } }")]
+    [TestCase("public class Holder { internal static readonly int[] Value; static Holder() { Value = new int[2]; } }")]
+    [TestCase("public class Holder { private static readonly string Value; private static bool Flag; static Holder() { Value = Flag ? \"yes\" : \"no\"; } }")]
+    [TestCase("""
+            public class Holder<T>
+            {
+                internal static readonly System.Collections.Generic.IEnumerable<T> Value;
+                static Holder() { Value = Lookup.Get(typeof(T)) as System.Collections.Generic.IEnumerable<T>; }
+            }
+            public static class Lookup { public static object Get(System.Type type) => null; }
+            """)]
+    public void StaticConstructorStoresAreStaticEffects(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var lowering = LowerStaticConstructor(source);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrWriteInstruction>();
+        Assert.That(writes.Single().Region, Is.EqualTo(IrWriteRegion.Static));
+    }
+
+    [Test]
+    public void StaticConstructorEvaluatesCallsBeforePublishingTheReference()
+    {
+        var lowering = LowerStaticConstructor("public class Holder { private static readonly string Value; " +
+            "static Holder() { Value = System.Environment.GetEnvironmentVariable(\"KEY\"); } }");
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var effects = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .Where(static instruction => instruction is IrCallInstruction or IrWriteInstruction).ToArray();
+        Assert.That(effects, Has.Length.EqualTo(2));
+        Assert.That(effects[0], Is.TypeOf<IrCallInstruction>());
+        Assert.That(effects[1], Is.TypeOf<IrWriteInstruction>());
+    }
+
+    [Test]
+    public void OnlyTheDeclaringStaticConstructorMayStoreAnOrdinaryReadonlyReference()
+    {
+        const string source = """
+            public class Holder
+            {
+                public static readonly object Value;
+                [System.ThreadStatic] public static readonly object PerThread;
+                public static readonly int Number;
+                static Holder() { }
+                public static void Other() { }
+            }
+            public class Foreign { public static readonly object Value; }
+            public class Cache<T> { public static readonly object Value; static Cache() { } }
+            """;
+        var compilation = CSharpCompilation.Create("Holder", [CSharpSyntaxTree.ParseText(source)],
+            TestMetadataReferences.Platform, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var owner = compilation.GetTypeByMetadataName("Holder")!;
+        var value = owner.GetMembers("Value").OfType<IFieldSymbol>().Single();
+        var constructor = new RoslynTotalExpressionLowerer(new TotalLoweringContext(new IrFactory(), owner.StaticConstructors.Single()));
+        var other = new RoslynTotalExpressionLowerer(new TotalLoweringContext(new IrFactory(), owner.GetMembers("Other").OfType<IMethodSymbol>().Single()));
+        Assert.That(constructor.IsInitializedStaticWrite(value, simpleAssignment: true), Is.True);
+        Assert.That(constructor.IsInitializedStaticWrite(value), Is.False);
+        Assert.That(other.IsInitializedStaticWrite(value, simpleAssignment: true), Is.False);
+        Assert.That(constructor.IsInitializedStaticWrite(owner.GetMembers("PerThread").OfType<IFieldSymbol>().Single(), simpleAssignment: true), Is.False);
+        Assert.That(constructor.IsInitializedStaticWrite(owner.GetMembers("Number").OfType<IFieldSymbol>().Single(), simpleAssignment: true), Is.False);
+        var foreign = compilation.GetTypeByMetadataName("Foreign")!.GetMembers("Value").OfType<IFieldSymbol>().Single();
+        Assert.That(constructor.IsInitializedStaticWrite(foreign, simpleAssignment: true), Is.False);
+        var cache = compilation.GetTypeByMetadataName("Cache`1")!;
+        var generic = new RoslynTotalExpressionLowerer(new TotalLoweringContext(new IrFactory(), cache.StaticConstructors.Single()));
+        var closed = cache.Construct(compilation.GetSpecialType(SpecialType.System_Int32)).GetMembers("Value").OfType<IFieldSymbol>().Single();
+        Assert.That(generic.IsInitializedStaticWrite(closed, simpleAssignment: true), Is.False);
+    }
+
+    private static FrontendProgramLoweringResult LowerStaticConstructor(string source)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("Holder", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        Assert.That(compilation.GetDiagnostics(token).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var syntax = tree.GetRoot(token).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax, token)!);
+        var graph = ControlFlowGraph.Create(syntax, model, token)!;
+        return RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+    }
+
     [TestCase("int Target() { return S; } private static readonly int S = Init(); private static int Init() { System.Console.WriteLine(); return 1; }")]
     [TestCase("string Target() { return Name; } private static readonly string Name; static Subject() { Name = \"ok\"; System.Console.WriteLine(); }")]
     public void OwnTypeStaticFieldReadLowersEvenWithEffectfulInitializer(string members)
@@ -136,6 +218,24 @@ public sealed class StaticFieldLoweringTests
             var lowering = cross.LowerSourceCalls(false, opaqueCalls: true);
             Assert.That(lowering.IsExact, Is.False);
         }
+    }
+
+    [TestCase("int Target(Box box, int value) { box.Value = value; return box.Value; }")]
+    [TestCase("int Target(Box box) { return ++box.Value; }")]
+    [TestCase("int Target(Box box, int value) { return box.Value += value; }")]
+    [TestCase("object Target(Box box, object value) { box.Reference = value; return box.Reference; }")]
+    [TestCase("int Target(Box box, bool flag) { box.Value = flag ? 1 : 2; return box.Value; }")]
+    public void InstanceStoresDoNotTriggerAnExplicitStaticConstructor(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member,
+            "public sealed class Box { public int Value; public object Reference; static Box() { System.Console.WriteLine(); } }");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Single(write => write.IsStore).Region, Is.EqualTo(IrWriteRegion.Parameter));
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.True);
     }
 
     [TestCase("int Target() { return ExplicitInit.Value; }")]

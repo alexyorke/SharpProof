@@ -14,6 +14,11 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("bool Target(System.Span<System.DateTime> s) => Use(s[0]); private static bool Use(System.DateTime value) => true;")]
     [TestCase("bool Target(float x) => x is < 0 or > 1 and not 2 || x is 3;")]
     [TestCase("bool Target(double x) { x += 1; x++; return -x < +x; }")]
+    // Lean's single-variable risk parity path and PdfSharpCore's dash pattern.
+    [TestCase("double[] Target() => new double[] { 1d };")]
+    [TestCase("double[] Target() => new double[] { 3, 3 };")]
+    [TestCase("double[] Target(double result) => new[] { result };")]
+    [TestCase("double[] Target() => new[] { double.NaN, double.PositiveInfinity, -0d };")]
     [TestCase("double Target(double? x) => (x * 2) ?? 0;")]
     [TestCase("decimal Target(decimal? x) => (x * 2) ?? 0;")]
     public void SpanElementsAndFloatingOperatorsLower(string member)
@@ -42,6 +47,8 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("void Target(System.Span<double> s, bool b) { s[0] += b ? 1 : 2; }")]
     [TestCase("bool Target(nint x) => (double)(int)x is > 1;")]
     [TestCase("bool Target(double x) => x is double v;")]
+    [TestCase("double[] Target(nint x) => new double[] { 1d, (int)x };")]
+    [TestCase("double[,] Target() => new double[,] { { 1d, 2d } };")]
     [TestCase("void Target(System.Span<int> s) { N(s[0]); } private static void N(in int x) { }")]
     [TestCase("void Target(System.Span<int> s) { N(in s[0]); } private static void N(in int x) { }")]
     [TestCase("ref int Target(System.Span<int> s) => ref s[0];")]
