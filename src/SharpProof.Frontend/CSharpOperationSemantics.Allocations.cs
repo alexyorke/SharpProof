@@ -657,8 +657,40 @@ internal static partial class CSharpOperationSemantics
             {
                 Method: { MethodKind: MethodKind.Ordinary, Arity: 0, ContainingType.Arity: 0 }
             } target &&
-            (target is { Instance: null, Method: { IsStatic: true, IsAbstract: false, IsVirtual: false } } ||
+            (target is { Instance: null, Method: { IsStatic: true, IsAbstract: false, IsVirtual: false } } &&
+                IsUnboundMethodGroup(creation, target.Method) ||
                 target is { Instance.Type.IsReferenceType: true, Method: { IsStatic: false, IsVirtual: false, IsOverride: false, IsAbstract: false } });
+    }
+
+    // A closed extension group has one fewer parameter than its static target.
+    // Roslyn's CFG omits its receiver even for an explicit delegate constructor.
+    private static bool IsUnboundMethodGroup(IDelegateCreationOperation creation, IMethodSymbol method)
+    {
+        return !method.IsExtensionMethod || creation.Type is INamedTypeSymbol delegateType &&
+            delegateType.DelegateInvokeMethod?.Parameters.Length == method.Parameters.Length;
+    }
+
+    internal static IOperation? ClosedExtensionReceiver(IDelegateCreationOperation creation, Compilation? compilation)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        if (compilation == null || creation.Type is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } ||
+            creation.Target is not IMethodReferenceOperation
+            {
+                Instance: null, Method: { IsExtensionMethod: true, IsStatic: true, IsExtern: false, ReducedFrom: null } method
+            } reference || method.Parameters.Length != invoke.Parameters.Length + 1 ||
+            method.Parameters[0] is not { RefKind: RefKind.None, Type.IsReferenceType: true } ||
+            !compilation.ContainsSyntaxTree(reference.Syntax.SyntaxTree))
+        { return null; }
+
+        var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, reference.Syntax.SyntaxTree);
+        // Recover the bound receiver from the original operation. Only admit
+        // expressions that can be evaluated without a separate CFG branch.
+        return model.GetOperation(reference.Syntax) is IMethodReferenceOperation { Instance: { } receiver } original &&
+            SymbolEqualityComparer.Default.Equals(method, original.Method) && IsReferenceDomain(receiver.Type) &&
+            receiver is IParameterReferenceOperation or ILocalReferenceOperation or IInstanceReferenceOperation or
+                IFieldReferenceOperation or IPropertyReferenceOperation or IInvocationOperation or
+                IConversionOperation { ConstantValue: { HasValue: true, Value: null } }
+            ? receiver : null;
     }
 
     // A conversion of `M`, `this.M` or `value.M` to a delegate, explicit or not,
@@ -693,14 +725,13 @@ internal static partial class CSharpOperationSemantics
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
         return !IsExplicitDelegateCreation(creation) &&
-            creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } delegateType &&
+            creation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } &&
             creation.Target is IMethodReferenceOperation
             {
                 Instance: null,
                 Method: { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction, IsStatic: true, IsExtern: false, ReducedFrom: null } method
             } &&
-            // `value.Method` closes the delegate over the value, so it takes one parameter fewer than the method.
-            (!method.IsExtensionMethod || delegateType.DelegateInvokeMethod?.Parameters.Length == method.Parameters.Length);
+            IsUnboundMethodGroup(creation, method);
     }
 
     internal static TotalScalarRule DelegateReceiver(IrFactory factory, IrTerm receiver, IrExceptionKind exception, IrTerm? mayCheckNull = null)
