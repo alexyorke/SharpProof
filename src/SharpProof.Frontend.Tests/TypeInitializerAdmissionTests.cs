@@ -163,6 +163,17 @@ internal sealed class TypeInitializerAdmissionTests
     [TestCase("private static readonly Tag Default = new(1); private readonly record struct Tag(int Id);", InitializationEffect.FreshValues)]
     [TestCase("private static readonly Primary Default = new(3); private sealed class Primary(int x) { public readonly int X = x; }", InitializationEffect.FreshValues)]
     [TestCase("private static readonly Derived Default = new(3); private class Base { public Base() { } } private sealed class Derived(int x) : Base { public readonly int X = x; }", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.Tasks.Task Done = System.Threading.Tasks.Task.CompletedTask;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly System.Threading.Tasks.Task Done = System.Threading.Tasks.Task.Delay(0);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly bool Same = typeof(int) == typeof(int);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly bool Diff = typeof(int) != typeof(string);", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly bool Assignable = typeof(object).IsAssignableFrom(typeof(string));", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly bool IsRef = System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<string>();", InitializationEffect.None)]
+    [TestCase("private static readonly System.Numerics.BigInteger Unit = System.Numerics.BigInteger.One << 1074;", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly double MinMag = System.Math.ScaleB(1d, -200);", InitializationEffect.None)]
+    [TestCase("private static readonly SseLineVal Empty = SseLineVal.Empty; private readonly struct SseLineVal { private readonly string _orig; private readonly int _idx; public string? EventName { get; } internal static SseLineVal Empty { get; } = new(string.Empty, 0, false, null); internal SseLineVal(string o, int c, bool s, string? e) { _orig = o; _idx = c >= 0 ? c + (s ? 2 : 1) : -1; if (_idx >= _orig.Length) { _idx = -1; } EventName = e; } }", InitializationEffect.None)]
+    [TestCase("private static readonly PdfNameVal Empty = PdfNameVal.Empty; private class PdfBase { } private sealed class PdfNameVal : PdfBase { private readonly string _v; public static readonly PdfNameVal Empty = new PdfNameVal(\"/\"); public PdfNameVal(string v) { if (v == null) throw new System.ArgumentNullException(nameof(v)); if (v.Length == 0 || v[0] != '/') throw new System.ArgumentException(); _v = v; } }", InitializationEffect.FreshValues)]
+    [TestCase("private static readonly IoEmptyRec<int> Default = IoEmptyRec<int>.Default; private abstract record IoBase<A>; private abstract record InvokeBase<A> : IoBase<A>; private sealed record IoEmptyRec<A> : InvokeBase<A> { internal static readonly IoEmptyRec<A> Default = new IoEmptyRec<A>(); }", InitializationEffect.FreshValues)]
     public void AdmittedShapes(string members, InitializationEffect expected)
     {
         System.ArgumentNullException.ThrowIfNull(members);
