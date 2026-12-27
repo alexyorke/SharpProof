@@ -6,6 +6,16 @@ namespace SharpProof.Frontend;
 // everywhere; the others are admitted like any newer extension.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
+    private static bool IsAdmittedFloatingOperator(IOperation operation)
+    {
+        return operation switch
+        {
+            IBinaryOperation binary => CSharpOperationSemantics.IsFloatingBinary(binary),
+            IUnaryOperation unary => CSharpOperationSemantics.IsFloatingUnary(unary),
+            _ => false
+        };
+    }
+
     // A direct getter can read a floating-point element of its own inline
     // storage. Its value is opaque, but the index and bounds fault are not.
     private TotalBodyValue? InlineArrayRead(IInlineArrayAccessOperation access, IrBlockId block, int depth)
@@ -32,16 +42,6 @@ internal sealed partial class RoslynTotalExpressionLowerer
             FrontendSubsetClassification.Exact);
         var normal = ApplyRule(access, guard, index.Continuation).Continuation;
         return new(Unknown(access, normal, _context.Type(access.Type)), normal, FrontendSubsetClassification.Exact);
-    }
-
-    private static bool IsAdmittedFloatingOperator(IOperation operation)
-    {
-        return operation switch
-        {
-            IBinaryOperation binary => CSharpOperationSemantics.IsFloatingBinary(binary),
-            IUnaryOperation unary => CSharpOperationSemantics.IsFloatingUnary(unary),
-            _ => false
-        };
     }
 
     // A fresh value of the type, about which nothing is assumed.
