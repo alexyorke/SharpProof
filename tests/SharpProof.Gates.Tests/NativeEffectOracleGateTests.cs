@@ -21,8 +21,9 @@ internal sealed class NativeEffectOracleGateTests
     // exact module-initializer search re-reviewed eight expected verdicts and three support labels, and admitting
     // fresh-value type initializers re-reviewed four of each, generic string specialization one more, and unknown-call source construction one more (Corpus/README.md),
     // and the value was re-pinned for the OSS0483 reclassification from Supported/Refuted to IntentionallyUnsupported/Unknown after string-state invalidation,
-    // and for the OSS0242 (GroupAdjacent) reclassification from IntentionallyUnsupported/Unknown to Supported/Refuted after generic method-group lowering.
-    private const string ReviewedUniverseSha256 = "4C009478E7EFB01ABF1449CD1849F7E5AF6343F85DD77EA10595E3B421E540C1";
+    // and for the OSS0242 (GroupAdjacent) reclassification from IntentionallyUnsupported/Unknown to Supported/Refuted after generic method-group lowering,
+    // and for the OSS0201 (Acquire) reclassification the same way after array collection expressions of type parameters lowered.
+    private const string ReviewedUniverseSha256 = "88C7564E24454BCA3A6F61BF146A32CAF996DA212677D43BB38860BD0C40479D";
 
     [Test]
     public async Task RecursiveSourceSummariesAreObservedWithoutPublishingProofs()
