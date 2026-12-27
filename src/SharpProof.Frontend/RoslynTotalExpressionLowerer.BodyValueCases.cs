@@ -33,7 +33,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // An array initializer or collection expression whose elements are
     // evaluated and stored one by one. A scalar element is stored with its
-    // value. Reference and decimal elements are stored as effects only.
+    // value. Other elements are stored as effects only.
     private TotalBodyValue LowerElementwiseArray(IOperation operation, ImmutableArray<IOperation> elements, IrBlockId block, int depth)
     {
         var type = _context.Type(operation.Type);
