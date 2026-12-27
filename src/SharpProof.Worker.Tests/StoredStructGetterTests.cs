@@ -24,11 +24,11 @@ public sealed class StoredStructGetterTests
         }
         """;
 
-    // Each of these returns 1 when run.
-    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var h = new Holder(); var x = h.Counter.Next; return h.Counter.Count; }")]
-    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var h = new Holder(); var x = h.Outer.Inner.Next; return h.Outer.Inner.Count; }")]
-    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Holder.Shared = default; var x = Holder.Shared.Next; return Holder.Shared.Count; }")]
-    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); var a = new Counter[1]; var x = a[0].Next; return a[0].Count; }")]
+    // The getter changes the stored struct, so each of these returns false when run.
+    [TestCase("public static bool M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<bool>()); var before = h.Counter.Count; var x = h.Counter.Next; return before == h.Counter.Count; }")]
+    [TestCase("public static bool M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<bool>()); var before = h.Outer.Inner.Count; var x = h.Outer.Inner.Next; return before == h.Outer.Inner.Count; }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); var before = Holder.Shared.Count; var x = Holder.Shared.Next; return before == Holder.Shared.Count; }")]
+    [TestCase("public static bool M(Counter[] a) { Contract.Requires(a != null && a.Length > 0); Contract.Ensures(Contract.Result<bool>()); var before = a[0].Count; var x = a[0].Next; return before == a[0].Count; }")]
     public async Task WhatTheGetterStoredIsNotAssumedUnchanged(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -36,11 +36,12 @@ public sealed class StoredStructGetterTests
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [Test]
-    public async Task ALocalTheGetterCannotReachIsStillKnown()
+    [TestCase("public static int M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<int>() == 5); var k = 5; var x = h.Counter.Next; return k; }")]
+    [TestCase("public static bool M(Holder h) { Contract.Requires(h != null); Contract.Ensures(Contract.Result<bool>()); var before = h.Counter.Count; return before == h.Counter.Count; }")]
+    public async Task WhatTheGetterCannotReachIsStillKnown(string member)
     {
-        var result = await ResultAsync(
-            "public static int M() { Contract.Ensures(Contract.Result<int>() == 5); var h = new Holder(); var k = 5; var x = h.Counter.Next; return k; }");
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
