@@ -191,17 +191,19 @@ internal sealed partial class TotalLoweringContext
 
     // The async methods whose body can be lowered as written: one returning
     // Task, Task<T>, ValueTask or ValueTask<T> through the default builder
-    // of that type. A method-level builder or another task-like type runs arbitrary builder
-    // code, and an instance method of a struct runs on a copy of `this`
-    // held by the state machine, so a store to `this` is not a store to the
-    // caller's value. An async iterator returns neither task type.
+    // of that type. A method-level builder or another task-like type runs
+    // arbitrary builder code. A modeled struct's async method runs on the
+    // state machine's copy of `this`. An async iterator returns neither task type.
     internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowVoidRoot = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         // A void root's body can be checked with opaque synchronization-context
         // callbacks. Its caller cannot wait for completion, so it is never inlined.
-        return method.IsAsync && (AsyncResultKind(method.ReturnType) != AsyncReturnKind.None || allowVoidRoot && HasDefaultAsyncVoidBuilder(method)) &&
-            (method.IsStatic || method.ContainingType.IsReferenceType) && !HasMethodBuilder(method);
+        var ordinaryReceiver = method.IsStatic || method.ContainingType.IsReferenceType;
+        return method.IsAsync && !HasMethodBuilder(method) && (method.ReturnsVoid
+            ? ordinaryReceiver && allowVoidRoot && HasDefaultAsyncVoidBuilder(method)
+            : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None && (ordinaryReceiver ||
+                method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType)));
     }
 
     private static bool HasDefaultAsyncVoidBuilder(IMethodSymbol method)
@@ -370,12 +372,18 @@ internal sealed partial class TotalLoweringContext
     internal IrTerm? ThisValue(TotalParameterState state = TotalParameterState.Current)
     { return Target.MethodKind == MethodKind.Constructor ? null : ReceiverValue(state); }
 
-    // An inlined frame whose `this` is a struct value no other code can
+    // A frame whose `this` is a struct value no other code can
     // reach: its caller passed a copy, or one of its own variables, which it
     // assigns the frame's final `this` to on normal return. Elsewhere `this`
     // of a struct member is the caller's storage, which may be a field or an
-    // element that other code can write.
-    internal bool CopiesReceiver { get; set; }
+    // element that other code can write. An async state machine always owns
+    // its receiver copy, even when the method is lowered as a root.
+    private bool _copiesReceiver;
+    internal bool CopiesReceiver
+    {
+        get => _copiesReceiver || Receiver != null && Target.IsAsync && Target.ContainingType.TypeKind == TypeKind.Struct;
+        set => _copiesReceiver = value;
+    }
 
     // Whether a store into `this`, or a mutating call on it, changes only
     // the frame's receiver variable. A readonly member cannot change `this`,
