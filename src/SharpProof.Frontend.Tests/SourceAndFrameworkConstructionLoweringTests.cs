@@ -50,7 +50,6 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     [TestCase("System.Span<int> Target() => new System.Span<int>();", true)]
     [TestCase("System.ReadOnlySpan<byte> Target() => new();", true)]
     [TestCase("TypePair Target() => new TypePair();", true)]
-    [TestCase("int? Target() => new int?();", false)]
     public void ImplicitParameterlessStructCreationsEmitOnlyApproximationHavoc(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);

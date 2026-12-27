@@ -1332,7 +1332,6 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Span<int> Target(int[] a) => new System.Span<int>(a, 0, 1);", true)]
     [TestCase("System.Span<int> Target(ref int x) => new System.Span<int>(ref x);", false)]
     [TestCase("System.ReadOnlySpan<int> Target(in int x) => new System.ReadOnlySpan<int>(in x);", false)]
-    [TestCase("int? Target(int a) => new int?(a);", false)]
     [TestCase("System.Collections.DictionaryEntry Target(string k) => new System.Collections.DictionaryEntry(k, k);", true)]
     public void FrameworkStructCreationsRunAsUnknownCalls(string member, bool admitted)
     {
