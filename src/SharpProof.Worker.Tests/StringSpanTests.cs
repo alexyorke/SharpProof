@@ -15,6 +15,23 @@ public sealed class StringSpanTests
         " public static void Gate(int x, ReadOnlySpan<char> t) { Contract.Requires(x > 1); }" +
         " static void Set(ref int x, ReadOnlySpan<char> t) { x = 2; }";
 
+    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; _ = s.Split((char)i++, (char)i++); return i; }")]
+    [TestCase("public static bool M(string s, char a) { Contract.Ensures(Contract.Result<bool>()); _ = s.Split(a, a = ':'); return a == ':'; }")]
+    [TestCase("[AllowedExceptions(typeof(DivideByZeroException))] public static string[] M(string s, int x) { Contract.Requires(s == null && x == 0); return s.Split(',', (char)(1 / x)); }")]
+    public async Task SplitEvaluatesSeparatorsBeforeTheReceiverCheck(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("[DoesNotThrow] public static string[] M(string s) { Contract.Requires(s == null); return s.Split('/', '\\\\'); }")]
+    [TestCase("[DoesNotThrow] public static string[] M(string s) { return s.Split(':', Fail()); } static char Fail() { throw new InvalidOperationException(); }")]
+    public async Task SplitRetainsReceiverAndSeparatorFaults(string member)
+    {
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
     [TestCase("[DoesNotThrow] public static void M(string s) { Take(s); }")]
     [TestCase("[ZeroAllocations] public static void M(string s) { Take(s); }")]
     [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 1); var i = 0; Take(i++ == 0 ? s : null); return i; }")]
