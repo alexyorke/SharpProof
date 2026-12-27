@@ -3779,7 +3779,7 @@ internal sealed partial class WorkerTests
     }
 
     [Test]
-    public async Task ConstructorInitializersCannotProduceAFalseRefutation()
+    public async Task ThrowingConstructorInitializerLeavesNoNormalReturn()
     {
         using var project = TestProject.Create(
             """
@@ -3804,8 +3804,9 @@ internal sealed partial class WorkerTests
         Assert.That(response.Errors, Is.Empty);
         _ = AssertClaimVerdict(
             response,
-            WorkerClaimOutcome.Unknown,
-            WorkerClaimReason.UnsupportedBody);
+            WorkerClaimOutcome.Proven,
+            WorkerClaimReason.None,
+            WorkerVacuityKind.NoModeledNormalReturn);
     }
 
     [Test]

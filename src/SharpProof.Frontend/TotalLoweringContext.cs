@@ -160,7 +160,7 @@ internal sealed partial class TotalLoweringContext
             for (var index = leadingParameters; index < sourceParameters.Length; index++)
             {
                 var parameter = RepositoryParameterGuard.NotNull(sourceParameters[index], nameof(target));
-                var type = _types.GetTypeId(parameter.Type);
+                var type = parameter.Type.TypeKind == TypeKind.Dynamic ? factory.ObjectType : _types.GetTypeId(parameter.Type);
                 bindings.Add(new TotalParameterBinding(parameter,
                     factory.CreateVariable(EntryName(parameter.Ordinal), type),
                     factory.CreateVariable(CurrentName(parameter.Ordinal), type),
@@ -180,6 +180,9 @@ internal sealed partial class TotalLoweringContext
     // An anonymous function lowered on its own captures nothing, which
     // SourceBodyGraphs.CreateGraph checks, so it binds as a static one does.
     internal bool AdmitsAnonymousFunction { get; init; }
+    // Only the developer census lowers a finalizer body. It checks the base
+    // finalizer chain before admitting this context.
+    internal bool AdmitsDestructor { get; init; }
     internal bool AwaitsAsync { get; set; }
     // The frame of an async callee whose call is not awaited: its task is
     // stored, returned or passed on, so its exceptions fault that task.
@@ -191,24 +194,26 @@ internal sealed partial class TotalLoweringContext
 
     // The async methods whose body can be lowered as written: one returning
     // Task, Task<T>, ValueTask or ValueTask<T> through the default builder
-    // of that type. A method-level builder or another task-like type runs arbitrary builder
-    // code, and an instance method of a struct runs on a copy of `this`
-    // held by the state machine, so a store to `this` is not a store to the
-    // caller's value. An async iterator returns neither task type.
+    // of that type. A method-level builder or another task-like type runs
+    // arbitrary builder code. A modeled struct's async method runs on the
+    // state machine's copy of `this`. An async iterator returns neither task type.
     internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowVoidRoot = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         // A void root's body can be checked with opaque synchronization-context
         // callbacks. Its caller cannot wait for completion, so it is never inlined.
-        return method.IsAsync && (AsyncResultKind(method.ReturnType) != AsyncReturnKind.None || allowVoidRoot && HasDefaultAsyncVoidBuilder(method)) &&
-            (method.IsStatic || method.ContainingType.IsReferenceType) && !HasMethodBuilder(method);
+        var ordinaryReceiver = method.IsStatic || method.ContainingType.IsReferenceType;
+        return method.IsAsync && !HasMethodBuilder(method) && (method.ReturnsVoid
+            ? ordinaryReceiver && allowVoidRoot && HasDefaultAsyncVoidBuilder(method)
+            : AsyncResultKind(method.ReturnType) != AsyncReturnKind.None && (ordinaryReceiver ||
+                method.MethodKind == MethodKind.Ordinary && CSharpOperationSemantics.IsModeledStruct(method.ContainingType)));
     }
 
     private static bool HasDefaultAsyncVoidBuilder(IMethodSymbol method)
     {
         const string builderName = "System.Runtime.CompilerServices.AsyncVoidMethodBuilder";
         return method.ReturnsVoid &&
-            method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction &&
+            method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction or MethodKind.AnonymousFunction &&
             method.ReturnType.ContainingAssembly?.GetTypeByMetadataName(builderName) is { } coreBuilder &&
             method.ContainingAssembly.GetTypeByMetadataName(builderName) == null &&
             !method.ContainingModule.ReferencedAssemblySymbols.Any(assembly =>
@@ -370,12 +375,18 @@ internal sealed partial class TotalLoweringContext
     internal IrTerm? ThisValue(TotalParameterState state = TotalParameterState.Current)
     { return Target.MethodKind == MethodKind.Constructor ? null : ReceiverValue(state); }
 
-    // An inlined frame whose `this` is a struct value no other code can
+    // A frame whose `this` is a struct value no other code can
     // reach: its caller passed a copy, or one of its own variables, which it
     // assigns the frame's final `this` to on normal return. Elsewhere `this`
     // of a struct member is the caller's storage, which may be a field or an
-    // element that other code can write.
-    internal bool CopiesReceiver { get; set; }
+    // element that other code can write. An async state machine always owns
+    // its receiver copy, even when the method is lowered as a root.
+    private bool _copiesReceiver;
+    internal bool CopiesReceiver
+    {
+        get => _copiesReceiver || Receiver != null && Target.IsAsync && Target.ContainingType.TypeKind == TypeKind.Struct;
+        set => _copiesReceiver = value;
+    }
 
     // Whether a store into `this`, or a mutating call on it, changes only
     // the frame's receiver variable. A readonly member cannot change `this`,
@@ -444,6 +455,7 @@ internal sealed partial class TotalLoweringContext
     // A virtual or overriding body is lowered as written; callers dispatching
     // to it are a separate concern, so only a body-free method is excluded.
     internal bool HasScalarSignature => (Target.IsStatic || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction ||
+        AdmitsDestructor && Target.MethodKind == MethodKind.Destructor ||
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
@@ -463,7 +475,8 @@ internal sealed partial class TotalLoweringContext
                 IsCallerStorageReference(binding.Parameter)) &&
             (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) ||
                 CSharpOperationSemantics.IsJaggedArrayInput(binding.Parameter) ||
-                UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
+                binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } &&
+                    (UsesCallSiteArguments || Target is { MethodKind: MethodKind.Ordinary, IsAsync: false }) ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
         (ReturnsDynamicReference || ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
             CSharpOperationSemantics.HasFreshJaggedReturn(Target));
@@ -486,8 +499,8 @@ internal sealed partial class TotalLoweringContext
     internal bool AdmitsOutParameters { get; set; }
 
     // The root callable of a claim admits writable ref and out parameters of
-    // a scalar, reference, type-parameter or struct type, except a nullable
-    // value the IR models. Each is the caller's storage, which may be
+    // a scalar, reference, type-parameter or struct type, including a
+    // nullable scalar. Each is the caller's storage, which may be
     // a field, an element, or the same variable as another such parameter.
     // A store to one is a write the caller can see, so it counts as an
     // argument write and forgets memory; the final program pass then forgets
@@ -503,21 +516,7 @@ internal sealed partial class TotalLoweringContext
         return AdmitsReferenceParameters && !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target) &&
             (CSharpOperationSemantics.IsScalar(parameter.Type) || CSharpOperationSemantics.IsReferenceDomain(parameter.Type) ||
-                // Type parameters and unmodeled structs are opaque. A call
-                // on them through the reference is an unknown call, which
-                // already forgets memory and every by-reference parameter.
-                parameter.Type is ITypeParameterSymbol ||
-                parameter.Type.TypeKind == TypeKind.Struct &&
-                    CSharpOperationSemantics.IsOpaqueDomain(parameter.Type) &&
-                    // A modeled struct's value is an immutable object that a
-                    // store through the reference replaces whole, which is the
-                    // store every other writable reference models. The body
-                    // reads its fields from that value. A member called on the
-                    // reference runs on the caller's storage (see
-                    // TryStructReceiver), and a store into one of its fields is
-                    // not modeled. An `out` parameter differs only in its
-                    // entry value, which is unknown and which C# never reads.
-                    CSharpOperationSemantics.ModeledNullableUnderlying(parameter.Type) == null);
+                IsRootStructOrTypeParameter(parameter.Type));
     }
 
     // An inlined frame whose caller passes each ref or out argument as one of
@@ -596,7 +595,7 @@ internal sealed partial class TotalLoweringContext
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target);
         if (parameter.RefKind is not (RefKind.Ref or RefKind.In) || Target.DeclaringSyntaxReferences.Length != 1 ||
             !CSharpOperationSemantics.IsScalar(parameter.Type) && !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) &&
-            !(root && parameter.RefKind == RefKind.In && IsReadOnlyStructOrTypeParameter(parameter.Type)))
+            !(root && parameter.RefKind == RefKind.In && IsRootStructOrTypeParameter(parameter.Type)))
         { return false; }
         var name = parameter.Name;
         bool Names(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? expression)
@@ -620,14 +619,17 @@ internal sealed partial class TotalLoweringContext
         });
     }
 
-    // A value the IR holds whole, so a forgotten current cell stands for
-    // whatever the storage holds now.
-    private static bool IsReadOnlyStructOrTypeParameter(ITypeSymbol type)
+    // A store replaces the whole value. A nullable scalar is either absent or
+    // an immutable object containing the scalar. Aliases can change the cell
+    // but not a value already read from it. A nullable struct may expose
+    // further field aliases and needs a separate storage model.
+    private static bool IsRootStructOrTypeParameter(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return type is ITypeParameterSymbol ||
             type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(type) &&
-            CSharpOperationSemantics.ModeledNullableUnderlying(type) == null;
+            (CSharpOperationSemantics.ModeledNullableUnderlying(type) is not { } underlying ||
+                CSharpOperationSemantics.IsScalar(underlying));
     }
 
     private IOperation? _lastOwnedBody;

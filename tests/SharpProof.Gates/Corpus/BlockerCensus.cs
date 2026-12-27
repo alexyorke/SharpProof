@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -45,6 +46,10 @@ internal static class BlockerCensus
         internal ImmutableDictionary<SyntaxTree, string> Paths { get; }
 
         internal ImmutableDictionary<string, SyntaxTree> Trees { get; }
+
+        // A query can contain several quoted lambdas in the same owner.
+        // Retain only the conversion spans, not the owner's IR.
+        internal ConcurrentDictionary<SyntaxNode, ImmutableHashSet<TextSpan>> TreeConstructions { get; } = new();
     }
     private const string NoSite = "(no purity-relevant effect site)";
 
@@ -250,10 +255,92 @@ internal static class BlockerCensus
         return row;
     }
 
+    // The conversion runs in the owner. Lower the closed scalar body separately
+    // as the computation a later invocation could perform. The owner's opaque
+    // call alone says nothing about the body.
+    private static bool CanLowerQuotedBody(CSharpCompilation compilation, SemanticModel model,
+        AnonymousFunctionExpressionSyntax lambda, CancellationToken cancellationToken)
+    {
+        if (lambda.Parent == null || SourceBodyGraphs.IsInExpressionTree(lambda.Parent, model, cancellationToken) ||
+            model.GetOperation(lambda, cancellationToken) is not IAnonymousFunctionOperation
+            {
+                Parent: IConversionOperation { Type: INamedTypeSymbol expression, OperatorMethod: null } conversion,
+                Body.Operations: [IReturnOperation { ReturnedValue: { } value }]
+            } function ||
+            expression.Locations.Any(static location => location.IsInSource) ||
+            !SymbolEqualityComparer.Default.Equals(expression.OriginalDefinition, compilation.GetTypeByMetadataName("System.Linq.Expressions.Expression`1")) ||
+            expression.TypeArguments is not [INamedTypeSymbol { DelegateInvokeMethod: { } invoke }] ||
+            invoke.RefKind != RefKind.None || !QuoteScalar(invoke.ReturnType) ||
+            !SymbolEqualityComparer.Default.Equals(invoke.ReturnType, function.Symbol.ReturnType) ||
+            invoke.Parameters.Length != function.Symbol.Parameters.Length)
+        { return false; }
+        for (var i = 0; i < invoke.Parameters.Length; i++)
+        {
+            var parameter = invoke.Parameters[i];
+            var input = function.Symbol.Parameters[i];
+            if (parameter.RefKind != RefKind.None || input.RefKind != RefKind.None || !QuoteScalar(parameter.Type) ||
+                !SymbolEqualityComparer.Default.Equals(parameter.Type, input.Type))
+            { return false; }
+        }
+        foreach (var operation in value.DescendantsAndSelf())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!QuoteScalar(operation.Type) || !IsQuotedOperation(operation, function.Symbol))
+            { return false; }
+        }
+        return HasTreeConstruction(compilation, lambda, conversion.Syntax.Span, cancellationToken);
+    }
+
+    private static bool QuoteScalar(ITypeSymbol? type)
+    {
+        return type?.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 or SpecialType.System_Int64;
+    }
+
+    private static bool IsQuotedOperation(IOperation operation, IMethodSymbol function)
+    {
+        return operation switch
+        {
+            ILiteralOperation { ConstantValue.HasValue: true } => true,
+            IParameterReferenceOperation reference => SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function),
+            IBinaryOperation { OperatorMethod: null, IsLifted: false } binary => CSharpOperationSemantics.TryGetBinary(binary.OperatorKind, out _),
+            IUnaryOperation { OperatorMethod: null, IsLifted: false } unary => CSharpOperationSemantics.TryGetUnary(unary.OperatorKind, out _),
+            _ => false
+        };
+    }
+
+    private static bool HasTreeConstruction(CSharpCompilation compilation, AnonymousFunctionExpressionSyntax lambda,
+        TextSpan conversion, CancellationToken cancellationToken)
+    {
+        var owner = lambda.Ancestors().FirstOrDefault(static node =>
+            node is AnonymousFunctionExpressionSyntax || SourceBodyGraphs.IsBodyDeclaration(node));
+        if (owner == null)
+        { return false; }
+        var documents = Documents.GetValue(compilation, static value => new DocumentMaps(value));
+        var spans = documents.TreeConstructions.GetOrAdd(owner, declaration =>
+        {
+            var result = ImmutableHashSet.CreateBuilder<TextSpan>();
+            Analyze(compilation, declaration, cancellationToken, program =>
+            {
+                var document = documents.Paths[declaration.SyntaxTree];
+                var boundary = IrOpaqueCallSite.Describe(IrOpaqueCallEffects.All, "expression-tree");
+                foreach (var call in program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var info = program.Factory.GetOperationInfo(call.Operation);
+                    if (info.SourceSpan is { } span && span.Document == document &&
+                        IrOperationSites.Describe(program.Factory, call.Operation) == boundary)
+                    { result.Add(new TextSpan(span.Start, span.Length)); }
+                }
+            });
+            return result.ToImmutable();
+        });
+        return spans.Contains(conversion);
+    }
+
     // The distinct constructs one callable abstains on, or the single marker
     // for a body that lowers exactly. A callable is a method, constructor,
     // accessor, expression-bodied property or indexer, operator, conversion,
-    // local function or anonymous function; any other declaration is
+    // destructor, local function or anonymous function; any other declaration is
     // UnsupportedCallable. An anonymous function is lowered as the analyzer
     // lowers it for its effect claims; the worker does not verify one.
     internal static ImmutableArray<string> Blockers(
@@ -266,23 +353,29 @@ internal static class BlockerCensus
 
     // The labels, and the operations the abstentions name.
     private static (ImmutableArray<string> Labels, ImmutableArray<IOperation> Sites) Analyze(
-        CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken)
+        CSharpCompilation compilation, SyntaxNode declaration, CancellationToken cancellationToken, Action<IrProgram>? onExact = null)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(declaration);
         var anonymous = declaration is AnonymousFunctionExpressionSyntax;
-        if (!anonymous && !SourceBodyGraphs.IsBodyDeclaration(declaration))
+        var destructor = declaration is DestructorDeclarationSyntax;
+        if (!anonymous && !destructor && !SourceBodyGraphs.IsBodyDeclaration(declaration))
         {
             return (["UnsupportedCallable"], []);
         }
         var model = CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
-        if (anonymous && SourceBodyGraphs.IsInExpressionTree(declaration, model, cancellationToken))
+        if (declaration is AnonymousFunctionExpressionSyntax lambda && SourceBodyGraphs.IsInExpressionTree(lambda, model, cancellationToken) &&
+            !CanLowerQuotedBody(compilation, model, lambda, cancellationToken))
         {
             return (["UnsupportedCallable: expression tree"], []);
         }
         if (SourceBodyGraphs.BodySymbol(declaration, model, cancellationToken) is not { } method)
         {
             return (["UnsupportedCallable"], []);
+        }
+        if (destructor && HasUnmodeledBaseFinalizer(method, cancellationToken))
+        {
+            return (["UnsupportedCallable: base finalizer"], []);
         }
         var documents = Documents.GetValue(compilation, static value => new DocumentMaps(value));
         var paths = documents.Paths;
@@ -294,13 +387,14 @@ internal static class BlockerCensus
         FrontendProgramAbstention? beforeLimit = null;
         var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), method, tree => paths[tree])
         {
-            // The worker admits these; the analyzer, which alone lowers an
-            // anonymous function, does not.
-            AdmitsAsync = !anonymous,
+            AdmitsAsync = true,
+            // The analyzer alone lowers anonymous functions and does not
+            // admit these worker-only features.
             AdmitsOutParameters = !anonymous,
             AdmitsReferenceParameters = !anonymous,
             AdmitsUnknownInitializerCalls = !anonymous,
             AdmitsAnonymousFunction = anonymous,
+            AdmitsDestructor = destructor,
             ApproximationObserver = approximated.Add,
             FirstAbstentionObserver = abstention => beforeLimit ??= abstention
         };
@@ -342,7 +436,9 @@ internal static class BlockerCensus
         }
         else
         {
-            var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous);
+            var graph = method.MethodKind == MethodKind.StaticConstructor
+                ? StaticConstructorGraph(declaration, method, model, cancellationToken)
+                : SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous);
             if (graph == null && declaration is LocalFunctionStatementSyntax local)
             {
                 graph = CapturedLocalGraph(local, method, model, context, cancellationToken);
@@ -361,6 +457,7 @@ internal static class BlockerCensus
         }
         if (lowering.IsExact)
         {
+            onExact?.Invoke(lowering.Program);
             return ([Exact], []);
         }
         // Exhaustion can itself cause synthetic abstentions. Retain only
@@ -386,6 +483,23 @@ internal static class BlockerCensus
         return blockers.IsEmpty
             ? (["Lowering: " + lowering.Classification.Abstention], [])
             : (blockers, [.. described.Where(static item => item.Site != null).Select(static item => item.Site!)]);
+    }
+
+    // A static constructor has no base call. Its graph omits static member
+    // initializers, which run first, including those in other partial files.
+    private static ControlFlowGraph? StaticConstructorGraph(SyntaxNode declaration, IMethodSymbol method,
+        SemanticModel model, CancellationToken cancellationToken)
+    {
+        if (declaration is not ConstructorDeclarationSyntax { Initializer: null } constructor ||
+            method.IsExtern || method.IsImplicitlyDeclared ||
+            HasStaticMemberInitializer(method.ContainingType, cancellationToken))
+        { return null; }
+        try
+        {
+            return ControlFlowGraph.Create(constructor, model, cancellationToken);
+        }
+        catch (ArgumentException)
+        { return null; }
     }
 
     // A standalone audit has no caller to supply the enclosing frame. Give
@@ -427,6 +541,31 @@ internal static class BlockerCensus
             ConstructorDeclarationSyntax constructor => "UnsupportedCallable: " + ConstructorBlocker(constructor, method, cancellationToken),
             _ => "UnsupportedCallable",
         };
+    }
+
+    // Roslyn's source CFG describes only the written body. The compiler also
+    // generates a nonvirtual call to the base finalizer in a finally region.
+    // Admit that hidden call only when its implementation is System.Object's
+    // empty finalizer. Source bases without their own finalizer inherit it.
+    private static bool HasUnmodeledBaseFinalizer(IMethodSymbol method, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        for (var ancestor = method.ContainingType.BaseType; ancestor != null; ancestor = ancestor.BaseType)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ancestor.SpecialType == SpecialType.System_Object)
+            { return !ancestor.DeclaringSyntaxReferences.IsEmpty; }
+            // An ordinary Finalize method can hide the runtime finalizer even
+            // without a destructor declaration (CS0465).
+            if (ancestor.TypeKind != TypeKind.Class || !seen.Add(ancestor) ||
+                ancestor.DeclaringSyntaxReferences.IsEmpty ||
+                !SymbolEqualityComparer.Default.Equals(ancestor.ContainingAssembly, method.ContainingAssembly) ||
+                ancestor.GetMembers().Any(static member => member is IMethodSymbol { MethodKind: MethodKind.Destructor } or
+                    IMethodSymbol { Name: "Finalize", IsStatic: false, Parameters.IsEmpty: true }))
+            { return true; }
+        }
+        return true;
     }
 
     // The first condition of a plain constructor that this one fails; see
@@ -473,11 +612,6 @@ internal static class BlockerCensus
             method.MethodKind == MethodKind.Ordinary && HasOnlyBodylessDeclarations(method))
         {
             return "declaration has no body";
-        }
-        // The analyzer lowers no async anonymous function.
-        if (method.IsAsync && method.MethodKind == MethodKind.AnonymousFunction)
-        {
-            return "async anonymous function";
         }
         // An admitted async method fails only on what follows.
         if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method, allowVoidRoot: context.AdmitsAsync) && !TotalLoweringContext.IsAsyncIterator(method))
@@ -966,12 +1100,15 @@ internal static class BlockerCensus
     {
         ArgumentNullException.ThrowIfNull(type);
         return type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared) ||
-            type.GetMembers().Any(static member => member is IFieldSymbol { IsStatic: true, IsConst: false } field &&
-                field.DeclaringSyntaxReferences.Any(static reference =>
-                    reference.GetSyntax() is VariableDeclaratorSyntax { Initializer: not null })) ||
-            type.GetMembers().Any(static member => member is IPropertySymbol { IsStatic: true } property &&
-                property.DeclaringSyntaxReferences.Any(static reference =>
-                    reference.GetSyntax() is PropertyDeclarationSyntax { Initializer: not null }));
+            HasStaticMemberInitializer(type, default);
+    }
+
+    private static bool HasStaticMemberInitializer(INamedTypeSymbol type, CancellationToken cancellationToken)
+    {
+        return type.GetMembers().Any(member =>
+            member.IsStatic && member is IFieldSymbol { IsConst: false } or IPropertySymbol or IEventSymbol &&
+            member.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(cancellationToken) is
+                VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null }));
     }
 
     // Source types by shape; framework types by name, so the table shows

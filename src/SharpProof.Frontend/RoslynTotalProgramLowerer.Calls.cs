@@ -115,7 +115,9 @@ internal sealed partial class RoslynTotalProgramLowerer
     // all `out`, when the plain out retry cannot take the call because it is
     // inside a protected region or passes the root's own `ref` or `out`
     // parameter. The argument rules are those of a source call that takes
-    // writable arguments. Preconditions are bound only to a metadata method
+    // writable arguments. A readonly JsonElement method has an opaque value
+    // receiver and follows the same output rules as a class method.
+    // Preconditions are bound only to a metadata method
     // without by-reference parameters, so these methods have none; should one
     // ever be bound, the call stays refused rather than dropping it.
     private TotalBodyValue? InlineFrameworkReferenceCall(IInvocationOperation invocation, IrBlockId block, int depth)
@@ -129,7 +131,9 @@ internal sealed partial class RoslynTotalProgramLowerer
             } ||
             method.ReturnType.IsRefLikeType || method.Parameters.Any(static parameter =>
                 parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
-            invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } ||
+            invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } &&
+                !(method.IsReadOnly && SymbolEqualityComparer.Default.Equals(receiver.Type, method.ContainingType) &&
+                  CSharpOperationSemantics.IsBoundFrameworkType(receiver.Type, "System.Text.Json.JsonElement", _context.Compilation)) ||
             invocation.Instance == null != method.IsStatic)
         { return null; }
         var atomic = method.IsStatic && !invocation.IsVirtual &&
@@ -722,6 +726,25 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return false; }
     }
 
+    // Construction and constructor chaining already execute the callee's
+    // initializers in the caller. A directly analyzed constructor has no
+    // such caller, so run them on its input receiver before the CFG.
+    private IrBlockId LowerRootConstructionInitializers(IrBlockId entry)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
+        var target = _context.Target;
+        if (target.MethodKind != MethodKind.Constructor || !IsRootBody() ||
+            target.ContainingType is not { TypeKind: TypeKind.Class, BaseType.SpecialType: SpecialType.System_Object })
+        { return entry; }
+        if (!TryConstructionInitializers(target, out var initializers))
+        { throw new RegionIncompleteException(detail: "field initializer inventory"); }
+        if (initializers.IsEmpty)
+        { return entry; }
+        if (_context.ReceiverValue() is not { } receiver)
+        { throw new RegionIncompleteException(detail: "field initializer receiver"); }
+        return StoreConstructionInitializers(initializers, receiver, entry, 0, _expressions.FreshReceiver);
+    }
+
     // Instance initializers store into the object in declaration order. They
     // cannot read `this`.
     private IrBlockId StoreConstructionInitializers(ImmutableArray<(IFieldSymbol Field, IOperation Value)> initializers, IrTerm receiver,
@@ -1259,7 +1282,13 @@ internal sealed partial class RoslynTotalProgramLowerer
                 opaqueParams = true;
                 continue;
             }
-            var value = (graph == null && callee.SourceCallPreconditions.IsEmpty && !parameter.IsParams
+            // An explicitly supplied string array is a normal argument even
+            // when the parameter is declared with params. Only expanded calls
+            // need the compiler-generated array handling above.
+            var explicitStringArray = method.MethodKind == MethodKind.Ordinary &&
+                parameter.Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_String } &&
+                argument is { ArgumentKind: ArgumentKind.Explicit, Value: IArrayCreationOperation };
+            var value = (callee.SourceCallPreconditions.IsEmpty && (graph == null && !parameter.IsParams || explicitStringArray)
                 ? _expressions.TryLowerReferenceArrayArgument(argument, block, depth + 1)
                 : null) ?? _expressions.LowerReceiverValue(argument.Value, block, depth + 1);
             block = value.Continuation;
@@ -1902,12 +1931,15 @@ internal sealed partial class RoslynTotalProgramLowerer
         var mutating = CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
         if (_expressions.TryStructStorage(instance, out var storage))
         {
+            // The async state machine reads the receiver after argument
+            // evaluation and never writes its private copy back.
+            var writesBack = mutating && !method.IsAsync;
             // A ref argument naming the same variable would alias `this`.
             if (references?.Any(reference => reference.Local == storage) == true ||
-                mutating && !OutsideProtectedRegions())
+                writesBack && !OutsideProtectedRegions())
             { return false; }
             live = storage;
-            writeBack = mutating ? storage : null;
+            writeBack = writesBack ? storage : null;
             copies = true;
             return true;
         }
