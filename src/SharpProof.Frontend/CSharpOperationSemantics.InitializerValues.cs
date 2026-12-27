@@ -128,6 +128,9 @@ internal static partial class CSharpOperationSemantics
             case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "None" } property }
                 when IsBoundFrameworkType(property.ContainingType, "System.Threading.CancellationToken", compilation):
                 return InitializationEffect.FreshValues;
+            case IPropertyReferenceOperation { Instance: null, Arguments.IsEmpty: true, Property: { IsStatic: true, Name: "CompletedTask" } property }
+                when IsBoundFrameworkType(property.ContainingType, "System.Threading.Tasks.Task", compilation):
+                return InitializationEffect.FreshValues;
             case IFieldReferenceOperation { Instance: null, Field: { IsStatic: true } field }
                 when IsFrameworkSentinelField(field, compilation):
                 return InitializationEffect.FreshValues;
@@ -152,9 +155,21 @@ internal static partial class CSharpOperationSemantics
     internal static InitializationEffect? ExtendedFrameworkValue(IOperation value)
     {
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
-        return value is IInvocationOperation { Instance: null } call && (IsConstantTimeSpan(call, value.SemanticModel?.Compilation) ||
-            IsConstantTaskResult(call, value.SemanticModel?.Compilation))
+        var compilation = value.SemanticModel?.Compilation;
+        return value is IInvocationOperation { Instance: null } call && (IsConstantTimeSpan(call, compilation) ||
+            IsConstantTaskResult(call, compilation) || IsZeroTaskDelay(call, compilation))
             ? InitializationEffect.FreshValues : null;
+    }
+
+    // `Task.Delay(0)` returns the cached completed task without creating a
+    // timer, consulting the clock, or throwing.
+    private static bool IsZeroTaskDelay(IInvocationOperation invocation, Compilation? compilation)
+    {
+        return invocation.TargetMethod is { IsStatic: true, Name: "Delay", Parameters.Length: 1 } method &&
+            method.Parameters[0].Type.SpecialType == SpecialType.System_Int32 &&
+            invocation.Arguments.Length == 1 &&
+            invocation.Arguments[0] is { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None, Value.ConstantValue: { HasValue: true, Value: 0 } } &&
+            IsBoundFrameworkType(method.ContainingType, "System.Threading.Tasks.Task", compilation);
     }
 
     // `TimeSpan.FromSeconds(30)`: a constant of modest size, and no other

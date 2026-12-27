@@ -252,7 +252,8 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     [TestCase("Outer", "CreateDerivedInner", true)]
     [TestCase("Outer", "CreateNestedStruct", true)]
     [TestCase("SiblingA", "CreateSiblingB", true)]
-    [TestCase("Outer", "CreateInnerWithOwnStatic", false)]
+    [TestCase("Outer", "CreateInnerWithOwnStatic", true)]
+    [TestCase("Outer", "CreateInnerWithOwnFieldInit", false)]
     [TestCase("Outer", "CreateDerivedFromLoudBase", false)]
     [TestCase("GenericOuter", "CreateOtherInstantiation", false)]
     [TestCase("ExternalCaller", "CallUncheckedBeforeFieldInitGetter", false)]
@@ -277,6 +278,11 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
                     static InnerWithOwnStatic() { System.Console.WriteLine(); }
                     public InnerWithOwnStatic(int x) { }
                 }
+                public sealed class InnerWithOwnFieldInit
+                {
+                    public static readonly System.DateTime Own = System.DateTime.Now;
+                    public InnerWithOwnFieldInit(int x) { }
+                }
                 public sealed class DerivedFromLoudBase : LoudBase
                 {
                     public DerivedFromLoudBase(int x) { }
@@ -285,6 +291,7 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
                 public object CreateDerivedInner(int x) => new DerivedInner(x);
                 public NestedState CreateNestedStruct(int x) => new NestedState(x);
                 public object CreateInnerWithOwnStatic(int x) => new InnerWithOwnStatic(x);
+                public object CreateInnerWithOwnFieldInit(int x) => new InnerWithOwnFieldInit(x);
                 public object CreateDerivedFromLoudBase(int x) => new DerivedFromLoudBase(x);
                 public object UncheckedProp => new Inner(1);
             }
@@ -322,6 +329,14 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static frame => frame.HasScalarSignature, null,
             TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (methodName == "CreateInnerWithOwnStatic")
+        {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.False);
+            var withoutUnknownInit = RoslynProgramLowering.LowerCandidate(graph,
+                new TotalLoweringContext(new IrFactory(), (IMethodSymbol)model.GetDeclaredSymbol(syntax)!),
+                static frame => frame.HasScalarSignature, null, TestContext.CurrentContext.CancellationToken, opaqueCalls: true);
+            Assert.That(withoutUnknownInit.IsExact, Is.False);
+        }
     }
 
     [Test]

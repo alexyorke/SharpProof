@@ -180,13 +180,21 @@ internal static partial class CSharpOperationSemantics
             !IsInitializerCollectionMember(constructor) ||
             constructor.OriginalDefinition.GetDocumentationCommentId() != "M:System.Collections.Generic.HashSet`1.#ctor" ||
             !type.GetMembers("Add").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetAdd)) ||
-            !type.GetMembers("EnsureCapacity").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetEnsureCapacity)))
+            !HasSafeEnsureCapacity(type, collection))
         { return false; }
         return collection.Elements.All(static element => element is ILiteralOperation
         {
             Type.SpecialType: SpecialType.System_String,
             ConstantValue: { HasValue: true, Value: string }
         });
+
+        static bool HasSafeEnsureCapacity(INamedTypeSymbol setType, ICollectionExpressionOperation expression)
+        {
+            if (setType.GetMembers("EnsureCapacity").OfType<IMethodSymbol>().Any(static method => ReviewedSetMethod(method, HashSetEnsureCapacity)))
+            { return true; }
+            return expression.SemanticModel is { } model &&
+                model.LookupSymbols(expression.Syntax.SpanStart, container: setType, name: "EnsureCapacity", includeReducedExtensionMethods: true).IsEmpty;
+        }
 
         static bool ReviewedSetMethod(IMethodSymbol method, string id)
         {

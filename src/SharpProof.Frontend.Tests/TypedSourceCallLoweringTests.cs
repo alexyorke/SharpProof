@@ -666,15 +666,18 @@ public sealed class TypedSourceCallLoweringTests
         " [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial int Read(int x);" +
         " [System.Runtime.InteropServices.DllImport(\"unused\")] public static extern partial void Write(ref int x, out int y); }";
 
-    [TestCase("int Target(int x) => Native.Read(x);")]
-    [TestCase("int Target(int x) { Native.Write(ref x, out var y); return y; }")]
-    public void GeneratedNativeImportsRunAsUnknownCallsOnlyOnTheVerifierRetry(string member)
+    [TestCase("int Target(int x) => Native.Read(x);", "")]
+    [TestCase("int Target(int x) { Native.Write(ref x, out var y); return y; }", "")]
+    [TestCase("int Target(int x) => Native.Read(x);", " public static partial class Native { static Native() { System.Console.WriteLine(); } }")]
+    public void GeneratedNativeImportsRunAsUnknownCallsOnlyOnTheVerifierRetry(string member, string initializer)
     {
         ArgumentNullException.ThrowIfNull(member);
-        using var subject = TypedProgramSubject.Create(member, GeneratedImports);
+        ArgumentNullException.ThrowIfNull(initializer);
+        using var subject = TypedProgramSubject.Create(member, GeneratedImports + initializer);
         Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False);
         var lowered = LowerClaim(subject);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
         var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
         Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
@@ -684,7 +687,6 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(int x) { Native.Write(ref x, out f); return x; } static int f;", "")]
     [TestCase("int Target(int x) { try { Native.Write(ref x, out _); } catch { return x; } return 1; }", "")]
     [TestCase("int Target(int x) => Native.Read(x);", " public static partial class Native { static int n = System.Environment.TickCount; }")]
-    [TestCase("int Target(int x) => Native.Read(x);", " public static partial class Native { static Native() { System.Console.WriteLine(); } }")]
     public void GeneratedNativeImportRetryKeepsStorageAndInitializerChecks(string member, string initializer)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1009,7 +1011,8 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("", true)]
-    [TestCase("static Address() { System.Console.WriteLine(); }", false)]
+    [TestCase("static int n = System.Environment.TickCount;", false)]
+    [TestCase("static Address() { System.Console.WriteLine(); }", true)]
     public void StructConversionToClassRequiresAnAdmittedInitializer(string initializer, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(initializer);
@@ -1019,10 +1022,13 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
             var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
         }
+        if (initializer.Length != 0)
+        { Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False); }
     }
 
     [TestCase("Make()", true)]
@@ -1115,7 +1121,8 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("B<int> Target(A<int> x) => x;", "", true)]
     [TestCase("B<T> Target<T>(A<T> x) => x;", "", true)]
-    [TestCase("B<int> Target(A<int> x) => x;", "static B() { System.Console.WriteLine(); }", false)]
+    [TestCase("B<int> Target(A<int> x) => x;", "static int n = System.Environment.TickCount;", false)]
+    [TestCase("B<int> Target(A<int> x) => x;", "static B() { System.Console.WriteLine(); }", true)]
     public void SourceClassConversionHasUnknownEffects(string member, string initializer, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -1126,10 +1133,13 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
         {
+            Assert.That(lowered.SourceInitializationEffectsComplete, Is.EqualTo(initializer.Length == 0));
             var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
             Assert.That(IrOpaqueCallSite.IsInductiveRootCall(subject.Factory, call.Operation), Is.False);
         }
+        if (initializer.Length != 0)
+        { Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False); }
     }
 
     [TestCase("System.Guid Target(System.Guid? x) => x ?? Read(); static System.Guid Read() => default;", true)]
