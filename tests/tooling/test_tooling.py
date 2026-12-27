@@ -1019,6 +1019,34 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual(".", calls[0][-1])
         self.assertNotEqual(".", calls[1][-1])
 
+    def test_pinned_link_recovery_requires_the_exact_immutable_file(self):
+        self.copy("eng/lint/check-pinned-links.mjs")
+        commit = "0123456789" * 4
+        prefix = f"https://raw.githubusercontent.com/example/project/{commit}/"
+        urls = [prefix + name for name in ("ok.cs", "missing.cs", "directory", "wrong.cs", "unavailable.cs")]
+        urls.extend([prefix + "../other.cs", prefix.replace(commit, "main") + "ok.cs"])
+        self.write("input.txt", "\n".join(urls) + "\n")
+        self.write("mock.mjs", r'''
+            import assert from "node:assert/strict";
+            globalThis.fetch = async (url, options) => {
+              const api = new URL(url);
+              const name = api.pathname.split("/").at(-1);
+              const revision = "0123456789".repeat(4);
+              assert.equal(url, "https://api.github.com/repos/example/project/contents/" + name + "?ref=" + revision);
+              assert.equal(options.redirect, "error");
+              if (name === "unavailable.cs") throw new Error("unavailable");
+              if (name === "missing.cs") return { ok: false };
+              const path = name === "wrong.cs" ? "other.cs" : name;
+              const download_url = "https://raw.githubusercontent.com/example/project/" + revision + "/" + name;
+              return { ok: true, json: async () => ({ type: name === "directory" ? "dir" : "file", path, download_url }) };
+            };
+        ''')
+        result = subprocess.run(["node", "--import", "./mock.mjs", "eng/lint/check-pinned-links.mjs", "input.txt"],
+                                cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=15)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(urls[1:], result.stdout.splitlines())
+        self.assertIn(urls[0], result.stderr)
+
     def test_package_coverage_forwards_the_requested_filter(self):
         self.powershell_fixture()
         self.copy("eng/scripts/Invoke-SharpProofCoverage.ps1")
