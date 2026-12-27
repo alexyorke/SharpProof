@@ -87,10 +87,43 @@ public sealed class AnonymousFunctionCreationBranchTests
         Assert.That(lowered.IsExact, Is.False);
     }
 
+    [TestCase("implicit")]
+    [TestCase("explicit")]
+    public void AnonymousConversionRetainsTheSourceOperatorEffects(string conversion)
+    {
+        ArgumentNullException.ThrowIfNull(conversion);
+        var (context, lowered) = LowerAnonymous("public class Reply { public static " + conversion +
+            " operator double(Reply value) => throw new System.InvalidCastException(); " +
+            "public static System.Func<Reply, double> Target() => r => (double)r; }");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(IrOpaqueCallSite.Effects(context.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
+    }
+
+    [Test]
+    public void AnonymousConversionRetainsTheStaticInitializerGuard()
+    {
+        var (_, lowered) = LowerAnonymous("""
+            public class Reply
+            {
+                static Reply() => throw new System.InvalidOperationException();
+                public static implicit operator double(Reply value) => 0;
+            }
+            public class C { public static System.Func<Reply, double> Target() => r => (double)r; }
+            """);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
     private static (TotalLoweringContext Context, FrontendProgramLoweringResult Lowered) LowerEnumerableLambda(string lambda)
     {
         ArgumentNullException.ThrowIfNull(lambda);
-        var (compilation, tree) = Compile("public class C { public System.Func<byte, System.Collections.Generic.IEnumerable<byte>> Target() => " + lambda + "; }");
+        return LowerAnonymous("public class C { public System.Func<byte, System.Collections.Generic.IEnumerable<byte>> Target() => " + lambda + "; }");
+    }
+
+    private static (TotalLoweringContext Context, FrontendProgramLoweringResult Lowered) LowerAnonymous(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, tree) = Compile(source);
         var model = compilation.GetSemanticModel(tree);
         var syntax = tree.GetRoot().DescendantNodes().OfType<AnonymousFunctionExpressionSyntax>().Single();
         var owner = SourceBodyGraphs.BodySymbol(syntax, model, Token)!;
