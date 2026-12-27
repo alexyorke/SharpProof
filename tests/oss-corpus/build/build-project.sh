@@ -138,25 +138,26 @@ case "${OSS_CORPUS_MODE}" in
       exit 2
     fi
     copy_lock_files /locks "${work}"
-    for target in "${targets[@]}"; do
-      log "restore --locked-mode ${target}"
-      dotnet restore "${target}" --use-lock-file --locked-mode "${restore_properties[@]}"
-    done
     find /audit-out -mindepth 1 -delete
     mkdir -p /audit-out/projects /audit-out/files /audit-out/refs
     : > /audit-out/build-status.txt
-    set +e
+    # The work copy starts clean. Keep shared dependencies' compile inputs
+    # across targets. A forced rebuild can remove NuGet-generated sources.
     for target in "${targets[@]}"; do
+      # A rebuild can clean a shared project's assets before the next target
+      # uses it. Restore the graph immediately before each build.
+      log "restore --locked-mode ${target}"
+      dotnet restore "${target}" --use-lock-file --locked-mode "${restore_properties[@]}"
       log "build ${target} with the audit dump"
       # Source generators write their output to disk only when asked; the audit
       # needs that output as compile inputs.
-      dotnet build "${target}" --configuration Release --no-restore --no-incremental "${restore_properties[@]}" \
+      status=0
+      dotnet build "${target}" --configuration Release --no-restore "${restore_properties[@]}" \
         -p:EmitCompilerGeneratedFiles=true \
         -p:CustomAfterMicrosoftCommonTargets=/corpus/audit-dump.targets \
-        -p:AuditOutDir=/audit-out/projects > "/audit-out/build-${target//\//_}.log" 2>&1
-      printf '%s\t%s\n' "${target}" "$?" >> /audit-out/build-status.txt
+        -p:AuditOutDir=/audit-out/projects > "/audit-out/build-${target//\//_}.log" 2>&1 || status=$?
+      printf '%s\t%s\n' "${target}" "${status}" >> /audit-out/build-status.txt
     done
-    set -e
     # Files are keyed by the hash of the path as the dump wrote it. The content comes from
     # $2, which is the snapshot the dump hook took when the project compiled, when there is one.
     copy_by_hash() {
