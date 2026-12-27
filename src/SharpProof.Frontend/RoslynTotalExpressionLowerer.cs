@@ -716,6 +716,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             (TypeInitializationFree?.Invoke(initializedBacking.ContainingType) == true ||
                 IsInitializedOwnType(initializedBacking.ContainingType)))
         { return FieldRead(operation, initializedBacking, null, block, depth); }
+        if (depth < 256 && operation is IPropertyReferenceOperation { Instance: IUtf8StringOperation literal } literalRead &&
+            Utf8LiteralRead(literalRead, literal, block, depth) is { } utf8)
+        { return utf8; }
         if (depth < 256 && AllowOpaqueCalls && CSharpOperationSemantics.UnmodeledStructReadReceiver(operation) is { } structValue)
         { return UnmodeledStructRead(operation, structValue, block, depth); }
         if (depth < 256 && operation is IPropertyReferenceOperation sourceProperty &&

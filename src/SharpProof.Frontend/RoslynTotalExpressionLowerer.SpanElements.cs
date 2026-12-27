@@ -8,6 +8,52 @@ namespace SharpProof.Frontend;
 // may change any memory, so no array element or field keeps its value.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
+    // A UTF-8 literal is immutable static data. A direct value read can use
+    // the compiler's decoded text without inventing a managed array or
+    // extending the lifetime of a span or a reference to one of its bytes.
+    private TotalBodyValue? Utf8LiteralRead(IPropertyReferenceOperation access, IUtf8StringOperation literal,
+        IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (literal.Type is not INamedTypeSymbol { TypeArguments.Length: 1 } type ||
+            type.TypeArguments[0].SpecialType != SpecialType.System_Byte ||
+            !CSharpOperationSemantics.IsBoundFrameworkType(type, "System.ReadOnlySpan`1", _context.Compilation) ||
+            !SymbolEqualityComparer.Default.Equals(type, access.Property.ContainingType) || access.Property.IsStatic)
+        { return null; }
+        if (access is { Arguments.IsEmpty: true, Property.Name: "Length", Type.SpecialType: SpecialType.System_Int32 })
+        {
+            var length = System.Text.Encoding.UTF8.GetByteCount(literal.Value);
+            return new(_factory.Integer(length), block, FrontendSubsetClassification.Exact);
+        }
+        if (access is { Arguments.IsEmpty: true, Property.Name: "IsEmpty", Type.SpecialType: SpecialType.System_Boolean })
+        { return new(_factory.Boolean(literal.Value.Length == 0), block, FrontendSubsetClassification.Exact); }
+        // Bound the number of conditional terms for a symbolic offset. Larger
+        // spans keep their existing opaque getter handling.
+        const int maximumIndexedBytes = 128;
+        if (access is not { Property.IsIndexer: true, Type.SpecialType: SpecialType.System_Byte, Arguments.Length: 1 } ||
+            access.Arguments[0].Value.Type?.SpecialType != SpecialType.System_Int32 ||
+            !IsElementValueUse(access) || literal.Value.Length > maximumIndexedBytes)
+        { return null; }
+        var bytes = System.Text.Encoding.UTF8.GetBytes(literal.Value);
+        if (bytes.Length > maximumIndexedBytes)
+        { return null; }
+        var index = LowerBodyValue(access.Arguments[0].Value, block, depth + 1);
+        if (!index.Classification.IsExact)
+        { return Approximate(access, index.Continuation, index.Classification.Abstention); }
+        var offset = index.Value;
+        var outside = Outside(offset, _factory.Integer(0), _factory.Integer(bytes.Length - 1));
+        var byteType = _context.Type(access.Type);
+        IrTerm value = _factory.Integer(byteType, 0L);
+        for (var position = 0; position < bytes.Length; position++)
+        {
+            Spend?.Invoke();
+            var matches = _factory.Binary(IrBinaryOperator.Equal, offset, _factory.Integer(position));
+            value = _factory.Conditional(matches, _factory.Integer(byteType, (long)bytes[position]), value);
+        }
+        return ApplyRule(access, new TotalScalarRule(value, [new(IrExceptionKind.IndexOutOfRange, outside)],
+            FrontendSubsetClassification.Exact), index.Continuation);
+    }
+
     internal bool IsAdmittedSpanElement(IPropertyReferenceOperation element)
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
