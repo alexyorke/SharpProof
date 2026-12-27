@@ -25,7 +25,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return null; }
         var range = access.Argument as IRangeOperation;
         ImmutableArray<IOperation?> ends = range != null ? [range.LeftOperand, range.RightOperand] : [access.Argument];
-        var written = ends.Select(SliceBound).ToImmutableArray();
+        var written = ends.Select(StringSliceBound).ToImmutableArray();
         // Only a range or `^n` written here has operands the compiler hands on as integers.
         if (ends.Zip(written, static (end, bound) => end != null && bound == null).Any(static unknown => unknown) ||
             range == null && written[0] is not { FromEnd: true })
@@ -111,7 +111,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
     }
 
     // `^n`, or an int converted to an Index where it is written.
-    private static (IOperation Value, bool FromEnd)? SliceBound(IOperation? end)
+    private (IOperation Value, bool FromEnd)? StringSliceBound(IOperation? end)
+    {
+        return end is IFlowCaptureReferenceOperation reference && _context.StringSliceCapture(reference.Id) is { } bound
+            ? (reference, bound.FromEnd)
+            : SliceBound(end);
+    }
+
+    internal static (IOperation Value, bool FromEnd)? SliceBound(IOperation? end)
     {
         return end switch
         {
