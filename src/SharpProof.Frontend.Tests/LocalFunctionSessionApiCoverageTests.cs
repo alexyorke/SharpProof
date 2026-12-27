@@ -10,6 +10,34 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class LocalFunctionSessionApiCoverageTests
 {
+    [Test]
+    public void StandaloneAuditKeepsDistinctInputsForTheArgumentAndBothCapturedCells()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int value) { int y = 4; int F(int step) { y += step; value++; return y * 10 + value; } return F(2); }");
+        var tree = subject.Compilation.SyntaxTrees.Single();
+        var model = subject.Compilation.GetSemanticModel(tree);
+        var local = tree.GetRoot().DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single();
+        var method = (IMethodSymbol)model.GetDeclaredSymbol(local)!;
+        var owner = subject.Context.Target;
+        var captures = SourceBodyGraphs.SharedOwnerStorage(local, method, owner, model, default);
+        var context = new TotalLoweringContext(subject.Factory, method);
+        context.ModelAuditCaptures(owner, captures);
+        var graph = SourceBodyGraphs.CreateGraph(local, method, model, default, shareOwnerStorage: true)!;
+        var lowering = RoslynProgramLowering.LowerCandidate(graph, context);
+        Assert.That(lowering.IsExact, Is.True);
+        Assert.That(context.Inputs, Has.Length.EqualTo(3));
+        Assert.That(context.EntryVariables.Distinct().Count(), Is.EqualTo(3));
+        Assert.That(context.Inputs.Select(binding => binding.Current).Distinct().Count(), Is.EqualTo(3));
+        var inputs = ImmutableDictionaryCapture.Create(context.Inputs, binding => binding.Entry,
+            binding => subject.Value(binding.Entry, binding == context.Inputs[0] ? 2 : binding == context.Inputs[1] ? 3 : 4));
+        var replay = new IrProgramInterpreter(subject.Factory).Execute(lowering.Program, inputs);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new BigInteger(64)));
+        Assert.That(subject.Invoke([3]), Is.EqualTo(64));
+    }
+
     [TestCase(false, false)]
     [TestCase(true, false)]
     [TestCase(false, true)]
@@ -37,9 +65,9 @@ public sealed class LocalFunctionSessionApiCoverageTests
         // owner, which it only reads, the session admits it over the owner's
         // variables.
         Assert.That(SourceBodyGraphs.CreateGraph(local, invocation.TargetMethod, model, default) == null, Is.EqualTo(captures));
-        Assert.That(SourceBodyGraphs.ReadsOnlyOwner(local, invocation.TargetMethod, subject.Context.Target, model, default),
+        Assert.That(!SourceBodyGraphs.SharedOwnerStorage(local, invocation.TargetMethod, subject.Context.Target, model, default).IsDefault,
             Is.EqualTo(captures));
-        var localGraph = SourceBodyGraphs.CreateGraph(local, invocation.TargetMethod, model, default, readOnlyCaptures: captures);
+        var localGraph = SourceBodyGraphs.CreateGraph(local, invocation.TargetMethod, model, default, shareOwnerStorage: captures);
         var preparations = 0;
         bool PrepareCallee(TotalLoweringContext candidate)
         {
