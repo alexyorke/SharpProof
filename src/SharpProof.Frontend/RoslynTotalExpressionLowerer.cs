@@ -3134,6 +3134,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         // its target's type is its value's.
         var type = operation is ISimpleAssignmentOperation { Type: null } untyped ? untyped.Target.Type : operation.Type;
         return CSharpOperationSemantics.IsValueDomain(type) ||
+            operation is IParameterReferenceOperation input && CSharpOperationSemantics.IsJaggedArrayInput(input.Parameter) ||
             operation is ILiteralOperation { ConstantValue.HasValue: true, ConstantValue.Value: null }
             ? FrontendAbstention.None : FrontendAbstention.UnsupportedType;
     }

@@ -12,6 +12,20 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ArrayReceiverModelOwnershipTests
 {
+    [TestCase("int Target(int[][] rows) => rows.Length;", true)]
+    [TestCase("int Target(object[][] rows) => rows.Length;", true)]
+    [TestCase("int Target(ref int[][] rows) => rows.Length;", false)]
+    [TestCase("int Target(int[][][] rows) => rows.Length;", false)]
+    [TestCase("int Target(int[,][] rows) => rows.Length;", false)]
+    [TestCase("int[][] Target(int[][] rows) => rows;", false)]
+    public void JaggedArrayAdmissionIsLimitedToByValueVectorInputs(string members, bool expected)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        using var subject = TypedProgramSubject.Create(members);
+        Assert.That(subject.Context.HasScalarSignature, Is.EqualTo(expected));
+        Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.EqualTo(expected));
+    }
+
     [TestCase("++((System.Collections.Generic.IList<int>)values)[0]", 6)]
     [TestCase("((System.Collections.Generic.IList<int>)values)[0] += 3", 8)]
     public void ApproximateArrayInterfaceUpdatesRetainTheirMutation(string expression, int expected)

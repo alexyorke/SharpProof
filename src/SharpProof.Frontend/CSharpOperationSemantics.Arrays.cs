@@ -2,6 +2,24 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
+    // A by-value vector of vectors can carry an ordinary array identity and
+    // length. Reading a row uses the existing conservative reference-element
+    // rule. Returning or taking a managed reference to the outer array still
+    // needs the usual value domain.
+    internal static bool IsJaggedArrayInput(IParameterSymbol parameter)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        return parameter is
+        {
+            RefKind: RefKind.None,
+            Type: IArrayTypeSymbol
+            {
+                IsSZArray: true,
+                ElementType: IArrayTypeSymbol { IsSZArray: true, ElementType: not IArrayTypeSymbol } row
+            }
+        } && IsReferenceDomain(row);
+    }
+
     internal static bool IsArrayClear(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
