@@ -72,6 +72,10 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(int v, out Cell x) { x = new Cell(v); return v; }")]
     [TestCase("[DoesNotThrow] public static void M(int v, out Cell x) { S.TryCell(v, out x); }")]
     [TestCase("[DoesNotThrow] public static int M(in int x, bool b) { if (x != 1) return 0; return 1 / x.CompareTo(b ? 0 : -1); }")]
+    [TestCase("[DoesNotThrow] public static void M(out int? x) { x = null; }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x) { x = 1; return 1 / (x.HasValue ? 1 : 0); }")]
+    [TestCase("[DoesNotThrow] public static int M(in int? x) { return x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x) { x = 1; return x.GetValueOrDefault((x = null) ?? 2); }")]
     public async Task ReferenceParametersAreModeled(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -87,6 +91,18 @@ public sealed class RootReferenceParameterTests
     [TestCase("[DoesNotThrow] public static int M(ref Cell x, System.Action a) { x = default; a(); return 1 / (x.Number + 1); }")]
     [TestCase("[DoesNotThrow] public static int M(ref Cell x, System.Action a) { x = default; return 1 / (x.Peek(a) + 1); }")]
     [TestCase("[DoesNotThrow] public static void M(ref Cell x) { x.Number = 1; }")]
+    // The argument write forgets memory. The nullable wrapper stays non-null
+    // but the verifier can lose the payload stored in it.
+    [TestCase("[DoesNotThrow] public static int M(ref int? x) { x = 1; return 1 / x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x, ref int? y) { x = 1; y = null; return 1 / x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x, ref int? y) { x = 1; try { y = null; throw new System.Exception(); } catch { return 1 / x.GetValueOrDefault(); } }")]
+    [TestCase("[DoesNotThrow] public static int M(in int? x, ref int? y) { if (x != 1) return 0; y = null; return 1 / x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(in int? x, ref int? y) { if (x != 1) return 0; return 1 / x.GetValueOrDefault((y = null) ?? 0); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x, int?[] a) { x = 1; if (a != null && a.Length > 0) a[0] = null; return 1 / x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x, System.Action f) { x = 1; f(); return 1 / x.GetValueOrDefault(); }")]
+    [TestCase("[DoesNotThrow] public static int M(ref int? x, ref int? y) { x = 1; return 1 / x.GetValueOrDefault((y = null) ?? 0); }")]
+    [TestCase("[EnforcePure] public static void M(out int? x) { x = null; }")]
+    [TestCase("[EnforcePure] public static void M(ref int? x) { x++; }")]
     public async Task ModeledReferenceStoresAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
