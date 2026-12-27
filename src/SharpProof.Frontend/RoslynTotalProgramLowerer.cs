@@ -269,6 +269,7 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             RootClosure = closure,
             RootClosureFrame = rootClosureFrame,
             RootClosureFields = rootClosureFields,
+            ElementAliasLocals = ElementAliasLocals(graph),
             Spend = SpendRegion,
             Calls = _calls,
             PrepareEmptyArray = _calls == null ? null : _calls.PrepareEmptyArray,
@@ -782,6 +783,15 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             PreservedSourceCalls = _preservedSourceCalls == null ? ImmutableDictionary<IrCallInstruction, IMethodSymbol>.Empty : _preservedSourceCalls.ToImmutable(),
             CallPreconditions = _callPreconditions == null ? ImmutableDictionary<IrAssignInstruction, TotalCallPrecondition>.Empty : _callPreconditions.ToImmutable()
         };
+    }
+
+    // An element alias writes like an element store, so it needs the same
+    // lowering that admits those.
+    private ImmutableHashSet<ILocalSymbol> ElementAliasLocals(ControlFlowGraph graph)
+    {
+        return _preserveSourceCall == null && _calls?.OpaqueCalls == true
+            ? RoslynTotalExpressionLowerer.ElementAliasesOf(graph, _context.Target, SpendRegion)
+            : ImmutableHashSet<ILocalSymbol>.Empty.WithComparer(SymbolEqualityComparer.Default);
     }
 
     private bool HasUnsupportedRegion(ControlFlowRegion region)
