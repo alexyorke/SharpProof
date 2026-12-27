@@ -298,6 +298,25 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
+    [TestCase("int F() => n; return F();", "(lowers exactly)")]
+    [TestCase("int y = n; int F(int value) { y += value; return y + n; } return F(1);", "(lowers exactly)")]
+    [TestCase("int F() { n++; return n; } return F();", "(lowers exactly)")]
+    [TestCase("int y = n; int F() { y++; return y; } System.Func<int> f = F; return f();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("int F() => n; System.Func<int> f = () => n; return F();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("string y = \"a\"; int F() => y.Length; return F();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("int F(ref int z) => z + n; return F(ref n);", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("int F() { void Inner() { n++; } Inner(); return n; } return F();", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("async System.Threading.Tasks.Task<int> F() { await System.Threading.Tasks.Task.Yield(); return n++; } return 0;", "UnsupportedCallable: captures state or nests a function")]
+    [TestCase("System.Collections.Generic.IEnumerable<int> F() { yield return n; } return 0;", "UnsupportedCallable: captures state or nests a function")]
+    public void AuditUsesScalarOwnerStorageOnlyForDirectLocalFunctions(string body, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var (compilation, declaration) = Compile("public static class C { public static int M(int n) { " + body + " } }");
+        var local = declaration.DescendantNodes().OfType<LocalFunctionStatementSyntax>().Single(node => node.Identifier.ValueText == "F");
+        var labels = BlockerCensus.Blockers(compilation, local, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { expected }), string.Join(", ", labels));
+    }
+
     [Test]
     public void AnIncompleteScanRetainsOnlyARefusalKnownToPrecedeExhaustion()
     {

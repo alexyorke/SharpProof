@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 using SharpProof.Frontend;
@@ -336,6 +337,10 @@ internal static class BlockerCensus
         else
         {
             var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous);
+            if (graph == null && declaration is LocalFunctionStatementSyntax local)
+            {
+                graph = CapturedLocalGraph(local, method, model, context, cancellationToken);
+            }
             lowering = graph == null
                 ? null
                 : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: false);
@@ -375,6 +380,34 @@ internal static class BlockerCensus
         return blockers.IsEmpty
             ? (["Lowering: " + lowering.Classification.Abstention], [])
             : (blockers, [.. described.Where(static item => item.Site != null).Select(static item => item.Site!)]);
+    }
+
+    // A standalone audit has no caller to supply the enclosing frame. Give
+    // each scalar cell a distinct entry value, and use the same storage for
+    // all reads and writes. An escaping or suspended closure needs a model
+    // of the frame's lifetime, which the audit does not supply.
+    private static ControlFlowGraph? CapturedLocalGraph(LocalFunctionStatementSyntax local, IMethodSymbol method,
+        SemanticModel model, TotalLoweringContext context, CancellationToken cancellationToken)
+    {
+        if (method.IsAsync || method.RefKind != RefKind.None || method.ContainingSymbol is not IMethodSymbol
+            { MethodKind: MethodKind.Ordinary, IsAsync: false, DeclaringSyntaxReferences.Length: 1 } owner ||
+            owner.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not MethodDeclarationSyntax declaration ||
+            model.GetOperation(declaration, cancellationToken) is not { } body ||
+            AnonymousFunctionCreation.FrameCapture(body, owner, null, cancellationToken) != null)
+        {
+            return null;
+        }
+        var captures = SourceBodyGraphs.SharedOwnerStorage(local, method, owner, model, cancellationToken);
+        if (captures.IsDefaultOrEmpty || !captures.All(SourceBodyGraphs.IsScalarCapture))
+        {
+            return null;
+        }
+        var graph = SourceBodyGraphs.CreateGraph(local, method, model, cancellationToken, shareOwnerStorage: true);
+        if (graph != null)
+        {
+            context.ModelAuditCaptures(owner, captures);
+        }
+        return graph;
     }
 
     // Why a body that does not run exactly as written has no graph.
