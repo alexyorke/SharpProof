@@ -469,7 +469,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         if (_frame == null)
-        { _builder.Return(block, site, value); }
+        {
+            if (_asyncVoidCompletion is { } completion)
+            { EmitAsyncCall(block, completion, AsyncVoidCompleteMember); }
+            _builder.Return(block, site, value);
+        }
         else
         { _frame.Return(block, site, value); }
     }

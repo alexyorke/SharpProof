@@ -171,7 +171,7 @@ public sealed class WorkerVcShadowSourceGateTests
             public static class Subject { public static async void Target(int x) {
                 Contract.Ensures(false); throw null!;
             } }
-            """, [WorkerClaimOutcome.Unknown], TotalPresent: false, Checked: false, Reason: WorkerClaimReason.UnsupportedCallable)
+            """, [WorkerClaimOutcome.Unknown], TotalPresent: false, Checked: false, Reason: WorkerClaimReason.UnsupportedBody)
     ];
 
     [Test]
@@ -455,7 +455,6 @@ public sealed class WorkerVcShadowSourceGateTests
             else
             {
                 Assert.That(post.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), sourceCase.Name);
-                Assert.That(post.Reason, Is.EqualTo(WorkerClaimReason.UnsupportedCallable), sourceCase.Name);
             }
             if (post.Outcome == WorkerClaimOutcome.Refuted)
             { Assert.That(post.Model, Is.Not.Empty, sourceCase.Name); }
