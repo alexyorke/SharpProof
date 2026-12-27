@@ -159,7 +159,8 @@ public sealed class InterpolatedStringLoweringTests
     [TestCase("string Target(string a, string b, string c) => $\"{a}-{b}-{c ?? a}{1:D2}\";", "")]
     [TestCase("string Target(char c, bool g, int x, bool f) => $\"{x,4}{c}{g}{(f ? 1 : 2)}{(f ? c : 'z')}\";", "")]
     [TestCase("string Target(System.DateTime t, int? n, bool f) => $\"{t:yyyy}{n}{(f ? 1 : 2)}\";", "")]
-    [TestCase("string Target(bool f, bool g) => $\"{this}{_value}{(f ? _value : null)}{(g ? 1 : 2)}\";", "private readonly object _value = new();")]
+    [TestCase("string Target(Box b, bool f) => b.Show(f);", "public sealed class Box { private readonly object _value = new(); " +
+        "public string Show(bool f) => $\"{this}{_value}{(f ? _value : null)}{(f ? 1 : 2)}\"; }")]
     [TestCase("string Target(object o, bool f) => $\"{(f ? o : \"\")}{o ?? \"\"}{(f ? 1 : 2)}\";", "")]
     [TestCase("string Target<T>(T t, bool f) { try { return $\"{t}{(f ? 1 : 2)}\"; } catch (System.FormatException) { return \"\"; } }", "")]
     [TestCase("string Target(object o, bool f) => Show(o, f); static string Show(object o, bool f) => $\"{o}{(f ? 1 : 2)}\";", "")]
