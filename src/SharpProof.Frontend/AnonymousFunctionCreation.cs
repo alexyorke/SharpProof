@@ -60,6 +60,7 @@ internal static partial class AnonymousFunctionCreation
             ConversionOperatorDeclarationSyntax conversion => (SyntaxNode?)conversion.Body ?? conversion.ExpressionBody?.Expression,
             AccessorDeclarationSyntax accessor => (SyntaxNode?)accessor.Body ?? accessor.ExpressionBody?.Expression,
             ArrowExpressionClauseSyntax arrow => arrow.Expression,
+            AnonymousFunctionExpressionSyntax anonymous when owner.ContainingSymbol is IMethodSymbol => anonymous.Body,
             _ => null
         };
         if (body == null)
@@ -372,8 +373,11 @@ internal static partial class AnonymousFunctionCreation
             : syntax == null ? null : OutermostQuery(syntax);
         if (symbol == null || expression == null ||
             compilation == null || !compilation.ContainsSyntaxTree(expression.SyntaxTree) ||
-            symbol.ContainingSymbol is not IMethodSymbol owner || !IsAdmittedOwner(owner) ||
-            owner.DeclaringSyntaxReferences.Length != 1)
+            symbol.ContainingSymbol is not IMethodSymbol owner || owner.DeclaringSyntaxReferences.Length != 1)
+        { return null; }
+        var nestedDelegate = delegateType != null && expression is AnonymousFunctionExpressionSyntax &&
+            owner is { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol };
+        if (!nestedDelegate && !IsAdmittedOwner(owner))
         { return null; }
         var model = CompilationModelProvider.GetSemanticModel(compilation, expression.SyntaxTree);
         var remaining = MaximumWork;
@@ -459,7 +463,10 @@ internal static partial class AnonymousFunctionCreation
         }
         // A constructor's receiver is its own fresh object; a delegate over
         // it would publish that object unseen.
-        if (!flow.Succeeded || usesThis && owner.MethodKind == MethodKind.Constructor)
+        // A directly analyzed lambda has no modeled enclosing frame. Its
+        // nested delegate must be independent of the receiver and storage.
+        if (!flow.Succeeded || usesThis && owner.MethodKind == MethodKind.Constructor ||
+            nestedDelegate && (usesThis || captured.Count != 0))
         { return null; }
         if (captured.Count != 0)
         {
