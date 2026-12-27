@@ -32,7 +32,9 @@ A label is either `(lowers exactly)` or the reason the lowering abstained. The l
 
 ### Compare with an earlier run
 
-Copy the `methods.jsonl` and `non-methods.jsonl` of an earlier report into `artifacts/oss-audit-baseline/`, then run the audit again. It writes `comparison.md` with the entries that became exact, stopped being exact, appeared or disappeared, and exits with a failure if any entry stopped being exact. Only the repositories of the current run are compared. In GitHub, start the "OSS audit" workflow with `baseline_run` set to an earlier run's id.
+Copy the `methods.jsonl` and `non-methods.jsonl` of an earlier report into `artifacts/oss-audit-baseline/`, then run the audit again. It writes `comparison.md` with the entries that became exact, stopped being exact, appeared or disappeared, and exits with a failure if any entry stopped being exact. Only the repositories of the current run are compared.
+
+The GitHub "OSS audit" workflow assigns repositories to stable groups by ID. Leave `repositories` empty to audit all 500 or supply a comma-separated selection. Each job builds and audits its group on one runner and uploads its report as `oss-audit-report-<run>-<attempt>-shard-<id>`. Each summary covers only the repositories in that artifact. For a comparison, set `baseline_run` to an earlier run's ID. The workflow uses the latest available report for each group or the older single-report format. It notes groups with no baseline in the job summary.
 
 Remove `artifacts/oss-audit-baseline/` to audit without a comparison.
 
