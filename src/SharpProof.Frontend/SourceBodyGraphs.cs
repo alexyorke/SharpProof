@@ -90,6 +90,12 @@ internal static class SourceBodyGraphs
         {
             switch (declaration)
             {
+                // The this(...) call runs the terminal constructor's member initializers.
+                case ConstructorDeclarationSyntax delegating when
+                    method.ContainingType is { TypeKind: TypeKind.Struct } or { BaseType.SpecialType: SpecialType.System_Object } &&
+                    CSharpOperationSemantics.ChainsToThis(method, cancellationToken) &&
+                    CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken):
+                    return ControlFlowGraph.Create(delegating, model, cancellationToken);
                 case ConstructorDeclarationSyntax constructor:
                     return CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken, allowSourceBase: true)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Operations;
@@ -209,6 +210,52 @@ public sealed class BaseConstructorChainAdmissionTests
         var effects = lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
             .Select(call => IrOpaqueCallSite.Effects(subject.Context.Factory, call.Operation));
         Assert.That(effects, Is.EquivalentTo(new[] { IrOpaqueCallEffects.All, IrOpaqueCallEffects.Writes }));
+    }
+
+    [Test]
+    public void DelegatingRootEvaluatesArgumentsThenInitializersThenBodiesOnOneReceiver()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => 0;", """
+            public sealed class C {
+                private int seed = 1;
+                private int inner, middle, outer;
+                public C() : this(System.Console.Read()) { outer = middle + 1; }
+                private C(int value) : this(value, 2) { middle = inner + 1; }
+                private C(int value, int increment) { inner = seed + value + increment; }
+            }
+            """);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var type = subject.Compilation.GetTypeByMetadataName("C")!;
+        var constructor = type.InstanceConstructors.Single(static member => member.Parameters.IsEmpty);
+        var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var model = subject.Compilation.GetSemanticModel(syntax.SyntaxTree);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, model, token)!;
+        var context = new TotalLoweringContext(subject.Factory, constructor) { AdmitsUnknownInitializerCalls = true };
+        context.ModelReceiver();
+        var lowered = RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var factory = subject.Factory;
+        var receiver = context.Receiver!.Entry;
+        var instance = new object();
+        var inputs = ImmutableDictionary<IrVarId, IrValue>.Empty.Add(receiver,
+            factory.CreateReferenceValue(factory.GetVariableInfo(receiver).Type, instance));
+        var call = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>().Single();
+        Assert.That(factory.GetString(factory.GetMemberInfo(call.Member).Name), Does.Contain("Read"));
+        var options = new IrProgramReplayOptions(request =>
+        {
+            var resultType = factory.GetVariableInfo(request.Variable).Type;
+            return factory.GetTypeInfo(resultType).Kind == IrTypeKind.Boolean
+                ? factory.CreateBooleanValue(false) : factory.CreateIntegerValue(resultType, 5L);
+        });
+        var result = new IrProgramInterpreter(factory).Execute(lowered.Program, inputs, 1000, options, token);
+        Assert.That(result.Status, Is.EqualTo(IrProgramExecutionStatus.Returned), result.Unsupported?.Detail);
+        var fields = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>().Where(static write => write.IsFieldStore)
+            .ToDictionary(write => factory.GetString(factory.GetMemberInfo(write.Field!.Value).Name),
+                write => result.Heap!.Fields[(instance, write.Field!.Value)].Integer);
+        Assert.That(fields.Count, Is.EqualTo(4));
+        var outer = IrFieldSites.Prefix + CompilerIdentityBridge.CreateSymbolDisplay(type.GetMembers("outer").Single());
+        Assert.That(fields[outer], Is.EqualTo(10));
     }
 
     private static readonly CSharpCompilation Compilation = CSharpCompilation.Create("Chains",
