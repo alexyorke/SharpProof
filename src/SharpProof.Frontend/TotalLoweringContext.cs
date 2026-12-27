@@ -160,7 +160,7 @@ internal sealed partial class TotalLoweringContext
             for (var index = leadingParameters; index < sourceParameters.Length; index++)
             {
                 var parameter = RepositoryParameterGuard.NotNull(sourceParameters[index], nameof(target));
-                var type = _types.GetTypeId(parameter.Type);
+                var type = parameter.Type.TypeKind == TypeKind.Dynamic ? factory.ObjectType : _types.GetTypeId(parameter.Type);
                 bindings.Add(new TotalParameterBinding(parameter,
                     factory.CreateVariable(EntryName(parameter.Ordinal), type),
                     factory.CreateVariable(CurrentName(parameter.Ordinal), type),
@@ -420,7 +420,8 @@ internal sealed partial class TotalLoweringContext
                     Parameters.Count(other => other.Parameter.RefKind != RefKind.None) == 1 ||
                 IsCallerStorageReference(binding.Parameter)) &&
             (CSharpOperationSemantics.IsValueDomain(binding.Parameter.Type) ||
-                UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
+                binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } &&
+                    (UsesCallSiteArguments || Target is { MethodKind: MethodKind.Ordinary, IsAsync: false }) ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
         (ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned));
 
