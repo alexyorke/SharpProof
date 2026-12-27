@@ -500,13 +500,13 @@ side_by_side() {
   done
   all_of "${@: -1}" || status=$?
   for index in "${!names[@]}"; do
-    local failed=0
-    wait "${pids[index]}" || failed=$?
+    local side_status=0
+    wait "${pids[index]}" || side_status=$?
     echo "::group::${names[index]}"
     cat "${logs[index]}"
     echo "::endgroup::"
     rm -f -- "${logs[index]}"
-    if ((failed)); then
+    if ((side_status)); then
       echo "Failed: ${names[index]}" >&2
       status=1
     fi
