@@ -10,6 +10,24 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class TypedSourceCallLoweringTests
 {
+    [TestCase("public sealed class Box { public int? Value { get; set; } = 64; public Box() { } }", "var box=new Box(); return box.Value ?? -1;", 64)]
+    [TestCase("public sealed class Box { public int? Value = null; }", "var box=new Box(); return box.Value ?? -1;", -1)]
+    [TestCase("public sealed class Box { public int? Value = 4; }", "var box=new Box(); var old=box.Value; box.Value=null; return (old ?? -1) + (box.Value ?? 0);", 4)]
+    [TestCase("public sealed class Box { public bool? Value { get; } = true; }", "var box=new Box(); return box.Value == true ? 1 : 0;", 1)]
+    public void NullableInitializersPreserveValuesAndCopies(string declaration, string body, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", declaration);
+        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var execution = subject.Execute(lowering, []);
+        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(execution.ConsumedApproximation, Is.False);
+        Assert.That(execution.ReturnValue!.Integer, Is.EqualTo(expected));
+    }
+
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box { Value=9 }; return box.Value;", 9)]
@@ -34,6 +52,7 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("public sealed class Box { public int Value=7; public event System.Action Changed; }", "var box=new Box(); return box.Value;", 7)]
+    [TestCase("public sealed class Box { public decimal? Value = 7m; }", "var box=new Box(); return box.Value.HasValue ? 7 : 0;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
     [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed partial class Box { public int Value=7; } public sealed partial class Box { }", "var box=new Box(); return box.Value;", 7)]

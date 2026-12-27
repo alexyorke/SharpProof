@@ -2483,6 +2483,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return !field.IsStatic && (field.ContainingType.IsReferenceType || CSharpOperationSemantics.IsModeledStruct(field.ContainingType)) &&
             CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
             (CSharpOperationSemantics.IsScalar(field.Type) || CSharpOperationSemantics.IsReferenceDomain(field.Type) ||
+                CSharpOperationSemantics.ModeledNullableUnderlying(field.Type) != null ||
                 CSharpOperationSemantics.IsModeledStruct(field.Type));
     }
 
