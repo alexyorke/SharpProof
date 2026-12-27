@@ -1205,3 +1205,7 @@ Also done:
 3. Review the separate proposed coverage fixes with their soundness designs and tests. Keep effectful initializers refused until their behavior is modeled.
 4. Admit the remaining entry kinds in G12 as their soundness designs land: constructors of a derived class, which are 75,458 of the 103,043 refused constructors, and lambdas that capture state.
 5. Lower a source callee as an unknown call when its caller would otherwise run out of work, then admit local functions that write an object initializer or read a property pattern's input. That is worth 21 methods and one corpus verdict, and without the fallback it costs `FindProcessStart`.
+
+## The receiver of a generic extension block
+
+[The receiver of an extension block member](#the-receiver-of-an-extension-block-member) was not bound when the block had type parameters of its own, `extension<T>(IEnumerable<T> xs)` or `extension<M, A>(K<M, A> self)`, so a member that read it stayed `ParameterReference of interface`, `of class` or `of type parameter`. Nothing in the binding depends on the block being closed: its type parameters are opaque values, as those of a generic method lowered as a root already are. The receiver is now bound for such a block too. A receiver taken by `ref`, `in` or `ref readonly` and a ref-like receiver stay refused. Worker tests (`ExtensionBlockRootTests`) check that the receiver may be null and that a claim about what a call on it returns is not decided. No corpus audit was run for this change, so the inventory's counts are unchanged.
