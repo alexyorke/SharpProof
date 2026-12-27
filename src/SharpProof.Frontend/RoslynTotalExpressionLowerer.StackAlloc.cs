@@ -25,7 +25,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
         InitializerExpressionSyntax? initializer;
         switch (operation.Syntax)
         {
-            case StackAllocArrayCreationExpressionSyntax { Type: ArrayTypeSyntax { RankSpecifiers: [{ Sizes: [var size] }] } } sized:
+            case StackAllocArrayCreationExpressionSyntax { Type: ArrayTypeSyntax { RankSpecifiers.Count: 1 } array } sized
+                when array.RankSpecifiers[0].Sizes.Count == 1:
+                var size = array.RankSpecifiers[0].Sizes[0];
                 length = size is OmittedArraySizeExpressionSyntax ? null : size;
                 initializer = sized.Initializer;
                 break;
