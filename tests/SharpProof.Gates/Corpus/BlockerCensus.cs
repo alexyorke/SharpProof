@@ -382,9 +382,9 @@ internal static class BlockerCensus
         FrontendProgramAbstention? beforeLimit = null;
         var context = new TotalLoweringContext(new IrFactory(singleThreaded: true), method, tree => paths[tree])
         {
-            // The worker admits these; the analyzer, which alone lowers an
-            // anonymous function, does not.
-            AdmitsAsync = !anonymous,
+            AdmitsAsync = true,
+            // The analyzer alone lowers anonymous functions and does not
+            // admit these worker-only features.
             AdmitsOutParameters = !anonymous,
             AdmitsReferenceParameters = !anonymous,
             AdmitsUnknownInitializerCalls = !anonymous,
@@ -581,11 +581,6 @@ internal static class BlockerCensus
             method.MethodKind == MethodKind.Ordinary && HasOnlyBodylessDeclarations(method))
         {
             return "declaration has no body";
-        }
-        // The analyzer lowers no async anonymous function.
-        if (method.IsAsync && method.MethodKind == MethodKind.AnonymousFunction)
-        {
-            return "async anonymous function";
         }
         // An admitted async method fails only on what follows.
         if (method.IsAsync && !TotalLoweringContext.IsAdmittedAsync(method, allowVoidRoot: context.AdmitsAsync) && !TotalLoweringContext.IsAsyncIterator(method))
