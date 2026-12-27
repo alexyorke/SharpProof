@@ -748,6 +748,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
         if (depth < 256 && SpanElement(operation, block, depth) is { } spanElement)
         { return spanElement; }
+        if (depth < 256 && operation is IInlineArrayAccessOperation inline &&
+            InlineArrayRead(inline, block, depth) is { } inlineElement)
+        { return inlineElement; }
         if (depth < 256 && operation is IArrayElementReferenceOperation arrayIndex &&
             ArrayIndexRead(arrayIndex, block, depth) is { } arrayIndexed)
         { return arrayIndexed; }
