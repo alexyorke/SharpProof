@@ -12,6 +12,8 @@ public sealed class UnknownCollectionLoweringTests
     private const string Members = "static string Name(int n) => n > 0 ? \"pos\" : \"neg\";";
     private const string Types = "public sealed class Bag : System.Collections.Generic.List<int> { } public struct Cell { public int N; }";
 
+    [TestCase("Cell[] x = [new Cell(), default]; return x.Length;")]
+    [TestCase("Cell[] s = new Cell[2]; Cell[] x = [.. s]; return x.Length;")]
     [TestCase("System.Collections.Generic.IEnumerable<string> x = [Name(a), \"s\"]; return a;")]
     [TestCase("System.Collections.Generic.IReadOnlyList<int> x = [a, a++]; return x.Count;")]
     [TestCase("System.Collections.Generic.IReadOnlyCollection<object> x = [a, \"s\"]; return a;")]
@@ -47,7 +49,6 @@ public sealed class UnknownCollectionLoweringTests
     [TestCase("Bag x = []; return x.Count;")]
     [TestCase("int[] s = new int[2]; System.Collections.Generic.List<int> x = [.. s, a++]; return x.Count;")]
     [TestCase("System.Collections.Generic.List<int> x = [.. new Bag(), Name(a).Length]; return x.Count;")]
-    [TestCase("Cell[] x = [new Cell(), default]; return x.Length;")]
     [TestCase("System.Collections.Generic.List<int> x = [__refvalue(__makeref(a), int)]; return x.Count;")]
     public void OtherShapesKeepTheirRefusal(string body)
     {
