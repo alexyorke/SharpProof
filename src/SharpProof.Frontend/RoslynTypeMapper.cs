@@ -103,7 +103,13 @@ internal sealed class RoslynTypeMapper(IrFactory factory, RoslynTypeMapper? call
                     if (named.AllInterfaces.Length <= 128)
                     {
                         foreach (var implemented in named.AllInterfaces)
-                        { _factory.RegisterImplementedReferenceInterface(mapped, GetTypeId(implemented)); }
+                        {
+                            var view = GetTypeId(implemented);
+                            // Missing metadata can leave an error symbol in AllInterfaces.
+                            // Only a mapped interface certificate establishes compatibility.
+                            if (_factory.IsInterfaceReferenceType(view))
+                            { _factory.RegisterImplementedReferenceInterface(mapped, view); }
+                        }
                     }
                 }
             }
