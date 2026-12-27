@@ -779,6 +779,21 @@ public sealed class BlockerCensusTests
         Assert.That(CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(symbol), Is.EqualTo(admitted));
     }
 
+    [Test]
+    public void ARecordConstructorWithOnlyItsOwnBodyLowersExactly()
+    {
+        var (compilation, _) = Compile("""
+            public sealed record Box
+            {
+                private readonly int value;
+                public Box(int value) { this.value = value; }
+                public int GetValue() => value;
+            }
+            """);
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
+    }
+
     // The census reports the non-method entries the audit counts, one row per entry,
     // apart from the method rows: constructors, accessors, expression-bodied
     // properties and indexers, operators, conversions, lambdas and local
