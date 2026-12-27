@@ -31,6 +31,7 @@ public sealed class InterpolatedStringTests
     [TestCase("public static string M(string s) { Contract.Requires(s == \"x\"); Contract.Ensures(Contract.Result<string>() == \"{x}\"); return $\"{{{s}}}\"; }")]
     [TestCase("public static string M(string s) { Contract.Ensures(Contract.Result<string>() != null); return $\"{s}\"; }")]
     [TestCase("public static string M(int x) { Contract.Ensures(Contract.Result<string>() != null); return $\"{x}\"; }")]
+    [TestCase("public static string M(object o) { Contract.Ensures(Contract.Result<string>() != null); return $\"{(dynamic)o}\"; }")]
     // A string-only interpolation splices into a `+` chain and nests in holes;
     // the length of each spliced operand is bounded by its precondition.
     [TestCase("[DoesNotThrow] public static string M(string s) { Contract.Requires(s == null || s.Length < 1000); return \"a\" + $\"{s}\"; }")]
@@ -79,6 +80,7 @@ public sealed class InterpolatedStringTests
     // formatted in the model, but after it on the runtime: o.ToString() runs
     // before the division that always throws.
     [TestCase("[EnforcePure] public static string M(object o, bool b) { var z = 0; return $\"{o}{(b ? 1 / z : 2 / z)}\"; }")]
+    [TestCase("[EnforcePure] public static string M(object o) { return $\"{(dynamic)o}\"; }")]
     public async Task UnmodeledFormattingStaysUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
