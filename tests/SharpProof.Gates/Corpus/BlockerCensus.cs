@@ -420,17 +420,22 @@ internal static class BlockerCensus
         return HasTreeConstruction(compilation, lambda, conversion.Syntax.Span, cancellationToken);
     }
 
-    private static bool QuoteScalar(ITypeSymbol? type) =>
-        type?.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 or SpecialType.System_Int64;
-
-    private static bool IsQuotedOperation(IOperation operation, IMethodSymbol function) => operation switch
+    private static bool QuoteScalar(ITypeSymbol? type)
     {
-        ILiteralOperation { ConstantValue.HasValue: true } => true,
-        IParameterReferenceOperation reference => SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function),
-        IBinaryOperation { OperatorMethod: null, IsLifted: false } binary => CSharpOperationSemantics.TryGetBinary(binary.OperatorKind, out _),
-        IUnaryOperation { OperatorMethod: null, IsLifted: false } unary => CSharpOperationSemantics.TryGetUnary(unary.OperatorKind, out _),
-        _ => false
-    };
+        return type?.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 or SpecialType.System_Int64;
+    }
+
+    private static bool IsQuotedOperation(IOperation operation, IMethodSymbol function)
+    {
+        return operation switch
+        {
+            ILiteralOperation { ConstantValue.HasValue: true } => true,
+            IParameterReferenceOperation reference => SymbolEqualityComparer.Default.Equals(reference.Parameter.ContainingSymbol, function),
+            IBinaryOperation { OperatorMethod: null, IsLifted: false } binary => CSharpOperationSemantics.TryGetBinary(binary.OperatorKind, out _),
+            IUnaryOperation { OperatorMethod: null, IsLifted: false } unary => CSharpOperationSemantics.TryGetUnary(unary.OperatorKind, out _),
+            _ => false
+        };
+    }
 
     private static bool HasTreeConstruction(CSharpCompilation compilation, AnonymousFunctionExpressionSyntax lambda,
         TextSpan conversion, CancellationToken cancellationToken)
