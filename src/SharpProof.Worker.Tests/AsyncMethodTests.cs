@@ -107,6 +107,7 @@ public sealed class AsyncMethodTests
     [TestCase("[EnforcePure] public static async Task<dynamic> M(object value) => ((dynamic)value).Read();")]
     [TestCase("[EnforcePure] public static async Task<dynamic> M(string text) { var json = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return json; }")]
     [TestCase("[EnforcePure] public static async Task<byte[][]> M(Task<byte[][]> t) => await t;")]
+    [TestCase("[EnforcePure] public static async Task<byte[][]> M(System.Collections.Generic.List<byte[]> rows) => rows.ToArray();")]
     [TestCase("[EnforcePure] public static async Task M(Task t) { await t.ConfigureAwait(false); }")]
     [TestCase("[EnforcePure] public static async Task<int> M(ValueTask<int> t) { return await t; }")]
     [TestCase("[EnforcePure] public static async Task M(System.IO.Stream s) { await s.FlushAsync(); }")]
