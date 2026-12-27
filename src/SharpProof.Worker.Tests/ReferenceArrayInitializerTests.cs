@@ -23,6 +23,8 @@ public sealed class ReferenceArrayInitializerTests
     [TestCase("public static int M(Box o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<int>() == 2); var a = new object[] { o, new Box() }; return a.Length; }")]
     [TestCase("public static int M(int x) { Contract.Requires(x > -1000 && x < 1000); Contract.Ensures(Contract.Result<int>() == x + 2); var y = x; var a = new object[] { y++, y++ }; return y; }")]
     [TestCase("public static int M(Box o) { Contract.Requires(o != null); Contract.Ensures(Contract.Result<int>() == 1); o.F = 1; var a = new object[] { o }; return o.F; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var a = new decimal[] { 0.25m, 7m }; return a.Length; }")]
+    [TestCase("public static int M(System.DateTime date) { Contract.Ensures(Contract.Result<int>() == 2); var a = new[] { date, date }; return a.Length; }")]
     public async Task AClaimThatDoesNotDependOnTheElementsIsProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -40,6 +42,10 @@ public sealed class ReferenceArrayInitializerTests
     [TestCase("[EnforcePure] public static int M(int x) { var a = new object[] { Globals.Counted() }; return x; }")]
     [TestCase("[ZeroAllocations] public static int M(int x) { var a = new object[] { null }; return x; }")]
     [TestCase("[ZeroAllocations] public static int M(string s) { string[] a = [s]; return 1; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var a = new decimal[] { 0.25m }; return a[0] == 7m ? 1 : 0; }")]
+    [TestCase("[ZeroAllocations] public static int M() { var a = new decimal[] { 0.25m }; return a.Length; }")]
+    [TestCase("[ZeroAllocations] public static int M(System.DateTime date) { var a = new[] { date }; return a.Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(System.DateTime date) { var a = new[] { date.AddMinutes(1) }; return a.Length; }")]
     public async Task TheStoresProveNothingAboutWhatTheyReadWriteOrRun(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

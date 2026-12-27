@@ -2,13 +2,89 @@ using NUnit.Framework;
 
 namespace SharpProof.Frontend.Test;
 
-// Regression pins for method-group delegates that must stay refused until captured storage is modeled
-// (docs/design/captured-storage.md). Each shape captures a static, instance or virtual target, mutates the state
-// that target reads through a scalar or reference value, and reads it back through the owner. Lowering must
-// abstain rather than prove that the owner's value is unchanged.
+// A delegate can capture a receiver without executing the target. Invoking
+// that delegate still prevents proofs that rely on unchanged target state.
 [TestFixture]
 public sealed class MethodGroupRefusalRegressionTests
 {
+    [TestCase("System.Action Target(string s) { return s.Bump; }")]
+    [TestCase("System.Action Target(string s) { return new System.Action(s.Bump); }")]
+    [TestCase("System.Action Target(string s) { return Next(s).Bump; } static string Next(string s) => s;")]
+    [TestCase("System.Action Target() { return ((string)null).Bump; }")]
+    [TestCase("System.Action Target(string s) { var local = s; return local.Bump; }")]
+    public void ClosedExtensionGroupsCaptureTheirReceiver(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members, "public static class Ext { public static void Bump(this string s) { } }");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions);
+        var captures = instructions.OfType<SharpProof.Ir.IrWriteInstruction>()
+            .Where(store => store.Field is { } field && SharpProof.Ir.IrDelegateCaptureSite.IsTargetField(subject.Factory, field));
+        Assert.That(captures.Count(), Is.EqualTo(1));
+    }
+
+    [TestCase("System.Action<int> Target(string s) { return s.Bump; }")]
+    [TestCase("System.Action<int> Target(string s) { return new System.Action<int>(s.Bump); }")]
+    public void ClosedExtensionGroupBindsNullToTheSelectedOverload(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members,
+            "public static class Ext { public static void Bump(this string s, string value) => throw new System.Exception(); " +
+            "public static void Bump(this string s, int value) { if (s != null || value != 7) throw new System.Exception(); } }");
+        var action = (System.Action<int>)subject.Invoke([null!])!;
+        action(7);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.True);
+    }
+
+    [TestCase("System.Action Target(string s) { return s.Bump; }", true)]
+    [TestCase("System.Action Target<T>(T s) where T : class { return s.Bump; }", false)]
+    [TestCase("System.Action Target<T>(T s) where T : class { return new System.Action(s.Bump); }", false)]
+    public void ClosedExtensionGroupRequiresAModeledReceiverType(string members, bool exact)
+    {
+        using var subject = TypedProgramSubject.Create(members,
+            "public static class Ext { public static void Bump<T>(this T s) where T : class { } }");
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.EqualTo(exact));
+    }
+
+    [TestCase("ref")]
+    [TestCase("in")]
+    public void UnboundByReferenceExtensionMethodsKeepTheirReceiverParameter(string modifier)
+    {
+        using var subject = TypedProgramSubject.Create("Handler Target() => new Handler(Ext.Bump);",
+            $"public delegate void Handler({modifier} int s); public static class Ext {{ public static void Bump(this {modifier} int s) {{ }} }}");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<SharpProof.Ir.IrWriteInstruction>(), Is.Empty);
+    }
+
+    [TestCase("System.Action Target(string s) { return (s ?? string.Empty).Bump; }")]
+    [TestCase("System.Action Target(string s) { return new System.Action((s ?? string.Empty).Bump); }")]
+    [TestCase("System.Action Target(string s) { return Next(s ?? string.Empty).Bump; } static string Next(string s) => s;")]
+    public void ClosedExtensionGroupsWithBranchingReceiversStillStop(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members, "public static class Ext { public static void Bump(this string s) { } }");
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("System.Action Target(string s) { return s.Bump; }")]
+    [TestCase("System.Action Target(string s) { return new System.Action(s.Bump); }")]
+    public void ClosedExtensionGroupsRequireCertifiedBinding(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members,
+            "public static class Ext { static Ext() { throw new System.Exception(); } public static void Bump(this string s) { } }");
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
+    [TestCase("int Target() { System.Action a = Next().Bump; return 1; } static string Next() => new string('x', 1);")]
+    [TestCase("int Target() { System.Action a = new System.Action(Next().Bump); return 1; } static string Next() => new string('x', 1);")]
+    public void DroppedExtensionGroupsEvaluateTheirReceiverOnce(string members)
+    {
+        using var subject = TypedProgramSubject.Create(members, "public static class Ext { public static void Bump(this string s) { } }");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var allocations = lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<SharpProof.Ir.IrAllocationInstruction>();
+        Assert.That(allocations.Single().AllocatedType, Is.EqualTo(subject.Factory.StringType));
+    }
+
     [TestCase("int Target(int x) { int before = Holder.Count; System.Action a = Holder.Bump; a(); return Holder.Count == before ? 1 : 0; } sealed class Holder { public static int Count; public static void Bump() { Count++; } }", TestName = "StaticScalarCapture")]
     [TestCase("int Target(int x) { var before = Holder.Current; System.Action a = Holder.Replace; a(); return Holder.Current == before ? 1 : 0; } sealed class Holder { public static Node Current = new Node(); public static void Replace() { Current = new Node(); } } sealed class Node { public int Value; }", TestName = "StaticReferenceCapture")]
     [TestCase("int Target(int x) { var box = new Box(); int before = box.Count; System.Action a = box.Bump; a(); return box.Count == before ? 1 : 0; } sealed class Box { public int Count; public void Bump() { Count++; } }", TestName = "InstanceScalarCapture")]
@@ -86,7 +162,6 @@ public sealed class MethodGroupRefusalRegressionTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention + " :: " + members);
     }
 
-    [TestCase("int Target(string s) { return Apply(s.Ext); } static int Apply(System.Func<int> f) { return 1; } static int Ext(this string s) { return 1; }")]
     [TestCase("int Target(Shape s) { System.Func<int, int> f = s.Twice; return 1; }")]
     [TestCase("int Target<T>(T s) where T : IShape { System.Func<int, int> f = s.Area; return 1; }")]
     [TestCase("int Target(int x) { int Local(int y) { return x + y; } System.Func<int, int> f = Local; return 1; }")]

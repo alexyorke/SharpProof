@@ -14,6 +14,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box { Value=9 }; return box.Value;", 9)]
     [TestCase("public sealed class Box { public int Value; public Box(int value) { Value=value; } }", "int n=3; var box=new Box(n++); return box.Value*10+n;", 34)]
+    [TestCase("public sealed record Box { public int Value; public Box(int value) { Value=value; } }", "int n=3; var box=new Box(n++); return box.Value*10+n;", 34)]
     [TestCase("public sealed class Box { public int Value; }", "var box=new Box(); return box.Value;", 0)]
     [TestCase("public sealed class Box { public int Value { get; set; } }", "var box=new Box { Value=7 }; return box.Value;", 7)]
     public void ConstructionInitializersAndBodyPreserveCompiledFieldValues(string declaration, string body, int expected)
@@ -34,6 +35,7 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("public sealed class Box { public int Value=7; public event System.Action Changed; }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
+    [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed partial class Box { public int Value=7; } public sealed partial class Box { }", "var box=new Box(); return box.Value;", 7)]
     public void UnmodeledConstructionInitializersCannotClaimExactLowering(string declaration, string body, int expected)
     {
@@ -1140,6 +1142,30 @@ public sealed class TypedSourceCallLoweringTests
         }
         if (initializer.Length != 0)
         { Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False); }
+    }
+
+    [TestCase("dynamic Target(object value) => value;", true)]
+    [TestCase("dynamic Target(string value) => value;", true)]
+    [TestCase("dynamic Target(int[] values) => values;", true)]
+    [TestCase("dynamic Target() => null;", true)]
+    [TestCase("dynamic Target() => new object();", true)]
+    [TestCase("dynamic Target(bool b, string value) { try { if (b) return value; } finally { } return null; }", true)]
+    [TestCase("dynamic Target(dynamic value) => value;", false)]
+    [TestCase("dynamic Target(object value) => ((dynamic)value).Read();", false)]
+    [TestCase("dynamic Target(object value) => (dynamic)value + 1;", false)]
+    public void DynamicResultPreservesOnlyStaticallyBoundReferences(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var returns = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrReturnInstruction>().Select(static ret => ret.Value).OfType<IrTerm>().ToArray();
+            Assert.That(returns, Is.Not.Empty);
+            Assert.That(returns.All(value => value.Type == subject.Factory.ObjectType), Is.True);
+        }
     }
 
     [TestCase("System.Guid Target(System.Guid? x) => x ?? Read(); static System.Guid Read() => default;", true)]

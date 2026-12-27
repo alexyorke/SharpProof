@@ -59,7 +59,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // An array initializer or collection expression whose elements are
     // evaluated and stored one by one. A scalar element is stored with its
-    // value; a reference element is stored as an effect only.
+    // value. Other elements are stored as effects only.
     private TotalBodyValue LowerElementwiseArray(IOperation operation, ImmutableArray<IOperation> elements, IrBlockId block, int depth)
     {
         var type = _context.Type(operation.Type);
@@ -75,21 +75,20 @@ internal sealed partial class RoslynTotalExpressionLowerer
             IrTerm value;
             if (!CSharpOperationSemantics.IsScalar(element.Type))
             {
-                // A reference element is evaluated, then stored. Its value is not
-                // kept: the store names the array this body allocated and forgets
-                // memory, as a store of a reference into any other array does.
-                var reference = (AllowOpaqueCalls || ShadowCallSkeleton) && element is IConversionOperation boxing &&
+                // Evaluate the element's effects and faults. The store names the
+                // array this body allocated and forgets memory.
+                var lowered = (AllowOpaqueCalls || ShadowCallSkeleton) && element is IConversionOperation boxing &&
                         CSharpOperationSemantics.IsImplicitOpaqueBoxing(boxing, _context.Compilation)
                     ? LowerOpaqueBoxing(element, boxing, block, depth)
                     : LowerBodyValue(element, block, depth + 1);
-                if (!reference.Classification.IsExact)
-                { return Approximate(operation, reference.Continuation, reference.Classification.Abstention); }
-                block = reference.Continuation;
+                if (!lowered.Classification.IsExact)
+                { return Approximate(operation, lowered.Continuation, lowered.Classification.Abstention); }
+                block = lowered.Continuation;
                 if (operation.Type is IArrayTypeSymbol created && StoreAsksObject(created.ElementType, element, exactArray: true))
                 {
                     if (!AllowOpaqueCalls)
                     { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
-                    block = AskObject(element, reference.Value, block);
+                    block = AskObject(element, lowered.Value, block);
                 }
                 ElementWrite(block, _context.FreshWriteSite(element), array);
                 continue;
