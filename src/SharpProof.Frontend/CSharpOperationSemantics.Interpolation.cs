@@ -43,11 +43,28 @@ internal static partial class CSharpOperationSemantics
                 parts.Add(InterpolationPart.Text);
                 continue;
             }
-            if (part is not IInterpolationOperation { Expression.Type: { } type } hole || HoleKind(type) is not { } kind)
+            if (part is not IInterpolationOperation hole || InterpolationValue(hole).Type is not { } type ||
+                HoleKind(type) is not { } kind)
             { return default; }
             parts.Add(kind);
         }
         return parts.MoveToImmutable();
+    }
+
+    // A single unformatted (dynamic)o hole with an object operand just passes
+    // that object to the formatter. The identity conversion invokes no binder.
+    internal static IOperation InterpolationValue(IInterpolationOperation hole)
+    {
+        hole = RepositoryParameterGuard.NotNull(hole, nameof(hole));
+        return hole is
+        {
+            Alignment: null, FormatString: null, Parent: IInterpolatedStringOperation { Parts.Length: 1 },
+            Expression: IConversionOperation
+            {
+                IsImplicit: false, IsTryCast: false, OperatorMethod: null, Conversion.IsIdentity: true,
+                Type.TypeKind: TypeKind.Dynamic, Operand.Type.SpecialType: SpecialType.System_Object
+            } conversion
+        } ? conversion.Operand : hole.Expression;
     }
 
     // The operands of a string-only interpolation, in order: each text part and
