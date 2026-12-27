@@ -43,11 +43,13 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         Assert.That(LowerConstructor(source, modelReceiver).Lowered.IsExact, Is.False);
     }
 
-    [Test]
-    public void ExpandedConstructorRunsItsMemberInitializerOnlyOnce()
+    [TestCase("public Box() { }")]
+    [TestCase("public Box() : this(0) { } private Box(int n) { }")]
+    public void ExpandedConstructorRunsItsMemberInitializerOnlyOnce(string constructors)
     {
+        ArgumentNullException.ThrowIfNull(constructors);
         using var subject = TypedProgramSubject.Create("int Target() => new Box().Value;",
-            "public sealed class Box { public int Value = 43; public Box() { } }");
+            "public sealed class Box { public int Value = 43; " + constructors + " }");
         var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
         var initializer = subject.Source.IndexOf("43", StringComparison.Ordinal);

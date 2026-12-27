@@ -17,6 +17,47 @@ internal static class SourceBodyGraphs
             ConstructorDeclarationSyntax or LocalFunctionStatementSyntax;
     }
 
+    // Taking the address of a field on this or on the declaring type does not
+    // read the field. An arbitrary receiver, index or call could run code or
+    // fault while computing the address, so it needs a separate lowering.
+    internal static bool IsReadOnlyFieldAddress(IMethodSymbol method, SyntaxNode declaration, SemanticModel model,
+        CancellationToken cancellationToken)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
+        model = RepositoryParameterGuard.NotNull(model, nameof(model));
+        if (method is not
+            {
+                ReturnsByRefReadonly: true, MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet,
+                ContainingType: { TypeKind: TypeKind.Class, IsGenericType: false }, Parameters.IsEmpty: true,
+                Arity: 0, IsAbstract: false, IsExtern: false
+            } ||
+            method.ReturnType.IsRefLikeType || !CSharpOperationSemantics.IsValueDomain(method.ReturnType) ||
+            CSharpOperationSemantics.HasSynchronizedEntry(method))
+        { return false; }
+        var expression = declaration switch
+        {
+            MethodDeclarationSyntax member => member.ExpressionBody?.Expression ?? SingleReturn(member.Body),
+            AccessorDeclarationSyntax accessor => accessor.ExpressionBody?.Expression ?? SingleReturn(accessor.Body),
+            ArrowExpressionClauseSyntax arrow => arrow.Expression,
+            _ => null
+        };
+        return expression is RefExpressionSyntax reference &&
+            model.GetOperation(reference.Expression, cancellationToken) is IFieldReferenceOperation
+            {
+                Field: { IsVolatile: false, IsConst: false, IsFixedSizeBuffer: false, RefKind: RefKind.None } field,
+                Instance: null or IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+            } && field.IsStatic == method.IsStatic &&
+            SymbolEqualityComparer.Default.Equals(field.ContainingType, method.ContainingType) &&
+            SymbolEqualityComparer.Default.Equals(field.Type, method.ReturnType);
+
+        static ExpressionSyntax? SingleReturn(BlockSyntax? body)
+        {
+            return body is { Statements.Count: 1 } && body.Statements[0] is ReturnStatementSyntax statement
+                ? statement.Expression : null;
+        }
+    }
+
     // The method a body declaration declares. An expression-bodied property or
     // indexer declares its getter by the arrow clause, and an anonymous
     // function declares no symbol of its own.
@@ -54,6 +95,12 @@ internal static class SourceBodyGraphs
                     CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken) &&
                     !CSharpOperationSemantics.ChainsToThis(method, cancellationToken):
                     return ControlFlowGraph.Create(initialized, model, cancellationToken);
+                // The this(...) call runs the terminal constructor's member initializers.
+                case ConstructorDeclarationSyntax delegating when
+                    method.ContainingType is { TypeKind: TypeKind.Struct } or { BaseType.SpecialType: SpecialType.System_Object } &&
+                    CSharpOperationSemantics.ChainsToThis(method, cancellationToken) &&
+                    CSharpOperationSemantics.IsDirectObjectConstructor(method, true, cancellationToken):
+                    return ControlFlowGraph.Create(delegating, model, cancellationToken);
                 case ConstructorDeclarationSyntax constructor:
                     return CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken, allowSourceBase: true)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;

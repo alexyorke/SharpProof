@@ -58,13 +58,16 @@ public sealed class InitializerIntrinsicAnalyzerPolicyControlAuditTests
         AnalyzerTestHost.AssertIds(diagnostics, []);
     }
 
-    [Test]
-    public async Task PlainConstructorPrologueWithExplicitBaseRemainsQuiet()
+    [TestCase("base()")]
+    [TestCase("this(value, true)")]
+    public async Task DirectConstructorPrologueIsAnalyzed(string initializer)
     {
-        const string source = """
+        ArgumentNullException.ThrowIfNull(initializer);
+        var source = $$"""
             using SharpProof.Attributes;
             public sealed class Subject {
-                public Subject(int value) : base() {
+                private Subject(int value, bool ignored) { }
+                public Subject(int value) : {{initializer}} {
                     Contract.Requires(value >= 0);
                     Contract.Ensures(Contract.Old(value) == value);
                 }
