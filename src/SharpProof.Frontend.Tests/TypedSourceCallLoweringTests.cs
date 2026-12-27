@@ -44,10 +44,10 @@ public sealed class TypedSourceCallLoweringTests
         using var subject = TypedProgramSubject.Create("bool Target() { var box=new Box(); return box.Value.HasValue; }", declaration);
         var lowering = subject.LowerSourceCalls();
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        // A present nullable has a separate modeled payload store.
         var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
-            .OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field).ToArray();
-        Assert.That(writes, Has.Length.EqualTo(1));
-        Assert.That(writes[0].IsFieldStore, Is.False);
+            .OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field && !write.IsFieldStore);
+        Assert.That(writes, Has.Exactly(1).Items);
     }
 
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
