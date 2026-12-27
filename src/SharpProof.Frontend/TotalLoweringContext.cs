@@ -210,7 +210,7 @@ internal sealed partial class TotalLoweringContext
     {
         const string builderName = "System.Runtime.CompilerServices.AsyncVoidMethodBuilder";
         return method.ReturnsVoid &&
-            method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction &&
+            method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction or MethodKind.AnonymousFunction &&
             method.ReturnType.ContainingAssembly?.GetTypeByMetadataName(builderName) is { } coreBuilder &&
             method.ContainingAssembly.GetTypeByMetadataName(builderName) == null &&
             !method.ContainingModule.ReferencedAssemblySymbols.Any(assembly =>
