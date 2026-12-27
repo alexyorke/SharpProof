@@ -164,12 +164,11 @@ internal sealed partial class RoslynTotalProgramLowerer
         {
             Name: "TryReadInt32BigEndian" or "TryReadInt32LittleEndian",
             IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
-            Parameters:
-            [
-                { RefKind: RefKind.None, Type: INamedTypeSymbol { TypeArguments: [{ SpecialType: SpecialType.System_Byte }] } span },
-                { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 }
-            ]
-        } && CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Binary.BinaryPrimitives", _context.Compilation) &&
+            Parameters.Length: 2
+        } && method.Parameters[0] is { RefKind: RefKind.None, Type: INamedTypeSymbol { Arity: 1 } span } &&
+            span.TypeArguments[0].SpecialType == SpecialType.System_Byte &&
+            method.Parameters[1] is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 } &&
+            CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Binary.BinaryPrimitives", _context.Compilation) &&
             CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation);
     }
 
