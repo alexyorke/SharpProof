@@ -149,6 +149,17 @@ internal static class EffectContractDiagnostics
             reportDiagnostic(Diagnostic.Create(GeneratedDiagnosticDescriptors.SelectedAnalysisIncompleteRule, location,
                 method.Name, "Advisory:EntryInitialization:" + entryGap));
         }
+        // A builder or opaque await can throw without an explicit throw site
+        // in the body. In particular, async void delivers an escaping fault
+        // through the synchronization context instead of an exceptional exit.
+        else if (method is { IsAsync: true, MethodKind: MethodKind.AnonymousFunction } &&
+            reported.Any(static evaluation => evaluation.Outcome != EffectEvaluationOutcome.Proven && evaluation.Diagnostic == null &&
+                evaluation.Kind is EffectEvaluationContractKind.DoesNotThrow or EffectEvaluationContractKind.AllowedExceptions or EffectEvaluationContractKind.EffectContract) &&
+            analysis.Sites.Any(static site => site.Kind == AdvisoryEffectSiteKind.Call && (site.Effects & IrOpaqueCallEffects.Throws) != 0))
+        {
+            reportDiagnostic(Diagnostic.Create(GeneratedDiagnosticDescriptors.SelectedAnalysisIncompleteRule, location,
+                method.Name, "Advisory:AsyncExceptionEffects"));
+        }
         return reported;
 
         EffectClaimEvaluation Report(EffectClaimEvaluation evaluation, string subject, string detail)
