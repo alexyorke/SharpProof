@@ -3182,7 +3182,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     {
         target = operation switch
         {
-            IParameterReferenceOperation parameter when _context.OwnsParameter(parameter.Parameter) => _context.Variable(parameter.Parameter),
+            IParameterReferenceOperation parameter when _context.HasParameterStorage(parameter.Parameter) => _context.Variable(parameter.Parameter),
             ILocalReferenceOperation local when local.Local.RefKind == RefKind.None => _context.Variable(local.Local),
             _ => default
         };

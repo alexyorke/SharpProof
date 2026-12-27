@@ -764,13 +764,28 @@ public sealed class CallPreconditionClaimTests
     }
 
     [Test]
-    public void ALocalFunctionThatWritesACaptureCannotAssumeItsPrecondition()
+    public async Task ALocalFunctionThatWritesACaptureChecksItsPrecondition()
+    {
+        var response = await Verify("""
+            using SharpProof.Attributes;
+            public class C {
+                public static void Caller(int x) {
+                    void Local(int n) { Contract.Requires(n > 0); x = n; }
+                    Local(0);
+                }
+            }
+            """);
+        Assert.That(SingleCallClaim(response, "C.Caller").Result.Outcome, Is.EqualTo(WorkerClaimOutcome.Refuted));
+    }
+
+    [Test]
+    public void ALocalFunctionWithANestedCaptureCannotAssumeItsPrecondition()
     {
         var (_, artifact) = Census("""
             using SharpProof.Attributes;
             public class C {
                 public static void Caller(int x) {
-                    void Local(int n) { Contract.Requires(n > 0); x = n; }
+                    void Local(int n) { Contract.Requires(n > 0); void Assign() { x = n; } Assign(); }
                     Local(0);
                 }
             }

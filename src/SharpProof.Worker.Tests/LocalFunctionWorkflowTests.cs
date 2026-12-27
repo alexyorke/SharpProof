@@ -45,6 +45,18 @@ internal sealed class LocalFunctionWorkflowTests
         Assert.That(await Verify(local, result), Is.EqualTo(await Verify(method, result)));
     }
 
+    [TestCase("void Bump() { input++; } Bump(); return input;", 6, WorkerClaimOutcome.Proven)]
+    [TestCase("void Bump() { input++; } Bump(); return input;", 5, WorkerClaimOutcome.Refuted)]
+    [TestCase("var y = input; void Set() { y = 8; } Set(); return y;", 8, WorkerClaimOutcome.Proven)]
+    [TestCase("var y = input; void Set() { y = 8; } Set(); return y;", 5, WorkerClaimOutcome.Refuted)]
+    [TestCase("var y = input; void Bump() { y++; } int Read() => y; Bump(); Bump(); return Read();", 7, WorkerClaimOutcome.Proven)]
+    public async Task DirectLocalCallsShareMutableScalarStorage(string body, int result, WorkerClaimOutcome expected)
+    {
+        System.ArgumentNullException.ThrowIfNull(body);
+        var (outcome, reason) = await Verify(body, result);
+        Assert.That(outcome, Is.EqualTo(expected), reason);
+    }
+
     // A local function that reads its caller's state does not run from its
     // arguments alone; a false postcondition through it is never proven.
     [TestCase("int Shift(int a) => a + input; return Shift(0);", 5)]
