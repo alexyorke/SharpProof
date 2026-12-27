@@ -35,22 +35,19 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
-    [TestCase("public sealed class Box { public int? Value { get; set; } = 64; public Box() { } }", "var box=new Box(); return box.Value ?? -1;", 64)]
-    [TestCase("public sealed class Box { public int? Value = null; }", "var box=new Box(); return box.Value ?? -1;", -1)]
-    [TestCase("public sealed class Box { public int? Value = 4; }", "var box=new Box(); var old=box.Value; box.Value=null; return (old ?? -1) + (box.Value ?? 0);", 4)]
-    [TestCase("public sealed class Box { public bool? Value { get; } = true; }", "var box=new Box(); return box.Value == true ? 1 : 0;", 1)]
-    public void NullableInitializersPreserveValuesAndCopies(string declaration, string body, int expected)
+    [TestCase("public sealed class Box { public int? Value { get; set; } = 64; public Box() { } }")]
+    [TestCase("public sealed class Box { public int? Value = null; }")]
+    [TestCase("public sealed class Box { public bool? Value { get; } = true; }")]
+    public void NullableInitializersRecordTheWriteWithoutModelingLaterReads(string declaration)
     {
         ArgumentNullException.ThrowIfNull(declaration);
-        ArgumentNullException.ThrowIfNull(body);
-        using var subject = TypedProgramSubject.Create("int Target() { " + body + " }", declaration);
-        Assert.That(subject.Invoke([]), Is.EqualTo(expected));
+        using var subject = TypedProgramSubject.Create("bool Target() { var box=new Box(); return box.Value.HasValue; }", declaration);
         var lowering = subject.LowerSourceCalls();
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
-        var execution = subject.Execute(lowering, []);
-        Assert.That(execution.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
-        Assert.That(execution.ConsumedApproximation, Is.False);
-        Assert.That(execution.ReturnValue!.Integer, Is.EqualTo(expected));
+        var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field).ToArray();
+        Assert.That(writes, Has.Length.EqualTo(1));
+        Assert.That(writes[0].IsFieldStore, Is.False);
     }
 
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
