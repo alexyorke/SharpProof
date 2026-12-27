@@ -6,15 +6,14 @@ The settings below were checked in GitHub Settings on 2026-11-13. They are
 repository administration state, not controls installed by cloning this source.
 
 The public repository is `alexyorke/SharpProof`; its default branch is `master`.
-Private vulnerability reporting, secret scanning, secret push protection, Dependabot
-security updates, and extended CodeQL analysis for C#, Python and GitHub Actions are enabled.
-CodeQL runs from [codeql.yml](../../.github/workflows/codeql.yml) (advanced setup), whose
-config excludes the vendored `eng/common` tree. Keep GitHub's default setup disabled:
-uploads from the workflow are rejected while it is enabled.
+Private vulnerability reporting, secret scanning, secret push protection and Dependabot
+security updates are enabled. No code scanner runs on C# or Python: CodeQL was removed
+from the workflows, and its default setup is disabled. The `repository` lane's zizmor
+check still scans the workflow files.
 
-The default-branch ruleset requires PRs, resolved review threads, up-to-date required
-checks, and CodeQL results. CodeQL errors and medium/high/critical security findings block
-merges. Force pushes and branch deletion are blocked; there are no bypass actors.
+The default-branch ruleset requires PRs, resolved review threads and up-to-date required
+checks. It must not require code scanning results, which no workflow uploads. Force pushes
+and branch deletion are blocked; there are no bypass actors.
 The current solo-maintainer policy requires zero independent approvals because the
 only collaborator and code owner is `alexyorke`. Add a second trusted maintainer
 before requiring one approval, code-owner review, and approval of the last push.
@@ -29,7 +28,7 @@ Actions default to read-only tokens, require full action commit SHAs, and permit
 only the used checkout, cache/restore, cache/save, upload-artifact, download-artifact,
 setup-dotnet, dependency-review-action and attest-build-provenance Actions (including
 its exact SHA-pinned `actions/attest` dependency), plus
-`github/codeql-action/*` and `NuGet/login`. Actions cannot create or approve PRs.
+`NuGet/login`. Actions cannot create or approve PRs.
 All external contributors require workflow approval. Keep checkout credentials
 disabled in build/test jobs. Dependabot does not automatically dismiss development
 dependency alerts. Copilot automated tasks are restricted to updating their triggering
@@ -45,7 +44,7 @@ second reviewer. Public releases use NuGet OIDC.
 
 [release.yml](../../.github/workflows/release.yml) runs on `v*` tag pushes and manual
 dry runs. Publication requires canonical `master` ancestry and successful latest
-`push` runs of both `ci.yml` and `codeql.yml` for the exact release SHA. The gate
+`push` run of `ci.yml` for the exact release SHA. The gate
 checks workflow IDs, paths and repository identities, and runs again after approval.
 The package job has only contents-read permission. It builds and tests packages,
 stages an OCI image archive, and embeds that archive's manifest digest in templates.

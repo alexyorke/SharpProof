@@ -15,7 +15,7 @@ jobs:
     name: Cancel ${{ matrix.workflow }}
     strategy:
       matrix:
-        workflow: [CI, CodeQL]
+        workflow: [CI]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
