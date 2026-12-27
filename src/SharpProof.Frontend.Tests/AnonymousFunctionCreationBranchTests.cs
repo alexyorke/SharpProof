@@ -170,6 +170,20 @@ public sealed class AnonymousFunctionCreationBranchTests
     }
 
     [Test]
+    public void DestructorSignatureRequiresCensusOptIn()
+    {
+        var (compilation, tree) = Compile("public sealed class C { ~C() { } }");
+        var declaration = tree.GetRoot().DescendantNodes().OfType<DestructorDeclarationSyntax>().Single();
+        var method = (IMethodSymbol)compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration)!;
+        var context = new TotalLoweringContext(new IrFactory(), method);
+        var censusContext = new TotalLoweringContext(new IrFactory(), method) { AdmitsDestructor = true };
+
+        Assert.That(context.HasScalarSignature, Is.False);
+        Assert.That(censusContext.HasScalarSignature, Is.True);
+        Assert.That(SourceBodyGraphs.IsBodyDeclaration(declaration), Is.False);
+    }
+
+    [Test]
     public void ClassIsNotAProvenSafeDelegateConstruction()
     {
         var (compilation, _) = Compile("public sealed class C { }");

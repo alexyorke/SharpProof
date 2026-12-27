@@ -75,6 +75,17 @@ if [ "$audit_exit" -ne 0 ]; then
     if ! extract_transient_urls "$retry_report" > "$next_input" || [ ! -s "$next_input" ]; then
       exit "$audit_exit"
     fi
+    # After a second transient failure, verify pinned files through the
+    # contents API before spending the remaining retries on the same CDN.
+    if [ "$attempt" -eq 2 ] && grep -q '^https://raw.githubusercontent.com/' "$next_input"; then
+      if node eng/lint/check-pinned-links.mjs "$next_input" > "$retry_root/unchecked.txt"; then
+        if [ ! -s "$retry_root/unchecked.txt" ]; then
+          audit_exit=0
+          break
+        fi
+        mv "$retry_root/unchecked.txt" "$next_input"
+      fi
+    fi
     mv "$next_input" "$retry_input"
     delay=$((delay * 2))
     attempt=$((attempt + 1))

@@ -5,8 +5,8 @@ using SharpProof.Ir;
 namespace SharpProof.Frontend.Test;
 
 // `(a, b) = value` and `var (a, b) = value` of a framework tuple: the value is evaluated, each local target then
-// takes an unknown value of its type, and a discard stores nothing. A target that is not a local, an element that
-// is converted to its target and a nested tuple keep their refusal. See DeconstructMethodLoweringTests for `Deconstruct`.
+// takes an unknown value of its type, and a discard stores nothing. With by-value parameter targets, literal elements
+// are captured before the first store. See DeconstructMethodLoweringTests for `Deconstruct`.
 [TestFixture]
 public sealed class DeconstructionAssignmentLoweringTests
 {
@@ -61,7 +61,45 @@ public sealed class DeconstructionAssignmentLoweringTests
         Assert.That(instructions.OfType<IrHavocInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
     }
 
-    [TestCase("int a; (x, a) = (1, 2); return a;")]
+    [TestCase("(x, y) = (y, x); return x * 10 + y;")]
+    [TestCase("(x, y) = (y, x % y); return x * 10 + y;")]
+    [TestCase("(x, _) = (x + 1, y++); return x * 10 + y;")]
+    [TestCase("int a; (x, a) = (x, x++); return x * 10 + a;")]
+    [TestCase("(x, x) = (x + 1, x + 2); return x;")]
+    [TestCase("try { (x, y) = (y, x / (y - y)); } catch (System.DivideByZeroException) { return x; } return y;")]
+    public void ParameterTargetsReadAllElementsBeforeTheFirstWrite(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target(int x, int y) { " + body + " }");
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var expected = subject.Invoke([7, 3]);
+        var replay = subject.Execute(lowering, [7, 3]);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)expected!)));
+    }
+
+    [Test]
+    public void ParameterTargetsCanReceiveAComputedTuple()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int x) { (x, _) = P(x); return x; } " + Members, Types);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Local), Is.EqualTo(1));
+    }
+
+    [TestCase("int Target(ref int x) { (x, _) = (1, 2); return x; }")]
+    [TestCase("int Target(out int x) { (x, _) = (1, 2); return x; }")]
+    [TestCase("int Target(int x) { (x, _) = (1, 2); System.Func<int> read = () => x; return read(); }")]
+    public void ByReferenceAndCapturedParametersStayOutsideTheTuplePath(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        subject.Context.AdmitsReferenceParameters = true;
+        Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
     [TestCase("int a; (a, f) = (1, 2); return a;")]
     [TestCase("long a; string b; (a, b) = P(x); return 1;")]
     [TestCase("int a, b; string c; (a, (b, c)) = (1, (2, \"s\")); return a;")]
@@ -69,7 +107,7 @@ public sealed class DeconstructionAssignmentLoweringTests
     [TestCase("var (a, b, c, d, e, g, h, i) = (1, 2, 3, 4, 5, 6, 7, 8); return a;")]
     [TestCase("int[] z = new int[2]; (z[0], z[1]) = (1, 2); return z[0];")]
     [TestCase("var (a, _) = (x, __refvalue(__makeref(x), int)); return a;")]
-    public void ATargetThatIsNotALocalKeepsTheRefusal(string body)
+    public void UnsupportedTargetsAndConversionsKeepTheRefusal(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
         using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " } " + Members, Types);
