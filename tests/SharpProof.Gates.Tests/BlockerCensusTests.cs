@@ -28,7 +28,10 @@ public sealed class BlockerCensusTests
         "lambda = (lowers exactly)",
         "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = (lowers exactly)",
-        "lambda = ContractBinding: UnsupportedTarget: async anonymous function",
+        "lambda = (lowers exactly)",
+        "lambda = (lowers exactly)",
+        "anonymous method = (lowers exactly)",
+        "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = ContractBinding: UnsupportedTarget: by-reference parameters in a combination not admitted",
         "accessor = ContractBinding: UnsupportedTarget: declaration has no body",
         "constructor = UnsupportedCallable: constructor of a type with member initializers",
@@ -654,6 +657,9 @@ public sealed class BlockerCensusTests
                 public System.Func<int, int> Captured(int k) => y => y + k;
                 public System.Linq.Expressions.Expression<System.Func<int, int>> Tree() => y => y + 1;
                 public System.Func<System.Threading.Tasks.Task<int>> Later() => async () => 1;
+                public System.Action Fire() => async () => { await System.Threading.Tasks.Task.Yield(); };
+                public System.Func<System.Threading.Tasks.Task> Wait() => async delegate { await System.Threading.Tasks.Task.CompletedTask; };
+                public System.Func<System.Threading.Tasks.Task<int>> Capture(int k) => async () => k;
                 public delegate void Change(ref int value);
                 public Change Writer() => (ref int value) => value++;
             }
