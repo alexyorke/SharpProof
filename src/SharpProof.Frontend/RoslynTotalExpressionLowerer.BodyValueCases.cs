@@ -273,13 +273,14 @@ internal sealed partial class RoslynTotalExpressionLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || conversion is not { OperatorMethod: null, IsTryCast: false, Conversion.IsUserDefined: false } ||
+            conversion.Operand is ITupleOperation ||
             conversion.Type is not { } target || conversion.Operand.Type is not { } source ||
             !CSharpOperationSemantics.IsOpaqueDomain(target) ||
             !SymbolEqualityComparer.Default.Equals(UnwrapTupleUnderlying(source), UnwrapTupleUnderlying(target)))
         { return null; }
         var kind = Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetConversion(conversion);
         if (!conversion.Conversion.IsIdentity && !kind.IsConditionalExpression && !kind.IsSwitchExpression &&
-            !kind.IsTupleLiteralConversion && !kind.IsTupleConversion)
+            !kind.IsTupleConversion)
         { return null; }
         return LowerBodyValue(conversion.Operand, block, depth + 1);
     }

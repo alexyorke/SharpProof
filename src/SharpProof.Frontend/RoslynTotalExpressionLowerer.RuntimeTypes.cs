@@ -54,13 +54,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // `x is T`, `x is T t`: T a class, interface, delegate, array or non-ref-like
     // struct type.
-    private IrTerm? RuntimeTypeIs(IrTerm value, ITypeSymbol target)
+    private IrTerm RuntimeTypeIs(IrTerm value, ITypeSymbol target)
     {
-        if (target is ITypeParameterSymbol || target.TypeKind == TypeKind.Dynamic)
-        { return null; }
-        if (target.IsValueType)
-        { return IsBoxableValue(target) || IsOpaqueStructPatternTarget(target) ? RuntimeTest(value, target, RuntimeTypeRelations.TestKind.Box) : null; }
-        return target.IsReferenceType ? RuntimeTest(value, target, RuntimeTypeRelations.TestKind.Reference) : null;
+        return RuntimeTest(value, target,
+            target.IsValueType ? RuntimeTypeRelations.TestKind.Box : RuntimeTypeRelations.TestKind.Reference);
     }
 
     // The value a box holds, read only where test passed.
@@ -568,7 +565,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
             csharp.ClassifyConversion(inputType, matched) is { IsImplicit: true } conversion && (conversion.IsIdentity || conversion.IsReference)
             ? _factory.Binary(IrBinaryOperator.NotEqual, value, _factory.Null(value.Type))
             // The matched type is a reference or boxable value type, which has a test.
-            : RuntimeTypeIs(value, matched)!;
+            : RuntimeTypeIs(value, matched);
     }
 
     // Whether pattern is a type/null/constant pattern (or their `and`/`or`/`not`

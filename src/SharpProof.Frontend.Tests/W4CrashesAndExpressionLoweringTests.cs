@@ -361,6 +361,28 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(LowerClaim(subject, opaqueCalls).IsExact, Is.False);
     }
 
+    [TestCase("(int A, string B) Target() => (1, \"x\");")]
+    [TestCase("(int A, string B) Target() => (X: 1, Y: \"x\");")]
+    [TestCase("(int A, string B) Target((int, string) t) => t;")]
+    public void TupleLiteralAndTupleRenameConversionsLowerExactly(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+        var lowering = LowerClaim(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+    }
+
+    [TestCase("async System.Threading.Tasks.Task Target(System.Func<decimal?, System.Threading.Tasks.Task> f, decimal? x) { await f(x += 1m); }")]
+    [TestCase("async System.Threading.Tasks.Task Target(System.Func<System.Index?, System.Threading.Tasks.Task> f, int? x) { await f(x); }")]
+    [TestCase("async System.Threading.Tasks.Task<decimal?> Target(decimal? x) { return await System.Threading.Tasks.Task.FromResult(x += 1m); }")]
+    [TestCase("async System.Threading.Tasks.Task<System.Index?> Target(int? x) { return await System.Threading.Tasks.Task.FromResult<System.Index?>(x); }")]
+    public void AwaitedUnsupportedOperandsPropagateAbstention(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true, admitsAsync: true);
+        Assert.That(LowerClaim(subject).IsExact, Is.False);
+    }
+
     private static FrontendProgramLoweringResult LowerClaim(TypedProgramSubject subject, bool opaqueCalls = true)
     {
         subject.Context.AdmitsReferenceParameters = true;
