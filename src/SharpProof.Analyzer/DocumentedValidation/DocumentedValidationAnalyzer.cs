@@ -54,7 +54,10 @@ internal static class DocumentedValidationAnalyzer
             }
 
             var root = tree.GetRoot(cancellationToken);
-            foreach (var node in root.DescendantNodes())
+            // Only registered lambda handlers can occur inside member bodies.
+            foreach (var node in root.DescendantNodes(entries.IsEmpty
+                         ? static current => current is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax
+                         : null))
             {
                 switch (node)
                 {

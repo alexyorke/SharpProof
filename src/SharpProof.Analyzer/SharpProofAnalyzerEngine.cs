@@ -5,6 +5,11 @@ namespace SharpProof.Analyzer;
 internal sealed partial class SharpProofAnalyzerEngine
 {
     private const int ActivationCancellationCheckInterval = 256;
+    private static readonly string s_contractMethodInitials = new(
+        ContractApiMetadata.ContractMethodCandidateNames
+            .Select(static name => name[0])
+            .Distinct()
+            .ToArray());
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MetadataReader, System.Runtime.CompilerServices.StrongBox<bool>>
         s_moduleClosedPreconditions = new();
     private readonly IAnalyzerSessionFactory _sessionFactory;
@@ -375,11 +380,16 @@ internal sealed partial class SharpProofAnalyzerEngine
                 // Identifier.ValueText. Leave those spellings to the syntax scan.
                 return true;
             }
+            // Most source characters cannot start a contract method name.
+            if (s_contractMethodInitials.IndexOf(character) < 0)
+            {
+                continue;
+            }
+
             foreach (var candidate in
                      ContractApiMetadata.ContractMethodCandidateNames)
             {
-                if (candidate.Length == 0 ||
-                    candidate[0] != character ||
+                if (candidate[0] != character ||
                     candidate.Length > text.Length - index)
                 {
                     continue;
