@@ -28,8 +28,8 @@ internal static partial class CSharpOperationSemantics
     }
 
     // C# allocates the array, then evaluates and stores each element in order.
-    // Booleans, integers and enums have modeled values. Decimal, double and DateTime stores are
-    // effects only. None of these element types can carry an object reference.
+    // Booleans, integers and enums have modeled values. Floating-point and
+    // DateTime stores record only effects. None can carry an object reference.
     internal static bool IsSupportedElementwiseArrayInitializer(IArrayCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
@@ -70,7 +70,7 @@ internal static partial class CSharpOperationSemantics
     }
 
     // The same for a collection expression without spreads, such as `[a, b]`,
-    // of a bool, integer, enum, decimal, double or DateTime array.
+    // of a bool, integer, enum, floating-point or DateTime array.
     internal static bool IsSupportedElementwiseArrayCollection(ICollectionExpressionOperation collection)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
@@ -81,8 +81,7 @@ internal static partial class CSharpOperationSemantics
     private static bool IsElementwiseArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
     {
         return array.IsSZArray &&
-            (IsScalar(array.ElementType) || array.ElementType.SpecialType is
-                SpecialType.System_Decimal or SpecialType.System_Double or SpecialType.System_DateTime) &&
+            (IsScalar(array.ElementType) || IsFloatingPoint(array.ElementType) || array.ElementType.SpecialType == SpecialType.System_DateTime) &&
             IsReferenceDomain(array) &&
             elements.All(element => element is not ISpreadOperation &&
                 SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
