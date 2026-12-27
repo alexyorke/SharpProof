@@ -302,9 +302,24 @@ internal sealed partial class RoslynTotalExpressionLowerer
             // A conversion to its own type, such as the one a target-typed `?:` puts over
             // its flow capture, keeps the value.
             case IConversionOperation { OperatorMethod: null, IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: false } } identity when
-                CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type) is { } &&
+                (CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type) is { } ||
+                    AllowOpaqueCalls && identity.Operand is IObjectCreationOperation &&
+                    CompilerIdentityBridge.GetNullableUnderlyingType(operation.Type) != null) &&
                 SymbolEqualityComparer.Default.Equals(identity.Operand.Type, identity.Type):
                 return LowerBodyValue(identity.Operand, block, depth + 1);
+            case IObjectCreationOperation { Constructor.ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } creation when
+                creation.Initializer is not { Initializers.IsEmpty: false } &&
+                CompilerIdentityBridge.GetNullableUnderlyingType(creation.Type) is { } element:
+                return CreateNullable(creation, element, block, depth);
+            // In `int? n = new();` Roslyn reports a target-typed conversion
+            // from a default int. The result is a present zero.
+            case IConversionOperation
+            {
+                OperatorMethod: null, IsTryCast: false, Conversion: { IsImplicit: true, IsUserDefined: false },
+                Operand: IObjectCreationOperation { Arguments.IsEmpty: true, Constructor.IsImplicitlyDeclared: true, Initializer: null, Type: { } scalar }
+            } when CSharpOperationSemantics.IsScalar(scalar) &&
+                SymbolEqualityComparer.Default.Equals(scalar, CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type)):
+                return WrapNullable(operation, operation.Type!, CSharpOperationSemantics.DefaultValue(_factory, _context.Type(scalar)), block);
             case IDefaultValueOperation or IConversionOperation when
                 CSharpOperationSemantics.ModeledNullableUnderlying(operation.Type) is { } && IsNullLiteral(operation):
                 return new(_factory.Null(_context.Type(operation.Type)), block, FrontendSubsetClassification.Exact);
@@ -412,6 +427,35 @@ internal sealed partial class RoslynTotalExpressionLowerer
             default:
                 return null;
         }
+    }
+
+    // The parameterless form has no value. The single-argument constructor
+    // evaluates its argument once, including any conversion to T, and wraps
+    // that value without running a user constructor on Nullable<T>.
+    private TotalBodyValue? CreateNullable(IObjectCreationOperation creation, ITypeSymbol element, IrBlockId block, int depth)
+    {
+        creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var modeled = CSharpOperationSemantics.ModeledNullableUnderlying(creation.Type) != null;
+        var empty = creation.Arguments.IsEmpty && creation.Constructor is { IsImplicitlyDeclared: true, Parameters.IsEmpty: true };
+        if (!modeled && !AllowOpaqueCalls || !empty &&
+            (creation.Arguments.Length != 1 ||
+                creation.Arguments[0] is not { ArgumentKind: ArgumentKind.Explicit, Parameter.RefKind: RefKind.None } argument ||
+                !SymbolEqualityComparer.Default.Equals(argument.Value.Type, element)))
+        { return null; }
+        if (empty)
+        {
+            var type = _context.Type(creation.Type);
+            return new(modeled ? _factory.Null(type) : Unknown(creation, block, type), block, FrontendSubsetClassification.Exact);
+        }
+        var operand = creation.Arguments[0].Value;
+        if (!modeled)
+        { return UnknownNullableResult(creation, operand, block, depth); }
+        var value = LowerBodyValue(operand, block, depth + 1);
+        return value.Classification.IsExact
+            ? WrapNullable(creation, creation.Type!, value.Value, value.Continuation)
+            : Approximate(creation, value.Continuation, value.Classification.Abstention);
     }
 
     private TotalBodyValue? UnwrapNullable(IOperation operation, IConversionOperation unwrap, ITypeSymbol underlying, ITypeSymbol unwrapped,

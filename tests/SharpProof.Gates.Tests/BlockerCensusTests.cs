@@ -136,6 +136,9 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(bool flag, out int? n) { n = flag ? 1 : null; }", "(lowers exactly)")]
     [TestCase("public static int M(ref int? n) { n ??= 1; return n.GetValueOrDefault(); }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int N; } public static void M(in Cell? value) { }", "ContractBinding: UnsupportedTarget: In parameter of nullable")]
+    [TestCase("public static int? M() => new int?();", "(lowers exactly)")]
+    [TestCase("public static int? M(int n) => new System.Nullable<int>(n);", "(lowers exactly)")]
+    [TestCase("public static System.Guid? M(System.Guid value) => new System.Guid?(value);", "(lowers exactly)")]
     // A modeled struct held by ref, out or in is admitted.
     [TestCase("public struct Cell { public int Number; } public static void M(ref Cell c, Cell v) { c = v; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "(lowers exactly)")]
