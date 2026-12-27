@@ -437,7 +437,7 @@ internal sealed partial class TotalLoweringContext
         (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&
-        (CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
+        (ProjectsReadOnlyFieldAddress || CopiesReferenceResult || !Target.ReturnsByRef && !Target.ReturnsByRefReadonly) &&
         Parameters.All(binding => (binding.Parameter.RefKind == RefKind.None || IsReadOnlyReference(binding.Parameter) ||
                 ForgetsReferenceOutputs && binding.Parameter.RefKind == RefKind.In ||
                 WritesBackReferences && binding.Parameter.RefKind is RefKind.Ref or RefKind.Out &&
@@ -513,6 +513,18 @@ internal sealed partial class TotalLoweringContext
     // Only a contract frame for an immediate by-value copy can admit
     // a reference return. The caller never receives the address.
     internal bool CopiesReferenceResult { get; set; }
+
+    // An effect-only root can return a field's address without reading it.
+    // The address has no value variable and is never passed into a caller.
+    internal bool ProjectsReadOnlyFieldAddress { get; private set; }
+
+    internal void ProjectReadOnlyFieldAddress(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken)
+    {
+        if (!SourceBodyGraphs.IsReadOnlyFieldAddress(Target, declaration, model, cancellationToken))
+        { return; }
+        ProjectsReadOnlyFieldAddress = true;
+        Result = null;
+    }
 
     // Parameters of an inlined frame whose entry and current cell are the
     // caller's own by-reference parameter: the caller passed its storage on,
