@@ -563,6 +563,27 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [TestCase("public static class C { static C() { } }", "(lowers exactly)")]
+    [TestCase("public struct C { static C() => System.Console.WriteLine(1); }", "(lowers exactly)")]
+    [TestCase("public class C { public const int N = 1; public int Value = N; static C() { } }", "(lowers exactly)")]
+    [TestCase("public class C { private static int value; static C() { value = 42; } }", "(lowers exactly)")]
+    [TestCase("public class C { public static int Value = 1; static C() { } }", "UnsupportedCallable: static constructor")]
+    [TestCase("public class C { public static int Value { get; } = 1; static C() { } }", "UnsupportedCallable: static constructor")]
+    [TestCase("public class C { public static event System.Action Handler = delegate { }; static C() { } }", "UnsupportedCallable: static constructor")]
+    [TestCase("public partial class C { static C() { } } public partial class C { private static int x = 3; }", "UnsupportedCallable: static constructor")]
+    public void StaticConstructorsRequireTheEntireInitializerBody(string source, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(expected);
+        var token = TestContext.CurrentContext.CancellationToken;
+        var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: token);
+        var compilation = CSharpCompilation.Create("census", [tree],
+            TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var declaration = tree.GetRoot(token).DescendantNodes().OfType<ConstructorDeclarationSyntax>().Single();
+        Assert.That(BlockerCensus.Blockers(compilation, declaration, token), Is.EqualTo(new[] { expected }));
+    }
+
     // Constructors, accessors, auto-properties, expression-bodied properties
     // and self-contained lambdas are classified as methods are. A capturing
     // lambda, an expression tree and an interface accessor are named as such.

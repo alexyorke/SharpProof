@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 using SharpProof.Frontend;
@@ -335,7 +336,9 @@ internal static class BlockerCensus
         }
         else
         {
-            var graph = SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous);
+            var graph = method.MethodKind == MethodKind.StaticConstructor
+                ? StaticConstructorGraph(declaration, method, model, cancellationToken)
+                : SourceBodyGraphs.CreateGraph(declaration, method, model, cancellationToken, checkExpressionTree: !anonymous);
             lowering = graph == null
                 ? null
                 : TotalBodyLowering.Lower(compilation, graph, context, cancellationToken, opaqueCalls: true, stopAtFirstAbstention: false);
@@ -375,6 +378,23 @@ internal static class BlockerCensus
         return blockers.IsEmpty
             ? (["Lowering: " + lowering.Classification.Abstention], [])
             : (blockers, [.. described.Where(static item => item.Site != null).Select(static item => item.Site!)]);
+    }
+
+    // A static constructor has no base call. Its graph omits static member
+    // initializers, which run first, including those in other partial files.
+    private static ControlFlowGraph? StaticConstructorGraph(SyntaxNode declaration, IMethodSymbol method,
+        SemanticModel model, CancellationToken cancellationToken)
+    {
+        if (declaration is not ConstructorDeclarationSyntax { Initializer: null } constructor ||
+            method.IsExtern || method.IsImplicitlyDeclared ||
+            HasStaticMemberInitializer(method.ContainingType, cancellationToken))
+        { return null; }
+        try
+        {
+            return ControlFlowGraph.Create(constructor, model, cancellationToken);
+        }
+        catch (ArgumentException)
+        { return null; }
     }
 
     // Why a body that does not run exactly as written has no graph.
@@ -927,12 +947,15 @@ internal static class BlockerCensus
     {
         ArgumentNullException.ThrowIfNull(type);
         return type.StaticConstructors.Any(static constructor => !constructor.IsImplicitlyDeclared) ||
-            type.GetMembers().Any(static member => member is IFieldSymbol { IsStatic: true, IsConst: false } field &&
-                field.DeclaringSyntaxReferences.Any(static reference =>
-                    reference.GetSyntax() is VariableDeclaratorSyntax { Initializer: not null })) ||
-            type.GetMembers().Any(static member => member is IPropertySymbol { IsStatic: true } property &&
-                property.DeclaringSyntaxReferences.Any(static reference =>
-                    reference.GetSyntax() is PropertyDeclarationSyntax { Initializer: not null }));
+            HasStaticMemberInitializer(type, default);
+    }
+
+    private static bool HasStaticMemberInitializer(INamedTypeSymbol type, CancellationToken cancellationToken)
+    {
+        return type.GetMembers().Any(member =>
+            member.IsStatic && member is IFieldSymbol { IsConst: false } or IPropertySymbol or IEventSymbol &&
+            member.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(cancellationToken) is
+                VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null }));
     }
 
     // Source types by shape; framework types by name, so the table shows
