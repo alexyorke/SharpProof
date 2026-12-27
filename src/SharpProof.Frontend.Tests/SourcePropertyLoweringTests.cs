@@ -237,4 +237,52 @@ public sealed class SourcePropertyLoweringTests
         Assert.That(execution.ReturnValue!.IntegerNumericValue,
             Is.EqualTo(new BigInteger(System.Convert.ToInt32(expected, System.Globalization.CultureInfo.InvariantCulture))));
     }
+
+    private const string HeapStructDeclarations = """
+        public struct Counter
+        {
+            public int Count;
+            public int Next { get { Count++; return Count; } }
+            public int Twice { get => Count * 2; }
+        }
+
+        public struct Named
+        {
+            public static readonly Named Empty = new Named();
+            private string _value;
+            public string Value { get { return _value != null ? _value : ""; } }
+        }
+
+        public struct Outer { public Counter Inner; }
+
+        public class Holder
+        {
+            public Counter Counter;
+            public Named Name = Named.Empty;
+            public Outer Outer;
+            public static Counter Shared;
+            public string Title => Name.Value;
+        }
+        """;
+
+    // A getter that is not readonly, on a struct a field or an element holds,
+    // runs as an unknown call: an inlined body could not write `this` back.
+    [TestCase("int Target(Holder h) => h.Counter.Next;", true)]
+    [TestCase("int Target(Holder h) => h.Counter.Twice;", true)]
+    [TestCase("string Target(Holder h) => h.Name.Value;", true)]
+    [TestCase("int Target(Holder h) => h.Outer.Inner.Next;", true)]
+    [TestCase("int Target() => Holder.Shared.Next;", true)]
+    [TestCase("int Target(Counter[] all) => all[0].Next;", true)]
+    public void MutatingGetterOnAStoredStructRunsAsAnUnknownCall(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, HeapStructDeclarations);
+        var context = new TotalLoweringContext(subject.Factory, subject.Context.Target)
+        { AdmitsUnknownInitializerCalls = true, AdmitsReferenceParameters = true };
+        var session = TotalSourceCallSession.CreatePrepared(subject.Compilation, static _ => true, null,
+            TestContext.CurrentContext.CancellationToken, opaqueCalls: true, unknownInitializerCalls: true);
+        var lowered = new RoslynTotalProgramLowerer(context, TestContext.CurrentContext.CancellationToken, session)
+            .Lower(subject.Graph);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+    }
 }

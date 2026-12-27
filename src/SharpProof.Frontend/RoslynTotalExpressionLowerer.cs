@@ -443,6 +443,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block);
         }
+        // A non-static local function converted to a delegate. Its captures
+        // follow the lambda rules, limited to storage the owner can forget.
+        if (depth < 256 && operation is IDelegateCreationOperation localGroup && _context.CaptureOwner == null &&
+            AnonymousFunctionCreation.LocalFunctionGroupCaptures(localGroup, _context.Target, _context.Compilation,
+                () => Spend?.Invoke(), default) is { } localCaptures)
+        {
+            var storage = _context.OwnerCapturedStorage(Spend, Calls);
+            return storage.IsDefault || localCaptures && !AdmitsCapturedStorage(storage)
+                ? Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind)
+                : LowerAnonymousFunctionCreation(operation, localGroup, localCaptures, block, "method-group");
+        }
         if (depth < 256 && (AllowOpaqueCalls || ShadowCallSkeleton) && operation is IConversionOperation tree &&
             AnonymousFunctionCreation.Captures(tree, _context.Compilation, default) is { } treeCaptures)
         {
@@ -821,6 +832,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } capturedStore &&
             _context.CapturedField(capturedStore.Target) is { } capturedTarget &&
             (CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(capturedTarget.Field), _context.Target.ContainingAssembly, simpleAssignment: true) ||
+                // A constructor's store into its own readonly field. A struct's
+                // `this` is a value, which this effect-only store would leave
+                // unchanged, so only a class is admitted.
+                capturedTarget.Field.ContainingType.IsReferenceType && CSharpOperationSemantics.IsConstructorReadOnlyStore(
+                    BoundField(capturedTarget.Field), capturedTarget.Instance, _context.Target, _context.Target.ContainingAssembly) ||
                 IsInitializedStaticWrite(capturedTarget.Field, simpleAssignment: true) ||
                 MayWriteUnknownInitializedStatic(capturedTarget.Field, simpleAssignment: true)))
         { return FieldWrite(capturedStore, capturedTarget, block, depth, captured: true); }
