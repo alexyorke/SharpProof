@@ -108,7 +108,6 @@ public sealed class AsyncMethodTests
     [TestCase("[ZeroAllocations] public static async Task<int> M(int x) { return await Inner.Next(x); }")]
     [TestCase("[EffectContract(SharpProofEffect.None, Complete = true)] public static async Task M() { }")]
     [TestCase("public static async Task<int> M(int x) { Contract.Ensures(Contract.Result<Task<int>>() != null); return x; }")]
-    [TestCase("[EnforcePure] public static async void M() { }")]
     [TestCase("[EnforcePure] public static async Task M(System.Collections.Generic.IAsyncEnumerable<int> s) { await foreach (var x in s) { } }")]
     [TestCase("[EnforcePure] public static async Task M(System.IAsyncDisposable d) { await using (d) { } }")]
     [TestCase("[EnforcePure] public static async Task M(System.IAsyncDisposable d) { await using var e = d; }")]
@@ -122,6 +121,18 @@ public sealed class AsyncMethodTests
     {
         System.ArgumentNullException.ThrowIfNull(member);
         var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
+    }
+
+    [TestCase("[EnforcePure] public static async void M() { }")]
+    [TestCase("[EnforcePure] public static async void M() { await Task.Yield(); }")]
+    [TestCase("[DoesNotThrow] public static async void M() { }")]
+    [TestCase("[DoesNotThrow] public static async void M() { throw new System.InvalidOperationException(); }")]
+    [TestCase("[AllowedExceptions(typeof(System.InvalidOperationException))] public static async void M() { }")]
+    public async Task AsyncVoidBodyEvidenceDoesNotProveBuilderEffects(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member, requireTotal: true);
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
@@ -181,10 +192,12 @@ public sealed class AsyncMethodTests
         Assert.That(result.Outcome, Is.EqualTo(expected), result.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    private static async Task<WorkerClaimResult> ResultAsync(string member, bool requireTotal = false)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         using var project = new ShadowTestProject(Types + "\npublic sealed class C { " + member + " }\n");
+        if (requireTotal)
+        { Assert.That(project.Snapshot.Callables.Single(callable => callable.Entry.CallableId.Contains("C.M", StringComparison.Ordinal)).Total, Is.Not.Null); }
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete));
