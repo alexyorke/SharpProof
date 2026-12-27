@@ -8,7 +8,9 @@ public sealed class DecimalOperatorLoweringTests
 {
     [TestCase("var values = new decimal[] { 0.25m, n++, n++ };")]
     [TestCase("decimal[] values = [0.25m, n++, n++];")]
-    public void DecimalArrayInitializerKeepsLengthAndExpressionOrder(string declaration)
+    [TestCase("var values = new double[] { 0.25d, n++, n++ };")]
+    [TestCase("double[] values = [0.25d, n++, n++];")]
+    public void FloatingArrayInitializerKeepsLengthAndExpressionOrder(string declaration)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
         using var subject = TypedProgramSubject.Create("int Target(int n) { " + declaration + " return values.Length * 10 + n; }");
@@ -36,11 +38,13 @@ public sealed class DecimalOperatorLoweringTests
         Assert.That(replay.ConsumedApproximation, Is.False);
     }
 
-    [Test]
-    public void DecimalArrayInitializerPropagatesTheFirstElementFault()
+    [TestCase("decimal")]
+    [TestCase("double")]
+    public void FloatingArrayInitializerPropagatesTheFirstElementFault(string elementType)
     {
+        System.ArgumentNullException.ThrowIfNull(elementType);
         using var subject = TypedProgramSubject.Create(
-            "int Target(int n) { try { var values = new decimal[] { 10 / n, n++ }; return values.Length; } " +
+            "int Target(int n) { try { var values = new " + elementType + "[] { 10 / n, n++ }; return values.Length; } " +
             "catch (System.DivideByZeroException) { return n; } }");
         var lowering = subject.Lower();
         Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
