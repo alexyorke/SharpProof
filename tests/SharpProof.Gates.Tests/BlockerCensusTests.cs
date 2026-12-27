@@ -11,6 +11,7 @@ namespace SharpProof.Gates.Test;
 public sealed class BlockerCensusTests
 {
     private static readonly string[] ExactRow = ["(lowers exactly)"];
+    private static readonly string[] UnsupportedTreeRow = ["UnsupportedCallable: expression tree"];
     private static readonly string[] StaticPropertyRow = ["UnsupportedOperationKind: property source class static"];
     private static readonly string[] EntryKinds =
         ["accessor", "constructor", "conversion", "expression indexer", "expression property", "lambda", "local function", "operator"];
@@ -834,7 +835,7 @@ public sealed class BlockerCensusTests
         var trees = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().ToArray();
         foreach (var tree in trees)
         {
-            Assert.That(BlockerCensus.Blockers(compilation, tree, token), Is.EqualTo(new[] { "UnsupportedCallable: expression tree" }));
+            Assert.That(BlockerCensus.Blockers(compilation, tree, token), Is.EqualTo(UnsupportedTreeRow));
         }
     }
 
@@ -855,7 +856,7 @@ public sealed class BlockerCensusTests
             """);
         var token = TestContext.CurrentContext.CancellationToken;
         var trees = declaration.DescendantNodes().OfType<LambdaExpressionSyntax>().ToArray();
-        Assert.That(BlockerCensus.Blockers(compilation, trees[0], token), Is.EqualTo(new[] { "UnsupportedCallable: expression tree" }));
+        Assert.That(BlockerCensus.Blockers(compilation, trees[0], token), Is.EqualTo(UnsupportedTreeRow));
         Assert.That(BlockerCensus.Blockers(compilation, trees[1], token), Is.EqualTo(ExactRow));
     }
 }
