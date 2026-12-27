@@ -173,7 +173,7 @@ internal sealed partial class TotalLoweringContext
 
     // An async root (AdmitsAsync), or the frame of an async callee whose call
     // is the operand of an await (AwaitsAsync), may be lowered when
-    // IsAdmittedAsync holds; see RoslynTotalProgramLowerer.Async.cs.
+    // the builder and return type are admitted; see RoslynTotalProgramLowerer.Async.cs.
     internal bool AdmitsAsync { get; init; }
     // An anonymous function lowered on its own captures nothing, which
     // SourceBodyGraphs.CreateGraph checks, so it binds as a static one does.
@@ -189,16 +189,28 @@ internal sealed partial class TotalLoweringContext
 
     // The async methods whose body can be lowered as written: one returning
     // Task, Task<T>, ValueTask or ValueTask<T> through the default builder
-    // of that type. `async void` rethrows on the synchronization context, a
-    // method-level builder or another task-like type runs arbitrary builder
+    // of that type. A method-level builder or another task-like type runs arbitrary builder
     // code, and an instance method of a struct runs on a copy of `this`
     // held by the state machine, so a store to `this` is not a store to the
     // caller's value. An async iterator returns neither task type.
-    internal static bool IsAdmittedAsync(IMethodSymbol method)
+    internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowVoidRoot = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method.IsAsync && AsyncResultKind(method.ReturnType) != AsyncReturnKind.None &&
+        // A void root's body can be checked with opaque synchronization-context
+        // callbacks. Its caller cannot wait for completion, so it is never inlined.
+        return method.IsAsync && (AsyncResultKind(method.ReturnType) != AsyncReturnKind.None || allowVoidRoot && HasDefaultAsyncVoidBuilder(method)) &&
             (method.IsStatic || method.ContainingType.IsReferenceType) && !HasMethodBuilder(method);
+    }
+
+    private static bool HasDefaultAsyncVoidBuilder(IMethodSymbol method)
+    {
+        const string builderName = "System.Runtime.CompilerServices.AsyncVoidMethodBuilder";
+        return method.ReturnsVoid &&
+            method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction &&
+            method.ReturnType.ContainingAssembly?.GetTypeByMetadataName(builderName) is { } coreBuilder &&
+            method.ContainingAssembly.GetTypeByMetadataName(builderName) == null &&
+            !method.ContainingModule.ReferencedAssemblySymbols.Any(assembly =>
+                assembly.GetTypeByMetadataName(builderName) is { } builder && !SymbolEqualityComparer.Default.Equals(builder, coreBuilder));
     }
 
     // An async iterator, `async IAsyncEnumerable<T>` or `async IAsyncEnumerator<T>` with a `yield` in its own body. Calling one
@@ -433,7 +445,8 @@ internal sealed partial class TotalLoweringContext
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
-        (!Target.IsAsync || IsAsyncIterator(Target) || BindsOpaqueAsyncCall || (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target)) &&
+        (!Target.IsAsync || IsAsyncIterator(Target) || BindsOpaqueAsyncCall ||
+            (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target, allowVoidRoot: AdmitsAsync)) &&
         (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&
