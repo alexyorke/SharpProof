@@ -175,7 +175,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
             case IIsPatternOperation { Value: var input } pattern when IsReferenceInput(input.Type) && TypePatternCore(pattern.Pattern).Core != null:
                 return TypePattern(operation, pattern, input, block, depth);
             case IIsPatternOperation { Value: { Type: ITypeParameterSymbol { IsReferenceType: false, AllowsRefLikeType: false } tp } tpInput } tpPattern
-                when AllowOpaqueCalls && !IsSpecialized(tp) && TypePatternCore(tpPattern.Pattern).Core != null:
+                when AllowOpaqueCalls && !IsSpecialized(tp) &&
+                    (TypePatternCore(tpPattern.Pattern).Core != null || tpPattern.Pattern is IBinaryPatternOperation { LeftPattern: IDeclarationPatternOperation }):
                 return TypeParameterTypePattern(operation, tpPattern, tpInput, tp, block, depth);
             case IIsPatternOperation { Value: var tested } combined when IsCombinedTypePattern(tested.Type, combined.Pattern):
                 return CombinedTypePattern(operation, combined, tested, block, depth);
@@ -440,16 +441,24 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return Capture(operation, new(negated ? Not(test) : test, current, FrontendSubsetClassification.Exact));
     }
 
-    // `t is M v`, `t is not M v`, `t is not M`, `t is { } v` over an unconstrained
-    // or struct-constrained type parameter. Bare positive tests without a
+    // `t is M v`, `t is M v and not string`, `t is not M v`, `t is not M`,
+    // and `t is { } v` over an unconstrained or struct-constrained type
+    // parameter. Bare positive tests without a
     // declared variable remain with LowerOpaqueTypeTest so Release box-elision
     // precision is preserved.
     private TotalBodyValue? TypeParameterTypePattern(IOperation operation, IIsPatternOperation pattern, IOperation input,
         ITypeParameterSymbol inputType, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        var (core, _) = TypePatternCore(pattern.Pattern);
-        if (!TryExtractTypePattern(pattern.Pattern, out var matched, out var declared, out var negated) ||
+        var declaration = pattern.Pattern is IBinaryPatternOperation
+        {
+            OperatorKind: BinaryOperatorKind.And,
+            LeftPattern: IDeclarationPatternOperation { MatchesNull: false, DeclaredSymbol: ILocalSymbol } left,
+            RightPattern: INegatedPatternOperation { Pattern: ITypePatternOperation { MatchedType.SpecialType: SpecialType.System_String } }
+        } ? left : null;
+        var tested = declaration ?? pattern.Pattern;
+        var (core, _) = TypePatternCore(tested);
+        if (!TryExtractTypePattern(tested, out var matched, out var declared, out var negated) ||
             declared == null && !negated && core is not IRecursivePatternOperation ||
             !CanMatchPatternType(inputType, matched, declared))
         { return null; }
@@ -460,7 +469,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
         AllocationMayHappen(operation, current, "type-test-boxing");
         if (AsksObject(input, inputType, matched))
         { current = AskObject(operation, value.Value, current); }
-        var test = Unknown(operation, current);
+        IrTerm test = Unknown(operation, current);
+        // The string test cannot invoke user code. Bind the local only on
+        // the full match, even when the first type test succeeded.
+        if (declaration != null)
+        { test = And(test, Not(Unknown(operation, current))); }
         if (declared != null)
         {
             var type = _context.Type(matched);

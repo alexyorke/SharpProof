@@ -10,6 +10,31 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class TypedSourceCallLoweringTests
 {
+    [TestCase("object Target(dynamic x) => x;")]
+    [TestCase("object Target(dynamic x) => (object)x;")]
+    [TestCase("object Target(dynamic x) { object value = x; return value; }")]
+    public void DynamicParametersPreserveTheOriginalObjectReference(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var value = new object();
+        Assert.That(subject.Invoke([value]), Is.SameAs(value));
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        Assert.That(lowered.Program.Blocks.SelectMany(block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
+    }
+
+    [TestCase("object Target(dynamic x) => x.Member;")]
+    [TestCase("int Target(dynamic x) => (int)x;")]
+    [TestCase("bool Target(dynamic x) => x == null;")]
+    [TestCase("object Target(ref dynamic x) => x;")]
+    public void RuntimeBindingAndByReferenceDynamicParametersRemainUnsupported(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box { Value=9 }; return box.Value;", 9)]
@@ -1150,7 +1175,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("dynamic Target() => null;", true)]
     [TestCase("dynamic Target() => new object();", true)]
     [TestCase("dynamic Target(bool b, string value) { try { if (b) return value; } finally { } return null; }", true)]
-    [TestCase("dynamic Target(dynamic value) => value;", false)]
+    [TestCase("dynamic Target(dynamic value) => value;", true)]
     [TestCase("dynamic Target(object value) => ((dynamic)value).Read();", false)]
     [TestCase("dynamic Target(object value) => (dynamic)value + 1;", false)]
     public void DynamicResultPreservesOnlyStaticallyBoundReferences(string member, bool admitted)
@@ -1275,6 +1300,12 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(System.Collections.Concurrent.ConcurrentDictionary<string, int> d, string k) { try { return d.TryGetValue(k, out var v) ? v : 0; } finally { } }", true)]
     [TestCase("int Target(string s) { try { return int.TryParse(s, out var n) ? n : 0; } catch { return -1; } }", true)]
     [TestCase("int Target(int a) { try { return System.Math.DivRem(a, 3, out var r) + r; } catch { return -1; } }", true)]
+    [TestCase("bool Target(System.Text.Json.JsonElement e, string k, out System.Text.Json.JsonElement v) => e.TryGetProperty(k, out v);", true)]
+    [TestCase("bool Target(System.Text.Json.JsonElement e, ref int v) => e.TryGetInt32(out v);", true)]
+    [TestCase("int Target(System.Text.Json.JsonElement e) { int n = 1; try { e.TryGetInt32(out n); } catch { return n; } return n; }", true)]
+    [TestCase("bool Target(System.Text.Json.JsonElement e, string k) { try { return e.TryGetProperty(k, out e); } catch { return false; } }", true)]
+    [TestCase("bool Target(System.Text.Json.JsonElement e) { try { return e.TryGetGuid(out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(System.Text.Json.JsonElement e, int[] a) { try { return e.TryGetInt32(out a[0]); } catch { return false; } }", false)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k, int[] a) { try { return d.TryGetValue(k, out a[0]) ? 1 : 0; } catch { return 2; } }", false)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { try { return d.TryGetValue(k, out s_field) ? 1 : 0; } catch { return 2; } } static int s_field;", false)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { int v = 0; ref int r = ref v; try { return d.TryGetValue(k, out r) ? 1 : 0; } catch { return 2; } }", false)]

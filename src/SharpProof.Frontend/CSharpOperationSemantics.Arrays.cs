@@ -30,6 +30,17 @@ internal static partial class CSharpOperationSemantics
             ? separators : null;
     }
 
+    internal static bool IsArrayResize(IMethodSymbol method)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        return method.Name == "Resize" && method.ContainingType.SpecialType == SpecialType.System_Array &&
+            method.IsStatic && method.ReturnsVoid && method.TypeArguments.Length == 1 && method.Parameters.Length == 2 &&
+            method.Parameters[0] is { RefKind: RefKind.Ref, Type: IArrayTypeSymbol { IsSZArray: true } array } &&
+            SymbolEqualityComparer.Default.Equals(array.ElementType, method.TypeArguments[0]) &&
+            method.Parameters[1] is { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Int32 } &&
+            IsFrameworkCollectionMember(method);
+    }
+
     internal static bool IsArrayClear(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
