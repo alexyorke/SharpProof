@@ -22,6 +22,11 @@ public sealed class SourceAndFrameworkConstructionTests
         public struct PrimaryMutable(int x, double y) { public int X => x; public double Y => y; }
         public readonly struct GenericBox<T> { public T Item { get; } public GenericBox(T item) { Item = item; } }
         public readonly struct StructWithIn { public double V { get; } public StructWithIn(in double v) { V = v; } }
+        public struct Batch
+        {
+            public readonly int Count;
+            public Batch(params string[] values) { Count = values.Length; }
+        }
         public readonly struct StructWithRequires { public double V { get; } public StructWithRequires(int n, double v) { Contract.Requires(n > 0); V = v; } }
         public ref struct SafeEnumerator { private int _n; public SafeEnumerator(int[] data) { _n = data.Length; } }
         public sealed class LoudBase { public static readonly System.DateTime Stamp = System.DateTime.Now; public LoudBase() { } }
@@ -84,6 +89,7 @@ public sealed class SourceAndFrameworkConstructionTests
     [TestCase("public static int M(double d, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var s = new StructWithIn(in d); return x + 1; }")]
     [TestCase("public static int M(int[] a, int x) { Contract.Requires(x < 1000 && x > -1000); Contract.Ensures(Contract.Result<int>() == x + 1); var e = new SafeEnumerator(a); return x + 1; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; var s = new string('x', i++ + i++); return i; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; var s = new Batch(i++ == 0 ? \"first\" : \"second\", i++ == 1 ? \"last\" : \"other\"); return i; }")]
     public async Task OpaqueConstructionsPreserveUnrelatedLocalsAndArgumentOrder(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -101,6 +107,8 @@ public sealed class SourceAndFrameworkConstructionTests
     [TestCase("[DoesNotThrow] public static System.ReadOnlySpan<int> M(int[] a) => new System.ReadOnlySpan<int>(a);", "Unknown")]
     [TestCase("[EnforcePure] public static System.Span<int> M(int[] a) => new System.Span<int>(a);", "Unknown")]
     [TestCase("[DoesNotThrow] public static PrimaryMutable M(int x) => new PrimaryMutable(x, 1.0);", "Unknown")]
+    [TestCase("[DoesNotThrow] public static Batch M(string x) => new Batch(x);", "Unknown")]
+    [TestCase("public static int M(string x) { Contract.Ensures(Contract.Result<int>() == 0); return new Batch(x).Count; }", "Unknown")]
     [TestCase("[EnforcePure] public static PrimaryMutable M(int x) => new PrimaryMutable(x, 1.0);", "Unknown")]
     [TestCase("[ZeroAllocations] public static PrimaryMutable M(int x) => new PrimaryMutable(x, 1.0);", "Unknown")]
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new PrimaryMutable(x, 1.0).X; }", "Unknown")]

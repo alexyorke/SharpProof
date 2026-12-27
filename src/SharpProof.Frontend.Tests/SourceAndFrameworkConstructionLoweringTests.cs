@@ -29,6 +29,18 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
         public ref struct RefStructWithIn { public RefStructWithIn(in int x) { } }
         public ref struct RefStructWithRef { public RefStructWithRef(ref int x) { } }
         public ref struct RefStructWithParams { public RefStructWithParams(params string[] items) { } }
+        public readonly struct Point
+        {
+            public readonly uint Value;
+            public Point(uint value) { Value = value; }
+            public static implicit operator Point(uint value) => new Point(value);
+        }
+        public struct PointSequence
+        {
+            private static readonly char[] Separators = new[] { ',', ' ' };
+            private readonly Point[] values;
+            public PointSequence(params Point[] points) { values = points; }
+        }
         """;
 
     [TestCase("MutableDouble Target() => new MutableDouble();", true)]
@@ -123,6 +135,21 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
             var call = instructions.OfType<IrCallInstruction>().Single();
             Assert.That(IrOpaqueCallSite.Effects(subject.Factory, call.Operation), Is.EqualTo(IrOpaqueCallEffects.All));
         }
+    }
+
+    [TestCase("PointSequence Target(Point value) => new PointSequence(value);", true)]
+    [TestCase("PointSequence Target() => new PointSequence(0x1F600);", true)]
+    [TestCase("PointSequence Target() => new PointSequence(0x1F600, 0x1F601);", true)]
+    [TestCase("PointSequence Target(uint value) => new PointSequence(value);", true)]
+    [TestCase("PointSequence Target(Point[] values) => new PointSequence(values);", false)]
+    public void StructConstructorWithPointArguments(string member, bool expanded)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, SourceStructs, languageVersion: LanguageVersion.CSharp13);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var calls = lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>();
+        Assert.That(calls.Any(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.EqualTo(expanded));
     }
 
     [Test]

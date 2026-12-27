@@ -46,7 +46,7 @@ Remove `artifacts/oss-audit-baseline/` to audit without a comparison.
 - The method totals count method declarations. Constructors, accessors, expression-bodied properties and indexers, operators, conversions, local functions, lambdas and anonymous methods are classified by the same rules and reported apart, with an all-entry line beside the method line; see [G12](#g12-entries-other-than-methods).
 - Analyzer config files (`.editorconfig` and global configs) are captured and applied: their diagnostic severities decide what counts as a compile error, and `generated_code` decides whether a file is classified. Dumps taken before this was added carry none.
 - All 50 repositories are in every total. Elsa-core, which earlier passes left out, now completes and is included.
-- Projects that use a language version the audit compiler does not support are listed under "Projects not audited" in `summary.md`, not dropped. The gate loads Roslyn 5.12.0 (`MicrosoftCodeAnalysisAuditVersion` in `eng/Versions.props`), the release the corpus SDK ships, which parses C# 15, the default for net11.0 projects. Before the fifth pass the gate loaded the Roslyn of the pinned SDK 10.0.404, which parses only C# 14, so 53 project entries were unaudited.
+- The "Projects not audited" section of `summary.md` lists targets with unsupported languages or language versions. A custom SDK can use a `.csproj` file for another language. If the compile list contains GSharp, F# or Visual Basic sources, the report names the first such input and skips the target to preserve the project's binding semantics. The gate loads Roslyn 5.12.0 (`MicrosoftCodeAnalysisAuditVersion` in `eng/Versions.props`), the release the corpus SDK ships, which parses C# 15, the default for net11.0 projects. Before the fifth pass the gate loaded the Roslyn of the pinned SDK 10.0.404, which parses only C# 14, so 53 project entries were unaudited.
 - The projects-audited count is per target framework, so it is not directly comparable with the 1,094 in earlier passes.
 
 ## Results
@@ -1080,6 +1080,8 @@ A `+` chain lowered only when every operand was a `string`, so `"``" + index` an
 ## String ranges and from-end indexes
 
 `s[..n]`, `s[i..]`, `s[a..b]` and `s[^n]` over a string lower in the body being verified. The bounds and their faults are exact; the sliced string is unknown apart from being non-null. Its length is not stated, because the artifact keeps assumptions for the user's own contracts. Ranges over spans and arrays, `Index` and `Range` values held in variables, and slices in callees are still refused.
+
+An earlier written bound now keeps its integer value when Roslyn captures it before a branching later bound, as in `s[a..(flag ? b : c)]` or `s[^a..(flag ? b : c)]`. The capture is evaluated before the later operand. The verifier checks the receiver and the completed bounds in compiler order.
 
 ## Lambdas that write captured scalars
 

@@ -801,10 +801,10 @@ public sealed class TypedSourceCallLoweringTests
 
     [TestCase("int Read(int i) { x++; return i == 0 ? x : Read(i - 1); } return Read(2);", true)]
     [TestCase("int Read(ref int i) { x++; return i++; } return Read(ref x);", false)]
-    [TestCase("int Read() => N + ++x; return Read();", true)]
+    [TestCase("int Read() { int Nested() => N + ++x; return Nested(); } return Read();", true)]
     [TestCase("int Read() { System.Func<int> get = () => N; return get(); } return Read();", true)]
-    [TestCase("int Read() => ++x; return Read();", true)]
-    [TestCase("int Read() => ++x; int Other() => a.Length; return Read();", false)]
+    [TestCase("int Read() { int Nested() => ++x; return Nested(); } return Read();", true)]
+    [TestCase("int Read() { int Nested() => ++x; return Nested(); } int Other() => a.Length; return Read();", false)]
     [TestCase("int Read() { a = null; return 1; } return Read();", false)]
     [TestCase("int Read() { System.Func<int> get = () => a.Length; return get(); } return Read();", false)]
     public void AnOpaqueLocalCallRequiresAnInventoryOfOnlyScalarCells(string body, bool admitted)
@@ -1140,6 +1140,30 @@ public sealed class TypedSourceCallLoweringTests
         }
         if (initializer.Length != 0)
         { Assert.That(subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true).IsExact, Is.False); }
+    }
+
+    [TestCase("dynamic Target(object value) => value;", true)]
+    [TestCase("dynamic Target(string value) => value;", true)]
+    [TestCase("dynamic Target(int[] values) => values;", true)]
+    [TestCase("dynamic Target() => null;", true)]
+    [TestCase("dynamic Target() => new object();", true)]
+    [TestCase("dynamic Target(bool b, string value) { try { if (b) return value; } finally { } return null; }", true)]
+    [TestCase("dynamic Target(dynamic value) => value;", false)]
+    [TestCase("dynamic Target(object value) => ((dynamic)value).Read();", false)]
+    [TestCase("dynamic Target(object value) => (dynamic)value + 1;", false)]
+    public void DynamicResultPreservesOnlyStaticallyBoundReferences(string member, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
+        if (admitted)
+        {
+            var returns = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+                .OfType<IrReturnInstruction>().Select(static ret => ret.Value).OfType<IrTerm>().ToArray();
+            Assert.That(returns, Is.Not.Empty);
+            Assert.That(returns.All(value => value.Type == subject.Factory.ObjectType), Is.True);
+        }
     }
 
     [TestCase("System.Guid Target(System.Guid? x) => x ?? Read(); static System.Guid Read() => default;", true)]

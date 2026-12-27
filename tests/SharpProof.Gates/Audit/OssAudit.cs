@@ -381,6 +381,16 @@ internal static class OssAudit
                 continue;
             }
 
+            // A custom SDK can use .csproj for another language. Dropping the foreign
+            // files would change the project's symbol binding, so skip the whole target.
+            if (dump.Compile.FirstOrDefault(IsUnsupportedSource) is { } unsupportedSource)
+            {
+                var reason = $"unsupported source language in '{RelativePath(unsupportedSource)}'";
+                plan.Unaudited.Add($"{dump.DisplayName}: {reason}");
+                log.Error($"  {id} / {dump.DisplayName}: not audited, {reason}.");
+                continue;
+            }
+
             // A language version the audit compiler cannot represent is reported, not
             // audited under a substituted version.
             if (!LanguageVersionFacts.TryParse(dump.LanguageVersion, out _))
@@ -748,6 +758,12 @@ internal static class OssAudit
         return projectPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool IsUnsupportedSource(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return Path.GetExtension(path).ToUpperInvariant() is ".GS" or ".FS" or ".FSI" or ".FSX" or ".VB";
+    }
+
     // Reuses one CancellationTokenSource per file across all entries, avoiding
     // allocating a linked CTS and parent-token registration on every method.
     private sealed class MethodTimeBudget : IDisposable
@@ -927,7 +943,10 @@ internal static class OssAudit
             OutputKindOf(dump.OutputType),
             allowUnsafe: dump.AllowUnsafe,
             checkOverflow: dump.CheckOverflow,
-            nullableContextOptions: dump.Nullable)
+            nullableContextOptions: dump.Nullable,
+            // Match csc's default binding policy, including portable references
+            // to retargetable mscorlib in .NET Framework builds.
+            assemblyIdentityComparer: DesktopAssemblyIdentityComparer.Default)
             .WithSpecificDiagnosticOptions(suppressed);
         // Analyzer config files set per-file severities and mark generated code.
         var configs = new List<AnalyzerConfig>();
@@ -1244,9 +1263,13 @@ internal static class OssAudit
         dump.Features = ParseFeatures(features, interceptors, interceptorsPreview);
         dump.AllowUnsafe = string.Equals(unsafeText, "true", StringComparison.OrdinalIgnoreCase);
         dump.CheckOverflow = string.Equals(checkedText, "true", StringComparison.OrdinalIgnoreCase);
-        dump.Nullable = nullable.Equals("enable", StringComparison.OrdinalIgnoreCase)
-            ? NullableContextOptions.Enable
-            : NullableContextOptions.Disable;
+        dump.Nullable = nullable.ToUpperInvariant() switch
+        {
+            "ENABLE" => NullableContextOptions.Enable,
+            "ANNOTATIONS" => NullableContextOptions.Annotations,
+            "WARNINGS" => NullableContextOptions.Warnings,
+            _ => NullableContextOptions.Disable,
+        };
         dump.Compile = compile;
         dump.AnalyzerConfigs = analyzerConfigs;
         if ((!hasReferenceAliases && referenceAliases.Count != 0) ||
