@@ -4,7 +4,7 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 // An extension method named through its class converts like any static method.
-// Closed over a value it evaluates and keeps that value, which stays refused.
+// A closed extension delegate binds its receiver as the first argument.
 [TestFixture]
 public sealed class ExtensionMethodGroupTests
 {
@@ -13,7 +13,12 @@ public sealed class ExtensionMethodGroupTests
 
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 0); Text.Count = 0; Action<string> a = Text.Bump; a(null); return Text.Count; }", "Unknown")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); Action<string> a = Text.Bump; return 1; }", "Proven")]
-    [TestCase("[DoesNotThrow] public static int M(string s) { Action a = s.Bump; return 1; }", "Unknown")]
+    [TestCase("[DoesNotThrow] public static int M(string s) { Action a = s.Bump; return 1; }", "Proven")]
+    [TestCase("[DoesNotThrow] public static Action M(string s) { return s.Bump; }", "Proven")]
+    [TestCase("[DoesNotThrow] public static Action M(string s) { return new Action(s.Bump); }", "Proven")]
+    [TestCase("public static int M(string s) { Contract.Ensures(Contract.Result<int>() == 0); Text.Count = 0; Action a = s.Bump; a(); return Text.Count; }", "Unknown")]
+    [TestCase("[DoesNotThrow] public static int M() { Action a = Next().Bump; return 1; } static string Next() { throw new InvalidOperationException(); }", "Refuted")]
+    [TestCase("[DoesNotThrow] public static int M() { Action a = new Action(Next().Bump); return 1; } static string Next() { throw new InvalidOperationException(); }", "Refuted")]
     public async Task ClaimsOverAnExtensionMethodDelegate(string member, string outcome)
     {
         ArgumentNullException.ThrowIfNull(member);
