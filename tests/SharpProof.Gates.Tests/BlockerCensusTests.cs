@@ -34,9 +34,9 @@ public sealed class BlockerCensusTests
         "lambda = UnsupportedCallable: captures state or nests a function",
         "lambda = ContractBinding: UnsupportedTarget: by-reference parameters in a combination not admitted",
         "accessor = ContractBinding: UnsupportedTarget: declaration has no body",
-        "constructor = UnsupportedCallable: constructor of a type with member initializers",
+        "constructor = (lowers exactly)",
         "constructor = UnsupportedCallable: constructor of a derived class",
-        "constructor = UnsupportedCallable: constructor of a type with member initializers",
+        "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
@@ -127,7 +127,7 @@ public sealed class BlockerCensusTests
     [TestCase("static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) { yield return n; } public static object M() => Values(1);", "(lowers exactly)")]
     [TestCase("static async System.Collections.Generic.IAsyncEnumerator<T> Values<T>(T n) { yield return n; } public static System.Collections.Generic.IAsyncEnumerator<int> M() => Values(1);", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
-    [TestCase("public static async System.Threading.Tasks.Task<dynamic> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of dynamic")]
+    [TestCase("public static async System.Threading.Tasks.Task<dynamic> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int[][]> M() { await System.Threading.Tasks.Task.Yield(); return null!; }", "ContractBinding: UnsupportedTarget: async result of array")]
     [TestCase("public static void M(ref System.DateTime d) { }", "(lowers exactly)")]
     [TestCase("public static void M(out int value, ref System.DateTime d) { value = 0; }", "(lowers exactly)")]
@@ -253,11 +253,15 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(double d) => d is > 0.5 and < 2;", "(lowers exactly)")]
     [TestCase("public static bool M(decimal d) => d is > 0.5m and < 2;", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is \"a\" or \"b\";", "(lowers exactly)")]
+    [TestCase("public static string[] M(string s) => s.Split('/', '\\\\');", "(lowers exactly)")]
+    [TestCase("public static string[] M(string s) => s.Split('-', ':');", "(lowers exactly)")]
+    [TestCase("public static string[] M(string s, char a, char b) => s.Split(a, b);", "(lowers exactly)")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [property,recursive,relational]")]
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]")]
     // A type pattern over a reference names the kinds it is built from and an array it tests.
     [TestCase("public static bool M(object o) => o is string s;", "(lowers exactly)")]
-    [TestCase("public static bool M(object o) => o is int[][] a;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-array]")]
+    [TestCase("public static bool M(object o) => o is int[][] a;", "(lowers exactly)")]
+    [TestCase("public static bool M(object o) => o is int[][][] a;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-array]")]
     [TestCase("public static bool M<T>(object o) => o is T t;", "(lowers exactly)")]
     [TestCase("public static int M(System.Exception[] a) { var n = 0; foreach (var k in a) { if (k != null) { n++; } } return n; }", "(lowers exactly)")]
     [TestCase("public static int M(string[] a) { var n = 0; foreach (var k in a) { if (k != null) { n++; } } return n; }", "(lowers exactly)")]
@@ -642,6 +646,32 @@ public sealed class BlockerCensusTests
         var (compilation, declaration) = Compile("public static class C { " + member + " }");
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
+    }
+
+    [TestCase("double total = 0; for (int i = 0; i < Count; i++) total += this[i]; return total;", "(lowers exactly)")]
+    [TestCase("return this[0] + this[1];", "(lowers exactly)")]
+    [TestCase("return this[^1];", "UnsupportedOperationKind: InlineArrayAccess of System_Double")]
+    [TestCase("this[0] = 1; return 0;", "UnsupportedOperationKind: SimpleAssignment of System_Double to InlineArrayAccess")]
+    public void InlineArrayAccessorReadsFloatingPointElements(string body, string label)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(label);
+        var (compilation, declaration) = Compile("""
+            using System.Runtime.CompilerServices;
+            public static class C
+            {
+                private const int Count = 6;
+                [InlineArray(Count)]
+                public struct Samples
+                {
+                    private double first;
+                    public double Total { get {
+            """ + body + " } } public static void Marker() { } } }", LanguageVersion.CSharp12);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var getter = declaration.Parent!.DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, getter, token);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
     [TestCase("public static class C { static C() { } }", "(lowers exactly)")]

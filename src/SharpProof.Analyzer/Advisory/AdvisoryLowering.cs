@@ -67,8 +67,9 @@ internal static class AdvisoryLowering
             AdmitsAnonymousFunction = anonymous,
             AdmitsAsync = anonymous
         };
-        // A source base constructor runs on the object being constructed.
-        if (method is { MethodKind: MethodKind.Constructor, ContainingType: { TypeKind: TypeKind.Class, BaseType.SpecialType: not SpecialType.System_Object } })
+        // Instance initializers and source base calls run on the object being constructed.
+        if (method is { MethodKind: MethodKind.Constructor, ContainingType.TypeKind: TypeKind.Class } &&
+            !CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken))
         { context.ModelReceiver(); }
         var model = Frontend.Host.CompilationModelProvider.GetSemanticModel(compilation, declaration.SyntaxTree);
         if (method.ReturnsByRefReadonly)

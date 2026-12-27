@@ -17,6 +17,10 @@ public sealed class ValueChangingConversionTests
     [TestCase("[DoesNotThrow] public static int M(decimal x) { try { return (int)x; } catch (OverflowException) { return 0; } }")]
     [TestCase("[DoesNotThrow] public static int M(double x) { try { return checked((int)x); } catch (OverflowException) { return 0; } }")]
     [TestCase("public static bool M(double x) { Contract.Ensures(Contract.Result<bool>()); var y = (byte)x; return y <= 255; }")]
+    [TestCase("[DoesNotThrow] public static bool M(nint x, nint y) => x < y;")]
+    [TestCase("[EnforcePure] public static bool M(nuint x, nuint y) => x >= y;")]
+    [TestCase("[ZeroAllocations] public static bool M(nint x, nint y) => x <= y;")]
+    [TestCase("public static int M(nint x, nint y) { Contract.Ensures(Contract.Result<int>() == 2); int i = 0; bool b = (i++ == 0 ? x : y) < (i++ == 1 ? y : x); return i; }")]
     public async Task ClaimsThatHoldForEveryResultAreProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -27,6 +31,7 @@ public sealed class ValueChangingConversionTests
     // Nothing is assumed about the result, not even that two conversions of one value agree.
     [TestCase("public static int M(double x) { Contract.Ensures(Contract.Result<int>() == 1); return (int)x; }")]
     [TestCase("public static bool M(double x) { Contract.Ensures(Contract.Result<bool>()); return (int)x == (int)x; }")]
+    [TestCase("public static bool M(nuint x, nuint y) { Contract.Ensures(Contract.Result<bool>()); return x > y; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var x = 2.5; return (int)x; }")]
     // A callee that returns the conversion under a branch.
     [TestCase("public static int M(double x, bool c) { Contract.Ensures(Contract.Result<int>() == 1); return Get(x, c); } private static int Get(double x, bool c) { if (c) { return (int)x; } return 1; }")]
