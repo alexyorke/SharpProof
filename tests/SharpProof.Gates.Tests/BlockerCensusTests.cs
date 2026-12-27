@@ -249,7 +249,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static int M(System.Collections.ArrayList a) { var n = 0; foreach (string k in a) { n++; } return n; }", "(lowers exactly)")]
     [TestCase("public static int M(object[] a) { var n = 0; foreach (System.Exception k in a) { n++; } return n; }", "(lowers exactly)")]
     [TestCase("public static bool M(System.Exception e) => e is System.ArgumentException { InnerException: { Message: \"a\" } };", "(lowers exactly)")]
-    [TestCase("public static bool M(int[] a) => a is [1, .., 3];", "UnsupportedOperationKind: IsPattern of System_Boolean on array [constant,list,slice]")]
+    [TestCase("public static bool M(int[] a) => a is [1, .., 3];", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is ['a', 'b'];", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is ['{', .., '}'];", "(lowers exactly)")]
     [TestCase("public static bool M(string s) => s is ['a', _, ..];", "(lowers exactly)")]
