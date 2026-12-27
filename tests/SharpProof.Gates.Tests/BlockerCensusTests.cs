@@ -474,6 +474,18 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
+    [TestCase("public struct S { public int N; public async System.Threading.Tasks.Task<int> T() { N++; return N; } }", "(lowers exactly)")]
+    [TestCase("public struct S { public int N; public async System.Threading.Tasks.ValueTask<int> T() { await System.Threading.Tasks.ValueTask.CompletedTask; return ++N; } }", "(lowers exactly)")]
+    [TestCase("public readonly struct S { public readonly int N; public async System.Threading.Tasks.Task<int> T() => N; }", "(lowers exactly)")]
+    [TestCase("public struct S<T> { public T N; public async System.Threading.Tasks.Task T() { } }", "ContractBinding: UnsupportedTarget: async struct member")]
+    public void AsyncStructMembersUseTheirStateMachineReceiver(string source, string label)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, declaration) = Compile(source);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
     // Calling an async iterator runs none of its body: the call allocates the compiler's object, which holds the receiver and the
     // arguments, and returns it. An async method that only returns the result of one is an ordinary async method.
     [TestCase("public sealed class C { public async System.Collections.Generic.IAsyncEnumerable<int> T(int n) { await System.Threading.Tasks.Task.Yield(); yield return n; } }", "(lowers exactly)")]
