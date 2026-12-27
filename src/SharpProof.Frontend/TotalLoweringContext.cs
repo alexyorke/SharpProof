@@ -489,6 +489,8 @@ internal sealed partial class TotalLoweringContext
         ReturnsByRef: false, ReturnsByRefReadonly: false
     } && (!Target.IsAsync || AdmitsAsync) && ReturnedType()?.TypeKind == TypeKind.Dynamic;
 
+    internal bool UsesAsyncDynamicStorage => Target.IsAsync && ReturnsDynamicReference;
+
     // A root callable verified for its postconditions, and its companion's
     // contract frame, admit a scalar out parameter. It is an ordinary
     // variable whose entry value C# never reads; Ensures names its final
@@ -660,7 +662,7 @@ internal sealed partial class TotalLoweringContext
 
     internal IrTypeId Type(ITypeSymbol? type)
     {
-        if (type?.TypeKind == TypeKind.Dynamic && Target.IsAsync && ReturnsDynamicReference)
+        if (type?.TypeKind == TypeKind.Dynamic && UsesAsyncDynamicStorage)
         { return Factory.ObjectType; }
         // Sequence storage and its cached empty value must agree even when
         // the element alone would be represented by an open reference.

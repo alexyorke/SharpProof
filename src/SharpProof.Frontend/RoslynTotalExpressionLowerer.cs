@@ -1433,7 +1433,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             IsStatic: true, ReturnType.TypeKind: TypeKind.Dynamic,
             OriginalDefinition.ReturnType: ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method }
-        } && _context.Target.IsAsync && _context.ReturnsDynamicReference;
+        } && _context.UsesAsyncDynamicStorage;
         if (!AllowOpaqueCalls || !method.DeclaringSyntaxReferences.IsEmpty && !dispatched && !compilerAccessor && !recordClone ||
             IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.IsStatic != (instance == null) ||
@@ -3309,7 +3309,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             operation is IParameterReferenceOperation input && CSharpOperationSemantics.IsJaggedArrayInput(input.Parameter) ||
             operation is ILocalReferenceOperation local && CSharpOperationSemantics.IsJaggedPatternLocal(local.Local) ||
             operation is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } } ||
-            type?.TypeKind == TypeKind.Dynamic && AllowOpaqueCalls && _context.Target.IsAsync && _context.ReturnsDynamicReference &&
+            type?.TypeKind == TypeKind.Dynamic && AllowOpaqueCalls && _context.UsesAsyncDynamicStorage &&
                 operation is ILocalReferenceOperation { Local.RefKind: RefKind.None } or
                     ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation { Local.RefKind: RefKind.None } } ||
             operation is ILiteralOperation { ConstantValue.HasValue: true, ConstantValue.Value: null }

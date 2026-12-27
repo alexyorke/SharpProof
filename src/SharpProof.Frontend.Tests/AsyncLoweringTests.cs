@@ -70,6 +70,7 @@ public sealed class AsyncLoweringTests
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target() => null;")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target() => 1;")]
     [TestCase("async System.Threading.Tasks.Task<dynamic> Target(string text) { var result = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return result; }")]
+    [TestCase("async System.Threading.Tasks.Task<dynamic> Target(string text) { await System.Threading.Tasks.Task.Yield(); var result = System.Text.Json.JsonSerializer.Deserialize<dynamic>(text, options: null); return result; }")]
     public void AsyncDynamicResultsCarryObjectReferences(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
