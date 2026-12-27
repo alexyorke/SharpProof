@@ -127,9 +127,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             {
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
-            method.ReturnType.IsRefLikeType || method.Parameters.Any(static parameter =>
-                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) &&
-                !IsBinaryPrimitiveRead(method) ||
+            method.ReturnType.IsRefLikeType || !IsBinaryPrimitiveRead(method) && method.Parameters.Any(static parameter =>
+                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } ||
             invocation.Instance == null != method.IsStatic)
         { return null; }

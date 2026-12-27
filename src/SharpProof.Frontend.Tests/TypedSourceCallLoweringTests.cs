@@ -1291,6 +1291,12 @@ public sealed class TypedSourceCallLoweringTests
         }
     }
 
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, out int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value);", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, ref int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32LittleEndian(input, out value);", true)]
+    [TestCase("int Target(System.ReadOnlySpan<byte> input) { int value = 0; try { System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value); } catch { return value; } return value; }", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input) { try { return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out _); } catch { return false; } }", true)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, out long value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt64BigEndian(input, out value);", false)]
+    [TestCase("bool Target(System.ReadOnlySpan<byte> input, int[] values) { try { return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out values[0]); } catch { return false; } }", false)]
     [TestCase("bool Target(System.Collections.Generic.Dictionary<string, int> d, string k, out int v) { return d.TryGetValue(k, out v); }", true)]
     [TestCase("bool Target(System.Collections.Generic.Dictionary<string, int> d, string k, ref int v) { return d.TryGetValue(k, out v); }", true)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { int v; lock (d) { d.TryGetValue(k, out v); } return v; }", true)]
@@ -1300,12 +1306,6 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int Target(System.Collections.Concurrent.ConcurrentDictionary<string, int> d, string k) { try { return d.TryGetValue(k, out var v) ? v : 0; } finally { } }", true)]
     [TestCase("int Target(string s) { try { return int.TryParse(s, out var n) ? n : 0; } catch { return -1; } }", true)]
     [TestCase("int Target(int a) { try { return System.Math.DivRem(a, 3, out var r) + r; } catch { return -1; } }", true)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> input, out int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value);", true)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> input, ref int value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt32LittleEndian(input, out value);", true)]
-    [TestCase("int Target(System.ReadOnlySpan<byte> input) { int value = 0; try { System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out value); } catch { return value; } return value; }", true)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> input) { try { return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out _); } catch { return false; } }", true)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> input, out long value) => System.Buffers.Binary.BinaryPrimitives.TryReadInt64BigEndian(input, out value);", false)]
-    [TestCase("bool Target(System.ReadOnlySpan<byte> input, int[] values) { try { return System.Buffers.Binary.BinaryPrimitives.TryReadInt32BigEndian(input, out values[0]); } catch { return false; } }", false)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k, int[] a) { try { return d.TryGetValue(k, out a[0]) ? 1 : 0; } catch { return 2; } }", false)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { try { return d.TryGetValue(k, out s_field) ? 1 : 0; } catch { return 2; } } static int s_field;", false)]
     [TestCase("int Target(System.Collections.Generic.Dictionary<string, int> d, string k) { int v = 0; ref int r = ref v; try { return d.TryGetValue(k, out r) ? 1 : 0; } catch { return 2; } }", false)]
