@@ -729,7 +729,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     {
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
         var target = _context.Target;
-        if (_frame != null || target.MethodKind != MethodKind.Constructor ||
+        if (target.MethodKind != MethodKind.Constructor || !IsRootBody() ||
             target.ContainingType is not { TypeKind: TypeKind.Class, BaseType.SpecialType: SpecialType.System_Object })
         { return entry; }
         if (!TryConstructionInitializers(target, out var initializers))

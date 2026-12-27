@@ -44,6 +44,21 @@ public sealed class SourceAndFrameworkConstructionLoweringTests
     }
 
     [Test]
+    public void ExpandedConstructorRunsItsMemberInitializerOnlyOnce()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => new Box().Value;",
+            "public sealed class Box { public int Value = 43; public Box() { } }");
+        var lowered = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var initializer = subject.Source.IndexOf("43", StringComparison.Ordinal);
+        var stores = lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>()
+            .Where(write => subject.Factory.GetOperationInfo(write.Operation).SourceSpan?.Start == initializer);
+        Assert.That(stores, Has.Exactly(1).Items);
+        Assert.That(subject.Execute(lowered, []).ReturnValue!.Integer, Is.EqualTo(43));
+    }
+
+    [Test]
     public void EscapingReceiverPreventsAnExactFreshConstructor()
     {
         var (context, lowered) = LowerConstructor(
