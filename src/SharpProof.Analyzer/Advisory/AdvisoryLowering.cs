@@ -69,6 +69,9 @@ internal static class AdvisoryLowering
         { lowering = RoslynProgramLowering.LowerAutoAccessor(context, autoAccessor); }
         else
         {
+            // A this(...) call runs on the receiver of the delegating constructor.
+            if (declaration is ConstructorDeclarationSyntax && CSharpOperationSemantics.ChainsToThis(method, cancellationToken))
+            { context.ModelReceiver(); }
             var binding = new TotalContractBinder(compilation, context.Factory).BindTotal(context,
                 cancellationToken: cancellationToken);
             if (!binding.IsSuccess)
