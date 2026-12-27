@@ -22,13 +22,30 @@ if (-not [string]::IsNullOrWhiteSpace($outputDirectory)) {
     [void][IO.Directory]::CreateDirectory($outputDirectory)
 }
 
-$syftCommand = Get-Command syft -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($null -eq $syftCommand) {
-    throw 'syft is not installed in the canonical tooling image.'
-}
-$grypeCommand = Get-Command grype -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($null -eq $grypeCommand) {
-    throw 'grype is not installed in the canonical tooling image.'
+# The scanners are not part of the image, which every CI lane pulls. A scan
+# fetches the pinned release into its scratch directory under /tmp, which the
+# catalog below excludes. A copy already on PATH is used as it is.
+function Resolve-ScanTool {
+    param([string]$Name, [string]$Root)
+    $installed = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $installed) {
+        return $installed.Source
+    }
+    $pins = Get-Content -LiteralPath (Join-Path $repositoryRoot 'eng/security/scan-tools.json') -Raw | ConvertFrom-Json
+    $pin = $pins.$Name
+    $directory = Join-Path $Root $Name
+    [void][IO.Directory]::CreateDirectory($directory)
+    $archive = Join-Path $directory 'release.tar.gz'
+    Invoke-WebRequest -Uri $pin.url -OutFile $archive -MaximumRetryCount 4 -RetryIntervalSec 10 `
+        -ConnectionTimeoutSeconds 30 -OperationTimeoutSeconds 120
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $pin.sha256) {
+        throw "$Name $($pin.version) does not match its pinned checksum."
+    }
+    & tar -xzf $archive -C $directory $Name
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cannot extract $Name $($pin.version)."
+    }
+    return Join-Path $directory $Name
 }
 
 $scanTempRoot = Join-Path ([IO.Path]::GetTempPath()) ('sharpproof-image-scan-' + [Guid]::NewGuid().ToString('N'))
@@ -48,6 +65,8 @@ $previousEnv = @{
 }
 
 try {
+    $syftPath = Resolve-ScanTool 'syft' $scanTempRoot
+    $grypePath = Resolve-ScanTool 'grype' $scanTempRoot
     $env:SYFT_CHECK_FOR_APP_UPDATE = 'false'
     $env:SYFT_CACHE_DIR = $syftCacheRoot
     $env:SYFT_GOLANG_CAPTURE_SYMBOLS = 'extended-stdlib'
@@ -76,7 +95,7 @@ try {
         '--exclude', './lost+found/**',
         '--output', "syft-json=$sbomPath"
     )
-    & $syftCommand.Source @syftArguments
+    & $syftPath @syftArguments
     if ($LASTEXITCODE -ne 0) {
         throw "Syft rootfs SBOM generation failed with exit code $LASTEXITCODE."
     }
@@ -101,7 +120,7 @@ try {
         '--output', 'table',
         '--output', "json=$resolvedOutput"
     )
-    & $grypeCommand.Source @grypeArguments
+    & $grypePath @grypeArguments
     $scanExitCode = $LASTEXITCODE
 
     if (-not (Test-Path -LiteralPath $resolvedOutput -PathType Leaf) -or (Get-Item -LiteralPath $resolvedOutput).Length -eq 0) {
