@@ -474,7 +474,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("var p = (x, __refvalue(__makeref(x), int)); return x;", false)]
     [TestCase("var p = (1, 2, 3, 4, 5, 6, 7, x); return x;", false)]
     [TestCase("var p = (x, x); p.Item1 = 7; return x;", false)]
-    [TestCase("(x, _) = (1, 2); return x;", false)]
+    [TestCase("(x, _) = (1, 2); return x;", true)]
     public void TupleLiteralsRequireSupportedElementsAndValueUses(string body, bool exact)
     {
         ArgumentNullException.ThrowIfNull(body);

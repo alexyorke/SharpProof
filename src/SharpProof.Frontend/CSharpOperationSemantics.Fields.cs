@@ -438,8 +438,8 @@ internal static partial class CSharpOperationSemantics
     }
 
     // The targets of `(a, b) = value` or `var (a, b) = value`, when `value` is
-    // a framework tuple of two to seven elements and every target is a local of
-    // its element's type or a discard. A target of another kind, a conversion
+    // a framework tuple of two to seven elements and every target is a local
+    // or by-value parameter of its element's type, or a discard. A conversion
     // between an element and its target, a nested tuple and a deconstruction
     // through a `Deconstruct` method are not admitted. Default when not.
     internal static ImmutableArray<IOperation> FrameworkDeconstruction(IDeconstructionAssignmentOperation operation)
@@ -460,6 +460,9 @@ internal static partial class CSharpOperationSemantics
                     break;
                 case ILocalReferenceOperation { Local: { RefKind: RefKind.None, IsFixed: false, HasConstantValue: false } } local
                     when SymbolEqualityComparer.Default.Equals(local.Type, elements[index].Type) && IsValueDomain(local.Type):
+                    break;
+                case IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter
+                    when SymbolEqualityComparer.Default.Equals(parameter.Type, elements[index].Type) && IsValueDomain(parameter.Type):
                     break;
                 default:
                     return default;
