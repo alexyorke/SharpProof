@@ -545,12 +545,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is ITypeParameterObjectCreationOperation typeParamCreation &&
             TypeParameterCreation(typeParamCreation, block) is { } createdTypeParam)
         { return createdTypeParam; }
-        // `sizeof(T)`: compile-time constant size for primitive/enum types; non-constant
-        // unmanaged struct or type-parameter sizes are pure, non-throwing unknown Int32s.
+        // `sizeof(T)` has no user code, allocation or fault.
         if (operation is ISizeOfOperation { ConstantValue: { HasValue: true, Value: int constantSize } })
         { return Capture(operation, new(_factory.Integer(constantSize), block, FrontendSubsetClassification.Exact)); }
-        if (AllowOpaqueCalls && operation is ISizeOfOperation { Type.SpecialType: SpecialType.System_Int32 })
-        { return Capture(operation, new(Unknown(operation, block, _factory.IntegerType), block, FrontendSubsetClassification.Exact)); }
+        if (AllowOpaqueCalls && operation is ISizeOfOperation { Type.SpecialType: SpecialType.System_Int32 } sizeOf)
+        { return Capture(operation, new(SizeOf(sizeOf, block), block, FrontendSubsetClassification.Exact)); }
         // `"..."u8` loads a ReadOnlySpan<byte> over static PE RVA data: pure,
         // non-throwing and allocation-free.
         if (AllowOpaqueCalls && operation is IUtf8StringOperation { Type: { } utf8Type } &&
