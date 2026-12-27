@@ -6171,8 +6171,8 @@
       "declarationSha256": "bba9d5b50cd91ef590835a663684b08ef5bce0982a9a68c7da6f9feddc47317b",
       "methodName": "Acquire",
       "mode": "effects",
-      "expectedVerdict": "Unknown",
-      "support": "IntentionallyUnsupported"
+      "expectedVerdict": "Refuted",
+      "support": "Supported"
     },
     {
       "id": "OSS0202",
