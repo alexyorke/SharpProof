@@ -23,6 +23,14 @@ public sealed class BaseConstructorChainAdmissionTests
         public class WithOwnFinalizer : Root { ~WithOwnFinalizer() { } }
         public record class Rec { }
         public record class RecLeaf : Rec { }
+        public record class OrdinaryRecord { public OrdinaryRecord(int value) { Value = value; } public int Value { get; } }
+        public sealed record SealedRecord { public SealedRecord(int value) : base() { _ = value; } }
+        public record class CopyRecord { protected CopyRecord(CopyRecord other) { } }
+        public record class ChainedRecord { public ChainedRecord(int value) : this() { } public ChainedRecord() { } }
+        public record class PositionalRecord(int Value) { public PositionalRecord() : this(1) { } }
+        public record class DerivedRecord : Rec { public DerivedRecord(int value) { } }
+        public record class FinalizingRecord { public FinalizingRecord(int value) { } ~FinalizingRecord() { } }
+        public record class InitializedRecord { public InitializedRecord(int value) { } public int Value { get; } = 1; }
         public class Primary(int x) { public int X => x; }
         public class OnPrimary : Primary { public OnPrimary() : base(1) { } }
         public class Optional { public Optional() { } public Optional(int x = 0) { } }
@@ -83,6 +91,33 @@ public sealed class BaseConstructorChainAdmissionTests
         if (admitted)
         {
             Assert.That(constructor?.ContainingType.Name ?? "", Is.EqualTo(target));
+        }
+    }
+
+    [TestCase("OrdinaryRecord", true)]
+    [TestCase("SealedRecord", true)]
+    [TestCase("CopyRecord", false)]
+    [TestCase("ChainedRecord", false)]
+    [TestCase("DerivedRecord", false)]
+    [TestCase("FinalizingRecord", false)]
+    [TestCase("InitializedRecord", false)]
+    public void RecordConstructorsMustRunOnlyTheirDeclaredBody(string name, bool expected)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var constructor = Type(name).InstanceConstructors.Single(static candidate =>
+            !candidate.IsImplicitlyDeclared && candidate.Parameters.Length == 1);
+        Assert.That(CSharpOperationSemantics.IsPlainConstructor(constructor, token), Is.EqualTo(expected));
+        Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void SynthesizedAndPositionalRecordConstructorsRemainOutsideTheDirectPath()
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        foreach (var constructor in Type("Rec").InstanceConstructors.Concat(Type("PositionalRecord").InstanceConstructors))
+        {
+            Assert.That(CSharpOperationSemantics.IsPlainConstructor(constructor, token), Is.False);
+            Assert.That(CSharpOperationSemantics.IsDirectObjectConstructor(constructor, true, token), Is.False);
         }
     }
 
