@@ -138,6 +138,24 @@ public sealed class StaticFieldLoweringTests
         }
     }
 
+    [TestCase("int Target(Box box, int value) { box.Value = value; return box.Value; }")]
+    [TestCase("int Target(Box box) { return ++box.Value; }")]
+    [TestCase("int Target(Box box, int value) { return box.Value += value; }")]
+    [TestCase("object Target(Box box, object value) { box.Reference = value; return box.Reference; }")]
+    [TestCase("int Target(Box box, bool flag) { box.Value = flag ? 1 : 2; return box.Value; }")]
+    public void InstanceStoresDoNotTriggerAnExplicitStaticConstructor(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member,
+            "public sealed class Box { public int Value; public object Reference; static Box() { System.Console.WriteLine(); } }");
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrWriteInstruction>().Single(write => write.IsStore).Region, Is.EqualTo(IrWriteRegion.Parameter));
+        Assert.That(lowered.SourceInitializationEffectsComplete, Is.True);
+    }
+
     [TestCase("int Target() { return ExplicitInit.Value; }")]
     [TestCase("int Target() { try { return ExplicitInit.Value; } catch { return -1; } }")]
     public void CrossTypeExplicitStaticConstructorFieldReadEmitsAllEffectsOpaqueCallAndMarksIncomplete(string members)
