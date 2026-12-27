@@ -15,6 +15,9 @@ public sealed class PatternFormTests
         """;
 
     [TestCase("[EnforcePure] public static bool M<T>(T x) { return x is null; }")]
+    [TestCase("[DoesNotThrow] public static bool M(int[] a) { return a is [1, .., 3]; }")]
+    [TestCase("public static bool M(int[] a) { Contract.Ensures(!Contract.Result<bool>() || (a != null && a.Length >= 2)); return a is [1, .., 3]; }")]
+    [TestCase("public static bool M(int[] a) { Contract.Ensures(Contract.Result<bool>() == (a != null && a.Length == 2 && a[0] == 1 && a[1] == 3)); return a is [1, 3]; }")]
     [TestCase("[DoesNotThrow] public static bool M(string s) { return s is ['{', .., '}']; }")]
     [TestCase("[EnforcePure] public static bool M(string s) { return s is ['a', _, ..]; }")]
     [TestCase("public static bool M(string s) { Contract.Ensures(Contract.Result<bool>() == (s != null && s.Length == 0)); return s is []; }")]
