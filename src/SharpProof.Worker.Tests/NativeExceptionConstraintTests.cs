@@ -90,6 +90,16 @@ internal sealed class NativeExceptionConstraintTests
     }
 
     [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node; }")]
+    [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => (object)node; }")]
+    public async Task ReadingADynamicParameterAsObjectCannotThrow(string declaration)
+    {
+        System.ArgumentNullException.ThrowIfNull(declaration);
+        var preparation = RoundTrip("using SharpProof.Attributes; " + declaration);
+        var result = await NativeExceptionEffectVerifier.VerifyAsync(preparation, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
+        Assert.That(result.Outcome, Is.TypeOf<ProvenOutcome>(), result.Reason.ToString());
+    }
+
+    [TestCase("public static class C { [DoesNotThrow] public static object Target(dynamic node) => node.Read(); }")]
     [TestCase("public static class C<T> { [DoesNotThrow] public static int Target(int x) => System.Environment.TickCount; }")]
     public async Task UnsupportedGenericDomainsAndOperationsRemainUnknown(string declaration)
     {
