@@ -190,6 +190,22 @@ public sealed class BaseConstructorChainTests
         }
         """;
 
+    [TestCase("protected Parent() { }", true)]
+    [TestCase("protected Parent() { throw new System.InvalidOperationException(); }", false)]
+    [TestCase("private int value = Fail(); private static int Fail() { throw new System.InvalidOperationException(); }", false)]
+    public async Task DirectConstructorClaimsAccountForTheBaseCall(string parent, bool proven)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        const string source = "using SharpProof.Attributes; public class Parent { ";
+        using var project = new ShadowTestProject(source + parent + " } public sealed class Child : Parent { [DoesNotThrow] public Child() { } }");
+        using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
+        var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
+        Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete), string.Join("; ", response.Errors));
+        var claim = response.Manifest.Claims.Single(static claim => claim.Kind == WorkerClaimKind.Effect);
+        var result = response.ClaimResults.Single(result => result.ClaimId == claim.ClaimId);
+        Assert.That(result.Outcome, Is.EqualTo(proven ? WorkerClaimOutcome.Proven : WorkerClaimOutcome.Refuted), result.Reason.ToString());
+    }
+
     // A derived class's initializers run before the base constructor's
     // arguments; those run before the base class's initializers, which run
     // before the base body; the derived body runs last. Each step throws a
