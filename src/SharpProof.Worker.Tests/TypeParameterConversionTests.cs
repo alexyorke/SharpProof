@@ -13,6 +13,8 @@ public sealed class TypeParameterConversionTests
     [TestCase("public static bool M<T>(T x) where T : class { Contract.Ensures(Contract.Result<bool>() == (x == null)); object o = x; return o == null; }")]
     [TestCase("public static bool M<T>() where T : class { Contract.Ensures(Contract.Result<bool>()); object o = null; return (T)o == null; }")]
     [TestCase("public static int M<T>() where T : struct { Contract.Ensures(Contract.Result<int>() == 0); object o = null; try { var v = (T)o; return 1; } catch (NullReferenceException) { return 0; } }")]
+    [TestCase("public static int M<T>() where T : struct { Contract.Ensures(Contract.Result<int>() == 1); object o = null; try { var v = (T?)o; return 1; } catch (Exception) { return 0; } }")]
+    [TestCase("public static int M<T>(object o) where T : struct { Contract.Ensures(Contract.Result<int>() == 1); try { var v = o as T?; return 1; } catch (InvalidCastException) { return 0; } }")]
     [TestCase("[ZeroAllocations] public static int M<T>(T x) where T : class { object o = x; return 1; }")]
     [TestCase("public static bool M<T>(T x, T y) where T : class { Contract.Ensures(Contract.Result<bool>()); var v = x ?? y; return x == null ? v == y : v == x; }")]
     [TestCase("public static int M<T>(T x) where T : class { Contract.Requires(x == null); Contract.Ensures(Contract.Result<int>() == 0); var v = x?.ToString(); return v == null ? 0 : 1; }")]
@@ -42,6 +44,7 @@ public sealed class TypeParameterConversionTests
     [TestCase("public static bool M<T>(T x) { Contract.Ensures(Contract.Result<bool>()); object a = x; return (a == null) == (x == null) && a == (object)x; }")]
     [TestCase("public static bool M<T>(object o) { Contract.Ensures(Contract.Result<bool>()); var v = (T)o; object again = v; return again == o; }")]
     [TestCase("public static bool M<T>(T x) where T : class { Contract.Ensures(Contract.Result<bool>()); return (x as IDisposable) == null; }")]
+    [TestCase("public static int M<T>(object o) where T : struct { Contract.Ensures(Contract.Result<int>() == 1); try { var v = (T?)o; return 1; } catch (InvalidCastException) { return 0; } }")]
     // A callee holding the conversion, under a branch.
     [TestCase("public static bool M(object o) { Contract.Ensures(Contract.Result<bool>()); return Pick<string>(o) != null; } static T Pick<T>(object o) { if (o != null) { return (T)o; } return default; }")]
     [TestCase("public static bool M(object o) { Contract.Ensures(!Contract.Result<bool>()); return Pick<string>(o) != null; } static T Pick<T>(object o) { if (o != null) { return (T)o; } return default; }")]
