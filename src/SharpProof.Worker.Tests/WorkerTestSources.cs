@@ -11,7 +11,7 @@ internal static class WorkerTestSources
             public static object Generic<T>() =>
                 new object();
 
-            // `async void` stays outside the admitted async shapes.
+            // The async void builder admits unknown allocation.
             [ZeroAllocations]
             public static async void Async() {
                 await Task.Yield();
@@ -37,7 +37,7 @@ internal static class WorkerTestSources
                 return 1;
             }
 
-            // `async void` stays outside the admitted async shapes.
+            // An async body supplies no completion postcondition.
             public static async void Async() {
                 Contract.Ensures(true);
                 await Task.Yield();
