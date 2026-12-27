@@ -733,11 +733,61 @@ internal sealed partial class TotalLoweringContext
     internal ISymbol? StorageCaptureSymbol(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)
     { return _storageCaptures != null && _storageCaptures.TryGetValue(capture, out var variable) ? variable : null; }
 
+    // The CFG can capture a written Index while it evaluates a later bound.
+    // String lowering sends its integer to Substring without constructing an
+    // Index. Preserve that integer at the capture, including its direction.
+    private Dictionary<CaptureId, (IOperation Value, bool FromEnd)>? _stringSliceCaptures;
+
+    internal void TrackStringSliceCaptures(ControlFlowGraph graph)
+    {
+        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+        var flow = FactsOf(graph).Flow;
+        Dictionary<CaptureId, IFlowCaptureOperation?>? definitions = null;
+        foreach (var operation in flow)
+        {
+            if (operation is not IFlowCaptureOperation { Value.Type.Name: "Index" } capture ||
+                !CSharpOperationSemantics.IsBoundFrameworkType(capture.Value.Type, "System.Index", Compilation))
+            { continue; }
+            definitions ??= [];
+            definitions[capture.Id] = definitions.ContainsKey(capture.Id) ? null : capture;
+        }
+        if (definitions == null)
+        { return; }
+
+        // Only keep captures that are read exclusively as the same written
+        // endpoint of a string range. In particular, an Index produced by
+        // separate conditional arms must keep its normal construction.
+        foreach (var operation in flow)
+        {
+            if (operation is not IFlowCaptureReferenceOperation reference ||
+                !definitions.TryGetValue(reference.Id, out var definition) || definition == null)
+            { continue; }
+            if (reference.Parent is IRangeOperation { Parent: IImplicitIndexerReferenceOperation { Instance.Type.SpecialType: SpecialType.System_String } } range &&
+                (range.LeftOperand == reference || range.RightOperand == reference) &&
+                definition.Value.Syntax.SyntaxTree == reference.Syntax.SyntaxTree &&
+                definition.Value.Syntax.Span == reference.Syntax.Span &&
+                definition.Value is not IConversionOperation { IsImplicit: false } &&
+                RoslynTotalExpressionLowerer.SliceBound(definition.Value) is { } bound)
+            { (_stringSliceCaptures ??= [])[reference.Id] = bound; }
+            else
+            {
+                definitions[reference.Id] = null;
+                _stringSliceCaptures?.Remove(reference.Id);
+            }
+        }
+    }
+
+    internal (IOperation Value, bool FromEnd)? StringSliceCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)
+    {
+        return _stringSliceCaptures != null && _stringSliceCaptures.TryGetValue(capture, out var bound) ? bound : null;
+    }
+
     internal IrVarId Capture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, ITypeSymbol? type)
     {
         if (_captures == null || !_captures.TryGetValue(capture, out var variable))
         {
-            variable = Temporary(Type(_arrayCaptures != null && _arrayCaptures.TryGetValue(capture, out var array) ? array : type));
+            variable = Temporary(Type(StringSliceCapture(capture)?.Value.Type ??
+                (_arrayCaptures != null && _arrayCaptures.TryGetValue(capture, out var array) ? array : type)));
             (_captures ??= []).Add(capture, variable);
         }
         return variable;
