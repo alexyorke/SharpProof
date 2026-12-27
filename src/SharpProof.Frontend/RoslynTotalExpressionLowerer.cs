@@ -2579,8 +2579,6 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var rule = IncrementRule(increment, old.Value, old.Continuation);
             next = ApplyClassifiedRule(operation, rule, old.Continuation);
         }
-        // A captured target of another object is read here, after the right-hand
-        // side branched, so its null check would come too late.
         else if (!captured && access is IFieldReferenceOperation && !field.IsStatic &&
             operation is ICompoundAssignmentOperation update && IsDelegateUpdate(update))
         {
@@ -2594,6 +2592,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
             next = ApplyDelegateUpdate(update, held.Value, right);
         }
+        // A captured target of another object is read here, after the right-hand
+        // side branched, so its null check would come too late.
         else if ((!captured || IsImplicitThis(instance)) && AdmitStringAppend(operation))
         {
             var held = Pin(access, old);
