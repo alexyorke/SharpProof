@@ -216,6 +216,101 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
+    [TestCase("\"\"u8", 0)]
+    [TestCase("\"OpusHead\"u8", 8)]
+    [TestCase("\"PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS\"u8", 44)]
+    [TestCase("\"lua/a.lua\\0\"u8", 10)]
+    [TestCase("\"a\\0é\\U0001F600\"u8", 8)]
+    public void Utf8LiteralLengthCountsBytesWithoutATerminator(string literal, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(literal);
+        using var subject = TypedProgramSubject.Create("int Target() => " + literal + ".Length;");
+        var lowered = LowerClaim(subject, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, []);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions)
+            .Any(static instruction => instruction is IrCallInstruction or IrAllocationInstruction), Is.False);
+    }
+
+    [TestCase("\"\"u8", true)]
+    [TestCase("\"\\0\"u8", false)]
+    public void Utf8LiteralIsEmptyUsesTheEncodedLength(string literal, bool empty)
+    {
+        ArgumentNullException.ThrowIfNull(literal);
+        using var subject = TypedProgramSubject.Create("bool Target() => " + literal + ".IsEmpty;");
+        var lowered = LowerClaim(subject, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True);
+        Assert.That(subject.Execute(lowered, []).ReturnValue!.Boolean, Is.EqualTo(empty));
+    }
+
+    [TestCase("i", -1, -1)]
+    [TestCase("i", int.MinValue, -1)]
+    [TestCase("i", 0, 97)]
+    [TestCase("i", 1, 0)]
+    [TestCase("i", 2, 195)]
+    [TestCase("i", 3, 169)]
+    [TestCase("i", 4, -1)]
+    [TestCase("i", int.MaxValue, -1)]
+    [TestCase("2", 0, 195)]
+    public void Utf8LiteralIndexerChecksTheByteOffset(string index, int input, int expected)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        using var subject = TypedProgramSubject.Create("int Target(int i) => \"a\\0é\"u8[" + index + "];");
+        var lowered = LowerClaim(subject, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var replay = subject.Execute(lowered, [input]);
+        Assert.That(replay.Status, Is.EqualTo(expected < 0 ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Returned));
+        if (expected < 0)
+        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange)); }
+        else
+        {
+            Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(expected));
+            Assert.That(subject.Invoke([input]), Is.EqualTo(expected));
+        }
+        Assert.That(replay.ConsumedApproximation, Is.False);
+    }
+
+    [Test]
+    public void Utf8LiteralIndexerEvaluatesItsOffsetOnce()
+    {
+        using var subject = TypedProgramSubject.Create("int Target(int i) => \"abcd\"u8[i++] + i;");
+        var lowered = LowerClaim(subject, opaqueCalls: false);
+        Assert.That(lowered.IsExact, Is.True);
+        var replay = subject.Execute(lowered, [1]);
+        Assert.That(replay.ReturnValue!.Integer, Is.EqualTo(subject.Invoke([1])));
+    }
+
+    [TestCase('a')]
+    [TestCase('é')]
+    public void LargeUtf8LiteralIndexerKeepsTheOpaqueGetter(char character)
+    {
+        var literal = new string(character, character == 'a' ? 129 : 65);
+        using var subject = TypedProgramSubject.Create("int Target(int i) => \"" + literal + "\"u8[i];");
+        var lowered = LowerClaim(subject);
+        Assert.That(lowered.IsExact, Is.True);
+        Assert.That(lowered.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
+    [Test]
+    public void Utf8LiteralReadRequiresTheBoundFrameworkType()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => \"abc\"u8.Length;");
+        var read = subject.Graph.Blocks.Single(static block => block.BranchValue != null).BranchValue!;
+        var builder = new IrProgramBuilder(subject.Factory);
+        var lowerer = new RoslynTotalExpressionLowerer(subject.Context, builder);
+        Assert.That(lowerer.LowerBodyValue(read, builder.CreateBlock()).Classification.IsExact, Is.False);
+    }
+
+    [Test]
+    public void Utf8LiteralIndexerPropagatesAnUnsupportedOffset()
+    {
+        using var subject = TypedProgramSubject.Create("int Target() => \"abc\"u8[System.Environment.TickCount];");
+        Assert.That(LowerClaim(subject, opaqueCalls: false).IsExact, Is.False);
+    }
+
     // Non-constant `sizeof(T)` in unsafe code lowers under opaque calls and refuses without them.
     [Test]
     public void UnsafeNonConstantSizeOfLowersWithOpaqueCalls()
