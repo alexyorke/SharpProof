@@ -18,6 +18,17 @@ public sealed class ConstructorReadOnlyStoreTests
             public Box(long first, long second) { ticks = first; ticks = second; }
             public long Ticks => ticks;
         }
+        public sealed class Picked
+        {
+            private readonly bool on;
+            private readonly int size;
+            private readonly string name;
+            public Picked(bool flag) { size = 1; on = flag && !on; size = flag ? 2 : 3; }
+            public Picked(string value) { name = value ?? throw new System.ArgumentNullException(); }
+            public bool On => on;
+            public int Size => size;
+            public string Name => name;
+        }
         public sealed class Named
         {
             public Named(int id) { Id = id; }
@@ -40,6 +51,29 @@ public sealed class ConstructorReadOnlyStoreTests
     [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + 1); return new Box(x).Ticks; }")]
     [TestCase("public static long M(long x, long y) { Contract.Ensures(Contract.Result<long>() == x); return new Box(x, y).Ticks; }")]
     public async Task AWrongPostconditionIsNotProven(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
+    }
+
+    // Roslyn captures the target of a store whose value branches. Such a store
+    // is a write whose value is not kept.
+    [TestCase("[DoesNotThrow] public static int M(bool f) { return new Picked(f).Size; }")]
+    [TestCase("[DoesNotThrow] public static string M(string s) { Contract.Requires(s != null); return new Picked(s).Name; }")]
+    public async Task ABranchingStoreLowers(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // Neither the earlier store, the zero the object started with nor a null
+    // test the constructor already failed is assumed past a branching store.
+    [TestCase("public static int M(bool f) { Contract.Ensures(Contract.Result<int>() == 1); return new Picked(f).Size; }")]
+    [TestCase("public static int M(bool f) { Contract.Ensures(Contract.Result<int>() == 0); return new Picked(f).Size; }")]
+    [TestCase("public static bool M() { Contract.Ensures(!Contract.Result<bool>()); return new Picked(true).On; }")]
+    [TestCase("[DoesNotThrow] public static string M(string s) { return new Picked(s).Name; }")]
+    public async Task ABranchingStoreProvesNothingFalse(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         Assert.That(await OutcomeAsync(member), Is.Not.EqualTo(WorkerClaimOutcome.Proven));
