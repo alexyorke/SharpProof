@@ -36,7 +36,9 @@ public sealed class BlockerCensusTests
         "constructor = UnsupportedCallable: constructor of a type with member initializers",
         "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
-        "constructor = UnsupportedCallable: constructor that calls this(...)",
+        "constructor = (lowers exactly)",
+        "constructor = (lowers exactly)",
+        "constructor = (lowers exactly)",
     ];
 
     [Test]
@@ -663,6 +665,7 @@ public sealed class BlockerCensusTests
             public class Base { protected int value = 1; protected Base() { value++; } }
             public sealed class Child : Base { public Child() { value++; } }
             public sealed class Chained { public Chained(int n) { } public Chained() : this(1) { } }
+            public readonly struct Value { private readonly int n; public Value(int n) { this.n = n; } public Value() : this(1) { } }
             """;
         var compilation = CSharpCompilation.Create("census", [CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken)],
             TrustedPlatformAssemblyPaths.Get().Select(static path => MetadataReference.CreateFromFile(path)),
