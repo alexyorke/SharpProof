@@ -8,10 +8,11 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class LongTupleLiteralLoweringTests
 {
-    [TestCase("int n = 0; var t = (n++, n++, n++, n++, n++, n++, n++, n++); return n * 10 + x;")]
-    [TestCase("int n = x; var t = (n++, n, n++, n, n++, n, n++, n, n++, n); return n;")]
-    [TestCase("int n = 0; var t = (++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n); return n + x;")]
-    [TestCase("try { var t = (1, 2, 3, 4, 5, 6, 7, x++, x / (x - x)); } catch (System.DivideByZeroException) { return x; } return 0;")]
+    // The last element faults, so the replay observes every write before it
+    // without reaching the unknown tuple.
+    [TestCase("int n = 0; try { var t = (n++, n++, n++, n++, n++, n++, n++, n++, x / (x - x)); } catch (System.DivideByZeroException) { return n * 10 + x; } return 0;")]
+    [TestCase("int n = x; try { var t = (n++, n, n++, n, n++, n, n++, n, n++, x / (x - x)); } catch (System.DivideByZeroException) { return n; } return 0;")]
+    [TestCase("int n = 0; try { var t = (++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, ++n, x / (x - x)); } catch (System.DivideByZeroException) { return n + x; } return 0;")]
     public void ElementsRunInOrderPastTheSeventh(string body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -22,6 +23,16 @@ public sealed class LongTupleLiteralLoweringTests
         var replay = subject.Execute(lowering, [7]);
         Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Returned));
         Assert.That(replay.ReturnValue!.IntegerNumericValue, Is.EqualTo(new System.Numerics.BigInteger((int)expected!)));
+    }
+
+    [TestCase("int n = 0; var t = (n++, n++, n++, n++, n++, n++, n++, n++); return n;")]
+    [TestCase("var t = (x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x); return x;")]
+    public void ALongLiteralLowersExactly(string body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        using var subject = TypedProgramSubject.Create("int Target(int x) { " + body + " }");
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
     // The compiler builds `Rest` from the source type, whose constructor can run any code.
