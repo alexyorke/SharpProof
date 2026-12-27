@@ -286,9 +286,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
     }
 
-    // The receiver of a store whose target Roslyn captured before the
-    // right-hand side branches. C# evaluates it first and keeps its value, so
-    // it is lowered and pinned here, and the store reads the pinned value.
+    // The receiver or index of a store whose target Roslyn captured before the
+    // right-hand side branches. The store reads the pinned value.
     internal TotalBodyValue PinStoreReceiver(IOperation receiver, IrBlockId block)
     {
         receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
@@ -782,7 +781,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return ElementAccess(element, null, block, depth); }
         // Element stores need the collector's guard on element reads, so only
         // claim lowering admits them.
-        if (depth < 256 && AllowOpaqueCalls && operation is ISimpleAssignmentOperation { IsRef: false, Target: IArrayElementReferenceOperation stored } store &&
+        if (depth < 256 && _context.CapturedArrayElement(operation) is { } capturedElement)
+        { return ElementAccess(capturedElement, null, block, depth); }
+        if (depth < 256 && AllowOpaqueCalls && operation is ISimpleAssignmentOperation { IsRef: false } store &&
+            (store.Target as IArrayElementReferenceOperation ?? _context.CapturedArrayElement(store.Target)) is { } stored &&
             CSharpOperationSemantics.IsModeledElementAccess(stored))
         { return ElementAccess(stored, store, block, depth); }
         if (depth < 256 && AllowOpaqueCalls && operation is IIncrementOrDecrementOperation { Target: IArrayElementReferenceOperation incremented } &&
@@ -2512,9 +2514,14 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         initializer = RepositoryParameterGuard.NotNull(initializer, nameof(initializer));
         value = RepositoryParameterGuard.NotNull(value, nameof(value));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var site = zeroInitialization || fresh ? _context.FreshWriteSite(initializer) : _context.Site(initializer);
+        if (!zeroInitialization && IsNullableInitializer(field) && value.Type == _context.Type(field.Type))
+        {
+            WriteFieldEffect(block, site, receiver);
+            return true;
+        }
         if (FieldMember(field) is not { } member || _factory.GetMemberInfo(member).ReturnType != value.Type)
         { return false; }
-        var site = zeroInitialization || fresh ? _context.FreshWriteSite(initializer) : _context.Site(initializer);
         _builder!.FieldStore(block, site, IrWriteRegion.Field, AsObject(receiver), member, value);
         return true;
     }
@@ -2533,9 +2540,23 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return field;
     }
 
+    // A nullable initializer runs like a plain assignment. Its write is
+    // observable, but subsequent field reads remain independent unknowns.
+    private static bool IsNullableInitializer(IFieldSymbol field)
+    {
+        return !field.IsStatic && field.ContainingType.IsReferenceType &&
+            CSharpOperationSemantics.ModeledNullableUnderlying(field.Type) != null &&
+            CSharpOperationSemantics.HasIndependentFieldStorage(field);
+    }
+
     internal bool CanStoreInitializer(IFieldSymbol field)
     {
         field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
+        return IsNullableInitializer(field) || HasModeledFieldStorage(field);
+    }
+
+    private static bool HasModeledFieldStorage(IFieldSymbol field)
+    {
         return !field.IsStatic && (field.ContainingType.IsReferenceType || CSharpOperationSemantics.IsModeledStruct(field.ContainingType)) &&
             CSharpOperationSemantics.HasIndependentFieldStorage(field) &&
             (CSharpOperationSemantics.IsScalar(field.Type) || CSharpOperationSemantics.IsReferenceDomain(field.Type) ||
@@ -2545,7 +2566,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private IrMemberId? FieldMember(IFieldSymbol field)
     {
         field = BoundField(field);
-        if (!CanStoreInitializer(field))
+        if (!HasModeledFieldStorage(field))
         { return null; }
         // The factory already includes the represented value type in its
         // member key. Use the declaration for the rest: renamed tuples,

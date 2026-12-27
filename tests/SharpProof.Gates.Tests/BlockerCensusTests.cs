@@ -169,6 +169,8 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class H { public readonly System.Guid G; public H(System.Guid g) { G = g; } } public static void M(System.Guid g) { new H(g); }", "(lowers exactly)")]
     [TestCase("public sealed class H { public int? N; } public static void M(H h) { h.N++; }", "UnsupportedOperationKind: Increment of nullable to field of another object")]
     [TestCase("public sealed class H { public H? Next; } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
+    [TestCase("public static string M(string[] a, int i, string s) => a[i] ??= s;", "(lowers exactly)")]
+    [TestCase("public static string M(string[] a, int i) => (uint)i < (uint)a.Length ? (a[i] ??= i.ToString()) : i.ToString();", "(lowers exactly)")]
     [TestCase("public sealed class H { public H? Next { get; set; } } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public H? Next; } public struct S { public H? Next; } public static void M(S s, H v) { s.Next ??= v; }", "UnsupportedOperationKind: CoalesceAssignment of class to field of a struct value")]
     [TestCase("public sealed class H { public static H? Shared; } public static void M(H v) { H.Shared ??= v; }", "(lowers exactly)")]
@@ -745,6 +747,27 @@ public sealed class BlockerCensusTests
             .ToArray();
 
         Assert.That(entries, Is.EqualTo(NonMethodRows), string.Join(Environment.NewLine, entries));
+    }
+
+    [Test]
+    public void SelectLambdaUsesSourceConversionToDouble()
+    {
+        const string source = """
+            using System.Linq;
+            public sealed class Reply
+            {
+                private double? number;
+                public static implicit operator double(Reply value) =>
+                    value.number ?? throw new System.InvalidCastException();
+                public static double[] Convert(Reply[] entries) => entries.Select(d => (double)d).ToArray();
+            }
+            """;
+        var (compilation, declaration) = Compile(source);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var lambda = declaration.DescendantNodes().OfType<SimpleLambdaExpressionSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, lambda, token);
+        Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
     [Test]
