@@ -869,7 +869,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var input = LowerBodyValue(patternInput, block, depth + 1);
             if (!input.Classification.IsExact)
             { return Approximate(operation, input.Continuation, input.Classification.Abstention); }
-            return BuiltInPattern(isPattern.Pattern, patternInput.Type!, input.Value, depth + 1) is { } matched
+            return BuiltInPattern(isPattern.Pattern, patternInput.Type!, input.Value, depth + 1, input.Continuation) is { } matched
                 ? Capture(operation, new(matched, input.Continuation, FrontendSubsetClassification.Exact))
                 : Approximate(operation, input.Continuation, FrontendAbstention.UnsupportedOperationKind);
         }
@@ -3167,10 +3167,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         _builder!.Havoc(block, _context.Site(operation), IrHavocKind.Variables, IrHavocOrigin.Approximation, target);
         return new(_factory.Variable(target), block, FrontendSubsetClassification.Abstain(reason));
     }
-    // Scalar comparisons and reference-null patterns test one evaluated
-    // value without running a conversion, call or fault. Other patterns
-    // (including types, declarations and recursive patterns) are not modeled.
-    private IrTerm? BuiltInPattern(IPatternOperation pattern, ITypeSymbol input, IrTerm value, int depth)
+    // Scalar comparisons, null tests and simple string patterns test one
+    // evaluated value without running a conversion, call or fault.
+    private IrTerm? BuiltInPattern(IPatternOperation pattern, ITypeSymbol input, IrTerm value, int depth, IrBlockId? block = null)
     {
         Spend?.Invoke();
         if (depth >= 256 || !SymbolEqualityComparer.Default.Equals(pattern.InputType, input) ||
@@ -3190,6 +3189,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             Utf16WellFormedness.IsWellFormed(text) && _factory.GetTypeInfo(value.Type).Kind == IrTypeKind.String)
         { return _factory.Binary(IrBinaryOperator.StringEquals, value, CSharpOperationSemantics.Literal(_factory, input, text)); }
 
+        if (block is { } current && input.SpecialType == SpecialType.System_String && value.Type == _factory.StringType &&
+            pattern is IListPatternOperation
+            {
+                DeclaredSymbol: null, LengthSymbol: IPropertySymbol
+                {
+                    IsStatic: false, MetadataName: "Length", Parameters.Length: 0,
+                    ContainingType.SpecialType: SpecialType.System_String, Type.SpecialType: SpecialType.System_Int32
+                }
+            } list)
+        { return StringListPattern(list, value, current, depth); }
+
         if (pattern is IConstantPatternOperation constant &&
             CSharpOperationSemantics.IsScalar(input) &&
             CSharpOperationSemantics.ScalarPatternConstant(_factory, constant.Value, input, value.Type) is { } literal)
@@ -3206,22 +3216,66 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
 
         if (pattern is INegatedPatternOperation negated)
         {
-            var inner = BuiltInPattern(negated.Pattern, input, value, depth + 1);
+            var inner = BuiltInPattern(negated.Pattern, input, value, depth + 1, block);
             return inner is null ? null : Not(inner);
         }
 
         if (pattern is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.Or } binary)
         {
-            var left = BuiltInPattern(binary.LeftPattern, input, value, depth + 1);
+            var left = BuiltInPattern(binary.LeftPattern, input, value, depth + 1, block);
             if (left is null)
             { return null; }
-            var right = BuiltInPattern(binary.RightPattern, input, value, depth + 1);
+            var right = BuiltInPattern(binary.RightPattern, input, value, depth + 1, block);
             if (right is null)
             { return null; }
             return binary.OperatorKind == BinaryOperatorKind.And ? And(left, right) : Or(left, right);
         }
 
         return null;
+    }
+
+    // String list patterns check null and length before testing characters.
+    // A bare slice needs no substring. A character test has the same unknown
+    // content as a string index read, without its out-of-range exception.
+    private IrTerm? StringListPattern(IListPatternOperation list, IrTerm value, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var slice = false;
+        var testsCharacters = false;
+        foreach (var item in list.Patterns)
+        {
+            Spend?.Invoke();
+            switch (item)
+            {
+                case IDiscardPatternOperation:
+                    break;
+                case ISlicePatternOperation { Pattern: null } when !slice:
+                    slice = true;
+                    break;
+                case var character when IsCharacterListTest(character, depth + 1):
+                    testsCharacters = true;
+                    break;
+                default:
+                    return null;
+            }
+        }
+        var count = list.Patterns.Length - (slice ? 1 : 0);
+        var nonNull = _factory.Binary(IrBinaryOperator.NotEqual, value, _factory.Null(value.Type));
+        var length = _factory.Binary(slice ? IrBinaryOperator.GreaterThanOrEqual : IrBinaryOperator.Equal,
+            _factory.Length(value), _factory.Integer(count));
+        var matches = And(nonNull, length);
+        if (!testsCharacters)
+        { return matches; }
+        return list.IndexerSymbol is IPropertySymbol indexer && CSharpOperationSemantics.IsStringCharsIndexer(indexer)
+            ? And(matches, Unknown(list, block, _factory.BooleanType)) : null;
+    }
+
+    private bool IsCharacterListTest(IPatternOperation pattern, int depth)
+    {
+        Spend?.Invoke();
+        return depth < 256 && (pattern is IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: char } } ||
+            pattern is IBinaryPatternOperation { OperatorKind: BinaryOperatorKind.Or } either &&
+            IsCharacterListTest(either.LeftPattern, depth + 1) && IsCharacterListTest(either.RightPattern, depth + 1));
     }
 
     // True for `null`, false for `not null`, otherwise none.
