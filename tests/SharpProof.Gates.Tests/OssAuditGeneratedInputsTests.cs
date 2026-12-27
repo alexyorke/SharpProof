@@ -20,6 +20,37 @@ public sealed class OssAuditGeneratedInputsTests
     }
 
     [Test]
+    public async Task NoTargetsCoreCompileDoesNotProduceAnAuditDump()
+    {
+        using var directory = new TempDirectory("oss-no-targets-inputs-");
+        var project = Path.Combine(directory.FullName, "Packaging.csproj");
+        var dumpDirectory = Path.Combine(directory.FullName, "audit");
+        var target = Path.Combine(RepositoryLayout.FindRoot(), "tests", "oss-corpus", "build", "audit-dump.targets");
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        // Model the SDK's marker and empty CoreCompile without restoring the SDK package.
+        await File.WriteAllTextAsync(project, """
+            <Project>
+              <PropertyGroup>
+                <UsingMicrosoftNoTargetsSdk>true</UsingMicrosoftNoTargetsSdk>
+              </PropertyGroup>
+              <Target Name="CoreCompile" />
+              <Import Project="$(AuditCaptureTargets)" />
+            </Project>
+            """, cancellationToken);
+
+        var start = GateProcess.CreateCaptured("dotnet", directory.FullName);
+        start.ArgumentList.Add("msbuild");
+        start.ArgumentList.Add(project);
+        start.ArgumentList.Add("-t:CoreCompile");
+        start.ArgumentList.Add($"-p:AuditCaptureTargets={target}");
+        start.ArgumentList.Add($"-p:AuditOutDir={dumpDirectory}");
+
+        var result = await GateProcess.RunCapturedAsync(start, cancellationToken);
+        Assert.That(result.ExitCode, Is.Zero, result.Output + result.Error);
+        Assert.That(Directory.Exists(dumpDirectory), Is.False);
+    }
+
+    [Test]
     public async Task DumpUsesOnlyGeneratedSourcesFromTheCurrentCompilation()
     {
         using var directory = new TempDirectory("oss-generated-inputs-");
