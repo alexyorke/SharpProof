@@ -37,6 +37,11 @@ public sealed class RuntimeTypeTests
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is string s ? s.Length : 0; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { return o is object[] a ? a.Length : 0; }")]
     [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is int[] a)) { return 0; } return a.Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] a ? a.Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is string[][] a)) { return 0; } return a.Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { if (o is int[][] rows && rows.Length > 0) { var row = rows[0]; if (row != null && row.Length > 0) return row[0]; } return 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] ? ((int[][])o).Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static bool M(object o) { return (o as int[][]) is null; }")]
     [TestCase("public static int Positive(int x) { Contract.Requires(x >= 0); return x; } [DoesNotThrow] public static int M(object o) { return o is string s ? Positive(s.Length) : Positive(1); }")]
     public async Task RuntimeTypeClaimsAreProven(string member)
     {
@@ -69,11 +74,11 @@ public sealed class RuntimeTypeTests
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
     }
 
-    // A pattern that declares a jagged array variable from an object
-    // stays unmodeled and leaves the rest of the run intact.
-    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] a ? a.Length : 0; }")]
-    [TestCase("[DoesNotThrow] public static int M(object o) { if (!(o is string[][] a)) { return 0; } return a.Length; }")]
-    public async Task StringAndArrayPatternVariablesStayUnknown(string member)
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][][] a ? a.Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[,][] a ? a.Length : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return ((int[][])o).Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(object o) { return o is int[][] a ? a[0][0] : 0; }")]
+    public async Task UnsupportedOrUnguardedJaggedArrayCastsStayUnknown(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
         Assert.That((await ResultAsync(member)).Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown));
