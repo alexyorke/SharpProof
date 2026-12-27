@@ -1220,7 +1220,7 @@ internal static partial class WorkerProtocolJson
         internal ImmutableArray<WorkerClaimManifestEntry> Claims { get; }
         internal OrdinalIdentityIndex<WorkerCallableManifestEntry> CallablesById { get; }
         internal OrdinalIdentityIndex<WorkerClaimManifestEntry> ClaimsById { get; }
-        private IReadOnlyDictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>> CallableAssumptionsById { get; }
+        private Dictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>> CallableAssumptionsById { get; }
 
         internal ImmutableArray<(string Id, WorkerAssumptionKind Kind)> GetCallableAssumptions(string? id)
         {
@@ -1229,7 +1229,7 @@ internal static partial class WorkerProtocolJson
                 : [];
         }
 
-        private static IReadOnlyDictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>>
+        private static Dictionary<string, ImmutableArray<(string Id, WorkerAssumptionKind Kind)>>
             CreateCallableAssumptions(ImmutableArray<WorkerCallableManifestEntry> callables)
         {
             RepositoryParameterGuard.RequireInitialized(callables.IsDefault, nameof(callables), "Array must be initialized.");
