@@ -6,15 +6,16 @@ namespace SharpProof.Frontend;
 // replaced, and assigns it to the variable. Every other variable, element or
 // box that held the old value keeps it: C#'s copy semantics. A mutating call
 // on a variable runs on the callee's own copy of `this`, which the caller
-// assigns back to the variable on normal return (see InlineSourceMember).
+// assigns back to the variable on normal return. An async method keeps
+// the receiver copy in its state machine without a write back.
 internal sealed partial class RoslynTotalExpressionLowerer
 {
     // The variable a mutation through `instance` changes: a local or by-value
-    // parameter of this frame, or `this` of a frame whose caller assigns it
-    // back. A field of an object, an element, a ref local or parameter, a
+    // parameter of this frame, or `this` owned by an inlined frame or an
+    // async state machine. A field of an object, an element, a ref local or parameter, a
     // readonly local (whose members C# calls on a copy), a variable another
-    // frame or the root closure shares, and the root's own `this`, the
-    // caller's storage, are not.
+    // frame or the root closure shares, and a synchronous root's own
+    // `this`, the caller's storage, are not.
     internal bool TryStructStorage(IOperation? instance, out IrVarId storage)
     {
         storage = default;
