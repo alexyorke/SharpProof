@@ -35,6 +35,21 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
     }
 
+    [TestCase("public sealed class Box { public int? Value { get; set; } = 64; public Box() { } }")]
+    [TestCase("public sealed class Box { public int? Value = null; }")]
+    [TestCase("public sealed class Box { public bool? Value { get; } = true; }")]
+    public void NullableInitializersRecordTheWriteWithoutModelingLaterReads(string declaration)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        using var subject = TypedProgramSubject.Create("bool Target() { var box=new Box(); return box.Value.HasValue; }", declaration);
+        var lowering = subject.LowerSourceCalls();
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        // A present nullable has a separate modeled payload store.
+        var writes = lowering.Program.Blocks.SelectMany(static block => block.Instructions)
+            .OfType<IrWriteInstruction>().Where(static write => write.Region == IrWriteRegion.Field && !write.IsFieldStore);
+        Assert.That(writes, Has.Exactly(1).Items);
+    }
+
     [TestCase("public sealed class Box { public int Value=5; }", "var box=new Box(); return box.Value;", 5)]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed class Box { public int Value=5; public Box() { Value+=2; } }", "var box=new Box { Value=9 }; return box.Value;", 9)]
@@ -59,6 +74,7 @@ public sealed class TypedSourceCallLoweringTests
     }
 
     [TestCase("public sealed class Box { public int Value=7; public event System.Action Changed; }", "var box=new Box(); return box.Value;", 7)]
+    [TestCase("public sealed class Box { public decimal? Value = 7m; }", "var box=new Box(); return box.Value.HasValue ? 7 : 0;", 7)]
     [TestCase("public sealed class Box<T> { public int Value=7; }", "var box=new Box<int>(); return box.Value;", 7)]
     [TestCase("public sealed record Box { public int Value=7; public Box() { } }", "var box=new Box(); return box.Value;", 7)]
     [TestCase("public sealed partial class Box { public int Value=7; } public sealed partial class Box { }", "var box=new Box(); return box.Value;", 7)]
