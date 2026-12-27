@@ -473,12 +473,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             if (AllowOpaqueCalls && !ShadowCallSkeleton)
             { return LowerInitializingMethodGroup(operation, methodGroup, block); }
         }
+        if (depth < 256 && _context.ReturnsDynamicReference && operation is IConversionOperation
+            {
+                IsImplicit: true, IsTryCast: false, OperatorMethod: null,
+                Conversion: { Exists: true, IsUserDefined: false }, Type.TypeKind: TypeKind.Dynamic,
+                Operand: ILiteralOperation { ConstantValue: { HasValue: true, Value: null } }
+            })
+        { return new(_factory.Null(_factory.ObjectType), block, FrontendSubsetClassification.Exact); }
         if (depth < 256 && (AllowObjectWidening || AllowOpaqueCalls) && operation is IConversionOperation
             {
-                IsTryCast: false, OperatorMethod: null, Conversion.IsImplicit: true, Type.SpecialType: SpecialType.System_Object,
+                IsTryCast: false, OperatorMethod: null, Conversion.IsImplicit: true,
                 Operand.Type.TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Delegate or TypeKind.Array
             } widening &&
-            widening.Conversion.IsReference)
+            (widening.Type?.SpecialType == SpecialType.System_Object && widening.Conversion.IsReference ||
+                _context.ReturnsDynamicReference && widening is { IsImplicit: true, Type.TypeKind: TypeKind.Dynamic } &&
+                (widening.Conversion.IsReference || widening.Conversion.IsIdentity)))
         {
             var operand = LowerBodyValue(widening.Operand, block, depth + 1);
             return !operand.Classification.IsExact
