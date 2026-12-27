@@ -19,7 +19,8 @@ internal sealed partial class RoslynTotalExpressionLowerer
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
         var bound = ImmutableHashSet.CreateBuilder<ILocalSymbol>(SymbolEqualityComparer.Default);
         var refused = ImmutableHashSet.CreateBuilder<ILocalSymbol>(SymbolEqualityComparer.Default);
-        if (owner.ReturnsByRef || owner.ReturnsByRefReadonly)
+        // Only a body that declares a ref local pays for the scan.
+        if (owner.ReturnsByRef || owner.ReturnsByRefReadonly || !DeclaresRefLocal(graph.Root))
         { return bound.ToImmutable(); }
         foreach (var block in graph.Blocks)
         {
@@ -47,6 +48,11 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 { refused.Add(use.Local); }
             }
         }
+    }
+
+    private static bool DeclaresRefLocal(ControlFlowRegion region)
+    {
+        return region.Locals.Any(static local => local.RefKind != RefKind.None) || region.NestedRegions.Any(DeclaresRefLocal);
     }
 
     private static bool IsScalarElement(IOperation value, ITypeSymbol type)
