@@ -10,6 +10,8 @@ public sealed class DecimalOperatorLoweringTests
     [TestCase("decimal[] values = [0.25m, n++, n++];")]
     [TestCase("var values = new double[] { 0.25d, n++, n++ };")]
     [TestCase("double[] values = [0.25d, n++, n++];")]
+    [TestCase("var values = new float[] { 0.25f, n++, n++ };")]
+    [TestCase("float[] values = [0.25f, n++, n++];")]
     public void FloatingArrayInitializerKeepsLengthAndExpressionOrder(string declaration)
     {
         System.ArgumentNullException.ThrowIfNull(declaration);
@@ -40,6 +42,7 @@ public sealed class DecimalOperatorLoweringTests
 
     [TestCase("decimal")]
     [TestCase("double")]
+    [TestCase("float")]
     public void FloatingArrayInitializerPropagatesTheFirstElementFault(string elementType)
     {
         System.ArgumentNullException.ThrowIfNull(elementType);
