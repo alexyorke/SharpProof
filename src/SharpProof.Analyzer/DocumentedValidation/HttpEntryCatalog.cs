@@ -36,9 +36,13 @@ internal static class HttpEntryCatalog
     {
         compilation = RepositoryParameterGuard.NotNull(compilation, nameof(compilation));
         var routes = ImmutableDictionary.CreateBuilder<IMethodSymbol, ImmutableArray<HttpEntryRoute>>(SymbolEqualityComparer.Default);
-        var useFastEndpoints = UseFastEndpointsCall(compilation, cancellationToken);
-        var globalPrefix = GlobalFastEndpointsPrefix(useFastEndpoints, cancellationToken);
-        var versioning = GlobalFastEndpointsVersioning(useFastEndpoints, cancellationToken);
+        // Only FastEndpoints handlers need the application-wide configuration.
+        // Resolve it once, even when the startup call lives in a later tree.
+        var configuration = new Lazy<(EndpointRoutePrefix Prefix, EndpointVersioning Versioning)>(() =>
+        {
+            var call = UseFastEndpointsCall(compilation, cancellationToken);
+            return (GlobalFastEndpointsPrefix(call, cancellationToken), GlobalFastEndpointsVersioning(call, cancellationToken));
+        });
         foreach (var tree in compilation.SyntaxTrees)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -84,7 +88,8 @@ internal static class HttpEntryCatalog
                             IsEndpointClass(endpoint) &&
                             endpoint.GetMembers("HandleAsync").OfType<IMethodSymbol>().FirstOrDefault(IsEndpointHandler) is { } handler)
                         {
-                            foreach (var route in FastEndpointRoutes(model, declaration, globalPrefix, versioning, cancellationToken))
+                            var (prefix, versioning) = configuration.Value;
+                            foreach (var route in FastEndpointRoutes(model, declaration, prefix, versioning, cancellationToken))
                             {
                                 Add(routes, handler, route);
                             }
