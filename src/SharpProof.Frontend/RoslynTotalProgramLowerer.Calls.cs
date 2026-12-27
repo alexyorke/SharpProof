@@ -997,7 +997,14 @@ internal sealed partial class RoslynTotalProgramLowerer
             }
             else if (!TryStructReceiver(method, instance, references == null && readOnly == null ? null : [.. references ?? [], .. readOnly ?? []],
                 out liveReceiver, out writeBack, out copiesReceiver))
-            { return null; }
+            {
+                // An inlined body cannot write a change back into a field or
+                // an element. An unknown call covers one a getter makes there.
+                return IsMutatingGetterOnHeapStruct(method, instance)
+                    ? BindSourceMember(invocation, method, instance, callArguments, block, depth, assigned, prelude,
+                        constructedReceiver, operands, exactTarget, opaqueConstructor, awaited, expansionFailed: true)
+                    : null;
+            }
             else
             { mutatedReceiver = UnmodeledMutatedReceiverStorage(method, instance); }
         }
@@ -2053,6 +2060,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             mutatedReceiver = UnmodeledMutatedReceiverStorage(method, instance);
             return true;
         }
+        if (method.MethodKind == MethodKind.PropertyGet)
+        { return IsMutatingGetterOnHeapStruct(method, instance); }
         if (method.MethodKind != MethodKind.Ordinary || _calls is not { UnknownInitializerCalls: true })
         { return false; }
         var mutating = CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
@@ -2071,6 +2080,27 @@ internal sealed partial class RoslynTotalProgramLowerer
             _expressions.IsImplicitThis(root) ||
             root is IParameterReferenceOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out or RefKind.In } ||
             _expressions.IsCopiedStructReceiver(root);
+    }
+
+    // A getter that is not readonly, called on a mutable modeled struct that
+    // a field or an array element holds, possibly through nested struct
+    // fields. The unknown call's heap writes cover what it can change there.
+    // A local, a parameter or `this` holds a value the heap does not, and is
+    // not admitted here.
+    private bool IsMutatingGetterOnHeapStruct(IMethodSymbol method, IOperation? instance)
+    {
+        method = RepositoryParameterGuard.NotNull(method, nameof(method));
+        if (_calls is not { UnknownInitializerCalls: true } || instance == null ||
+            method.MethodKind != MethodKind.PropertyGet || method.IsReadOnly ||
+            !CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) ||
+            !SymbolEqualityComparer.Default.Equals(instance.Type, method.ContainingType))
+        { return false; }
+        var root = instance;
+        while (root is IFieldReferenceOperation { Field: { IsStatic: false, RefKind: RefKind.None }, Instance: { } owner } &&
+            CSharpOperationSemantics.IsModeledStruct(owner.Type))
+        { root = owner; }
+        return root is IFieldReferenceOperation { Field.RefKind: RefKind.None } or
+            IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol };
     }
 
     private static ImmutableArray<(int Ordinal, IrVarId? Local)> CombineExposedOutputs(
