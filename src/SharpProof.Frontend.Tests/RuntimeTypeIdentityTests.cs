@@ -78,6 +78,33 @@ public sealed class RuntimeTypeIdentityTests
         Assert.That(certificate.Invoke(factory, [mapped, null]), Is.False);
     }
 
+    [Test]
+    public void MissingMetadataInterfaceDoesNotPreventCertifyingResolvedInterfaces()
+    {
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        var cancellationToken = TestContext.CurrentContext.CancellationToken;
+        var dependency = CSharpCompilation.Create("InterfaceDependency",
+            [CSharpSyntaxTree.ParseText("public interface IMissing { }")], TestMetadataReferences.Platform, options);
+        using var dependencyImage = new MemoryStream();
+        Assert.That(dependency.Emit(dependencyImage, cancellationToken: cancellationToken).Success, Is.True);
+        var implementation = CSharpCompilation.Create("InterfaceImplementation",
+            [CSharpSyntaxTree.ParseText("public interface IResolved { } public class Subject : IMissing, IResolved { }")],
+            TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(dependencyImage.ToArray())), options);
+        using var implementationImage = new MemoryStream();
+        Assert.That(implementation.Emit(implementationImage, cancellationToken: cancellationToken).Success, Is.True);
+        var consumer = CSharpCompilation.Create("InterfaceConsumer",
+            [CSharpSyntaxTree.ParseText("public class Consumer : Subject { }")],
+            TestMetadataReferences.Platform.Add(MetadataReference.CreateFromImage(implementationImage.ToArray())), options);
+        var subject = consumer.GetTypeByMetadataName("Subject")!;
+        Assert.That(subject.AllInterfaces.Select(symbol => symbol.TypeKind), Does.Contain(TypeKind.Error));
+
+        var factory = new IrFactory();
+        var mapper = new RoslynTypeMapper(factory);
+        var mapped = mapper.GetTypeId(subject);
+        var resolved = mapper.GetTypeId(consumer.GetTypeByMetadataName("IResolved"));
+        Assert.That(factory.GetImplementedReferenceInterfaces(mapped), Is.EqualTo(new[] { resolved }));
+    }
+
     private static (ITypeSymbol First, ITypeSymbol Second) Types(string first, string second)
     {
         ArgumentNullException.ThrowIfNull(first);
