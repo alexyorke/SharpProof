@@ -1306,7 +1306,7 @@ public sealed class TypedSourceCallLoweringTests
         using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; " +
             "public static int shared; public static B cached; public static volatile int flag; [System.ThreadStatic] static int perThread; " +
             "public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } } " +
-            "public class Plain { public static int count; } public class Initialized { public static int count; static Initialized() { count = 1; } } " +
+            "public class Plain { public static int count; } public class Initialized { public static int count; static Initialized() { System.Console.WriteLine(); } } " +
             "public class Holder { public static int count = System.Environment.TickCount; }");
         var lowered = LowerMember(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
