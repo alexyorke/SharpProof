@@ -257,6 +257,53 @@ class ToolingTests(unittest.TestCase):
     def test_package_snapshot_preserves_the_clean_revision(self):
         self.check_task_snapshot("pack", "old\n")
 
+    def test_preflight_clean_head_only_skips_matching_local_source_scans(self):
+        self.write("source.txt", "original\n")
+        self.write(".gitignore", "artifacts/\nnupkgs/\n")
+        self.initialize_git()
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        self.env.update(SHARPPROOF_REPO_ROOT=str(self.repo), SHARPPROOF_PREFLIGHT_CLEAN_HEAD=head,
+                        MOCK_REAL_GIT=GIT, MOCK_SCAN_LOG=str(self.log))
+        self.command("git", '''
+            import os, sys
+            args = sys.argv[1:]
+            if os.environ["SHARPPROOF_REPO_ROOT"] in args and ("diff" in args or "ls-files" in args):
+                with open(os.environ["MOCK_SCAN_LOG"], "a") as log:
+                    log.write("scan\\n")
+            os.execv(os.environ["MOCK_REAL_GIT"], [os.environ["MOCK_REAL_GIT"], *args])
+        ''')
+        self.command("pwsh", '''
+            from pathlib import Path
+            for path in ("source.txt", "pending.txt", "nupkgs/input.nupkg"):
+                if Path(path).is_file():
+                    target = Path("artifacts") / Path(path).name
+                    target.write_bytes(Path(path).read_bytes())
+        ''')
+
+        def run(command, **overrides):
+            self.log.unlink(missing_ok=True)
+            return subprocess.run(["bash", str(REPOSITORY / "eng/container/entrypoint.sh"), command],
+                                  cwd=self.repo, env=dict(self.env, **overrides),
+                                  capture_output=True, text=True, timeout=20)
+
+        result = run("docs")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertFalse(self.log.exists())
+        self.assertEqual("original\n", (self.repo / "artifacts/source.txt").read_text())
+        self.write("source.txt", "edited\n")
+        self.write("pending.txt", "added\n")
+        self.write("nupkgs/input.nupkg", "package\n")
+        for overrides in ({"SHARPPROOF_PREFLIGHT_CLEAN_HEAD": "0" * 40}, {"GITHUB_ACTIONS": "true"}):
+            result = run("docs", **overrides)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertTrue(self.log.exists())
+            self.assertEqual("edited\n", (self.repo / "artifacts/source.txt").read_text())
+            self.assertEqual("added\n", (self.repo / "artifacts/pending.txt").read_text())
+            self.assertEqual("package\n", (self.repo / "artifacts/input.nupkg").read_text())
+        result = run("pack")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("requires clean exact-commit source", result.stderr)
+
     def check_task_snapshot(self, command, expected):
         self.write(".gitignore", "artifacts/\n")
         self.write("source.txt", "old\n")
@@ -1449,6 +1496,45 @@ class ToolingTests(unittest.TestCase):
         self.assertTrue(any(cmd[:2] == ["coverage-changed", "-ComparisonRef"] for cmd in tooling_cmds))
         self.assertTrue(any("FullyQualifiedName~FrontendSemanticEdgeCaseTests" in cmd for cmd in tooling_cmds))
         self.assertTrue(any("SharpProof.ApiEvidence.Tests.slnf" in cmd for cmd in tooling_cmds))
+
+    def test_windows_preflight_rechecks_the_linked_worktree_for_every_gate(self):
+        self.preflight_fixture()
+        self.write(".gitignore", "artifacts/\nnupkgs/\n")
+        self.copy("ci.ps1")
+        self.copy("eng/scripts/Invoke-SharpProof.ps1")
+        self.copy("eng/scripts/SharpProof.HostParity.ps1")
+        self.git("add", ".")
+        self.git("commit", "-qm", "add wrapper")
+        self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        self.write("docs/guide.md", "# Updated guide\n")
+        self.git("commit", "-qam", "change docs")
+        linked = self.root / "preflight-linked"
+        self.git("worktree", "add", "--detach", str(linked), "HEAD")
+        self.repo = linked
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+
+        def check_manifest(expected, *flags):
+            self.log.unlink(missing_ok=True)
+            result = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(linked / "ci.ps1"),
+                                     "preflight", "--no-fetch", *flags],
+                                    env=dict(self.env, OS="Windows_NT"), capture_output=True, text=True, timeout=30)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            calls = [call for call in self.calls() if call["args"][:1] == ["compose"]]
+            self.assertGreaterEqual(len(calls), 3)
+            for call in calls:
+                self.assertEqual(1, len(call["pointers"]))
+                markers = [arg for arg in call["args"] if arg.startswith("SHARPPROOF_PREFLIGHT_CLEAN_HEAD=")]
+                use_head = expected and "doctor" not in call["args"]
+                self.assertEqual(["SHARPPROOF_PREFLIGHT_CLEAN_HEAD=" + head] if use_head else [], markers)
+
+        check_manifest(True)
+        check_manifest(False, "--ci-parity")
+        for relative in ("nupkgs/new.nupkg", "pending.txt"):
+            path = self.write(relative, "input\n")
+            check_manifest(False)
+            path.unlink()
+        self.write("docs/guide.md", "# Edited guide\n")
+        check_manifest(False)
 
     def test_powershell_parity_wrapper_handles_worktrees_ci_parity_clean_cache_and_doctor(self):
         self.preflight_fixture()
