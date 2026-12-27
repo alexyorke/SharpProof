@@ -124,6 +124,15 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+      # Download before Docker can create the artifact parent as root.
+      - name: Download the baseline report
+        if: ${{ matrix.baseline != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ matrix.baseline }}
+          path: artifacts/oss-audit-baseline
+          run-id: ${{ inputs.baseline_run }}
+          github-token: ${{ github.token }}
       - name: Extract the compile inputs
         run: |
           IFS=, read -r -a repositories <<< "$REPOSITORIES"
@@ -137,14 +146,6 @@ jobs:
             docker compose --project-name "sp-oss-$repository" -f "$compose" down --volumes
           done
       - uses: ./.github/actions/setup-tooling
-      - name: Download the baseline report
-        if: ${{ matrix.baseline != '' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ matrix.baseline }}
-          path: artifacts/oss-audit-baseline
-          run-id: ${{ inputs.baseline_run }}
-          github-token: ${{ github.token }}
       - name: Note a shard absent from the baseline
         if: ${{ inputs.baseline_run != '' && matrix.baseline == '' }}
         run: echo 'The baseline run has no report for this shard.' >> "$GITHUB_STEP_SUMMARY"
