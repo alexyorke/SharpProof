@@ -315,10 +315,18 @@ internal static partial class CSharpOperationSemantics
         bool allowSourceBase = false)
     {
         if (constructor is not { MethodKind: MethodKind.Constructor, IsStatic: false } ||
-            constructor.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: false } and not { TypeKind: TypeKind.Struct } ||
+            constructor.ContainingType is not { TypeKind: TypeKind.Class } and not { TypeKind: TypeKind.Struct } ||
             constructor.ContainingType is { TypeKind: TypeKind.Struct } && !IsModeledStruct(constructor.ContainingType))
         { return false; }
         var type = constructor.ContainingType;
+        // A declared, non-copy record constructor with an object base runs
+        // like an ordinary class constructor. Keep synthesized constructors,
+        // constructor chains and instance initializers outside this path.
+        if (type.IsRecord &&
+            (constructor.IsImplicitlyDeclared || type.BaseType?.SpecialType != SpecialType.System_Object ||
+             !HasSourceBaseChain(type, cancellationToken) || ChainsToThis(constructor, cancellationToken) ||
+             constructor.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, type)))
+        { return false; }
         // The body graph includes the base constructor call. A caller that
         // cannot run this class's initializers must still reject them below.
         var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
@@ -339,7 +347,7 @@ internal static partial class CSharpOperationSemantics
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
             if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                declaration.ParameterList != null || !includeInitializers && HasInstanceMemberInitializer(declaration.Members))
+                declaration.ParameterList != null || (!includeInitializers || type.IsRecord) && HasInstanceMemberInitializer(declaration.Members))
             { return false; }
         }
         return true;

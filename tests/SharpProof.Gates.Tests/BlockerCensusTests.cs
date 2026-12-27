@@ -659,6 +659,22 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Does.Contain("ContractBinding: UnsupportedTarget: declaration has no body"), string.Join(" ; ", labels));
     }
 
+    [TestCase("public static class C { static int F; public static ref readonly int M() => ref F; }", true)]
+    [TestCase("public sealed class C { readonly int F; public ref readonly int M() { return ref this.F; } }", true)]
+    [TestCase("public sealed class C { public readonly struct Area { public readonly long Size; } readonly Area F; public ref readonly Area M() => ref F; }", true)]
+    [TestCase("public static class C { static int F; public static ref int M() => ref F; }", false)]
+    [TestCase("public static class C { static int F; public static ref readonly int M() { F++; return ref F; } }", false)]
+    [TestCase("public static class C { public static ref readonly int M(in int n) => ref n; }", false)]
+    [TestCase("public static class C { static int[] F = new int[1]; public static ref readonly int M() => ref F[0]; }", false)]
+    [TestCase("public sealed class C { int F; public ref readonly int M(C other) => ref other.F; }", false)]
+    public void OnlyDirectReadOnlyFieldAddressesAreProjected(string source, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var (compilation, declaration) = Compile(source);
+        var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
+        Assert.That(labels, Is.EqualTo(admitted ? ExactRow : ["ContractBinding: UnsupportedTarget: ref return"]), string.Join(" ; ", labels));
+    }
+
     [TestCase("public static void M(int* value) { }", "parameter of pointer")]
     [TestCase("public static void M(delegate*<int> callback) { }", "parameter of function pointer")]
     [TestCase("public static void M(dynamic value) { }", "parameter of dynamic")]
@@ -783,6 +799,21 @@ public sealed class BlockerCensusTests
         var (compilation, _) = Compile("public static class C { " + field + " public static int M() => _value; }");
         var symbol = compilation.GetTypeByMetadataName("C")!.GetMembers("_value").OfType<IFieldSymbol>().Single();
         Assert.That(CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(symbol), Is.EqualTo(admitted));
+    }
+
+    [Test]
+    public void ARecordConstructorWithOnlyItsOwnBodyLowersExactly()
+    {
+        var (compilation, _) = Compile("""
+            public sealed record Box
+            {
+                private readonly int value;
+                public Box(int value) { this.value = value; }
+                public int GetValue() => value;
+            }
+            """);
+        var entries = BlockerCensus.NonMethodEntries(compilation, TestContext.CurrentContext.CancellationToken);
+        Assert.That(entries.Single(static entry => entry.Kind == "constructor").Labels, Is.EqualTo(ExactRow));
     }
 
     // The census reports the non-method entries the audit counts, one row per entry,

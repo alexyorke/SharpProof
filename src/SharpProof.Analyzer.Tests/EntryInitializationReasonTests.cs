@@ -22,6 +22,8 @@ public sealed class EntryInitializationReasonTests
     // An admitted initializer still allocates, which an allocation claim counts.
     [TestCase("public static class Subject { private static readonly object Gate = new object(); " +
         "[ZeroAllocations] public static int Target(int x) => x; }")]
+    [TestCase("public static class Subject { private static int F; static Subject() { F++; } " +
+        "[EnforcePure] public static ref readonly int Target() => ref F; }")]
     [TestCase("public static class Subject { [System.ThreadStatic] public static int State = 1; " +
         "[AllowedCapabilities(SharpProofCapability.None)] public static int Target(int x) => x; }")]
     [TestCase("public static class Outer { private static readonly int[] Cache = Create(); private static int[] Create() => new int[System.Environment.ProcessorCount]; " +
