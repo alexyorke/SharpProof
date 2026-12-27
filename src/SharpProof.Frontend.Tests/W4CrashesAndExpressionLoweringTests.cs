@@ -214,14 +214,18 @@ public sealed class W4CrashesAndExpressionLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // Non-constant `sizeof(T)` in unsafe code lowers under opaque calls and refuses without them.
-    [Test]
-    public void UnsafeNonConstantSizeOfLowersWithOpaqueCalls()
+    // Non-constant sizes in unsafe code lower under opaque calls and refuse without them.
+    [TestCase("T")]
+    [TestCase("nint")]
+    [TestCase("void*")]
+    [TestCase("delegate*<void>")]
+    public void UnsafeNonConstantSizeOfLowersWithOpaqueCalls(string operand)
     {
-        var comp = TestCompilation.Create("UnsafeSizeOf", """
+        ArgumentNullException.ThrowIfNull(operand);
+        var comp = TestCompilation.Create("UnsafeSizeOf", $$"""
             public static class Host
             {
-                public static unsafe int Target<T>() where T : unmanaged => sizeof(T);
+                public static unsafe int Target<T>() where T : unmanaged => sizeof({{operand}});
             }
             """, allowUnsafe: true);
         var tree = comp.SyntaxTrees.Single();
