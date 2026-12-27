@@ -79,6 +79,7 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("private static int F; [ZeroAllocations] public static ref readonly int M() { return ref F; }")]
     [TestCase("private int F; [DoesNotThrow] public ref readonly int M() => ref this.F;")]
     [TestCase("public readonly struct Shape { public readonly int N; } private readonly Shape F; [ZeroAllocations] public ref readonly Shape M() => ref F;")]
+    [TestCase("public struct S { private static int F; [ZeroAllocations] public static ref readonly int M() => ref F; }")]
     public async Task FieldAddressEffectsAreVerifiedWithoutAPointeeValue(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -102,6 +103,7 @@ public sealed class RefOutSourceCalleeTests
     [TestCase("private static readonly object Gate = new object(); private static int F; [ZeroAllocations] public static ref readonly int M() => ref F;")]
     [TestCase("private static int F; [EnforcePure] public static ref readonly int M(int x) { Contract.Requires(x > 0); return ref F; }")]
     [TestCase("[EnforcePure] public static ref readonly int M(in int x) => ref x;")]
+    [TestCase("public struct S { private static int F; static S() { throw new System.InvalidOperationException(); } [DoesNotThrow] public static ref readonly int M() => ref F; }")]
     public async Task ReturningAReferenceDoesNotEstablishAValueContract(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

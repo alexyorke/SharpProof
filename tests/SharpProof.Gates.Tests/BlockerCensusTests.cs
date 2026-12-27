@@ -876,6 +876,11 @@ public sealed class BlockerCensusTests
     [TestCase("public static class C { public static ref readonly int M(in int n) => ref n; }", false)]
     [TestCase("public static class C { static int[] F = new int[1]; public static ref readonly int M() => ref F[0]; }", false)]
     [TestCase("public sealed class C { int F; public ref readonly int M(C other) => ref other.F; }", false)]
+    [TestCase("public struct C { static int F; public static ref readonly int M() => ref F; }", true)]
+    [TestCase("public sealed class C<T> { static T F; public static ref readonly T M() => ref F; }", true)]
+    [TestCase("public sealed class C<T> { readonly T F; public ref readonly T M() => ref F; }", true)]
+    [TestCase("public readonly struct C<T> { static readonly T F; public static ref readonly T M() => ref F; }", true)]
+    [TestCase("public sealed class C<T> { static int F; public static ref readonly int M() => ref C<int>.F; }", false)]
     public void OnlyDirectReadOnlyFieldAddressesAreProjected(string source, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(source);
