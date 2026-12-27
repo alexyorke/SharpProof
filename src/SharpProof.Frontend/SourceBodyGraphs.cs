@@ -39,7 +39,7 @@ internal static class SourceBodyGraphs
     // a local or anonymous function that captures state, and an anonymous
     // function that is an expression tree.
     internal static ControlFlowGraph? CreateGraph(SyntaxNode declaration, IMethodSymbol method, SemanticModel model,
-        CancellationToken cancellationToken, bool readOnlyCaptures = false, bool checkExpressionTree = true)
+        CancellationToken cancellationToken, bool shareOwnerStorage = false, bool checkExpressionTree = true)
     {
         declaration = RepositoryParameterGuard.NotNull(declaration, nameof(declaration));
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
@@ -60,7 +60,7 @@ internal static class SourceBodyGraphs
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||
-                        !readOnlyCaptures && Captures(operation, method, cancellationToken))
+                        !shareOwnerStorage && Captures(operation, method, cancellationToken))
                     { return null; }
                     var owner = local.Ancestors().FirstOrDefault(node => node is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax ||
                         IsBodyDeclaration(node));
@@ -200,11 +200,11 @@ internal static class SourceBodyGraphs
         return SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, method);
     }
 
-    // A local function whose only captures are reads of its owner's own
-    // locals and parameters and, on a separate attempt, its class receiver.
-    // No nested function, method group or write to a captured variable
-    // is allowed. A call to another local function must be capture-free.
-    internal static bool ReadsOnlyOwner(LocalFunctionStatementSyntax local, IMethodSymbol method, IMethodSymbol owner,
+    // A direct local call shares the owner's local and parameter variables.
+    // A synchronous body can update a scalar cell in that frame. A nested
+    // function, method group or call to a capturing sibling needs its own
+    // storage and lifetime analysis.
+    internal static ImmutableArray<ISymbol> SharedOwnerStorage(LocalFunctionStatementSyntax local, IMethodSymbol method, IMethodSymbol owner,
         SemanticModel model, CancellationToken cancellationToken, bool allowReceiver = false)
     {
         local = RepositoryParameterGuard.NotNull(local, nameof(local));
@@ -216,7 +216,7 @@ internal static class SourceBodyGraphs
         // read would miss the write.
         if (method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
             model.GetOperation(local, cancellationToken) is not { } body)
-        { return false; }
+        { return default; }
         var visited = ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
         visited.Add(method);
         var captured = EmptySymbolSet.Default.ToBuilder();
@@ -230,12 +230,10 @@ internal static class SourceBodyGraphs
                 case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } when allowReceiver:
                     receiver = true;
                     break;
-                case IInstanceReferenceOperation or ILocalFunctionOperation or IAnonymousFunctionOperation:
-                    return false;
+                case IInstanceReferenceOperation or ILocalFunctionOperation or IAnonymousFunctionOperation or IMethodReferenceOperation:
+                    return default;
                 case IInvocationOperation invocation when LocalFunctionCaptures(body, invocation.TargetMethod, visited, cancellationToken):
-                    return false;
-                case IMethodReferenceOperation:
-                    return false;
+                    return default;
                 case ILocalReferenceOperation reference when !SymbolEqualityComparer.Default.Equals(reference.Local.ContainingSymbol, method):
                     owned &= SymbolEqualityComparer.Default.Equals(reference.Local.ContainingSymbol, owner) && reference.Local.RefKind == RefKind.None;
                     captured.Add(reference.Local);
@@ -247,10 +245,24 @@ internal static class SourceBodyGraphs
             }
         }
         SyntaxNode? region = local.Body ?? (SyntaxNode?)local.ExpressionBody?.Expression;
-        if (!owned || !receiver && captured.Count == 0 || region == null)
-        { return false; }
-        var flow = RegionDataFlow.Analyze(model, region);
-        return flow is { Succeeded: true } && !flow.WrittenInside.Any(captured.Contains);
+        if (!owned || !receiver && captured.Count == 0 || region == null ||
+            RegionDataFlow.Analyze(model, region) is not { Succeeded: true } flow)
+        { return default; }
+        foreach (var variable in flow.WrittenInside)
+        {
+            if (!captured.Contains(variable))
+            { continue; }
+            if (method.IsAsync || method.RefKind != RefKind.None || !IsScalarCapture(variable))
+            { return default; }
+        }
+        return [.. captured.OrderBy(static variable => variable.Locations.FirstOrDefault()?.SourceSpan.Start)];
+    }
+
+    internal static bool IsScalarCapture(ISymbol variable)
+    {
+        variable = RepositoryParameterGuard.NotNull(variable, nameof(variable));
+        return variable is ILocalSymbol local && CSharpOperationSemantics.IsScalar(local.Type) ||
+            variable is IParameterSymbol parameter && CSharpOperationSemantics.IsScalar(parameter.Type);
     }
 
     private static bool LocalFunctionCaptures(IOperation body, IMethodSymbol target, ImmutableHashSet<IMethodSymbol>.Builder visited,
