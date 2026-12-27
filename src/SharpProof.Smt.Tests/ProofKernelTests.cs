@@ -8,6 +8,24 @@ namespace SharpProof.Smt.Test;
 [TestFixture]
 internal sealed class ProofKernelTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task JaggedArrayWitnessesRespectTheSupportedArrayDepth(bool extraLevel)
+    {
+        var factory = new IrFactory();
+        var row = factory.GetOrCreateSequenceType(factory.IntegerType);
+        var outer = factory.GetOrCreateSequenceType(row);
+        var type = extraLevel ? factory.GetOrCreateSequenceType(outer) : outer;
+        var variable = factory.CreateVariable("rows", type);
+        var predicate = factory.Binary(IrBinaryOperator.NotEqual, factory.Variable(variable), factory.Null(type));
+        var query = new VerificationQuery(factory, [], new Goal(factory, predicate,
+            ProofDiagnosticKind.Postcondition, new SourceLocationId(0)), [variable]);
+        var model = new BackendModel([KeyValuePair.Create(variable, factory.CreateNullValue(type))]);
+        var outcome = await new ProofKernel(new StubBackend(BackendCheckResult.Satisfiable(model)))
+            .VerifyAsync(query, TestContext.CurrentContext.CancellationToken);
+        Assert.That(outcome, Is.TypeOf(extraLevel ? typeof(UnknownOutcome) : typeof(RefutedOutcome)));
+    }
+
     [Test]
     public async Task UnsatCreatesAProvenOutcomeWithOnlyRequestedEvidence()
     {
