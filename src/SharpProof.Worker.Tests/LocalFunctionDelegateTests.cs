@@ -4,8 +4,9 @@ using SharpProof.Worker.Protocol;
 namespace SharpProof.Worker.Test;
 
 // A delegate over a local function can run it at any later call and change
-// what it captures. No conversion of a local function's method group is
-// lowered, explicit or implicit, so a body that makes one is not proven.
+// what it captures. A conversion lowers, explicit or implicit, only when the
+// function writes nothing outside itself, calls no other local function that
+// could, and captures at most `this` and scalar variables.
 [TestFixture]
 public sealed class LocalFunctionDelegateTests
 {
@@ -57,10 +58,45 @@ public sealed class LocalFunctionDelegateTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Unknown), result.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> ResultAsync(string member)
+    // The body lowers: nothing runs at the conversion.
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); int Twice(int y) => y + y; System.Func<int, int> f = Twice; return 1; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); int Twice(int y) => y + y; var f = new System.Func<int, int>(Twice); return 1; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var x = 1; int Read() => x; System.Func<int> f = Read; return x; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); int Loop(int y) => y == 0 ? 0 : Loop(y - 1); System.Func<int, int> f = Loop; return 1; }")]
+    public async Task AConversionThatCapturesOnlyScalarsLowers(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
-        using var project = new ShadowTestProject(Types + "\npublic static class C { " + member + " }\n");
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    // Once a delegate exists, unknown code can run it or write its frame.
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var x = 1; int Read() => x; System.Func<int> f = Read; Runner.Run(null); return x; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var x = 1; void Grow() { x = 2; } System.Action f = Grow; f(); return x; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var x = 1; void Grow() { x = 2; } void Outer() { Grow(); } System.Action f = Outer; f(); return x; }")]
+    [TestCase("public static int M(int y) { Contract.Ensures(Contract.Result<int>() == y + y); int Twice(int z) => z + z; System.Func<int, int> f = Twice; return f(y); }")]
+    public async Task AClaimThatDependsOnTheDelegateIsNotProven(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member);
+        Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
+    }
+
+    [TestCase("public int F; public int M() { Contract.Ensures(Contract.Result<int>() == 1); F = 1; int Get() => F; System.Func<int> f = Get; return 1; }", true)]
+    [TestCase("public int F; public int M() { Contract.Ensures(Contract.Result<int>() == 1); F = 1; void Bump() { F = 2; } System.Action a = Bump; a(); return F; }", false)]
+    [TestCase("public int F; public int M() { Contract.Ensures(Contract.Result<int>() == 1); F = 1; void Bump() { F = 2; } Runner.Run(Bump); return F; }", false)]
+    public async Task AConversionThatCapturesThisKeepsItsReceiverReachable(string member, bool proven)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        var result = await ResultAsync(member, "public sealed class C");
+        Assert.That(result.Outcome, proven ? Is.EqualTo(WorkerClaimOutcome.Proven) : Is.Not.EqualTo(WorkerClaimOutcome.Proven),
+            result.Reason.ToString());
+    }
+
+    private static async Task<WorkerClaimResult> ResultAsync(string member, string type = "public static class C")
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var project = new ShadowTestProject(Types + "\n" + type + " { " + member + " }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
         Assert.That(response.RunStatus, Is.EqualTo(WorkerRunStatus.Complete),

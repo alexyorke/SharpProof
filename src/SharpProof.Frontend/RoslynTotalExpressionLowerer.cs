@@ -443,6 +443,17 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             { return Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind); }
             return LowerAnonymousFunctionCreation(operation, lambdaCreation, captures, block);
         }
+        // A non-static local function converted to a delegate. Its captures
+        // follow the lambda rules, limited to storage the owner can forget.
+        if (depth < 256 && operation is IDelegateCreationOperation localGroup && _context.CaptureOwner == null &&
+            AnonymousFunctionCreation.LocalFunctionGroupCaptures(localGroup, _context.Target, _context.Compilation,
+                () => Spend?.Invoke(), default) is { } localCaptures)
+        {
+            var storage = _context.OwnerCapturedStorage(Spend, Calls);
+            return storage.IsDefault || localCaptures && !AdmitsCapturedStorage(storage)
+                ? Approximate(operation, block, FrontendAbstention.UnsupportedOperationKind)
+                : LowerAnonymousFunctionCreation(operation, localGroup, localCaptures, block, "method-group");
+        }
         if (depth < 256 && (AllowOpaqueCalls || ShadowCallSkeleton) && operation is IConversionOperation tree &&
             AnonymousFunctionCreation.Captures(tree, _context.Compilation, default) is { } treeCaptures)
         {
