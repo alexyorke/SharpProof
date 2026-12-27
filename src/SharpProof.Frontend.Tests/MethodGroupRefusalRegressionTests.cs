@@ -175,6 +175,7 @@ public sealed class MethodGroupRefusalRegressionTests
     // A local function that captures only scalars, or nothing outside itself.
     [TestCase("int Target(int x) { int Local(int y) { return x + y; } System.Func<int, int> f = Local; return 1; }")]
     [TestCase("int Target() { int Local(int y) { int z = y; System.Func<int> g = () => z; return g(); } System.Func<int, int> f = Local; return 1; }")]
+    [TestCase("int Target() { int Local(int y) { System.Func<int, int> g = Local; return g(y); } System.Func<int, int> f = Local; return 1; }")]
     public void ScalarLocalFunctionGroupsLower(string members)
     {
         using var subject = TypedProgramSubject.Create(members, InstanceTargets);

@@ -18,10 +18,8 @@ internal static partial class AnonymousFunctionCreation
         owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
         spend = RepositoryParameterGuard.NotNull(spend, nameof(spend));
         if (compilation == null || creation.Type is not { TypeKind: TypeKind.Delegate } ||
-            creation.Target is not IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } referenced })
-        { return null; }
-        var function = referenced.OriginalDefinition;
-        if (function.ContainingSymbol is not IMethodSymbol declaring ||
+            creation.Target is not IMethodReferenceOperation { Method: { MethodKind: MethodKind.LocalFunction, IsStatic: false } referenced } ||
+            referenced.OriginalDefinition is not { ContainingSymbol: IMethodSymbol declaring } function ||
             !SymbolEqualityComparer.Default.Equals(declaring.OriginalDefinition, owner.OriginalDefinition) ||
             !IsAdmittedOwner(declaring) || function.DeclaringSyntaxReferences.Length != 1 ||
             function.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is not LocalFunctionStatementSyntax syntax ||
