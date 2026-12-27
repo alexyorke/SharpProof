@@ -26,6 +26,9 @@ listing changes against an earlier one. Development history is in the Git log.
   parameter, field, property, indexer or array element, and an interpolation
   converted to `FormattableString` or `IFormattable` now lower. Formatted text
   is unknown.
+- An interpolation whose later hole has a `?:`, `??`, `?.` or `switch` now
+  lowers: earlier holes are formatted before that hole runs, as the handler
+  does.
 - In the body being verified, `s[^n]` and ranges written in the brackets, such
   as `s[1..^1]`, lower with their exceptions. The string a range gives is
   non-null and otherwise unknown.
