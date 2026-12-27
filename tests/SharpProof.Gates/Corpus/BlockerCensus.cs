@@ -383,6 +383,19 @@ internal static class BlockerCensus
             : (blockers, [.. described.Where(static item => item.Site != null).Select(static item => item.Site!)]);
     }
 
+    // Why a body that does not run exactly as written has no graph.
+    private static string RefusedBody(SyntaxNode declaration, IMethodSymbol method, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(declaration);
+        ArgumentNullException.ThrowIfNull(method);
+        return declaration switch
+        {
+            AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax => "UnsupportedCallable: captures state or nests a function",
+            ConstructorDeclarationSyntax constructor => "UnsupportedCallable: " + ConstructorBlocker(constructor, method, cancellationToken),
+            _ => "UnsupportedCallable",
+        };
+    }
+
     // Roslyn's source CFG describes only the written body. The compiler also
     // generates a nonvirtual call to the base finalizer in a finally region.
     // Admit that hidden call only when its implementation is System.Object's
@@ -406,19 +419,6 @@ internal static class BlockerCensus
             { return true; }
         }
         return true;
-    }
-
-    // Why a body that does not run exactly as written has no graph.
-    private static string RefusedBody(SyntaxNode declaration, IMethodSymbol method, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(declaration);
-        ArgumentNullException.ThrowIfNull(method);
-        return declaration switch
-        {
-            AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax => "UnsupportedCallable: captures state or nests a function",
-            ConstructorDeclarationSyntax constructor => "UnsupportedCallable: " + ConstructorBlocker(constructor, method, cancellationToken),
-            _ => "UnsupportedCallable",
-        };
     }
 
     // The first condition of a plain constructor that this one fails; see
