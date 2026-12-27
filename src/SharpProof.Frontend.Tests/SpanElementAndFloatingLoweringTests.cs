@@ -43,6 +43,7 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("void Target(int x) { System.Span<int> s = stackalloc int[] { x, x + 1 }; }")]
     [TestCase("void Target(int n) { System.Span<char> s = n < 128 ? stackalloc char[n] : new char[n]; }")]
     [TestCase("void Target(bool b) { System.Span<byte> s = stackalloc byte[b ? 4 : 8]; }")]
+    [TestCase("int Target() => Make(); private static int Make() { System.Span<byte> s = stackalloc byte[4]; return 1; }")]
     public void SpanElementsAndFloatingOperatorsLower(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);

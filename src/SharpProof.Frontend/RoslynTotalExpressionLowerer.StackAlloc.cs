@@ -18,34 +18,21 @@ internal sealed partial class RoslynTotalExpressionLowerer
     private TotalBodyValue? StackAllocation(IOperation operation, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            operation is not { Kind: OperationKind.None, Type: INamedTypeSymbol { Arity: 1 } span })
-        { return null; }
-        ExpressionSyntax? length;
-        InitializerExpressionSyntax? initializer;
-        switch (operation.Syntax)
-        {
-            case StackAllocArrayCreationExpressionSyntax { Type: ArrayTypeSyntax { RankSpecifiers.Count: 1 } array } sized
-                when array.RankSpecifiers[0].Sizes.Count == 1:
-                var size = array.RankSpecifiers[0].Sizes[0];
-                length = size is OmittedArraySizeExpressionSyntax ? null : size;
-                initializer = sized.Initializer;
-                break;
-            case ImplicitStackAllocArrayCreationExpressionSyntax inferred:
-                length = null;
-                initializer = inferred.Initializer;
-                break;
-            default:
-                return null;
-        }
-        var compilation = _context.Compilation ?? operation.SemanticModel?.Compilation;
-        if (!CSharpOperationSemantics.IsBoundFrameworkType(span, "System.Span`1", compilation) &&
-            !CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", compilation))
-        { return null; }
-        // Every written expression must be a child, or its effects would be lost.
+        var sized = operation.Syntax as StackAllocArrayCreationExpressionSyntax;
+        var initializer = sized?.Initializer ?? (operation.Syntax as ImplicitStackAllocArrayCreationExpressionSyntax)?.Initializer;
+        var size = sized?.Type is ArrayTypeSyntax array ? array.RankSpecifiers[0].Sizes[0] : null;
+        var length = size is OmittedArraySizeExpressionSyntax ? null : size;
         var children = operation.ChildOperations.ToArray();
         var lengthValue = length == null ? null : ChildFor(children, length);
-        if (length != null && lengthValue == null ||
+        // Only a span has a named type here: a pointer does not. Every written
+        // expression must be a child, or its effects would be lost.
+        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            operation is not
+            {
+                Type: INamedTypeSymbol { Arity: 1 } span,
+                Syntax: StackAllocArrayCreationExpressionSyntax or ImplicitStackAllocArrayCreationExpressionSyntax
+            } ||
+            length != null && lengthValue == null ||
             initializer != null && initializer.Expressions.Any(element => ChildFor(children, element) == null))
         { return null; }
         var current = block;
