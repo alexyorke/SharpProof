@@ -32,6 +32,7 @@ $script:ExplicitMsbuildMaxCpuCount = $null
 $script:StopPersistent = $false
 $script:EffectiveSharedNuGetCache = $false
 $script:EffectiveMsbuildMaxCpuCount = 0
+$script:UseHostPreflightManifest = $false
 
 function Set-ScopedEnv([string]$Name, [string]$Value) {
     if (-not $script:SavedEnvironment.ContainsKey($Name)) {
@@ -80,9 +81,7 @@ function Get-HostWorktreeStateDirectory([string]$RootPath) {
     return Join-Path ([IO.Path]::GetTempPath()) "sharpproof-worktree-$hash"
 }
 
-function Write-HostLoopSourceManifest([string]$RootPath, [string]$DestinationPath) {
-    $manifestDirectory = Split-Path -Parent $DestinationPath
-    [IO.Directory]::CreateDirectory($manifestDirectory) | Out-Null
+function Get-HostSourceManifest([string]$RootPath) {
     $allBytes = New-Object System.IO.MemoryStream
     try {
         foreach ($gitArgs in @(
@@ -119,11 +118,22 @@ function Write-HostLoopSourceManifest([string]$RootPath, [string]$DestinationPat
                 $process.Dispose()
             }
         }
-        [IO.File]::WriteAllBytes($DestinationPath, $allBytes.ToArray())
+        return , $allBytes.ToArray()
     }
     finally {
         $allBytes.Dispose()
     }
+}
+
+function Get-HostCleanSourceCommit([string]$RootPath) {
+    # Check every invocation, including any ignored nupkgs inputs added by a
+    # previous gate. A dirty tree needs the container's normal snapshot copy.
+    $before = & git -C $RootPath rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve HEAD before the host source scan.' }
+    if ((Get-HostSourceManifest -RootPath $RootPath).Length -ne 0) { return }
+    $after = & git -C $RootPath rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve HEAD after the host source scan.' }
+    if ($before -ceq $after) { return $before }
 }
 
 function Find-HostBash {
@@ -206,6 +216,14 @@ function Invoke-ComposeRun {
         foreach ($envVar in $ExtraEnvironment) {
             $arguments.Add('-e')
             $arguments.Add($envVar)
+        }
+
+        if ($script:UseHostPreflightManifest -and $Service -eq 'tooling' -and $ServiceArguments[0] -ne 'doctor') {
+            $cleanCommit = Get-HostCleanSourceCommit -RootPath $repositoryRoot
+            if ($cleanCommit) {
+                $arguments.Add('-e')
+                $arguments.Add("SHARPPROOF_PREFLIGHT_CLEAN_HEAD=$cleanCommit")
+            }
         }
 
         $arguments.Add($Service)
@@ -386,7 +404,8 @@ function Invoke-PersistentDevMode {
         if ($Mode -eq 'loop') {
             $manifestName = '.sharpproof-loop-manifest.' + [Guid]::NewGuid().ToString('N')
             $manifestHostPath = Join-Path $repositoryRoot (Join-Path 'artifacts' $manifestName)
-            Write-HostLoopSourceManifest -RootPath $repositoryRoot -DestinationPath $manifestHostPath
+            [IO.Directory]::CreateDirectory((Split-Path -Parent $manifestHostPath)) | Out-Null
+            [IO.File]::WriteAllBytes($manifestHostPath, (Get-HostSourceManifest -RootPath $repositoryRoot))
             $execArgs.Add('-e')
             $execArgs.Add("SHARPPROOF_LOOP_SOURCE_MANIFEST=/workspace/LoopArtifacts/$manifestName")
             $execArgs.Add($Mode)
@@ -1455,6 +1474,8 @@ function Invoke-HostPreflight([string[]]$RemainingArgs) {
         }
     }
 
+    $script:UseHostPreflightManifest = $env:OS -eq 'Windows_NT' -and -not $full -and
+    -not $script:CiParityEnabled -and $env:GITHUB_ACTIONS -ne 'true'
     $failedGates = New-Object 'System.Collections.Generic.List[string]'
     foreach ($gate in $selectedGates) {
         $gateId = [string]$gate.id
