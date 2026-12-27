@@ -27,6 +27,8 @@ public sealed class ReferenceArrayInitializerTests
     [TestCase("public static int M(System.DateTime date) { Contract.Ensures(Contract.Result<int>() == 2); var a = new[] { date, date }; return a.Length; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var a = new double[] { 0.25d, 7d }; return a.Length; }")]
     [TestCase("[DoesNotThrow] public static int M(int n) { double[] a = [1d, 2d]; return a.Length; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 2); var a = new float[] { 0.25f, 7f }; return a.Length; }")]
+    [TestCase("[DoesNotThrow] public static int M(int n) { float[] a = [1f, 2f]; return a.Length; }")]
     public async Task AClaimThatDoesNotDependOnTheElementsIsProven(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -50,6 +52,8 @@ public sealed class ReferenceArrayInitializerTests
     [TestCase("[DoesNotThrow] public static int M(System.DateTime date) { var a = new[] { date.AddMinutes(1) }; return a.Length; }")]
     [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var a = new double[] { 0.25d }; return a[0] == 7d ? 1 : 0; }")]
     [TestCase("[ZeroAllocations] public static int M() { var a = new double[] { 0.25d }; return a.Length; }")]
+    [TestCase("public static int M() { Contract.Ensures(Contract.Result<int>() == 1); var a = new float[] { 0.25f }; return a[0] == 7f ? 1 : 0; }")]
+    [TestCase("[ZeroAllocations] public static int M() { var a = new float[] { 0.25f }; return a.Length; }")]
     public async Task TheStoresProveNothingAboutWhatTheyReadWriteOrRun(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
