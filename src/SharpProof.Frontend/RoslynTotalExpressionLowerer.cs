@@ -2582,6 +2582,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             var rule = IncrementRule(increment, old.Value, old.Continuation);
             next = ApplyClassifiedRule(operation, rule, old.Continuation);
         }
+        else if (!captured && access is IFieldReferenceOperation && !field.IsStatic &&
+            operation is ICompoundAssignmentOperation update && IsDelegateUpdate(update))
+        {
+            // Both the receiver and its old field value precede the RHS. The
+            // RHS can replace either, including by writing through an alias.
+            var held = Pin(access, old);
+            if (receiver != null)
+            { receiver = Pin(instance!, receiver, held.Continuation); }
+            var right = LowerBodyValue(update.Value, held.Continuation, depth + 1);
+            if (!right.Classification.IsExact)
+            { return Approximate(operation, right.Continuation, right.Classification.Abstention); }
+            next = ApplyDelegateUpdate(update, held.Value, right);
+        }
         // A captured target of another object is read here, after the right-hand
         // side branched, so its null check would come too late.
         else if ((!captured || IsImplicitThis(instance)) && AdmitStringAppend(operation))
@@ -3041,8 +3054,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             return Approximate(operation, right.Continuation, right.Classification.Abstention);
         }
-        var result = IsLocalDelegateUpdate(operation, capturedTarget) && old.Value.Type == right.Value.Type
-            ? UpdateDelegate(operation, old.Value, right.Value, right.Continuation)
+        var result = IsLocalDelegateUpdate(operation, capturedTarget)
+            ? ApplyDelegateUpdate(operation, old.Value, right)
             : ApplyClassifiedRule(operation, CompoundRule(operation, old.Value, right.Value, right.Continuation), right.Continuation);
         if (!result.Classification.IsExact)
         { return result; }
@@ -3051,16 +3064,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return result;
     }
 
-    private bool IsLocalDelegateUpdate(ICompoundAssignmentOperation operation, IFlowCaptureReferenceOperation? capturedTarget)
+    private bool IsDelegateUpdate(ICompoundAssignmentOperation operation)
     {
-        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
-            operation is not
+        return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
+            operation is
             {
                 OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract, OperatorMethod: null,
                 IsLifted: false, Type.TypeKind: TypeKind.Delegate
-            } || operation.InConversion is { Exists: true, IsIdentity: false } ||
-            operation.OutConversion is { Exists: true, IsIdentity: false } ||
-            !SymbolEqualityComparer.Default.Equals(operation.Type, operation.Value.Type))
+            } && operation.InConversion is not { Exists: true, IsIdentity: false } &&
+            operation.OutConversion is not { Exists: true, IsIdentity: false } &&
+            SymbolEqualityComparer.Default.Equals(operation.Type, operation.Value.Type);
+    }
+
+    private bool IsLocalDelegateUpdate(ICompoundAssignmentOperation operation, IFlowCaptureReferenceOperation? capturedTarget)
+    {
+        if (!IsDelegateUpdate(operation))
         { return false; }
 
         var local = capturedTarget == null ? (operation.Target as ILocalReferenceOperation)?.Local
@@ -3069,6 +3087,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return false; }
         var captured = _context.OwnerCapturedStorage(Spend, Calls);
         return !captured.IsDefault && !captured.Contains(local, SymbolEqualityComparer.Default);
+    }
+
+    private TotalBodyValue ApplyDelegateUpdate(ICompoundAssignmentOperation operation, IrTerm old, TotalBodyValue right)
+    {
+        return old.Type == right.Value.Type
+            ? UpdateDelegate(operation, old, right.Value, right.Continuation)
+            : ApplyClassifiedRule(operation, CompoundRule(operation, old, right.Value, right.Continuation), right.Continuation);
     }
 
     // Delegate.Combine and Delegate.Remove return an operand unchanged when
