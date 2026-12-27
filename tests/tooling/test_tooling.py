@@ -859,6 +859,13 @@ class ToolingTests(unittest.TestCase):
         self.assertIn("NUGET_SCRATCH: /home/sharpproof/.nuget/packages/.scratch", shared)
         self.assertIn("DOTNET_CLI_HOME: /tmp/dotnet-home", shared)
 
+    def test_every_compose_service_shares_the_nuget_locks_with_the_packages(self):
+        # CI runs checks side by side in containers that share the package volume.
+        common = (REPOSITORY / "compose.yaml").read_text(encoding="utf-8")
+        environment = common.split("environment: &sharpproof-environment", 1)[1].split("  volumes:", 1)[0]
+        self.assertIn("NUGET_PACKAGES: /home/sharpproof/.nuget/packages\n", environment)
+        self.assertIn("NUGET_SCRATCH: /home/sharpproof/.nuget/packages/.scratch\n", environment)
+
     def powershell_fixture(self):
         self.write("eng/scripts/SharpProof.ContainerExecution.psm1", '''
             function Assert-SharpProofContainer { param($Message) }
