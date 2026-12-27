@@ -699,6 +699,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.InitSetterField(initProperty.Property) is { } initField &&
             CSharpOperationSemantics.IsSupportedFieldWrite(BoundField(initField), _context.Target.ContainingAssembly, simpleAssignment: true, initializing: true))
         { return FieldWrite(initStore, initField, initProperty.Instance, block, depth); }
+        if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } forgettingStore &&
+            StoredProperty(forgettingStore) is { Arguments.Length: 0 } forgetting &&
+            ForgettingBackingField(forgetting) is { } forgotten)
+        { return FieldWrite(forgettingStore, forgotten, forgetting.Instance, block, depth, forgets: true); }
         // A setter neither inlined nor storing a modeled backing field is opaque.
         if (depth < 256 && operation is ISimpleAssignmentOperation { IsRef: false } opaqueStore &&
             StoredProperty(opaqueStore) is { Property.SetMethod: { } setMethod } opaqueTarget &&
@@ -2746,7 +2750,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     { RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block)); return FieldWrite(assignment, field.Field, field.Instance, block, depth, captured); }
 
     private TotalBodyValue FieldWrite(ISimpleAssignmentOperation assignment,
-        IFieldSymbol field, IOperation? instance, IrBlockId block, int depth, bool captured = false)
+        IFieldSymbol field, IOperation? instance, IrBlockId block, int depth, bool captured = false, bool forgets = false)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         IrTerm? receiver = null;
@@ -2781,9 +2785,33 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
             CSharpOperationSemantics.FieldWrite(_factory, right.Value, receiver), storeBlock);
         var region = field.IsStatic ? IrWriteRegion.Static :
             instance is IParameterReferenceOperation ? IrWriteRegion.Parameter : IrWriteRegion.Field;
-        Store(result.Continuation, ReceiverWriteSite(assignment, instance), region, field,
-            receiver ?? (captured ? null : ImplicitReceiver(instance)), right.Value);
+        var owner = receiver ?? (captured ? null : ImplicitReceiver(instance));
+        if (forgets)
+        { WriteFieldEffect(result.Continuation, ReceiverWriteSite(assignment, instance), owner); }
+        else
+        { Store(result.Continuation, ReceiverWriteSite(assignment, instance), region, field, owner, right.Value); }
         return result;
+    }
+
+    // The backing field of an auto-property whose plain assignment only
+    // forgets: through its setter or init accessor, or, for a get-only one,
+    // in a constructor of its type.
+    private IFieldSymbol? ForgettingBackingField(IPropertyReferenceOperation target)
+    {
+        var property = target.Property;
+        var assembly = _context.Target.ContainingAssembly;
+        if (CSharpOperationSemantics.SetterField(property) is { } set)
+        { return CSharpOperationSemantics.IsForgettingPropertyStore(set = BoundField(set), assembly) ? set : null; }
+        if (CSharpOperationSemantics.InitSetterField(property) is { } init)
+        { return CSharpOperationSemantics.IsForgettingPropertyStore(init = BoundField(init), assembly, readOnlyStore: true) ? init : null; }
+        return CSharpOperationSemantics.GetOnlyAutoPropertyField(property) is { } getOnly &&
+            _context.Target is { MethodKind: MethodKind.Constructor, IsStatic: false } constructor &&
+            SymbolEqualityComparer.Default.Equals(constructor.ContainingType.OriginalDefinition, property.ContainingType.OriginalDefinition) &&
+            target.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } &&
+            // A constructor's store of a modeled struct is already recorded.
+            CSharpOperationSemantics.IsForgettingPropertyStore(getOnly = BoundField(getOnly), assembly, readOnlyStore: true) &&
+            getOnly.Type is ITypeParameterSymbol
+            ? getOnly : null;
     }
 
     // The modeled `this`, when the field belongs to it. A capture of a field

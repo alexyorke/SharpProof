@@ -170,6 +170,12 @@ public sealed class BlockerCensusTests
     [TestCase("public sealed class H { public int? N; } public static void M(H h) { h.N = 5; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public System.Guid G; } public static void M(H h, System.Guid g) { h.G = g; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public readonly System.Guid G; public H(System.Guid g) { G = g; } } public static void M(System.Guid g) { new H(g); }", "(lowers exactly)")]
+    // So is one into an auto-property of a type parameter or a modeled struct.
+    [TestCase("public sealed class H<T> { public T V { get; set; } } public static void M<T>(H<T> h, T v) { h.V = v; }", "(lowers exactly)")]
+    [TestCase("public struct S { public int N; } public sealed class H { public S V { get; set; } } public static void M(H h, S v) { h.V = v; }", "(lowers exactly)")]
+    [TestCase("public sealed class H<T> { public T V { get; init; } public void Set(T v) { } } public static void M<T>(T v) { new H<T> { V = v }; }", "(lowers exactly)")]
+    [TestCase("public sealed class H<T> { public T V { get; } public H(T v) { V = v; } } public static void M<T>(T v) { new H<T>(v); }", "(lowers exactly)")]
+    [TestCase("public sealed class H<T> { public T V { get; set; } } public static void M<T>(H<T> h, bool b, T v, T w) { h.V = b ? v : w; }", "(lowers exactly)")]
     [TestCase("public sealed class H { public int? N; } public static void M(H h) { h.N++; }", "UnsupportedOperationKind: Increment of nullable to field of another object")]
     [TestCase("public sealed class H { public H? Next; } public static void M(H h, H v) { h.Next ??= v; }", "(lowers exactly)")]
     [TestCase("public static string M(string[] a, int i, string s) => a[i] ??= s;", "(lowers exactly)")]
