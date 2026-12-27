@@ -15,6 +15,8 @@ public sealed class StringSliceLoweringTests
     [TestCase("return s[^a];")]
     [TestCase("return s[^1];")]
     [TestCase("return s[s.IndexOf('/')..].Length;")]
+    [TestCase("return s[(a == 0 ? 0 : a)..(b < 0 ? s.Length : b)].Length;")]
+    [TestCase("return s[^a..(b < 0 ? s.Length : b)].Length;")]
     public void TheVerifiedBodyLowers(string body)
     {
         using var subject = Create(body);
@@ -26,6 +28,9 @@ public sealed class StringSliceLoweringTests
     [TestCase("System.Range r = a..b; return s[r].Length;")]
     [TestCase("System.Index i = a; return s[i..].Length;")]
     [TestCase("System.Index i = a; return s[..i].Length;")]
+    [TestCase("return s[(System.Index)a..(b < 0 ? s.Length : b)].Length;")]
+    [TestCase("return s[..(b < 0 ? ^a : ^b)].Length;")]
+    [TestCase("System.Index i = a; return s[i..(b < 0 ? s.Length : b)].Length;")]
     [TestCase("int[][] v = new int[3][]; return v[a..b].Length;")]
     [TestCase("return s[__refvalue(__makeref(a), int)..].Length;")]
     [TestCase("return __refvalue(__makeref(s), string)[a..].Length;")]
@@ -58,6 +63,9 @@ public sealed class StringSliceLoweringTests
         Assert.Throws<IndexOutOfRangeException>((Action)(() => _ = text[^negative]));
         Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = text[^negative..]));
         Assert.Throws<ArgumentOutOfRangeException>((Action)(() => _ = text[5..3]));
+        var select = text.Length == 6;
+        Assert.Throws<InvalidOperationException>((Action)(() => _ = missing[negative..(select ? Fail() : 3)]));
+        Assert.Throws<NullReferenceException>((Action)(() => _ = missing[negative..(select ? 1 : 3)]));
         var sliced = text[(text = "xy").Length..];
         Assert.That(sliced, Is.EqualTo("cdef"));
     }
