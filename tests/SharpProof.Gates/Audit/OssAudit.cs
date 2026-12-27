@@ -1244,9 +1244,13 @@ internal static class OssAudit
         dump.Features = ParseFeatures(features, interceptors, interceptorsPreview);
         dump.AllowUnsafe = string.Equals(unsafeText, "true", StringComparison.OrdinalIgnoreCase);
         dump.CheckOverflow = string.Equals(checkedText, "true", StringComparison.OrdinalIgnoreCase);
-        dump.Nullable = nullable.Equals("enable", StringComparison.OrdinalIgnoreCase)
-            ? NullableContextOptions.Enable
-            : NullableContextOptions.Disable;
+        dump.Nullable = nullable.ToUpperInvariant() switch
+        {
+            "ENABLE" => NullableContextOptions.Enable,
+            "ANNOTATIONS" => NullableContextOptions.Annotations,
+            "WARNINGS" => NullableContextOptions.Warnings,
+            _ => NullableContextOptions.Disable,
+        };
         dump.Compile = compile;
         dump.AnalyzerConfigs = analyzerConfigs;
         if ((!hasReferenceAliases && referenceAliases.Count != 0) ||
