@@ -579,6 +579,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return span; }
         if (depth < 256 && operation is IConversionOperation arraySpanned && ArrayOrSpanConversion(arraySpanned, block, depth) is { } arraySpan)
         { return arraySpan; }
+        if (depth < 256 && operation.Kind == OperationKind.None && StackAllocation(operation, block, depth) is { } stackSpan)
+        { return stackSpan; }
         if (depth < 256 && operation is IConversionOperation opaqueUnboxed && OpaqueUnboxing(opaqueUnboxed, block, depth) is { } unboxedStruct)
         { return unboxedStruct; }
         if (depth < 256 && operation is IConversionOperation generic && TypeParameterConversion(generic, block, depth) is { } genericValue)

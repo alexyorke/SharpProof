@@ -27,6 +27,22 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("double[] Target() => new[] { double.NaN, double.PositiveInfinity, -0d };")]
     [TestCase("double Target(double? x) => (x * 2) ?? 0;")]
     [TestCase("decimal Target(decimal? x) => (x * 2) ?? 0;")]
+    // Garnet's and Jellyfin's stack buffers.
+    [TestCase("int Target() { System.Span<byte> s = stackalloc byte[64]; return s.Length; }")]
+    [TestCase("void Target(int n) { System.Span<byte> s = stackalloc byte[n]; s[0] = 1; }")]
+    [TestCase("void Target(int n) { System.Span<byte> s = stackalloc byte[(n)]; }")]
+    [TestCase("void Target() { System.ReadOnlySpan<char> s = stackalloc[] { ',', ';' }; }")]
+    [TestCase("void Target(int x) { System.Span<int> s = stackalloc int[] { x, x + 1 }; }")]
+    [TestCase("void Target(int n) { System.Span<char> s = n < 128 ? stackalloc char[n] : new char[n]; }")]
+    [TestCase("void Target(bool b) { System.Span<byte> s = stackalloc byte[b ? 4 : 8]; }")]
+    // Stack buffers held as spans.
+    [TestCase("int Target() { System.Span<byte> s = stackalloc byte[64]; return s.Length; }")]
+    [TestCase("void Target(int n) { System.Span<byte> s = stackalloc byte[n]; s[0] = 1; }")]
+    [TestCase("void Target(int n) { System.Span<byte> s = stackalloc byte[(n)]; }")]
+    [TestCase("void Target() { System.ReadOnlySpan<char> s = stackalloc[] { ',', ';' }; }")]
+    [TestCase("void Target(int x) { System.Span<int> s = stackalloc int[] { x, x + 1 }; }")]
+    [TestCase("void Target(int n) { System.Span<char> s = n < 128 ? stackalloc char[n] : new char[n]; }")]
+    [TestCase("void Target(bool b) { System.Span<byte> s = stackalloc byte[b ? 4 : 8]; }")]
     public void SpanElementsAndFloatingOperatorsLower(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -61,6 +77,12 @@ public sealed class SpanElementAndFloatingLoweringTests
     [TestCase("void Target(System.Span<int> s) { N(in s[0]); } private static void N(in int x) { }")]
     [TestCase("ref int Target(System.Span<int> s) => ref s[0];")]
     [TestCase("ref readonly int Target(System.ReadOnlySpan<int> s) => ref s[0];")]
+    // A stack buffer with a length or an element that does not lower.
+    [TestCase("void Target(nint x) { System.Span<byte> s = stackalloc byte[(int)x]; }")]
+    [TestCase("void Target(nint x) { System.Span<int> s = stackalloc int[] { (int)x }; }")]
+    // A stack buffer with a length or an element that does not lower.
+    [TestCase("void Target(nint x) { System.Span<byte> s = stackalloc byte[(int)x]; }")]
+    [TestCase("void Target(nint x) { System.Span<int> s = stackalloc int[] { (int)x }; }")]
     public void OtherUsesStayUnsupported(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
