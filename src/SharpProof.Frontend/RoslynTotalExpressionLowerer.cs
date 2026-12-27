@@ -3040,13 +3040,72 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             return Approximate(operation, right.Continuation, right.Classification.Abstention);
         }
-        var rule = CompoundRule(operation, old.Value, right.Value, right.Continuation);
-        if (!rule.Classification.IsExact)
-        { return Approximate(operation, right.Continuation, rule.Classification.Abstention); }
-        var result = ApplyRule(operation, rule, right.Continuation);
+        var result = IsLocalDelegateUpdate(operation, capturedTarget) && old.Value.Type == right.Value.Type
+            ? UpdateDelegate(operation, old.Value, right.Value, right.Continuation)
+            : ApplyClassifiedRule(operation, CompoundRule(operation, old.Value, right.Value, right.Continuation), right.Continuation);
+        if (!result.Classification.IsExact)
+        { return result; }
         var mutation = _builder!.Assign(result.Continuation, _context.Site(operation), target, result.Value);
         _builder.Write(result.Continuation, mutation.Operation, IrWriteRegion.Local);
         return result;
+    }
+
+    private bool IsLocalDelegateUpdate(ICompoundAssignmentOperation operation, IFlowCaptureReferenceOperation? capturedTarget)
+    {
+        if (!AllowOpaqueCalls || RootBody?.Invoke() == false || InConstructionInitializer?.Invoke() == true ||
+            operation is not
+            {
+                OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract, OperatorMethod: null,
+                IsLifted: false, Type.TypeKind: TypeKind.Delegate
+            } || operation.InConversion is { Exists: true, IsIdentity: false } ||
+            operation.OutConversion is { Exists: true, IsIdentity: false } ||
+            !SymbolEqualityComparer.Default.Equals(operation.Type, operation.Value.Type))
+        { return false; }
+
+        var local = capturedTarget == null ? (operation.Target as ILocalReferenceOperation)?.Local
+            : _context.StorageCaptureSymbol(capturedTarget.Id) as ILocalSymbol;
+        if (local is not { RefKind: RefKind.None } || !SymbolEqualityComparer.Default.Equals(local.ContainingSymbol, _context.Target))
+        { return false; }
+        var captured = _context.OwnerCapturedStorage(Spend, Calls);
+        return !captured.IsDefault && !captured.Contains(local, SymbolEqualityComparer.Default);
+    }
+
+    // Delegate.Combine and Delegate.Remove return an operand unchanged when
+    // either operand is null. Otherwise the runtime can allocate and reject
+    // different delegate types, even through the same variant static type.
+    private TotalBodyValue UpdateDelegate(ICompoundAssignmentOperation operation, IrTerm old, IrTerm right, IrBlockId block)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (right is IrNullTerm)
+        { return new(old, block, FrontendSubsetClassification.Exact); }
+
+        var add = operation.OperatorKind == BinaryOperatorKind.Add;
+        var site = _context.Site(operation);
+        var empty = _factory.Null(old.Type);
+        var leftNull = _factory.Binary(IrBinaryOperator.Equal, old, empty);
+        var rightNull = _factory.Binary(IrBinaryOperator.Equal, right, empty);
+        var unchanged = _builder!.CreateBlock("delegate:null");
+        var update = _builder.CreateBlock("delegate:update");
+        var join = _builder.CreateBlock("delegate:join");
+        var result = _context.Temporary(old.Type);
+        _builder.Branch(block, site, Or(leftNull, rightNull), unchanged, update);
+        _builder.Assign(unchanged, site, result, add ? _factory.Conditional(leftNull, right, old) : old);
+        _builder.Goto(unchanged, site, join);
+
+        var display = add ? "delegate-combine" : "delegate-remove";
+        var member = _factory.GetOrCreateMemberSnapshot(CompilerIdentityBridge.InternSymbol(_factory, operation.Type!),
+            old.Type, display, _factory.BooleanType, true, [old.Type, right.Type]);
+        _builder.CallSnapshot(update, _context.OpaqueCallSite(operation, IrOpaqueCallEffects.All, display),
+            null, member, null, [old, right]);
+        var throws = Unknown(operation, update, _factory.BooleanType);
+        var value = Unknown(operation, update, old.Type);
+        // Combining two non-null delegates always produces a non-null delegate.
+        var combined = add ? _factory.Conditional(_factory.Binary(IrBinaryOperator.Equal, value, empty), old, value) : value;
+        var normal = ApplyRule(operation, new TotalScalarRule(combined, [new(IrExceptionKind.Unknown, throws)],
+            FrontendSubsetClassification.Exact), update);
+        _builder.Assign(normal.Continuation, site, result, normal.Value);
+        _builder.Goto(normal.Continuation, site, join);
+        return new(_factory.Variable(result), join, FrontendSubsetClassification.Exact);
     }
 
     private TotalBodyValue Capture(IOperation operation, TotalBodyValue value, OperationId? site = null)

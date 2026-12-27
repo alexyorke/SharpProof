@@ -31,14 +31,19 @@ env:
 jobs:
   plan:
     runs-on: ubuntu-latest
-    outputs:
-      lanes: ${{ steps.lanes.outputs.lanes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: lanes
-        run: echo "lanes=$(./ci.sh --list)" >> "$GITHUB_OUTPUT"
+      - name: Check the matrix against local CI
+        shell: bash
+        run: |
+          expected=$(./ci.sh --list)
+          actual=$(sed -n 's/^        lane: //p' .github/workflows/ci.yml)
+          if [[ "$actual" != "$expected" ]]; then
+            echo "Expected the workflow matrix to match ./ci.sh --list: $expected" >&2
+            exit 1
+          fi
 
   # Only master's own code may publish. Test lanes can start in parallel:
   # they already verify the cached digest or build from pinned sources.
@@ -70,7 +75,6 @@ jobs:
 
   lanes:
     name: ${{ matrix.lane }}
-    needs: plan
     # setup-tooling pulls the tooling image from GHCR. Pull requests run their
     # own code here, so these jobs can read packages but never publish them.
     permissions:
@@ -81,7 +85,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(needs.plan.outputs.lanes) }}
+        # Keep this JSON array on one line. The plan check verifies it in parallel.
+        lane: ["build","worker-a4","worker-b","projects","gates-corpus-b","gates-shards","package-0","package-1","package-2","package-3","self-apply","repository"]
     steps:
       # Full history cost 10-50 seconds per lane. Only repository needs it: the
       # package compatibility check reads the API baseline commit.
