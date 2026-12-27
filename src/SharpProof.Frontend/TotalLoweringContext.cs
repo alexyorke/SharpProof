@@ -180,6 +180,9 @@ internal sealed partial class TotalLoweringContext
     // An anonymous function lowered on its own captures nothing, which
     // SourceBodyGraphs.CreateGraph checks, so it binds as a static one does.
     internal bool AdmitsAnonymousFunction { get; init; }
+    // Only the developer census lowers a finalizer body. It checks the base
+    // finalizer chain before admitting this context.
+    internal bool AdmitsDestructor { get; init; }
     internal bool AwaitsAsync { get; set; }
     // The frame of an async callee whose call is not awaited: its task is
     // stored, returned or passed on, so its exceptions fault that task.
@@ -452,6 +455,7 @@ internal sealed partial class TotalLoweringContext
     // A virtual or overriding body is lowered as written; callers dispatching
     // to it are a separate concern, so only a body-free method is excluded.
     internal bool HasScalarSignature => (Target.IsStatic || AdmitsAnonymousFunction && Target.MethodKind == MethodKind.AnonymousFunction ||
+        AdmitsDestructor && Target.MethodKind == MethodKind.Destructor ||
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
