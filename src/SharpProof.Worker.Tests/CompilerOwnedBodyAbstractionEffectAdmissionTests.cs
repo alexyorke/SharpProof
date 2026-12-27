@@ -16,7 +16,7 @@ public sealed class CompilerOwnedBodyAbstractionEffectAdmissionTests
                 Contract.Requires(x >= 0);
                 Contract.Ensures(Contract.Result<int>() == Contract.Result<int>());
                 Contract.Ensures(Contract.Result<int>() == x);
-                var unsupported = (decimal?)1.5m * x;
+                decimal? unsupported = 1.5m; unsupported += x;
                 throw null!;
             }
         }
@@ -26,7 +26,7 @@ public sealed class CompilerOwnedBodyAbstractionEffectAdmissionTests
         public static class Subject { public static void Target() {
             Contract.Ensures(true);
             Contract.Ensures(false);
-            decimal? scale = 1.5m; var unsupported = scale * scale;
+            decimal? scale = 1.5m; scale += scale;
             throw null!;
         } }
         """;

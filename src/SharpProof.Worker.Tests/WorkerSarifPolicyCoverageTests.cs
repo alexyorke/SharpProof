@@ -13,7 +13,7 @@ internal sealed partial class WorkerTests
             using SharpProof.Attributes;
             public static class Subject {
                 [AllowedCapabilities(SharpProofCapability.None)]
-                public static int Target(int value) => (int)((decimal?)value * 2m);
+                public static int Target(int value) { decimal? d = value; d += 2m; return value; }
             }
             """);
         var request = project.CreateRequest(cacheEnabled: false);

@@ -237,7 +237,7 @@ public sealed class BlockerCensusTests
     [TestCase("public static bool M(System.DateTimeOffset? d) => d is System.DateTimeOffset x and { Year: > 1 };", "UnsupportedOperationKind: IsPattern of System_Boolean on nullable [and,declaration,property,recursive,relational]")]
     // A type pattern over a reference names the kinds it is built from and an array it tests.
     [TestCase("public static bool M(object o) => o is string s;", "(lowers exactly)")]
-    [TestCase("public static bool M(object o) => o is int[] a;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-array]")]
+    [TestCase("public static bool M(object o) => o is int[][] a;", "UnsupportedOperationKind: type pattern on System_Object [declaration,to-array]")]
     [TestCase("public static bool M<T>(object o) => o is T t;", "(lowers exactly)")]
     [TestCase("public static int M(System.Exception[] a) { var n = 0; foreach (var k in a) { if (k != null) { n++; } } return n; }", "(lowers exactly)")]
     [TestCase("public static int M(string[] a) { var n = 0; foreach (var k in a) { if (k != null) { n++; } } return n; }", "(lowers exactly)")]
@@ -321,9 +321,9 @@ public sealed class BlockerCensusTests
         var (compilation, declaration) = Compile("""
             public static class C
             {
-                public static int M(System.Collections.ArrayList values)
+                public static int M(System.Collections.Generic.IEnumerable<int?> values)
                 {
-                    foreach (int[] value in values)
+                    foreach (System.Index? value in values)
                     {
                         if (value == null) return 1;
                     }
@@ -332,7 +332,8 @@ public sealed class BlockerCensusTests
             }
             """);
         var labels = BlockerCensus.Blockers(compilation, declaration, TestContext.CurrentContext.CancellationToken);
-        Assert.That(labels, Does.Contain("UnsupportedOperationKind: downcast to array"), string.Join(" ; ", labels));
+        Assert.That(labels, Does.Contain("UnsupportedType: conversion to nullable"), string.Join(" ; ", labels));
+        Assert.That(labels, Does.Not.Contain("UnsupportedType: VariableDeclarator"), string.Join(" ; ", labels));
         Assert.That(labels, Does.Not.Contain("UnsupportedOperationKind: VariableDeclarator"), string.Join(" ; ", labels));
     }
 
@@ -645,11 +646,11 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { "ContractBinding: UnsupportedTarget: " + expected }));
     }
 
-    // Lifted conversions out of floating point and lifted decimal and floating
-    // arithmetic still abstain.
-    [TestCase("public static int? M(double x) { return (int?)x; }")]
-    [TestCase("public static decimal? M(decimal? x) { return x + 1m; }")]
-    [TestCase("public static double? M(double? x) { return x * 2.0; }")]
+    // Lifted compound assignments and increments on decimal and floating-point
+    // nullables still abstain.
+    [TestCase("public static decimal? M(decimal? x) { x++; return x; }")]
+    [TestCase("public static decimal? M(decimal? x) { x += 1m; return x; }")]
+    [TestCase("public static double? M(double? x) { x += 1.0; return x; }")]
     public void FloatingFaultsStillAbstain(string member)
     {
         ArgumentNullException.ThrowIfNull(member);

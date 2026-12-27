@@ -76,7 +76,7 @@ public sealed class TypeParameterConversionLoweringTests
 
     // A nullable of a type parameter is not one of these conversions, and neither is one whose operand does not lower.
     [TestCase("T? Target<T>(object o) where T : struct { return (T?)o; }")]
-    [TestCase("T Target<T>(int x) { return (T)(object)((decimal?)x * 2m).ToString(); }")]
+    [TestCase("T Target<T>(int x) { return (T)(object)((nint)x + 1).ToString(); }")]
     public void OtherConversionsStayUnlowered(string members)
     {
         ArgumentNullException.ThrowIfNull(members);

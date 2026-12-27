@@ -100,7 +100,7 @@ public sealed class RefStructArrayMiscLoweringTests
 
     [TestCase("void Target(System.Span<byte> s) { Take(ref s[^1]); } static void Take(ref byte b) { }")]
     [TestCase("int Target(System.Span<System.DateTime> s) { return s[^1].Year; }")]
-    [TestCase("int Target(System.DateTime[] a, int i) { return a[i..].Length; }")]
+    [TestCase("int Target(System.DateTime[][] a, int i) { return a[i..].Length; }")]
     [TestCase("int Target(System.ReadOnlySpan<char> s, object x) { return s[..((int[][])x)[0][0]].Length; }")]
     [TestCase("int Target(object x) { return (((System.Collections.Generic.List<int>[][])x)[0][0])[^1]; }")]
     [TestCase("int Target(System.DateTime[] items, object x) { var d = items[^((int[][])x)[0][0]]; return d.Year; }")]

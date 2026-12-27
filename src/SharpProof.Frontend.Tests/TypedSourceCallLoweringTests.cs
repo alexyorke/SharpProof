@@ -1086,9 +1086,9 @@ public sealed class TypedSourceCallLoweringTests
         Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
     }
 
-    // A loop over a multidimensional array or casting to an unbridged array type stays refused.
-    [TestCase("System.Collections.ArrayList data, int[] k", "n += k.Length;")]
-    [TestCase("object[] data, int[] k", "n += k.Length;")]
+    // A loop over a multidimensional array or casting to an unbridged jagged array type stays refused.
+    [TestCase("System.Collections.ArrayList data, int[][] k", "n += k.Length;")]
+    [TestCase("object[] data, int[][] k", "n += k.Length;")]
     [TestCase("string[,] data, string k", "n += k.Length;")]
     public void AForEachCastThatCanFailKeepsItsRefusal(string loop, string body)
     {

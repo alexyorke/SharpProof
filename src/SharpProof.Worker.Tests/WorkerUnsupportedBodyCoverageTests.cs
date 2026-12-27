@@ -14,12 +14,12 @@ internal sealed partial class WorkerTests
         var annotation = effectSummary
             ? "[EffectContract(SharpProofEffect.None, Complete = true)]"
             : "[AllowedCapabilities(SharpProofCapability.None)]";
-        var body = decimalBody ? "(int)((decimal?)value * 2m)" : "unchecked(value * 2)";
+        var body = decimalBody ? "decimal? d = value; d += 2m; return value;" : "return unchecked(value * 2);";
         using var project = TestProject.Create($$"""
             using SharpProof.Attributes;
             public static class Subject {
                 {{annotation}}
-                public static int Target(int value) => {{body}};
+                public static int Target(int value) { {{body}} }
             }
             """);
         var request = project.CreateRequest(cacheEnabled: false);
