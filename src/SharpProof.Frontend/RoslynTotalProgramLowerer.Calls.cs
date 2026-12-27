@@ -128,7 +128,8 @@ internal sealed partial class RoslynTotalProgramLowerer
                 MethodKind: MethodKind.Ordinary, ReturnsByRef: false, ReturnsByRefReadonly: false
             } ||
             method.ReturnType.IsRefLikeType || method.Parameters.Any(static parameter =>
-                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
+                parameter.Type.IsRefLikeType || parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) &&
+                !IsBinaryPrimitiveRead(method) ||
             invocation.Instance is { } receiver && receiver.Type is not { IsReferenceType: true } ||
             invocation.Instance == null != method.IsStatic)
         { return null; }
@@ -149,6 +150,24 @@ internal sealed partial class RoslynTotalProgramLowerer
         return _expressions.MetadataCallee?.Invoke(method) == null &&
             ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
+    }
+
+    // The span is a by-value input to this reader. It cannot escape through
+    // the Boolean return or the integer output. Keep the same unknown effects
+    // and invalidate the output before either exit, including inside a handler.
+    private bool IsBinaryPrimitiveRead(IMethodSymbol method)
+    {
+        return method is
+        {
+            Name: "TryReadInt32BigEndian" or "TryReadInt32LittleEndian",
+            IsStatic: true, Arity: 0, ReturnType.SpecialType: SpecialType.System_Boolean,
+            Parameters:
+            [
+                { RefKind: RefKind.None, Type: INamedTypeSymbol { TypeArguments: [{ SpecialType: SpecialType.System_Byte }] } span },
+                { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 }
+            ]
+        } && CSharpOperationSemantics.IsBoundFrameworkType(method.ContainingType, "System.Buffers.Binary.BinaryPrimitives", _context.Compilation) &&
+            CSharpOperationSemantics.IsBoundFrameworkType(span, "System.ReadOnlySpan`1", _context.Compilation);
     }
 
     // A constructor body whose `this` is only an unobserved receiver: every
