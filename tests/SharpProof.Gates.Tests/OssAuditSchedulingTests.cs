@@ -38,6 +38,14 @@ public sealed class OssAuditSchedulingTests
 
     private static readonly int[] SkippedPerRepository = [1, 0];
 
+    private static readonly string[] AuditedCSharpProjects = ["CSharp [net10.0]"];
+
+    private static readonly string[] UnsupportedLanguageProjects =
+    [
+        "Mixed [net10.0]: unsupported source language in 'alpha/Mixed/Code.GS'",
+        "Gsharp [net10.0]: unsupported source language in 'alpha/Gsharp/Code.gs'",
+    ];
+
     [Test]
     public async Task TheReportDoesNotDependOnTheNumberOfWorkers()
     {
@@ -126,6 +134,38 @@ public sealed class OssAuditSchedulingTests
 
         Func<Task> run = async () => _ = await RunAsync(root, inputs, workers: 4);
         _ = Assert.ThrowsAsync<InvalidDataException>(run);
+    }
+
+    [Test]
+    public async Task ProjectsWithForeignCompileInputsAreReportedWithoutReplayingThemAsCSharp()
+    {
+        using var directory = new TempDirectory("oss-audit-source-language-");
+        var root = Path.Combine(directory.FullName, "root");
+        var inputs = Path.Combine(directory.FullName, "inputs");
+        var repository = Path.Combine(inputs, "alpha");
+        var projects = Path.Combine(repository, "projects");
+        WriteManifest(root, "alpha");
+        WriteExtraction(inputs, "alpha", ("CSharp", "net10.0"), ("Mixed", "net10.0"));
+        const string gsharpInput = "/work/src/alpha/Gsharp/Code.gs";
+        const string mixedInput = "/work/src/alpha/Mixed/Code.GS";
+        var token = TestContext.CurrentContext.CancellationToken;
+        WriteHashed(repository, "files", gsharpInput, "package foreign"u8.ToArray());
+        WriteHashed(repository, "files", mixedInput, "package mixed"u8.ToArray());
+        await File.WriteAllTextAsync(Path.Combine(projects, "02-Gsharp-net10.0.txt"),
+            $"PROJECT=/work/src/alpha/Gsharp/Gsharp.csproj\nTFM=net10.0\nASSEMBLY=Gsharp\nCOMPILE={gsharpInput}\n", token);
+        await File.AppendAllTextAsync(Path.Combine(projects, "01-Mixed-net10.0.txt"), $"COMPILE={mixedInput}\n", token);
+
+        var run = await RunAsync(root, inputs, workers: 4);
+        var report = JsonNode.Parse(run.Summary)!;
+        var auditedProjects = run.Methods.Select(static line => (string)JsonNode.Parse(line)!["Project"]!).Distinct().ToArray();
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(run.Exit, Is.Zero, run.Log);
+            Assert.That(auditedProjects, Is.EqualTo(AuditedCSharpProjects));
+            Assert.That((int)report["Total"]!["CompileErrors"]!, Is.Zero);
+            Assert.That(report["Total"]!["UnauditedProjects"]!.AsArray().Select(static item => (string)item!),
+                Is.EqualTo(UnsupportedLanguageProjects));
+        }
     }
 
     private static async Task<AuditRun> RunAsync(string root, string inputs, int workers, bool oneFramework = false)
