@@ -2,6 +2,21 @@ namespace SharpProof.Frontend;
 
 internal static partial class CSharpOperationSemantics
 {
+    // Native integers have no fixed width in the IR. The four built-in
+    // ordered comparisons have no effects at either runtime width.
+    internal static bool IsNativeIntegerComparison(IBinaryOperation binary)
+    {
+        binary = RepositoryParameterGuard.NotNull(binary, nameof(binary));
+        return binary is
+        {
+            IsLifted: false, OperatorMethod: null, Type.SpecialType: SpecialType.System_Boolean,
+            LeftOperand.Type: { IsNativeIntegerType: true, SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } left,
+            RightOperand.Type: { IsNativeIntegerType: true } right,
+            OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or
+                BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual
+        } && left.SpecialType == right.SpecialType;
+    }
+
     // Smaller integer implementations can return subtraction, not -1/0/1.
     internal static bool IsIntegerCompareTo(IMethodSymbol method)
     {

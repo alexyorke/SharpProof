@@ -2849,7 +2849,7 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         {
             return Approximate(operation, block, classification.Abstention);
         }
-        if (IsAdmittedFloatingOperator(operation))
+        if (IsNonThrowingOpaqueOperator(operation))
         { return new(Unknown(operation, block, _context.Type(operation.Type)), block, FrontendSubsetClassification.Exact); }
         if (DecimalOperator(operation, block) is { } computed)
         { return computed; }
