@@ -1762,8 +1762,19 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     private TotalBodyValue? MetadataOperatorCall(IBinaryOperation operation, IMethodSymbol method, IrBlockId block, int depth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
-        if (!AllowOpaqueCalls || operation.IsLifted ||
-            operation.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr ||
+        if (operation.IsLifted ||
+            operation.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr)
+        { return null; }
+        return MetadataOperatorCall(operation, method, operation.LeftOperand, operation.RightOperand,
+            MetadataCallee, block, depth);
+    }
+
+    // The call of the operator method on `left` and `right`, binding its
+    // preconditions when `callee` is given.
+    private TotalBodyValue? MetadataOperatorCall(IOperation operation, IMethodSymbol method, IOperation left, IOperation right,
+        Func<IMethodSymbol, TotalLoweringContext?>? callee, IrBlockId block, int depth)
+    {
+        if (!AllowOpaqueCalls ||
             method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
             !method.DeclaringSyntaxReferences.IsEmpty || IsSharpProofApi(method.ContainingNamespace) ||
             method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 2 ||
@@ -1772,9 +1783,9 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return null; }
         // Operands are already in parameter order. Pin each value where it
         // was evaluated since the right operand may overwrite the left.
-        var preconditions = MetadataCallee?.Invoke(method);
+        var preconditions = callee?.Invoke(method);
         var values = ImmutableArray.CreateBuilder<IrTerm>(2);
-        foreach (var operand in (ImmutableArray<IOperation>)[operation.LeftOperand, operation.RightOperand])
+        foreach (var operand in (ImmutableArray<IOperation>)[left, right])
         {
             var lowered = LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(operand), block, depth + 1);
             if (!lowered.Classification.IsExact)
@@ -3133,6 +3144,11 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         RepositoryParameterGuard.ThrowIfInvalid(target.IsDefault, nameof(target));
         if (CSharpOperationSemantics.IsStringAppend(operation))
         { return StringAppend(operation, target, block, depth, capturedTarget); }
+        if (operation.OperatorMethod is { } userOperator)
+        {
+            return UserCompound(operation, userOperator, target, block, depth) ??
+                Approximate(operation, block, FrontendAbstention.UnsupportedMutation);
+        }
         var oldSource = capturedTarget == null ? target : _context.Capture(capturedTarget.Id, capturedTarget.Type);
         var old = Capture(operation, new(_factory.Variable(oldSource), block, FrontendSubsetClassification.Exact));
         var right = LowerBodyValue(operation.Value, old.Continuation, depth + 1);
@@ -3148,6 +3164,37 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         var mutation = _builder!.Assign(result.Continuation, _context.Site(operation), target, result.Value);
         _builder.Write(result.Continuation, mutation.Operation, IrWriteRegion.Local);
         return result;
+    }
+
+    // `x op= y` with a user-defined static operator is `x = op(x, y)`: x is
+    // read before y runs and the operator's result is stored. The call is that
+    // of the binary operator, inlined from source or opaque from another
+    // assembly. An operator that needs a conversion around the call, takes an
+    // operand by reference or declares a precondition stays unsupported: no
+    // claim checks a precondition at a compound assignment. Null, before
+    // anything is emitted, when the operator is not admitted.
+    private TotalBodyValue? UserCompound(ICompoundAssignmentOperation operation, IMethodSymbol method, IrVarId target,
+        IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        if (operation.IsLifted ||
+            operation.InConversion is { Exists: true, IsIdentity: false } ||
+            operation.OutConversion is { Exists: true, IsIdentity: false } ||
+            method.MethodKind != MethodKind.UserDefinedOperator || !method.IsStatic || method.IsAbstract || method.IsVirtual ||
+            method.ReturnsByRef || method.ReturnsByRefReadonly || method.Parameters.Length != 2 ||
+            method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None) ||
+            !SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, operation.Target.Type) ||
+            !SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, operation.Value.Type) ||
+            !SymbolEqualityComparer.Default.Equals(method.ReturnType, operation.Target.Type))
+        { return null; }
+        var called = method.DeclaringSyntaxReferences.IsEmpty
+            ? MetadataCallee?.Invoke(method) == null
+                ? MetadataOperatorCall(operation, method, operation.Target, operation.Value, null, block, depth)
+                : null
+            : SourceOperator?.Invoke(operation, method, [operation.Target, operation.Value], block, depth);
+        if (called is { Classification.IsExact: true } result)
+        { StoreLocal(operation, operation.Target, target, result); }
+        return called;
     }
 
     private bool IsDelegateUpdate(ICompoundAssignmentOperation operation)
