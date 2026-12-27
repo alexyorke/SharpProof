@@ -317,6 +317,18 @@ public sealed class W4CrashesAndExpressionLoweringTests
     }
 
     [Test]
+    public void JaggedDowncastDistinguishesNullAndInvalidCast()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int x) { object o = x == 0 ? null : new object(); return ((int[][])o).Length; }",
+            admitsUnknownCalls: true);
+        var lowering = LowerClaim(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.Execute(lowering, [0]).Exception?.Kind, Is.EqualTo(IrExceptionKind.NullReference));
+        Assert.That(subject.Execute(lowering, [1]).Exception?.Kind, Is.EqualTo(IrExceptionKind.InvalidCast));
+    }
+
+    [Test]
     public void SealedRecordCloneRefusesCopyConstructorWithPreconditions()
     {
         using var subject = TypedProgramSubject.Create(
@@ -348,7 +360,8 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase("int Target(int[] a, object o) => a[((System.Range[][])o)[0][0]].Length;")]
     [TestCase("int Target<T>(object o) => (((T[][])o)[0][0]) is string s ? s.Length : 0;")]
     [TestCase("bool Target<T>(nint x) => (x > 0 ? (object)null : null) is T;")]
-    [TestCase("int Target(object o) => ((int[][])o).Length;")]
+    [TestCase("int Target(object o) => ((int[][])o).Length;", false)]
+    [TestCase("int Target(object o) => ((int[][][])o).Length;")]
     [TestCase("int[] Target(object o) => o as int[];", false)]
     [TestCase("T Target<T>() where T : new() => new T();", false)]
     [TestCase("System.Range Target(int a, int b) => a..b;", false)]

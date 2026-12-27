@@ -67,6 +67,40 @@ internal static partial class CSharpOperationSemantics
             IsJaggedVector(operation.Type);
     }
 
+    // Only a declaration pattern provides the matched non-null sequence.
+    // Arbitrary jagged locals and initializers remain outside the value domain.
+    internal static bool IsJaggedPatternLocal(ILocalSymbol local)
+    {
+        local = RepositoryParameterGuard.NotNull(local, nameof(local));
+        return local.RefKind == RefKind.None && IsJaggedVector(local.Type) &&
+            local.DeclaringSyntaxReferences.Length == 1 &&
+            local.DeclaringSyntaxReferences[0].GetSyntax().Parent is Microsoft.CodeAnalysis.CSharp.Syntax.DeclarationPatternSyntax;
+    }
+
+    internal static bool IsJaggedObjectCast(IConversionOperation conversion)
+    {
+        conversion = RepositoryParameterGuard.NotNull(conversion, nameof(conversion));
+        return conversion is
+        {
+            Operand.Type.SpecialType: SpecialType.System_Object,
+            OperatorMethod: null,
+            Conversion: { IsReference: true, IsImplicit: false },
+            Parent: IPropertyReferenceOperation { Property.MetadataName: "Length" } or IIsNullOperation or IIsPatternOperation
+        } && IsJaggedVector(conversion.Type);
+    }
+
+    internal static bool IsJaggedReference(IOperation? operation)
+    {
+        return operation switch
+        {
+            IParameterReferenceOperation parameter => IsJaggedArrayInput(parameter.Parameter),
+            ILocalReferenceOperation local => IsJaggedPatternLocal(local.Local) || IsFreshJaggedResultLocal(local.Local),
+            IConversionOperation conversion => IsJaggedObjectCast(conversion),
+            IInvocationOperation invocation => IsJaggedResultExpression(invocation),
+            _ => false
+        };
+    }
+
     internal static bool IsArrayClear(IMethodSymbol method)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
