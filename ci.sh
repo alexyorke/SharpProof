@@ -1059,7 +1059,8 @@ run_lane() {
     # Dependency audit, the full analyzer build with -warnaserror (which
     # format-check relies on for everything beyond whitespace), the isolated
     # Attributes/Fuzz-console coverage hosts over that build, and format-check.
-    build) all_of security_isolated format_check ;;
+    # The format check needs no build, so it runs beside the analyzer build.
+    build) side_by_side format_check security_isolated ;;
     # Semantic coverage groups and package partitions, balanced near 5-6 minutes.
     worker-a4) coverage_shard -CoveragePart Semantic -TaskGroup WorkerA4 ;;
     worker-b) coverage_shard -CoveragePart Semantic -TaskGroup WorkerB ;;

@@ -1836,7 +1836,7 @@ class ToolingTests(unittest.TestCase):
         self.assertIn(["lint"], ps_cmds)
         for calls in (compose_runs, ps_compose):
             # Lanes with side-by-side checks create their volumes before starting them.
-            for lane in ("-repository", "-gates-corpus-b"):
+            for lane in ("-build", "-repository", "-gates-corpus-b"):
                 first = next(c["args"][c["args"].index("tooling") + 1:] for c in calls
                              if "tooling" in c["args"] and c["env"]["COMPOSE_PROJECT_NAME"].endswith(lane))
                 self.assertEqual(["dev", "-c", "true"], first)

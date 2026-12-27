@@ -705,23 +705,9 @@ function Invoke-CiLane([string]$Lane) {
     Set-ScopedEnv -Name 'DOTNET_TieredPGO' -Value '0'
     switch -Regex ($Lane) {
         '^build$' {
-            $failed = New-Object 'System.Collections.Generic.List[string]'
-            Write-Host '::group::security_isolated'
-            Invoke-Tooling @('security', '-Configuration', 'Release', '-IncludeIsolatedCoverage')
-            Write-Host '::endgroup::'
-            if ($script:LastCommandExitCode -ne 0) { $failed.Add('security_isolated') }
-
-            Write-Host '::group::format_check'
-            Invoke-Tooling @('format-check')
-            Write-Host '::endgroup::'
-            if ($script:LastCommandExitCode -ne 0) { $failed.Add('format_check') }
-
-            if ($failed.Count -gt 0) {
-                [Console]::Error.WriteLine("Failed: $($failed -join ' ')")
-                $script:LastCommandExitCode = 1
-            }
-            else {
-                $script:LastCommandExitCode = 0
+            # The format check needs no build, so it runs beside the analyzer build.
+            Invoke-SideBySide -SideChecks @('format_check') -ForegroundName 'security_isolated' -Foreground {
+                Invoke-Tooling @('security', '-Configuration', 'Release', '-IncludeIsolatedCoverage')
             }
         }
         '^worker-a4$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'WorkerA4') }

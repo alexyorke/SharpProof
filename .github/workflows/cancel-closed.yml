@@ -1,0 +1,25 @@
+name: Cancel closed pull request runs
+
+# Nobody reads the result of a closed pull request, such as a merge-queue draft
+# given up while its checks ran. Each job joins one workflow's concurrency group
+# for that pull request, which cancels the run there. Doing this outside those
+# workflows leaves no skipped required check behind, which would count as a pass.
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  cancel:
+    name: Cancel ${{ matrix.workflow }}
+    strategy:
+      matrix:
+        workflow: [CI, CodeQL]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: ${{ matrix.workflow }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "Joined the closed pull request's concurrency group."
