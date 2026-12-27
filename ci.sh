@@ -469,7 +469,7 @@ run_preflight() {
 project_coverage() {
   local report reports=(artifacts/api-coverage/{catalog,intrinsic}-test-evidence.{json,md})
   rm -f -- "${reports[@]}" || return
-  coverage_shard -CoveragePart Semantic -TaskGroup Projects || return
+  coverage_shard -CoveragePart Semantic -TaskGroup ProjectsWithoutFuzz || return
   for report in "${reports[@]}"; do
     if [[ ! -s "$report" ]]; then
       echo "Missing or empty API evidence: $report" >&2
@@ -1049,7 +1049,7 @@ run_lane() {
     projects) project_coverage ;;
     # The shorter corpus shard has room for the independent repository checks.
     gates-corpus-b) all_of gates_corpus_b docs layout tooling_regressions consumer_baseline ;;
-    gates-shards) coverage_shard -CoveragePart Semantic -TaskGroup GatesShards ;;
+    gates-shards) coverage_shard -CoveragePart Semantic -TaskGroup GatesShardsWithFuzz ;;
     package-[0-3]) coverage_shard -CoveragePart Package -PackagePartitionCount 4 -PackagePartition "${1#package-}" ;;
     self-apply) all_of self_apply_check ;;
     repository)

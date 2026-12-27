@@ -372,11 +372,37 @@ internal sealed partial class TotalLoweringContext
     internal bool MutatesOwnReceiver => CopiesReceiver && Receiver != null && !Target.IsStatic && !Target.IsReadOnly &&
         Target.MethodKind != MethodKind.Constructor && CSharpOperationSemantics.IsMutableModeledStruct(Target.ContainingType);
 
+    // Only a standalone audit of a local function needs captured cells as
+    // inputs. A direct call already has its owner's live variables.
+    private ImmutableArray<TotalInputBinding> _auditCaptureInputs = [];
+
+    internal void ModelAuditCaptures(IMethodSymbol owner, ImmutableArray<ISymbol> captures)
+    {
+        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
+        RepositoryParameterGuard.ThrowIfInvalid(captures.IsDefaultOrEmpty, nameof(captures));
+        var frame = new TotalLoweringContext(Factory, owner, _document);
+        var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(captures.Length);
+        foreach (var capture in captures)
+        {
+            if (capture is IParameterSymbol parameter)
+            {
+                inputs.Add(frame.Parameters[parameter.Ordinal].Input);
+                continue;
+            }
+            var current = frame.Variable(capture);
+            var type = Factory.GetVariableInfo(current).Type;
+            inputs.Add(new TotalInputBinding(Factory.CreateVariable(EntryName(inputs.Count), type), current,
+                Factory.CreateVariable(OldName(inputs.Count), type)));
+        }
+        CaptureOwner = frame;
+        _auditCaptureInputs = inputs.MoveToImmutable();
+    }
+
     internal ImmutableArray<TotalInputBinding> Inputs
     {
         get
         {
-            var count = Parameters.Length + (Receiver == null ? 0 : 1);
+            var count = Parameters.Length + (Receiver == null ? 0 : 1) + _auditCaptureInputs.Length;
             if (count == 0)
             { return []; }
             var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(count);
@@ -384,6 +410,7 @@ internal sealed partial class TotalLoweringContext
             { inputs.Add(Parameters[index].Input); }
             if (Receiver != null)
             { inputs.Add(Receiver); }
+            inputs.AddRange(_auditCaptureInputs);
             return inputs.MoveToImmutable();
         }
     }
@@ -603,8 +630,8 @@ internal sealed partial class TotalLoweringContext
         return _types.GetTypeId(type is IArrayTypeSymbol && _runtimeTypeArguments != null ? RuntimeType(type) : type);
     }
 
-    // An inlined local function that only reads its owner's locals and
-    // parameters shares the owner frame's variables for them.
+    // An inlined local function shares the owner frame's variables for
+    // captured locals and parameters, including mutable scalar cells.
     internal TotalLoweringContext? CaptureOwner { get; set; }
 
     private bool _ownerCapturedStorageComputed;
@@ -664,6 +691,15 @@ internal sealed partial class TotalLoweringContext
     // A parameter this frame may read: its own, or one it captured from its owner.
     internal bool ReadsParameter(IParameterSymbol parameter)
     { parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter)); return OwnsParameter(parameter) || CaptureOwner?.ReadsParameter(parameter) == true; }
+
+    // A captured by-value scalar parameter uses its owner's current variable.
+    // Its entry and pre-state bindings remain private to that owner.
+    internal bool HasParameterStorage(IParameterSymbol parameter)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        return OwnsParameter(parameter) || parameter.RefKind == RefKind.None &&
+            CSharpOperationSemantics.IsScalar(parameter.Type) && CaptureOwner?.OwnsParameter(parameter) == true;
+    }
 
     internal IrVarId Variable(ISymbol symbol, TotalParameterState state = TotalParameterState.Current)
     {

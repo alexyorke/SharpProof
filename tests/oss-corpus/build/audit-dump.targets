@@ -10,9 +10,11 @@
   <!-- Leave the project's evaluated Compile items alone, including its own
        exclusions. Only redirect generator output after evaluation, so the
        audit never sweeps stale or other-framework files from its directory. -->
+  <!-- The NoTargets SDK defines an empty CoreCompile target. Its generated
+       assembly files and empty references do not describe a C# compilation. -->
   <Target Name="SharpProofAuditPrepareGenerated"
           BeforeTargets="CoreCompile"
-          Condition="'$(AuditOutDir)' != ''">
+          Condition="'$(AuditOutDir)' != '' And '$(UsingMicrosoftNoTargetsSdk)' != 'true'">
     <PropertyGroup>
       <_SharpProofGeneratedName>$(MSBuildProjectFullPath.Replace('/', '_'))</_SharpProofGeneratedName>
       <_SharpProofGeneratedName Condition="'$(TargetFramework)' != ''">$(_SharpProofGeneratedName)__$(TargetFramework)</_SharpProofGeneratedName>
@@ -29,7 +31,7 @@
   </Target>
   <Target Name="SharpProofAuditDump"
           AfterTargets="CoreCompile"
-          Condition="'$(AuditOutDir)' != ''">
+          Condition="'$(AuditOutDir)' != '' And '$(UsingMicrosoftNoTargetsSdk)' != 'true'">
     <PropertyGroup>
       <!-- A multi-targeted project compiles once per framework, so each framework gets its own dump. -->
       <_SharpProofAuditName>$(MSBuildProjectFullPath.Replace('/', '_'))</_SharpProofAuditName>

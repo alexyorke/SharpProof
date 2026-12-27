@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Operations;
 using NUnit.Framework;
 using SharpProof.Ir;
 
@@ -14,6 +15,9 @@ public sealed class BaseConstructorChainAdmissionTests
 {
     private const string Source = """
         public class Root { public Root() { } }
+        public class Derived : Root { public Derived() { } }
+        public class OwnInitializer : Root { public int Value = 1; public OwnInitializer() { } }
+        public class Delegating : Root { public Delegating() : this(1) { } public Delegating(int x) { } }
         public class Mid : Root { public Mid(int x) : base() { } }
         public class Leaf : Mid { public Leaf() : base(1) { } }
         public class OverException : System.Exception { }
@@ -83,6 +87,27 @@ public sealed class BaseConstructorChainAdmissionTests
         if (admitted)
         {
             Assert.That(constructor?.ContainingType.Name ?? "", Is.EqualTo(target));
+        }
+    }
+
+    [TestCase("Derived", true)]
+    [TestCase("Leaf", true)]
+    [TestCase("OwnInitializer", false)]
+    [TestCase("Delegating", false)]
+    [TestCase("OnPrimary", false)]
+    public void DirectGraphsCanRunSourceBaseCallsButNotSeparateInitializers(string name, bool expected)
+    {
+        var token = TestContext.CurrentContext.CancellationToken;
+        var constructor = Type(name).InstanceConstructors.Single(static method => method.Parameters.IsEmpty);
+        var syntax = constructor.DeclaringSyntaxReferences.Single().GetSyntax(token);
+        var graph = SourceBodyGraphs.CreateGraph(syntax, constructor, Compilation.GetSemanticModel(syntax.SyntaxTree), token);
+        Assert.That(graph != null, Is.EqualTo(expected));
+        if (graph != null)
+        {
+            var call = graph.Blocks.SelectMany(static block => block.Operations)
+                .SelectMany(static operation => operation.DescendantsAndSelf())
+                .OfType<IInvocationOperation>().Single();
+            Assert.That(CSharpOperationSemantics.IsChainedConstructorCall(call, constructor), Is.True);
         }
     }
 
