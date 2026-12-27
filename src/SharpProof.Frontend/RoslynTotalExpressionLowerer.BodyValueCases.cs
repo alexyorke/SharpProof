@@ -16,6 +16,12 @@ internal sealed partial class RoslynTotalExpressionLowerer
         { return _factory.Integer(1); }
         if (CSharpOperationSemantics.TryGetScalarInteger(primitive, out var integer))
         { return _factory.Integer(integer.BitWidth / 8); }
+        if (primitive == SpecialType.System_Single)
+        { return _factory.Integer(4); }
+        if (primitive == SpecialType.System_Double)
+        { return _factory.Integer(8); }
+        if (primitive == SpecialType.System_Decimal)
+        { return _factory.Integer(16); }
         if (primitive is SpecialType.System_IntPtr or SpecialType.System_UIntPtr ||
             operand.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
         {

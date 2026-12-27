@@ -248,6 +248,9 @@ public sealed class W4CrashesAndExpressionLoweringTests
     [TestCase(SpecialType.System_Char, 2)]
     [TestCase(SpecialType.System_Int32, 4)]
     [TestCase(SpecialType.System_UInt64, 8)]
+    [TestCase(SpecialType.System_Single, 4)]
+    [TestCase(SpecialType.System_Double, 8)]
+    [TestCase(SpecialType.System_Decimal, 16)]
     public void SpecializedSizeOfUsesTheClosedTypeWidth(SpecialType type, int bytes)
     {
         var compilation = TestCompilation.Create("SpecializedSizeOf",
