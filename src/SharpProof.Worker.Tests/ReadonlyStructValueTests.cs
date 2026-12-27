@@ -177,6 +177,9 @@ public sealed class ReadonlyStructValueTests
     [TestCase("public static bool M(long x) { Contract.Ensures(Contract.Result<bool>() == (x == -5)); return Limits.Wide.Low == new Span(x); }")]
     // Code the initialization did not run sees the finished value.
     [TestCase("public static long M() { Contract.Ensures(Contract.Result<long>() == 2); return Late.Make().V; }")]
+    // `s += t` calls the operator like `s = s + t`.
+    [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x + x); var s = new Span(x); s += s; return s.Ticks; }")]
+    [TestCase("[EnforcePure] public static long M(long x) { var s = new Span(x); s += new Span(1); return s.Ticks; }")]
     public async Task ModeledStructClaimsAreProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -199,6 +202,7 @@ public sealed class ReadonlyStructValueTests
     [TestCase("public static object M() { Contract.Ensures(Contract.Result<object>() == null); return (object)default(Span); }")]
     [TestCase("public static object M(Span s) { Contract.Ensures(Contract.Result<object>() == null); return s; }")]
     [TestCase("public static long M(Span s) { Contract.Ensures(Contract.Result<long>() == 0); return s.Ticks; }")]
+    [TestCase("public static long M(long x) { Contract.Ensures(Contract.Result<long>() == x); var s = new Span(x); s += new Span(1); return s.Ticks; }")]
     public async Task WrongPostconditionsAreNotProven(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -254,6 +258,7 @@ public sealed class ReadonlyStructValueTests
     // An initializer's own effects stay effects, through a chain too.
     [TestCase("[EnforcePure] public static long M(long x) { return new Bumped(x).V; }")]
     [TestCase("[EnforcePure] public static long M(int x) { return new Bumped(x).V; }")]
+    [TestCase("[EnforcePure] public static void M(ref Span s) { s += new Span(1); }")]
     public async Task RealEffectsAreNotProvenPure(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
