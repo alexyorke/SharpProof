@@ -2551,8 +2551,21 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
     internal bool IsInitializedStaticWrite(IFieldSymbol field, bool simpleAssignment = false)
     {
         field = BoundField(RepositoryParameterGuard.NotNull(field, nameof(field)));
-        return !ShadowCallSkeleton && field.IsStatic &&
-            CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment) &&
+        if (ShadowCallSkeleton || !field.IsStatic)
+        { return false; }
+        // Only the declaring class's explicit static constructor can assign
+        // a readonly field. The ordinary static store records the write, and
+        // the RHS still runs first, including any calls or faults.
+        if (field.IsReadOnly)
+        {
+            // Compare the containing symbols, including type arguments, so a
+            // generic cache can only write the field of its own instantiation.
+            return simpleAssignment && _context.Target is { MethodKind: MethodKind.StaticConstructor, IsImplicitlyDeclared: false } &&
+                IsInitializedOwnType(field.ContainingType) && field.ContainingType.TypeKind == TypeKind.Class &&
+                !field.IsImplicitlyDeclared && CSharpOperationSemantics.IsReferenceDomain(field.Type) &&
+                CSharpOperationSemantics.IsStaticFieldReadAfterInitialization(field);
+        }
+        return CSharpOperationSemantics.IsStaticFieldWriteAfterInitialization(field, _context.Target.ContainingAssembly, simpleAssignment) &&
             (TypeInitializationFree?.Invoke(field.ContainingType) == true || IsInitializedOwnType(field.ContainingType));
     }
 
