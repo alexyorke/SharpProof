@@ -417,8 +417,10 @@ internal static partial class CSharpOperationSemantics
         };
     }
 
-    // A source-defined ValueTuple can run arbitrary constructor code. The
-    // eighth framework parameter is a nested Rest with its own validation.
+    // A source-defined ValueTuple can run arbitrary constructor code, so each
+    // constructed type must be the framework's. Past seven elements the
+    // compiler nests the rest in the eighth parameter, whose check a nested
+    // framework tuple always passes.
     internal static ITupleOperation? FrameworkTupleLiteral(IOperation operation)
     {
         operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
@@ -431,8 +433,18 @@ internal static partial class CSharpOperationSemantics
                 Operand: ITupleOperation { Type: INamedTypeSymbol { IsTupleType: true } source } literal
             } && SymbolEqualityComparer.Default.Equals(source.TupleUnderlyingType ?? source, target.TupleUnderlyingType ?? target))
         { operation = literal; }
-        return operation is ITupleOperation { Elements.Length: >= 2 and <= 7, Type: INamedTypeSymbol { IsTupleType: true } type } tuple &&
-            IsFrameworkSymbol(type.OriginalDefinition) && IsUnmodeledStruct(type) ? tuple : null;
+        return operation is ITupleOperation { Elements.Length: >= 2, Type: INamedTypeSymbol { IsTupleType: true } type } tuple &&
+            IsFrameworkTupleConstruction(type) && IsUnmodeledStruct(type) ? tuple : null;
+    }
+
+    private static bool IsFrameworkTupleConstruction(INamedTypeSymbol type)
+    {
+        for (var level = type; IsFrameworkSymbol(level.OriginalDefinition); level = (INamedTypeSymbol)level.TypeArguments[7])
+        {
+            if (level.Arity < 8)
+            { return true; }
+        }
+        return false;
     }
 
     // The targets of `(a, b) = value` or `var (a, b) = value`, when `value` is
