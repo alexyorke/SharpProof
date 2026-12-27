@@ -161,6 +161,9 @@ public sealed class BlockerCensusTests
     [TestCase("public static void M(ref System.Guid g) { g = default; }", "(lowers exactly)")]
     [TestCase("public static System.Threading.Tasks.Task M() => System.Threading.Tasks.Task.Delay(1, default);", "(lowers exactly)")]
     [TestCase("public static T M<T>() => default!;", "(lowers exactly)")]
+    [TestCase("public static T? M<T>(object value) where T : struct => (T?)value;", "(lowers exactly)")]
+    [TestCase("public static T? M<T>(object value) where T : struct => value as T?;", "(lowers exactly)")]
+    [TestCase("public static uint? M<T>(T input) => input as uint?;", "(lowers exactly)")]
     [TestCase("public static void Take<T>(int x, T value = default!) { } public static void M() { Take<System.Guid>(1); }", "(lowers exactly)")]
     [TestCase("public static void Take(int x, System.Guid g = default) { } public static void M() { Take(1); }", "(lowers exactly)")]
     // A store into a nullable or unmodeled struct field is a write effect only.
