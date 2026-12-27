@@ -140,10 +140,10 @@ public sealed class BlockerCensusTests
     [TestCase("public struct Cell { public int Number; } public static void M(ref Cell c, Cell v) { c = v; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(out Cell c) { c = default; }", "(lowers exactly)")]
     [TestCase("public struct Cell { public int Number; } public static void M(in Cell c) { }", "(lowers exactly)")]
-    // A format clause on an integer or char lowers; a dynamic hole still names the interpolation.
+    // A format clause on an integer or char and a single object cast to dynamic lower.
     [TestCase("public static int M(int x) { var text = $\"{x:X}\"; return text.Length; }", "(lowers exactly)")]
     [TestCase("public static int M(char c) { var text = $\"{c,3}\"; return text.Length; }", "(lowers exactly)")]
-    [TestCase("public static int M(object o) { var text = $\"{(dynamic)o}\"; return text.Length; }", "UnsupportedOperationKind: InterpolatedString of System_String")]
+    [TestCase("public static int M(object o) { var text = $\"{(dynamic)o}\"; return text.Length; }", "(lowers exactly)")]
     // A call whose argument does not lower is charged to that argument, not
     // to the call its statement records.
     [TestCase("static int Id(object o, int x) { return x; } public static int M(int x) { return Id(__refvalue(__makeref(x), int), x) + 1; }", "InvalidOperation: None of System_Int32")]
