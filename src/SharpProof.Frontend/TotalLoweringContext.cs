@@ -493,8 +493,8 @@ internal sealed partial class TotalLoweringContext
     internal bool AdmitsOutParameters { get; set; }
 
     // The root callable of a claim admits writable ref and out parameters of
-    // a scalar, reference, type-parameter or struct type, except a nullable
-    // value the IR models. Each is the caller's storage, which may be
+    // a scalar, reference, type-parameter or struct type, including a
+    // nullable scalar. Each is the caller's storage, which may be
     // a field, an element, or the same variable as another such parameter.
     // A store to one is a write the caller can see, so it counts as an
     // argument write and forgets memory; the final program pass then forgets
@@ -510,21 +510,7 @@ internal sealed partial class TotalLoweringContext
         return AdmitsReferenceParameters && !WritesBackReferences && parameter.RefKind is RefKind.Ref or RefKind.Out &&
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target) &&
             (CSharpOperationSemantics.IsScalar(parameter.Type) || CSharpOperationSemantics.IsReferenceDomain(parameter.Type) ||
-                // Type parameters and unmodeled structs are opaque. A call
-                // on them through the reference is an unknown call, which
-                // already forgets memory and every by-reference parameter.
-                parameter.Type is ITypeParameterSymbol ||
-                parameter.Type.TypeKind == TypeKind.Struct &&
-                    CSharpOperationSemantics.IsOpaqueDomain(parameter.Type) &&
-                    // A modeled struct's value is an immutable object that a
-                    // store through the reference replaces whole, which is the
-                    // store every other writable reference models. The body
-                    // reads its fields from that value. A member called on the
-                    // reference runs on the caller's storage (see
-                    // TryStructReceiver), and a store into one of its fields is
-                    // not modeled. An `out` parameter differs only in its
-                    // entry value, which is unknown and which C# never reads.
-                    CSharpOperationSemantics.ModeledNullableUnderlying(parameter.Type) == null);
+                IsRootStructOrTypeParameter(parameter.Type));
     }
 
     // An inlined frame whose caller passes each ref or out argument as one of
@@ -603,7 +589,7 @@ internal sealed partial class TotalLoweringContext
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, Target);
         if (parameter.RefKind is not (RefKind.Ref or RefKind.In) || Target.DeclaringSyntaxReferences.Length != 1 ||
             !CSharpOperationSemantics.IsScalar(parameter.Type) && !CSharpOperationSemantics.IsReferenceDomain(parameter.Type) &&
-            !(root && parameter.RefKind == RefKind.In && IsReadOnlyStructOrTypeParameter(parameter.Type)))
+            !(root && parameter.RefKind == RefKind.In && IsRootStructOrTypeParameter(parameter.Type)))
         { return false; }
         var name = parameter.Name;
         bool Names(Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionSyntax? expression)
@@ -627,14 +613,17 @@ internal sealed partial class TotalLoweringContext
         });
     }
 
-    // A value the IR holds whole, so a forgotten current cell stands for
-    // whatever the storage holds now.
-    private static bool IsReadOnlyStructOrTypeParameter(ITypeSymbol type)
+    // A store replaces the whole value. A nullable scalar is either absent or
+    // an immutable object containing the scalar. Aliases can change the cell
+    // but not a value already read from it. A nullable struct may expose
+    // further field aliases and needs a separate storage model.
+    private static bool IsRootStructOrTypeParameter(ITypeSymbol type)
     {
         type = RepositoryParameterGuard.NotNull(type, nameof(type));
         return type is ITypeParameterSymbol ||
             type.TypeKind == TypeKind.Struct && CSharpOperationSemantics.IsOpaqueDomain(type) &&
-            CSharpOperationSemantics.ModeledNullableUnderlying(type) == null;
+            (CSharpOperationSemantics.ModeledNullableUnderlying(type) is not { } underlying ||
+                CSharpOperationSemantics.IsScalar(underlying));
     }
 
     private IOperation? _lastOwnedBody;
