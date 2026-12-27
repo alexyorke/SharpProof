@@ -29,6 +29,13 @@ public sealed class NullableValueTests
         """;
 
     [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = x; return n.Value; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); return new int?(x).Value; }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return !new int?().HasValue; }")]
+    [TestCase("public static int M(int x) { Contract.Ensures(Contract.Result<int>() == x); int? n = new int?(x++); return n.Value + 1; }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); int? n = new(); return n.HasValue; }")]
+    [TestCase("[EnforcePure] public static bool M(int x) { return new int?(x).HasValue; }")]
+    [TestCase("[DoesNotThrow] public static bool M(System.Guid x) { var value = new System.Guid?(x); return true; }")]
+    [TestCase("[DoesNotThrow] public static bool M() { var value = new System.Guid?(); return true; }")]
     [TestCase("public static bool M(int? n) { Contract.Ensures(Contract.Result<bool>() == n.HasValue); return n != null; }")]
     [TestCase("public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == (n.HasValue ? n.Value : 3)); return n ?? 3; }")]
     [TestCase("public static int M(int? n) { Contract.Ensures(Contract.Result<int>() == n.GetValueOrDefault()); return n is int v ? v : 0; }")]
@@ -66,6 +73,8 @@ public sealed class NullableValueTests
     [TestCase("public static int? M(int? a, int? b) { Contract.Ensures(Contract.Result<int?>().HasValue); return a + b; }")]
     // A constant pattern over int? is modeled, so the faulting arm is reached at x == 3.
     [TestCase("[DoesNotThrow] public static int M(int x) { int? n = x; return n is 3 ? 10 / (x - x) : 0; }")]
+    [TestCase("[DoesNotThrow] public static int M(int x) { return new int?(1 / x).Value; }")]
+    [TestCase("public static bool M() { Contract.Ensures(Contract.Result<bool>()); return new int?().HasValue; }")]
     public async Task WrongNullableClaimsAreRefuted(string member)
     {
         System.ArgumentNullException.ThrowIfNull(member);
