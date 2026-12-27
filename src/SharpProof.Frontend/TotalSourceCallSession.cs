@@ -623,16 +623,18 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
     internal void LeaveIl(IMethodSymbol method)
     { method = RepositoryParameterGuard.NotNull(method, nameof(method)); _activeIl.Remove(IlKey(method)); }
 
-    // A prepared class method can run without reading the array in the IR
-    // only when neither its body nor its preconditions will run there. Keep
-    // writable storage, ref-like arguments and local captures out of this path.
+    // A class method or modeled struct constructor can use an opaque params
+    // array only when its body and preconditions will never read the elements
+    // in the IR. Keep writable storage, ref-like arguments and captures out.
     internal bool RunsWithOpaqueParams(IMethodSymbol method, IArrayCreationOperation array)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
         array = RepositoryParameterGuard.NotNull(array, nameof(array));
         if (!OpaqueCalls || !UnknownInitializerCalls && (Root?.MethodKind != MethodKind.AnonymousFunction || method.IsAsync) ||
             method.MethodKind is not (MethodKind.Ordinary or MethodKind.Constructor) ||
-            method.ContainingType.TypeKind != TypeKind.Class || method.ReturnType.IsRefLikeType ||
+            method.ContainingType.TypeKind != TypeKind.Class &&
+                (method.MethodKind != MethodKind.Constructor || !CSharpOperationSemantics.IsModeledStruct(method.ContainingType)) ||
+            method.ReturnType.IsRefLikeType ||
             method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None || parameter.Type.IsRefLikeType ||
                 parameter.Type is ITypeParameterSymbol { AllowsRefLikeType: true }) ||
             CSharpOperationSemantics.IsSupportedArrayCreation(array) ||
