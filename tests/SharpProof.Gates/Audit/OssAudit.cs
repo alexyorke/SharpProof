@@ -927,7 +927,10 @@ internal static class OssAudit
             OutputKindOf(dump.OutputType),
             allowUnsafe: dump.AllowUnsafe,
             checkOverflow: dump.CheckOverflow,
-            nullableContextOptions: dump.Nullable)
+            nullableContextOptions: dump.Nullable,
+            // Match csc's default binding policy, including portable references
+            // to retargetable mscorlib in .NET Framework builds.
+            assemblyIdentityComparer: DesktopAssemblyIdentityComparer.Default)
             .WithSpecificDiagnosticOptions(suppressed);
         // Analyzer config files set per-file severities and mark generated code.
         var configs = new List<AnalyzerConfig>();
