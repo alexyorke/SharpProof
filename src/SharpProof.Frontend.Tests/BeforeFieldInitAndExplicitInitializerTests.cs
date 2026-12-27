@@ -185,6 +185,8 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
             public int UsesQuery(QueryBox a) { var q = from x in a where x > 0 select x; return q == null ? 0 : 1; }
             public partial int PartialMethod(int x);
             public partial int PartialMethod(int x) => _count + x;
+            public extern int ExternProp { [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.InternalCall)] get; }
+            public int CallsExternProp => ExternProp;
         }
 
         public readonly struct BeforeInitStruct
@@ -470,6 +472,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("int Target(BeforeInitClass c, UnsafeIndexerHost h) => c.UsesImplicitIndexerUnsafe(h);", false)]
     [TestCase("int Target(BeforeInitClass c) => c.UsesNewTypeParam<object>();", false)]
     [TestCase("int Target(BeforeInitClass c, QueryBox a) => c.UsesQuery(a);", false)]
+    [TestCase("int Target(BeforeInitClass c) => c.CallsExternProp;", false)]
     public void HardenedBeforeFieldInitScanChecksEveryImplicitOperation(string member, bool admitted)
     {
         ArgumentNullException.ThrowIfNull(member);
@@ -606,6 +609,7 @@ public sealed class BeforeFieldInitAndExplicitInitializerTests
     [TestCase("private static readonly int NullLen; static C() { string s = null; NullLen = s.Length; }", "Effectful")]
     [TestCase("private static readonly bool SameStr; static C() { string a = \"x\"; string b = \"x\"; SameStr = (object)a == (object)b; }", "Effectful")]
     [TestCase("private static readonly bool NullCmp; static C() { string a = \"x\"; NullCmp = a != null; }", "None")]
+    [TestCase("private static readonly int[] Arr; static C() { Arr = new[] { System.Environment.ProcessorCount }; }", "Effectful")]
     [TestCase("private static readonly DerivedRec D = new(); private abstract record BaseRec { ~BaseRec() { } } private sealed record DerivedRec : BaseRec;", "Effectful")]
     [TestCase("private static readonly DerivedDtor D = new(); private abstract record BaseRec; private sealed record DerivedDtor : BaseRec { ~DerivedDtor() { } }", "Effectful")]
     [TestCase("private static readonly DerivedPrimary D = new(); private record BasePrimary(int X) { protected BasePrimary() : this(0) { } } private sealed record DerivedPrimary : BasePrimary;", "Effectful")]

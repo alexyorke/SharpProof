@@ -1263,7 +1263,7 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
 
         bool CheckBody(SyntaxNode syntax)
         {
-            if (syntax is AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or ParameterSyntax)
+            if (!method.IsExtern && syntax is AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or ParameterSyntax)
             { return true; }
             var model = CompilationModelProvider.GetSemanticModel(_compilation, syntax.SyntaxTree);
             var operation = model.GetOperation(syntax, cancellationToken);
@@ -1287,7 +1287,6 @@ internal sealed partial class TotalSourceCallSession(Compilation compilation,
         {
             target = target.PartialImplementationPart ?? target;
             return IsSafeSourceType(target.ContainingType) ||
-                !target.IsExtern &&
                 target.ContainingType.StaticConstructors.All(static constructor => constructor.IsImplicitlyDeclared) &&
                 target.DeclaringSyntaxReferences.Length == 1 &&
                 _compilation.ContainsSyntaxTree(target.DeclaringSyntaxReferences[0].SyntaxTree) &&
