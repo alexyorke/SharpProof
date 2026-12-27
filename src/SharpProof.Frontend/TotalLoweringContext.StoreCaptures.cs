@@ -4,6 +4,7 @@ internal sealed partial class TotalLoweringContext
 {
     private HashSet<CaptureId>? _storeTargetCaptures;
     private Dictionary<CaptureId, IPropertyReferenceOperation>? _propertyCaptures;
+    private Dictionary<CaptureId, IArrayElementReferenceOperation>? _arrayElementCaptures;
 
     // Roslyn captures the target of an assignment whose right-hand side
     // branches, so the target is settled before the branches run. A capture
@@ -77,6 +78,19 @@ internal sealed partial class TotalLoweringContext
 
     internal void RecordPropertyCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, IPropertyReferenceOperation property)
     { property = RepositoryParameterGuard.NotNull(property, nameof(property)); (_propertyCaptures ??= [])[capture] = property; }
+
+    internal void RecordArrayElementCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, IArrayElementReferenceOperation element)
+    {
+        element = RepositoryParameterGuard.NotNull(element, nameof(element));
+        (_arrayElementCaptures ??= [])[capture] = element;
+    }
+
+    internal IArrayElementReferenceOperation? CapturedArrayElement(IOperation operation)
+    {
+        operation = RepositoryParameterGuard.NotNull(operation, nameof(operation));
+        return operation is IFlowCaptureReferenceOperation reference && _arrayElementCaptures != null &&
+            _arrayElementCaptures.TryGetValue(reference.Id, out var element) ? element : null;
+    }
 
     // The value a store receiver held where its statement evaluated it, by
     // the operation that names the receiver.

@@ -286,9 +286,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         }
     }
 
-    // The receiver of a store whose target Roslyn captured before the
-    // right-hand side branches. C# evaluates it first and keeps its value, so
-    // it is lowered and pinned here, and the store reads the pinned value.
+    // The receiver or index of a store whose target Roslyn captured before the
+    // right-hand side branches. The store reads the pinned value.
     internal TotalBodyValue PinStoreReceiver(IOperation receiver, IrBlockId block)
     {
         receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
@@ -782,7 +781,10 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         { return ElementAccess(element, null, block, depth); }
         // Element stores need the collector's guard on element reads, so only
         // claim lowering admits them.
-        if (depth < 256 && AllowOpaqueCalls && operation is ISimpleAssignmentOperation { IsRef: false, Target: IArrayElementReferenceOperation stored } store &&
+        if (depth < 256 && _context.CapturedArrayElement(operation) is { } capturedElement)
+        { return ElementAccess(capturedElement, null, block, depth); }
+        if (depth < 256 && AllowOpaqueCalls && operation is ISimpleAssignmentOperation { IsRef: false } store &&
+            (store.Target as IArrayElementReferenceOperation ?? _context.CapturedArrayElement(store.Target)) is { } stored &&
             CSharpOperationSemantics.IsModeledElementAccess(stored))
         { return ElementAccess(stored, store, block, depth); }
         if (depth < 256 && AllowOpaqueCalls && operation is IIncrementOrDecrementOperation { Target: IArrayElementReferenceOperation incremented } &&
