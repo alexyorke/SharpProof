@@ -348,15 +348,7 @@ internal sealed partial class RoslynTotalProgramLowerer
             // execution. Materialize each certified slot with its scoped field ID.
             if (initializeDefaults && creation.Type is INamedTypeSymbol owner)
             {
-                foreach (var member in owner.GetMembers())
-                {
-                    if (member is not IFieldSymbol { IsStatic: false, IsConst: false } field)
-                    { continue; }
-                    SpendRegion();
-                    var value = CSharpOperationSemantics.DefaultValue(_context.Factory, _context.Type(field.Type));
-                    if (!_expressions.StoreInitializer(field, created, creation, value, current, zeroInitialization: true))
-                    { throw new RegionIncompleteException(); }
-                }
+                StoreConstructionDefaults(owner, created, creation, current);
             }
             // An object of a class with source base classes starts with every
             // field of every class zeroed too. A field whose storage is not
@@ -746,12 +738,13 @@ internal sealed partial class RoslynTotalProgramLowerer
     // Construction and constructor chaining already execute the callee's
     // initializers in the caller. A directly analyzed constructor has no
     // such caller, so run them on its input receiver before the CFG.
-    private IrBlockId LowerRootConstructionInitializers(IrBlockId entry)
+    private IrBlockId LowerRootConstructionInitializers(IrBlockId entry, IOperation body)
     {
         RepositoryParameterGuard.ThrowIfInvalid(entry.IsDefault, nameof(entry));
+        body = RepositoryParameterGuard.NotNull(body, nameof(body));
         var target = _context.Target;
         if (target.MethodKind != MethodKind.Constructor || !IsRootBody() ||
-            target.ContainingType is not { TypeKind: TypeKind.Class, BaseType.SpecialType: SpecialType.System_Object })
+            target.ContainingType is not { TypeKind: TypeKind.Struct } and not { TypeKind: TypeKind.Class, BaseType.SpecialType: SpecialType.System_Object })
         { return entry; }
         if (!TryConstructionInitializers(target, out var initializers))
         { throw new RegionIncompleteException(detail: "field initializer inventory"); }
@@ -759,7 +752,26 @@ internal sealed partial class RoslynTotalProgramLowerer
         { return entry; }
         if (_context.ReceiverValue() is not { } receiver)
         { throw new RegionIncompleteException(detail: "field initializer receiver"); }
+        if (target.ContainingType.TypeKind == TypeKind.Struct)
+        { StoreConstructionDefaults(target.ContainingType, receiver, body, entry); }
         return StoreConstructionInitializers(initializers, receiver, entry, 0, _expressions.FreshReceiver);
+    }
+
+    private void StoreConstructionDefaults(INamedTypeSymbol owner, IrTerm receiver, IOperation site, IrBlockId block)
+    {
+        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
+        receiver = RepositoryParameterGuard.NotNull(receiver, nameof(receiver));
+        site = RepositoryParameterGuard.NotNull(site, nameof(site));
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        foreach (var member in owner.GetMembers())
+        {
+            if (member is not IFieldSymbol { IsStatic: false, IsConst: false } field)
+            { continue; }
+            SpendRegion();
+            var value = CSharpOperationSemantics.DefaultValue(_context.Factory, _context.Type(field.Type));
+            if (!_expressions.StoreInitializer(field, receiver, site, value, block, zeroInitialization: true))
+            { throw new RegionIncompleteException(); }
+        }
     }
 
     // Instance initializers store into the object in declaration order. They
