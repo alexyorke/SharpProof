@@ -32,6 +32,7 @@ $script:ExplicitMsbuildMaxCpuCount = $null
 $script:StopPersistent = $false
 $script:EffectiveSharedNuGetCache = $false
 $script:EffectiveMsbuildMaxCpuCount = 0
+$script:UseHostPreflightManifest = $false
 
 function Set-ScopedEnv([string]$Name, [string]$Value) {
     if (-not $script:SavedEnvironment.ContainsKey($Name)) {
@@ -80,9 +81,7 @@ function Get-HostWorktreeStateDirectory([string]$RootPath) {
     return Join-Path ([IO.Path]::GetTempPath()) "sharpproof-worktree-$hash"
 }
 
-function Write-HostLoopSourceManifest([string]$RootPath, [string]$DestinationPath) {
-    $manifestDirectory = Split-Path -Parent $DestinationPath
-    [IO.Directory]::CreateDirectory($manifestDirectory) | Out-Null
+function Get-HostSourceManifest([string]$RootPath) {
     $allBytes = New-Object System.IO.MemoryStream
     try {
         foreach ($gitArgs in @(
@@ -119,11 +118,22 @@ function Write-HostLoopSourceManifest([string]$RootPath, [string]$DestinationPat
                 $process.Dispose()
             }
         }
-        [IO.File]::WriteAllBytes($DestinationPath, $allBytes.ToArray())
+        return , $allBytes.ToArray()
     }
     finally {
         $allBytes.Dispose()
     }
+}
+
+function Get-HostCleanSourceCommit([string]$RootPath) {
+    # Check every invocation, including any ignored nupkgs inputs added by a
+    # previous gate. A dirty tree needs the container's normal snapshot copy.
+    $before = & git -C $RootPath rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve HEAD before the host source scan.' }
+    if ((Get-HostSourceManifest -RootPath $RootPath).Length -ne 0) { return }
+    $after = & git -C $RootPath rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve HEAD after the host source scan.' }
+    if ($before -ceq $after) { return $before }
 }
 
 function Find-HostBash {
@@ -206,6 +216,14 @@ function Invoke-ComposeRun {
         foreach ($envVar in $ExtraEnvironment) {
             $arguments.Add('-e')
             $arguments.Add($envVar)
+        }
+
+        if ($script:UseHostPreflightManifest -and $Service -eq 'tooling' -and $ServiceArguments[0] -ne 'doctor') {
+            $cleanCommit = Get-HostCleanSourceCommit -RootPath $repositoryRoot
+            if ($cleanCommit) {
+                $arguments.Add('-e')
+                $arguments.Add("SHARPPROOF_PREFLIGHT_CLEAN_HEAD=$cleanCommit")
+            }
         }
 
         $arguments.Add($Service)
@@ -386,7 +404,8 @@ function Invoke-PersistentDevMode {
         if ($Mode -eq 'loop') {
             $manifestName = '.sharpproof-loop-manifest.' + [Guid]::NewGuid().ToString('N')
             $manifestHostPath = Join-Path $repositoryRoot (Join-Path 'artifacts' $manifestName)
-            Write-HostLoopSourceManifest -RootPath $repositoryRoot -DestinationPath $manifestHostPath
+            [IO.Directory]::CreateDirectory((Split-Path -Parent $manifestHostPath)) | Out-Null
+            [IO.File]::WriteAllBytes($manifestHostPath, (Get-HostSourceManifest -RootPath $repositoryRoot))
             $execArgs.Add('-e')
             $execArgs.Add("SHARPPROOF_LOOP_SOURCE_MANIFEST=/workspace/LoopArtifacts/$manifestName")
             $execArgs.Add($Mode)
@@ -548,7 +567,7 @@ function Invoke-ProjectCoverageLane {
             Remove-Item -LiteralPath $full -Force
         }
     }
-    Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'Projects')
+    Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'ProjectsWithoutFuzz')
     if ($script:LastCommandExitCode -ne 0) { return }
     foreach ($rel in $reports) {
         $full = Join-Path $repositoryRoot $rel
@@ -582,6 +601,14 @@ function Invoke-HostBashScript([string]$RelativeScript, [string[]]$ScriptArgumen
 }
 
 function Invoke-RepositoryLane {
+    # Lint initializes the shared NuGet scratch directory before the scan
+    # and the corpus container start concurrently.
+    $failedChecks = New-Object 'System.Collections.Generic.List[string]'
+    Write-Host '::group::lint'
+    Invoke-Lint
+    Write-Host '::endgroup::'
+    if ($script:LastCommandExitCode -ne 0) { $failedChecks.Add('lint') }
+
     $psExe = Get-CurrentPowerShellExecutable
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
     $startInfo.FileName = $psExe
@@ -600,13 +627,7 @@ function Invoke-RepositoryLane {
     $scanOutTask = $scanProcess.StandardOutput.ReadToEndAsync()
     $scanErrTask = $scanProcess.StandardError.ReadToEndAsync()
 
-    $failedChecks = New-Object 'System.Collections.Generic.List[string]'
     try {
-        Write-Host '::group::lint'
-        Invoke-Lint
-        Write-Host '::endgroup::'
-        if ($script:LastCommandExitCode -ne 0) { $failedChecks.Add('lint') }
-
         Write-Host '::group::gates_corpus_a'
         Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusA')
         Write-Host '::endgroup::'
@@ -670,17 +691,21 @@ function Invoke-CiLane([string]$Lane) {
         '^worker-a4$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'WorkerA4') }
         '^worker-b$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'WorkerB') }
         '^projects$' { Invoke-ProjectCoverageLane }
-        '^gates-corpus-b$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusB') }
-        '^gates-shards$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesShards') }
-        '^package-([0-3])$' {
-            Invoke-CoverageShard @('-CoveragePart', 'Package', '-PackagePartitionCount', '4', '-PackagePartition', $Matches[1])
-        }
         '^self-apply$' {
-            $failed = New-Object 'System.Collections.Generic.List[string]'
             Write-Host '::group::self_apply_check'
             Invoke-Tooling @('self-apply', '-Configuration', 'Release')
             Write-Host '::endgroup::'
-            if ($script:LastCommandExitCode -ne 0) { $failed.Add('self_apply_check') }
+        }
+        '^gates-shards$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesShardsWithFuzz') }
+        '^package-([0-3])$' {
+            Invoke-CoverageShard @('-CoveragePart', 'Package', '-PackagePartitionCount', '4', '-PackagePartition', $Matches[1])
+        }
+        '^gates-corpus-b$' {
+            $failed = New-Object 'System.Collections.Generic.List[string]'
+            Write-Host '::group::gates_corpus_b'
+            Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesCorpusB')
+            Write-Host '::endgroup::'
+            if ($script:LastCommandExitCode -ne 0) { $failed.Add('gates_corpus_b') }
 
             Write-Host '::group::docs'
             Invoke-Tooling @('docs')
@@ -951,7 +976,7 @@ function Invoke-HostCi([string[]]$RemainingArgs) {
             Invoke-CiLane -Lane $workerLane
         }
         finally {
-            if ($workerLane -ceq 'self-apply') {
+            if ($workerLane -ceq 'gates-corpus-b') {
                 $previousErrorAction = $ErrorActionPreference
                 $ErrorActionPreference = 'Continue'
                 try {
@@ -1449,6 +1474,8 @@ function Invoke-HostPreflight([string[]]$RemainingArgs) {
         }
     }
 
+    $script:UseHostPreflightManifest = $env:OS -eq 'Windows_NT' -and -not $full -and
+    -not $script:CiParityEnabled -and $env:GITHUB_ACTIONS -ne 'true'
     $failedGates = New-Object 'System.Collections.Generic.List[string]'
     foreach ($gate in $selectedGates) {
         $gateId = [string]$gate.id

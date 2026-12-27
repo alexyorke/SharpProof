@@ -30,6 +30,8 @@ pwsh -File eng/scripts/Invoke-SharpProof.ps1 doctor -Target src/samples/Precondi
 
 The wrapper derives `COMPOSE_PROJECT_NAME` identically to `ci.sh`, validates Git paths, supplies read-only worktree metadata mounts, supports `--ci-parity` and `--clean-cache`, and runs `ci`, `preflight`, and `doctor`. Doctor verifies that the running container image's toolchain catalog, fingerprint manifest (`/opt/sharpproof/tooling-fingerprint.json`, covering `eng/container/` and `eng/lint/package*.json`), and native Z3 payload match the checked-out pins, and evaluates trusted consumer project configuration and existing restore assets without restoring or building. Ordinary clone commands above remain valid.
 
+For each impacted preflight gate on Windows, the wrapper checks tracked edits, untracked files, and ignored `nupkgs/` inputs with host Git. When the manifest is empty and the container sees the same commit, the task uses its detached clone directly. Uncommitted changes, package inputs, or a changed commit select the usual snapshot copy. Full and CI parity runs use the standard container checks.
+
 ## Persistent development
 
 Open [.devcontainer/devcontainer.json](../.devcontainer/devcontainer.json) with a compatible Dev Container client. The `dev` service uses a container-owned Git workspace in a named volume, not the host source bind mount. Initialization uses `SHARPPROOF_ORIGIN_URL` and optional `SHARPPROOF_DEV_REF`.
@@ -205,7 +207,7 @@ With `tooling dev`, the shell works in the host bind-mounted checkout and can ch
 
 `-NoBuild` applies only to reusable test commands in an already built workspace; separate finite runs create separate workspaces. `-Fast` applies only to non-qualifying test commands and disables build analyzers while retaining generation and tests. `-ReuseTestHarness` is supported only for `package-tests`. These switches are not substitutes for qualification.
 
-`-SemanticCohort All|Remaining|Gates`, `-TaskGroup`, and `-TestResultsDirectory` are supported by `pr`, `pr-gates`, and `semantic-tests`; a task group other than `All` requires the `Remaining` cohort. Task-group values are `All`, `Worker`, `WorkerA`, `WorkerA4`, `WorkerB`, `Projects`, `ProjectsA`, `ProjectsB`, `GatesCorpus`, `GatesCorpusA`, `GatesCorpusB`, and `GatesShards`. `coverage -CoveragePart Semantic` also accepts `-TaskGroup`. Partitions require retained results and the canonical category filter; use `semantic-tests` for Gates alone.
+`-SemanticCohort All|Remaining|Gates`, `-TaskGroup`, and `-TestResultsDirectory` are supported by `pr`, `pr-gates`, and `semantic-tests`; a task group other than `All` requires the `Remaining` cohort. Task-group values are `All`, `Worker`, `WorkerA`, `WorkerA4`, `WorkerB`, `Projects`, `ProjectsA`, `ProjectsB`, `GatesCorpus`, `GatesCorpusA`, `GatesCorpusB`, and `GatesShards`. `coverage -CoveragePart Semantic` also accepts `-TaskGroup`, including the CI groups `ProjectsWithoutFuzz` and `GatesShardsWithFuzz`. Partitions require retained results and the canonical category filter; use `semantic-tests` for Gates alone.
 
 After packing clean source, copy the exported packages into `nupkgs/`, the ignored
 feed that finite tasks import explicitly, then test those bytes:

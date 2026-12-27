@@ -173,7 +173,7 @@ internal sealed partial class TotalLoweringContext
 
     // An async root (AdmitsAsync), or the frame of an async callee whose call
     // is the operand of an await (AwaitsAsync), may be lowered when
-    // IsAdmittedAsync holds; see RoslynTotalProgramLowerer.Async.cs.
+    // the builder and return type are admitted; see RoslynTotalProgramLowerer.Async.cs.
     internal bool AdmitsAsync { get; init; }
     // An anonymous function lowered on its own captures nothing, which
     // SourceBodyGraphs.CreateGraph checks, so it binds as a static one does.
@@ -189,16 +189,28 @@ internal sealed partial class TotalLoweringContext
 
     // The async methods whose body can be lowered as written: one returning
     // Task, Task<T>, ValueTask or ValueTask<T> through the default builder
-    // of that type. `async void` rethrows on the synchronization context, a
-    // method-level builder or another task-like type runs arbitrary builder
+    // of that type. A method-level builder or another task-like type runs arbitrary builder
     // code, and an instance method of a struct runs on a copy of `this`
     // held by the state machine, so a store to `this` is not a store to the
     // caller's value. An async iterator returns neither task type.
-    internal static bool IsAdmittedAsync(IMethodSymbol method)
+    internal static bool IsAdmittedAsync(IMethodSymbol method, bool allowVoidRoot = false)
     {
         method = RepositoryParameterGuard.NotNull(method, nameof(method));
-        return method.IsAsync && AsyncResultKind(method.ReturnType) != AsyncReturnKind.None &&
+        // A void root's body can be checked with opaque synchronization-context
+        // callbacks. Its caller cannot wait for completion, so it is never inlined.
+        return method.IsAsync && (AsyncResultKind(method.ReturnType) != AsyncReturnKind.None || allowVoidRoot && HasDefaultAsyncVoidBuilder(method)) &&
             (method.IsStatic || method.ContainingType.IsReferenceType) && !HasMethodBuilder(method);
+    }
+
+    private static bool HasDefaultAsyncVoidBuilder(IMethodSymbol method)
+    {
+        const string builderName = "System.Runtime.CompilerServices.AsyncVoidMethodBuilder";
+        return method.ReturnsVoid &&
+            method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.LocalFunction &&
+            method.ReturnType.ContainingAssembly?.GetTypeByMetadataName(builderName) is { } coreBuilder &&
+            method.ContainingAssembly.GetTypeByMetadataName(builderName) == null &&
+            !method.ContainingModule.ReferencedAssemblySymbols.Any(assembly =>
+                assembly.GetTypeByMetadataName(builderName) is { } builder && !SymbolEqualityComparer.Default.Equals(builder, coreBuilder));
     }
 
     // An async iterator, `async IAsyncEnumerable<T>` or `async IAsyncEnumerator<T>` with a `yield` in its own body. Calling one
@@ -369,11 +381,37 @@ internal sealed partial class TotalLoweringContext
     internal bool MutatesOwnReceiver => CopiesReceiver && Receiver != null && !Target.IsStatic && !Target.IsReadOnly &&
         Target.MethodKind != MethodKind.Constructor && CSharpOperationSemantics.IsMutableModeledStruct(Target.ContainingType);
 
+    // Only a standalone audit of a local function needs captured cells as
+    // inputs. A direct call already has its owner's live variables.
+    private ImmutableArray<TotalInputBinding> _auditCaptureInputs = [];
+
+    internal void ModelAuditCaptures(IMethodSymbol owner, ImmutableArray<ISymbol> captures)
+    {
+        owner = RepositoryParameterGuard.NotNull(owner, nameof(owner));
+        RepositoryParameterGuard.ThrowIfInvalid(captures.IsDefaultOrEmpty, nameof(captures));
+        var frame = new TotalLoweringContext(Factory, owner, _document);
+        var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(captures.Length);
+        foreach (var capture in captures)
+        {
+            if (capture is IParameterSymbol parameter)
+            {
+                inputs.Add(frame.Parameters[parameter.Ordinal].Input);
+                continue;
+            }
+            var current = frame.Variable(capture);
+            var type = Factory.GetVariableInfo(current).Type;
+            inputs.Add(new TotalInputBinding(Factory.CreateVariable(EntryName(inputs.Count), type), current,
+                Factory.CreateVariable(OldName(inputs.Count), type)));
+        }
+        CaptureOwner = frame;
+        _auditCaptureInputs = inputs.MoveToImmutable();
+    }
+
     internal ImmutableArray<TotalInputBinding> Inputs
     {
         get
         {
-            var count = Parameters.Length + (Receiver == null ? 0 : 1);
+            var count = Parameters.Length + (Receiver == null ? 0 : 1) + _auditCaptureInputs.Length;
             if (count == 0)
             { return []; }
             var inputs = ImmutableArray.CreateBuilder<TotalInputBinding>(count);
@@ -381,6 +419,7 @@ internal sealed partial class TotalLoweringContext
             { inputs.Add(Parameters[index].Input); }
             if (Receiver != null)
             { inputs.Add(Receiver); }
+            inputs.AddRange(_auditCaptureInputs);
             return inputs.MoveToImmutable();
         }
     }
@@ -406,7 +445,8 @@ internal sealed partial class TotalLoweringContext
         Target.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or
         MethodKind.PropertySet or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation &&
         !Target.IsAbstract) &&
-        (!Target.IsAsync || IsAsyncIterator(Target) || BindsOpaqueAsyncCall || (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target)) &&
+        (!Target.IsAsync || IsAsyncIterator(Target) || BindsOpaqueAsyncCall ||
+            (AdmitsAsync || AwaitsAsync || DetachesAsync) && IsAdmittedAsync(Target, allowVoidRoot: AdmitsAsync)) &&
         (Target.Arity == 0 && (!Target.ContainingType.IsGenericType || _allowGenericContainer) ||
             SymbolEqualityComparer.Default.Equals(Target, Target.OriginalDefinition)) &&
         Target.PartialImplementationPart == null &&
@@ -600,8 +640,8 @@ internal sealed partial class TotalLoweringContext
         return _types.GetTypeId(type is IArrayTypeSymbol && _runtimeTypeArguments != null ? RuntimeType(type) : type);
     }
 
-    // An inlined local function that only reads its owner's locals and
-    // parameters shares the owner frame's variables for them.
+    // An inlined local function shares the owner frame's variables for
+    // captured locals and parameters, including mutable scalar cells.
     internal TotalLoweringContext? CaptureOwner { get; set; }
 
     private bool _ownerCapturedStorageComputed;
@@ -661,6 +701,15 @@ internal sealed partial class TotalLoweringContext
     // A parameter this frame may read: its own, or one it captured from its owner.
     internal bool ReadsParameter(IParameterSymbol parameter)
     { parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter)); return OwnsParameter(parameter) || CaptureOwner?.ReadsParameter(parameter) == true; }
+
+    // A captured by-value scalar parameter uses its owner's current variable.
+    // Its entry and pre-state bindings remain private to that owner.
+    internal bool HasParameterStorage(IParameterSymbol parameter)
+    {
+        parameter = RepositoryParameterGuard.NotNull(parameter, nameof(parameter));
+        return OwnsParameter(parameter) || parameter.RefKind == RefKind.None &&
+            CSharpOperationSemantics.IsScalar(parameter.Type) && CaptureOwner?.OwnsParameter(parameter) == true;
+    }
 
     internal IrVarId Variable(ISymbol symbol, TotalParameterState state = TotalParameterState.Current)
     {
@@ -734,11 +783,61 @@ internal sealed partial class TotalLoweringContext
     internal ISymbol? StorageCaptureSymbol(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)
     { return _storageCaptures != null && _storageCaptures.TryGetValue(capture, out var variable) ? variable : null; }
 
+    // The CFG can capture a written Index while it evaluates a later bound.
+    // String lowering sends its integer to Substring without constructing an
+    // Index. Preserve that integer at the capture, including its direction.
+    private Dictionary<CaptureId, (IOperation Value, bool FromEnd)>? _stringSliceCaptures;
+
+    internal void TrackStringSliceCaptures(ControlFlowGraph graph)
+    {
+        graph = RepositoryParameterGuard.NotNull(graph, nameof(graph));
+        var flow = FactsOf(graph).Flow;
+        Dictionary<CaptureId, IFlowCaptureOperation?>? definitions = null;
+        foreach (var operation in flow)
+        {
+            if (operation is not IFlowCaptureOperation { Value.Type.Name: "Index" } capture ||
+                !CSharpOperationSemantics.IsBoundFrameworkType(capture.Value.Type, "System.Index", Compilation))
+            { continue; }
+            definitions ??= [];
+            definitions[capture.Id] = definitions.ContainsKey(capture.Id) ? null : capture;
+        }
+        if (definitions == null)
+        { return; }
+
+        // Only keep captures that are read exclusively as the same written
+        // endpoint of a string range. In particular, an Index produced by
+        // separate conditional arms must keep its normal construction.
+        foreach (var operation in flow)
+        {
+            if (operation is not IFlowCaptureReferenceOperation reference ||
+                !definitions.TryGetValue(reference.Id, out var definition) || definition == null)
+            { continue; }
+            if (reference.Parent is IRangeOperation { Parent: IImplicitIndexerReferenceOperation { Instance.Type.SpecialType: SpecialType.System_String } } range &&
+                (range.LeftOperand == reference || range.RightOperand == reference) &&
+                definition.Value.Syntax.SyntaxTree == reference.Syntax.SyntaxTree &&
+                definition.Value.Syntax.Span == reference.Syntax.Span &&
+                definition.Value is not IConversionOperation { IsImplicit: false } &&
+                RoslynTotalExpressionLowerer.SliceBound(definition.Value) is { } bound)
+            { (_stringSliceCaptures ??= [])[reference.Id] = bound; }
+            else
+            {
+                definitions[reference.Id] = null;
+                _stringSliceCaptures?.Remove(reference.Id);
+            }
+        }
+    }
+
+    internal (IOperation Value, bool FromEnd)? StringSliceCapture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */)
+    {
+        return _stringSliceCaptures != null && _stringSliceCaptures.TryGetValue(capture, out var bound) ? bound : null;
+    }
+
     internal IrVarId Capture(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup or storage key */, ITypeSymbol? type)
     {
         if (_captures == null || !_captures.TryGetValue(capture, out var variable))
         {
-            variable = Temporary(Type(_arrayCaptures != null && _arrayCaptures.TryGetValue(capture, out var array) ? array : type));
+            variable = Temporary(Type(StringSliceCapture(capture)?.Value.Type ??
+                (_arrayCaptures != null && _arrayCaptures.TryGetValue(capture, out var array) ? array : type)));
             (_captures ??= []).Add(capture, variable);
         }
         return variable;
