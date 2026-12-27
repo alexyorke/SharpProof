@@ -71,13 +71,12 @@ internal sealed partial class IrProgram
         {
             var definitions = Blocks.SelectMany(block => block.Instructions)
                 .Where(instruction => IrInstructionFacts.WrittenVariables(instruction).Contains(variable))
-                .Take(3).ToArray();
-            if (definitions.Length == 1 && definitions[0] is IrAllocationInstruction allocation)
+                .Take(2).ToArray();
+            if (definitions.Length != 1)
+            { return false; }
+            if (definitions[0] is IrAllocationInstruction allocation)
             { return allocation.AllocatedType == type && allocation.Length != null && allocation.InitialValues.IsEmpty; }
-            // A declared local can also have a default null assignment on entry.
-            if (!(definitions.Length == 1 || definitions.Length == 2 && definitions[0] is IrAssignInstruction { Value: IrNullTerm } &&
-                    GetBlock(Entry).Instructions.Contains(definitions[0])) ||
-                definitions[definitions.Length - 1] is not IrAssignInstruction { Value: IrVariableTerm value })
+            if (definitions[0] is not IrAssignInstruction { Value: IrVariableTerm value })
             { return false; }
             variable = value.Variable;
         }

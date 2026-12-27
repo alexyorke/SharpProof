@@ -7,7 +7,8 @@ namespace SharpProof.Ir.Test;
 public sealed class AllocationStorageBoundaryTests
 {
     [TestCase(0, false, true)]
-    [TestCase(1, true, true)]
+    [TestCase(1, false, true)]
+    [TestCase(1, true, false)]
     [TestCase(2, false, true)]
     [TestCase(3, false, false)]
     public void FreshArrayResultAllowsOnlyTheAllocationAndItsLocalCopies(int copies, bool initialize, bool expected)
@@ -33,9 +34,10 @@ public sealed class AllocationStorageBoundaryTests
         Assert.That(builder.Build().HasFreshArrayResult(result), Is.EqualTo(expected));
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public void FreshArrayResultRejectsInputsAndReassignments(bool reassign)
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void FreshArrayResultRejectsInputsAndReassignments(bool reassign, bool nullValue)
     {
         var factory = new IrFactory();
         var type = factory.GetOrCreateSequenceType(factory.GetOrCreateSequenceType(factory.IntegerType));
@@ -47,7 +49,7 @@ public sealed class AllocationStorageBoundaryTests
         var result = factory.CreateVariable("result", type);
         if (reassign)
         { builder.Allocate(block, site, type, source, factory.Integer(1)); }
-        builder.Assign(block, site, source, factory.Variable(input));
+        builder.Assign(block, site, source, nullValue ? factory.Null(type) : factory.Variable(input));
         builder.Assign(block, site, result, factory.Variable(source));
         builder.Return(block, site, factory.Variable(result));
         Assert.That(builder.Build().HasFreshArrayResult(result), Is.False);
