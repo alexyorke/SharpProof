@@ -223,7 +223,12 @@ public sealed class CapturedStorageLoweringTests
         var method = tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>().Single();
         var model = compilation.GetSemanticModel(tree);
         var factory = new IrFactory();
-        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method, token)!) { Compilation = compilation };
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(method, token)!)
+        {
+            Compilation = compilation,
+            AdmitsOutParameters = true,
+            AdmitsReferenceParameters = true
+        };
         var lowered = RoslynProgramLowering.LowerCandidate(ControlFlowGraph.Create(method, model, token)!, context, static _ => true, null,
             token, opaqueCalls: true);
         if (!lowered.Classification.IsExact)

@@ -49,35 +49,36 @@ public sealed class AnonymousFunctionReferenceForgettingTests
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    // The owner's own by-reference parameter does not alias its closure frame,
-    // and neither the captured reference nor the parameter keeps a fact that
-    // the delegate, or a store through the parameter, can change.
-    [TestCase("int", "value = 0; " + Exposed + "box.Value = 0; num(a); return box.Value;", "Contract.Result<int>() == 0")]
-    [TestCase("bool", Exposed + "var first = box; num(a); value = 0; return first == box;", "Contract.Result<bool>()")]
-    [TestCase("bool", Exposed + "value = 0; var first = box; num(a); return first == box;", "Contract.Result<bool>()")]
-    [TestCase("int", Exposed + "value = 0; num(a); GC.KeepAlive(box); return value + other;", "Contract.Result<int>() == 0")]
-    public async Task ByReferenceOwnerForgetsCapturedReferences(string type, string body, string claim)
+    // A callee with its own by-reference parameter is expanded into M. That
+    // parameter does not alias the callee's closure frame, and the captured
+    // reference keeps no fact that the delegate can change.
+    [TestCase("bool", "var box = new Box(); Action a = () => GC.KeepAlive(box); var first = box; num(a); r = 0; return first == box;",
+        "Contract.Result<bool>()")]
+    [TestCase("bool", "var box = new Box(); Action a = () => GC.KeepAlive(box); r = 0; var first = box; num(a); return first == box;",
+        "Contract.Result<bool>()")]
+    [TestCase("int", "var box = new Box(); Action a = () => GC.KeepAlive(box); box.Value = r; num(a); return box.Value - r;",
+        "Contract.Result<int>() == 0")]
+    public async Task ByReferenceCalleeForgetsCapturedReferences(string type, string callee, string claim)
     {
-        var result = await ResultAsync(type, body, claim, ", out int value, ref int other");
+        var result = await ResultAsync(type, "var x = 0; return Callee(num, ref x);", claim, callee);
         Assert.That(result.Outcome, Is.Not.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    [TestCase("int", Exposed + "var kept = 3; num(a); GC.KeepAlive(box); value = 0; return kept;", "Contract.Result<int>() == 3")]
-    [TestCase("bool", Exposed + "var copy = box; var same = copy; value = 0; num(a); GC.KeepAlive(box); return copy == same;",
-        "Contract.Result<bool>()")]
-    public async Task ByReferenceOwnerKeepsOtherVariables(string type, string body, string claim)
+    [Test]
+    public async Task ByReferenceCalleeKeepsOtherVariables()
     {
-        var result = await ResultAsync(type, body, claim, ", out int value, ref int other");
+        var result = await ResultAsync("int", "var x = 0; return Callee(num, ref x);", "Contract.Result<int>() == 3",
+            "var box = new Box(); Action a = () => GC.KeepAlive(box); var kept = 3; num(a); GC.KeepAlive(box); r = 0; return kept;");
         Assert.That(result.Outcome, Is.EqualTo(WorkerClaimOutcome.Proven), result.Reason.ToString());
     }
 
-    private static async Task<WorkerClaimResult> ResultAsync(string type, string body, string ensures, string references = "")
+    private static async Task<WorkerClaimResult> ResultAsync(string type, string body, string ensures, string? callee = null)
     {
-        using var project = new ShadowTestProject(Types + "public static class C { " +
+        var helper = callee == null ? "" : "static " + type + " Callee(Func<Action, int> num, ref int r) { " + callee + " } ";
+        using var project = new ShadowTestProject(Types + "public static class C { " + helper +
             "static Box Make(Func<Action, int> num, bool keep) { var box = new Box(); Action a = () => GC.KeepAlive(box); num(a); " +
             "if (keep) { return box; } return new Box(); } " +
-            "public static " + type + " M(Func<Action, int> num, Func<Action, Box> get, Box input" + references +
-            ") { Contract.Ensures(" + ensures + "); " +
+            "public static " + type + " M(Func<Action, int> num, Func<Action, Box> get, Box input) { Contract.Ensures(" + ensures + "); " +
             body + " } }\n");
         using var worker = SharpProofWorker.CreateNative(project.Request.Budgets);
         var response = await worker.VerifyAsync(project.Request, project.Snapshot, TestContext.CurrentContext.CancellationToken);
