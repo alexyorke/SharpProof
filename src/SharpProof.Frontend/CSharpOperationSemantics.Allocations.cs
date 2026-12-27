@@ -27,10 +27,9 @@ internal static partial class CSharpOperationSemantics
                 creation.Initializer.ElementValues.All(IsConstantArrayElement));
     }
 
-    // An initializer of a bool, integer or enum array whose elements are not
-    // all constants: C# allocates the array, then evaluates and stores each
-    // element in order. No element is a reference, so a store cannot let an
-    // object escape into the array.
+    // C# allocates the array, then evaluates and stores each element in order.
+    // Booleans, integers and enums have modeled values. Decimal stores are
+    // effects only. None of these element types can carry an object reference.
     internal static bool IsSupportedElementwiseArrayInitializer(IArrayCreationOperation creation)
     {
         creation = RepositoryParameterGuard.NotNull(creation, nameof(creation));
@@ -71,7 +70,7 @@ internal static partial class CSharpOperationSemantics
     }
 
     // The same for a collection expression without spreads, such as `[a, b]`,
-    // of a bool, integer or enum array.
+    // of a bool, integer, enum or decimal array.
     internal static bool IsSupportedElementwiseArrayCollection(ICollectionExpressionOperation collection)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
@@ -81,7 +80,8 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsElementwiseArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
     {
-        return array.IsSZArray && IsScalar(array.ElementType) && IsReferenceDomain(array) &&
+        return array.IsSZArray && (IsScalar(array.ElementType) || array.ElementType.SpecialType == SpecialType.System_Decimal) &&
+            IsReferenceDomain(array) &&
             elements.All(element => element is not ISpreadOperation &&
                 SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
     }
