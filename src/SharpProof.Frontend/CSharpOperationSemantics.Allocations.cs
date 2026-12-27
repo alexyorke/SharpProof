@@ -302,16 +302,17 @@ internal static partial class CSharpOperationSemantics
         return allocates;
     }
 
-    // A class constructor that runs exactly its own body: the class derives
-    // from object, has no instance member initializers or primary
-    // constructor, and the constructor chains to no other constructor.
-    internal static bool IsPlainConstructor(IMethodSymbol constructor, CancellationToken cancellationToken)
+    // A declaration with no instance initializers outside the body graph.
+    // A graph caller can also run a source base call in that graph. The
+    // ordinary plain-constructor check still requires a direct object base.
+    internal static bool IsPlainConstructor(IMethodSymbol constructor, CancellationToken cancellationToken, bool allowSourceBase = false)
     {
         constructor = RepositoryParameterGuard.NotNull(constructor, nameof(constructor));
-        return IsDirectObjectConstructor(constructor, false, cancellationToken) && !ChainsToThis(constructor, cancellationToken);
+        return IsDirectObjectConstructor(constructor, false, cancellationToken, allowSourceBase) && !ChainsToThis(constructor, cancellationToken);
     }
 
-    internal static bool IsDirectObjectConstructor(IMethodSymbol constructor, bool includeInitializers, CancellationToken cancellationToken)
+    internal static bool IsDirectObjectConstructor(IMethodSymbol constructor, bool includeInitializers, CancellationToken cancellationToken,
+        bool allowSourceBase = false)
     {
         if (constructor is not { MethodKind: MethodKind.Constructor, IsStatic: false } ||
             constructor.ContainingType is not { TypeKind: TypeKind.Class } and not { TypeKind: TypeKind.Struct } ||
@@ -326,11 +327,10 @@ internal static partial class CSharpOperationSemantics
              !HasSourceBaseChain(type, cancellationToken) || ChainsToThis(constructor, cancellationToken) ||
              constructor.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, type)))
         { return false; }
-        // A class whose base is a source class runs that class's constructor
-        // first. Only a caller that runs instance initializers itself can run
-        // the chain in C#'s order, so only it admits one.
+        // The body graph includes the base constructor call. A caller that
+        // cannot run this class's initializers must still reject them below.
         var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
-        if (sourceBase && (!includeInitializers || !HasSourceBaseChain(type, cancellationToken)))
+        if (sourceBase && (!includeInitializers && !allowSourceBase || !HasSourceBaseChain(type, cancellationToken)))
         { return false; }
         // `: this(arguments)` runs another constructor of the same type on the
         // same object first, and `: base(arguments)` one of a source base

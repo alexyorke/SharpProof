@@ -35,7 +35,7 @@ internal static class SourceBodyGraphs
 
     // The control flow graph of a body declaration or anonymous function, or
     // null when its body does not run exactly as written: a constructor that
-    // also runs member initializers or a base constructor other than object's,
+    // also runs member initializers or a base constructor outside the source chain,
     // a local or anonymous function that captures state, and an anonymous
     // function that is an expression tree.
     internal static ControlFlowGraph? CreateGraph(SyntaxNode declaration, IMethodSymbol method, SemanticModel model,
@@ -50,7 +50,7 @@ internal static class SourceBodyGraphs
             switch (declaration)
             {
                 case ConstructorDeclarationSyntax constructor:
-                    return CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken)
+                    return CSharpOperationSemantics.IsPlainConstructor(method, cancellationToken, allowSourceBase: true)
                         ? ControlFlowGraph.Create(constructor, model, cancellationToken) : null;
                 case LocalFunctionStatementSyntax local:
                     if (model.GetOperation(local, cancellationToken) is not { } operation ||
@@ -152,6 +152,8 @@ internal static class SourceBodyGraphs
     // nests another function, does not run from its own parameters alone.
     // Neither does one that calls or takes a delegate to another local
     // function that does: that callee's captures are the caller's too.
+    // A directly analyzed lambda can create another delegate if neither
+    // lambda needs a frame. Check references against their lexical owners.
     private static bool Captures(IOperation body, IMethodSymbol method, CancellationToken cancellationToken,
         ImmutableHashSet<IMethodSymbol>.Builder? visited = null)
     {
@@ -162,19 +164,34 @@ internal static class SourceBodyGraphs
         }
         return body.Descendants().Any(operation => operation switch
         {
-            ILocalReferenceOperation local => !SymbolEqualityComparer.Default.Equals(local.Local.ContainingSymbol, method),
-            IParameterReferenceOperation parameter => !SymbolEqualityComparer.Default.Equals(parameter.Parameter.ContainingSymbol, method),
+            ILocalReferenceOperation local => !OwnedByFunction(local, local.Local, method),
+            IParameterReferenceOperation parameter => !OwnedByFunction(parameter, parameter.Parameter, method),
             // An object initializer's receiver and a property pattern's input
             // are not `this`, so a lambda may read them. A local function may
             // not: admitting one expands it into its callers, which can then
             // run out of work.
             IInstanceReferenceOperation instance => method.MethodKind != MethodKind.AnonymousFunction ||
                 instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance,
-            ILocalFunctionOperation or IAnonymousFunctionOperation => true,
+            ILocalFunctionOperation => true,
+            IAnonymousFunctionOperation nested => method is not { MethodKind: MethodKind.AnonymousFunction, ContainingSymbol: IMethodSymbol } ||
+                nested.Syntax is not AnonymousFunctionExpressionSyntax,
             IInvocationOperation invocation => LocalFunctionCaptures(body, invocation.TargetMethod, visited, cancellationToken),
             IMethodReferenceOperation reference => LocalFunctionCaptures(body, reference.Method, visited, cancellationToken),
             _ => false
         });
+    }
+
+    private static bool OwnedByFunction(IOperation reference, ISymbol variable, IMethodSymbol method)
+    {
+        if (method.MethodKind == MethodKind.AnonymousFunction)
+        {
+            for (var parent = reference.Parent; parent != null; parent = parent.Parent)
+            {
+                if (parent is IAnonymousFunctionOperation function)
+                { return SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, function.Symbol); }
+            }
+        }
+        return SymbolEqualityComparer.Default.Equals(variable.ContainingSymbol, method);
     }
 
     // A local function whose only captures are reads of its owner's own

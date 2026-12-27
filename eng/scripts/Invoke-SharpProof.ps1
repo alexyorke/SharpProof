@@ -548,7 +548,7 @@ function Invoke-ProjectCoverageLane {
             Remove-Item -LiteralPath $full -Force
         }
     }
-    Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'Projects')
+    Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'ProjectsWithoutFuzz')
     if ($script:LastCommandExitCode -ne 0) { return }
     foreach ($rel in $reports) {
         $full = Join-Path $repositoryRoot $rel
@@ -677,7 +677,7 @@ function Invoke-CiLane([string]$Lane) {
             Invoke-Tooling @('self-apply', '-Configuration', 'Release')
             Write-Host '::endgroup::'
         }
-        '^gates-shards$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesShards') }
+        '^gates-shards$' { Invoke-CoverageShard @('-CoveragePart', 'Semantic', '-TaskGroup', 'GatesShardsWithFuzz') }
         '^package-([0-3])$' {
             Invoke-CoverageShard @('-CoveragePart', 'Package', '-PackagePartitionCount', '4', '-PackagePartition', $Matches[1])
         }

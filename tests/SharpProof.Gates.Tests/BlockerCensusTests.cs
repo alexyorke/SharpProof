@@ -32,6 +32,8 @@ public sealed class BlockerCensusTests
         "accessor = ContractBinding: UnsupportedTarget: declaration has no body",
         "constructor = UnsupportedCallable: constructor of a type with member initializers",
         "constructor = UnsupportedCallable: constructor of a derived class",
+        "constructor = UnsupportedCallable: constructor of a type with member initializers",
+        "constructor = (lowers exactly)",
         "constructor = (lowers exactly)",
         "constructor = UnsupportedCallable: constructor that calls this(...)",
     ];
@@ -591,6 +593,8 @@ public sealed class BlockerCensusTests
             public interface IBox { int Size { get; } }
             public sealed class Initial { private int n = 1; public Initial() { n++; } }
             public sealed class Derived : System.EventArgs { public Derived() { } }
+            public class Base { protected int value = 1; protected Base() { value++; } }
+            public sealed class Child : Base { public Child() { value++; } }
             public sealed class Chained { public Chained(int n) { } public Chained() : this(1) { } }
             """;
         var compilation = CSharpCompilation.Create("census", [CSharpSyntaxTree.ParseText(source, cancellationToken: cancellationToken)],
