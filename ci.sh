@@ -76,7 +76,8 @@ docker_host_path() {
 }
 
 compose_run() {
-  local common git_directory relative pointer="" status=0 mounts=() effective_files=() override
+  local common git_directory relative pointer="" status=0 mounts=() effective_files=() override runtime=()
+  if [[ -n "${DOTNET_TieredPGO:-}" ]]; then runtime=(-e DOTNET_TieredPGO); fi
   common="$(git rev-parse --path-format=absolute --git-common-dir)" || return
   git_directory="$(git rev-parse --absolute-git-dir)" || return
   common="${common%/}"
@@ -101,7 +102,7 @@ compose_run() {
       effective_files+=(-f eng/ci/compose.clean-cache.yaml)
     fi
   fi
-  docker compose "${effective_files[@]}" run --rm "${mounts[@]}" "$@" || status=$?
+  docker compose "${effective_files[@]}" run --rm "${mounts[@]}" "${runtime[@]}" "$@" || status=$?
   if [[ -n "$pointer" ]]; then rm -f -- "$pointer"; fi
   return "$status"
 }
@@ -485,25 +486,38 @@ scan_image() {
   tooling scan-image
 }
 
-# Let lint initialize the shared NuGet volume before starting two containers.
-# The image scan can then run alongside the corpus without racing on .scratch.
-repository_checks() {
-  local status=0 scan_status=0 scan_log scan_pid
-  all_of lint || status=$?
-  scan_log="$(mktemp)" || return
-  scan_image > "$scan_log" 2>&1 &
-  scan_pid=$!
-  all_of gates_corpus_a || status=$?
-  wait "$scan_pid" || scan_status=$?
-  echo "::group::scan_image"
-  cat "$scan_log"
-  echo "::endgroup::"
-  rm -f -- "$scan_log"
-  if ((scan_status)); then
-    echo "Failed: scan_image" >&2
-    status=1
-  fi
+# Run the last check in the foreground and the others beside it. Their output
+# follows as a group each, and any failure fails the lane.
+side_by_side() {
+  local status=0 index names=("${@:1:$#-1}") pids=() logs=()
+  # One short container creates the shared volumes first: containers that mount
+  # a new volume at the same time race to populate it.
+  tooling dev -c true || return
+  for index in "${!names[@]}"; do
+    logs[index]="$(mktemp)" || return
+    "${names[index]}" > "${logs[index]}" 2>&1 &
+    pids[index]=$!
+  done
+  all_of "${@: -1}" || status=$?
+  for index in "${!names[@]}"; do
+    local failed=0
+    wait "${pids[index]}" || failed=$?
+    echo "::group::${names[index]}"
+    cat "${logs[index]}"
+    echo "::endgroup::"
+    rm -f -- "${logs[index]}"
+    if ((failed)); then
+      echo "Failed: ${names[index]}" >&2
+      status=1
+    fi
+  done
   return "$status"
+}
+
+# Lint mostly waits for the link check's requests, so the corpus and the image
+# scan run beside it.
+repository_checks() {
+  side_by_side lint scan_image gates_corpus_a
 }
 
 # Run every check, then fail if any did, so one CI run reports them all.
@@ -1038,6 +1052,9 @@ run_ci() {
 }
 
 run_lane() {
+  # A check lane is one pass over many short-lived .NET processes: instrumenting
+  # them for dynamic PGO costs more CPU than the reoptimized code gives back.
+  if [[ " ${lanes[*]} " == *" $1 "* ]]; then local -x DOTNET_TieredPGO=0; fi
   case "$1" in
     # Dependency audit, the full analyzer build with -warnaserror (which
     # format-check relies on for everything beyond whitespace), the isolated
@@ -1047,8 +1064,9 @@ run_lane() {
     worker-a4) coverage_shard -CoveragePart Semantic -TaskGroup WorkerA4 ;;
     worker-b) coverage_shard -CoveragePart Semantic -TaskGroup WorkerB ;;
     projects) project_coverage ;;
-    # The shorter corpus shard has room for the independent repository checks.
-    gates-corpus-b) all_of gates_corpus_b docs layout tooling_regressions consumer_baseline ;;
+    # The corpus tests run one after another and leave room for the
+    # independent repository checks.
+    gates-corpus-b) side_by_side docs layout tooling_regressions consumer_baseline gates_corpus_b ;;
     gates-shards) coverage_shard -CoveragePart Semantic -TaskGroup GatesShardsWithFuzz ;;
     package-[0-3]) coverage_shard -CoveragePart Package -PackagePartitionCount 4 -PackagePartition "${1#package-}" ;;
     self-apply) all_of self_apply_check ;;
