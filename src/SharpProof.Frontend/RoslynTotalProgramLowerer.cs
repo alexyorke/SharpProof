@@ -132,6 +132,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         _context.TrackFreshLists(graph);
         _context.TrackManagedValueReceivers(graph);
         _context.TrackStoreTargetCaptures(graph);
+        if (_preserveSourceCall == null && _calls?.OpaqueCalls == true && IsRootBody())
+        { _context.TrackStringSliceCaptures(graph); }
         _context.PrepareCapturedReferences(graph, _calls, _cancellationToken);
         ReserveOwnInstructions(graph);
         var freshReceiver = _context.Target.MethodKind == MethodKind.Constructor &&
@@ -469,7 +471,11 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         RepositoryParameterGuard.ThrowIfInvalid(site.IsDefault, nameof(site));
         if (_frame == null)
-        { _builder.Return(block, site, value); }
+        {
+            if (_asyncVoidCompletion is { } completion)
+            { EmitAsyncCall(block, completion, AsyncVoidCompleteMember); }
+            _builder.Return(block, site, value);
+        }
         else
         { _frame.Return(block, site, value); }
     }
@@ -665,7 +671,8 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                 return block;
             case IFlowCaptureOperation capture:
                 {
-                    var value = _expressions.LowerReceiverValue(capture.Value, block, 0);
+                    var operand = _context.StringSliceCapture(capture.Id)?.Value ?? capture.Value;
+                    var value = _expressions.LowerReceiverValue(operand, block, 0);
                     if (!value.Classification.IsExact)
                     { Abstain(new(_context.Site(capture.Value), value.Classification.Abstention)); }
                     _context.RecordConcatenationOperands(capture.Id, value.ConcatenationOperands);
