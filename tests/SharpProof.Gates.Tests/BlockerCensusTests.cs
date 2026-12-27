@@ -646,6 +646,32 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(ExactRow), string.Join(" ; ", labels));
     }
 
+    [TestCase("double total = 0; for (int i = 0; i < Count; i++) total += this[i]; return total;", "(lowers exactly)")]
+    [TestCase("return this[0] + this[1];", "(lowers exactly)")]
+    [TestCase("return this[^1];", "UnsupportedOperationKind: InlineArrayAccess of System_Double")]
+    [TestCase("this[0] = 1; return 0;", "UnsupportedOperationKind: SimpleAssignment of System_Double to InlineArrayAccess")]
+    public void InlineArrayAccessorReadsFloatingPointElements(string body, string label)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(label);
+        var (compilation, declaration) = Compile("""
+            using System.Runtime.CompilerServices;
+            public static class C
+            {
+                private const int Count = 6;
+                [InlineArray(Count)]
+                public struct Samples
+                {
+                    private double first;
+                    public double Total { get {
+            """ + body + " } } public static void Marker() { } } }", LanguageVersion.CSharp12);
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var getter = declaration.Parent!.DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
+        var labels = BlockerCensus.Blockers(compilation, getter, token);
+        Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
+    }
+
     [TestCase("public static class C { static C() { } }", "(lowers exactly)")]
     [TestCase("public struct C { static C() => System.Console.WriteLine(1); }", "(lowers exactly)")]
     [TestCase("public class C { public const int N = 1; public int Value = N; static C() { } }", "(lowers exactly)")]

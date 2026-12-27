@@ -10,6 +10,56 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class ExplicitAccessorAdmissionCoverageTests
 {
+    [TestCase(-1, true)]
+    [TestCase(0, false)]
+    [TestCase(5, false)]
+    [TestCase(6, true)]
+    public void InlineArrayGetterChecksBoundsBeforeReadingAnOpaqueValue(int index, bool outside)
+    {
+        var factory = new IrFactory();
+        var lowered = LowerInlineGetter(factory, "int i = " + index + "; return this[i];");
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions);
+        Assert.That(instructions.OfType<IrHavocInstruction>(), Has.Exactly(1).Items);
+        var replay = new IrProgramInterpreter(factory).Execute(lowered.Program);
+        // Only a successful read reaches the opaque floating-point value.
+        Assert.That(replay.Status, Is.EqualTo(outside ? IrProgramExecutionStatus.Exception : IrProgramExecutionStatus.Unsupported));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+        if (outside)
+        { Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange)); }
+    }
+
+    [TestCase("return this[^1];", "")]
+    [TestCase("return this[(int)(dynamic)1];", "")]
+    [TestCase("return this[0];", "namespace System.Runtime.CompilerServices { public sealed class InlineArrayAttribute : System.Attribute { public InlineArrayAttribute(int length) { } } }")]
+    public void InlineArrayGetterRejectsUnsupportedIndicesAndUntrustedLengths(string body, string declarations)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(declarations);
+        var lowered = LowerInlineGetter(new IrFactory(), body, declarations);
+        Assert.That(lowered.IsExact, Is.False);
+    }
+
+    private static FrontendProgramLoweringResult LowerInlineGetter(IrFactory factory, string body, string declarations = "")
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(declarations);
+        var source = "[System.Runtime.CompilerServices.InlineArray(6)] public struct Samples { private double first; " +
+            "public double Value { get { " + body + " } } }" + declarations;
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
+        var compilation = CSharpCompilation.Create("InlineArray", [tree], TestMetadataReferences.Platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var token = TestContext.CurrentContext.CancellationToken;
+        Assert.That(compilation.GetDiagnostics(token).Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var getter = tree.GetRoot(token).DescendantNodes().OfType<AccessorDeclarationSyntax>().Single();
+        var model = compilation.GetSemanticModel(tree);
+        var context = new TotalLoweringContext(factory, (IMethodSymbol)model.GetDeclaredSymbol(getter, token)!)
+        { Compilation = compilation };
+        var graph = ControlFlowGraph.Create(getter, model, token)!;
+        return RoslynProgramLowering.LowerCandidate(graph, context, static _ => true, null, token, opaqueCalls: true);
+    }
+
     [TestCase("get { return 17; }")]
     [TestCase("get => 17;")]
     public void ExplicitGetterUsesItsOwnedBodyInsteadOfAutoAccessorAdmission(string getter)
