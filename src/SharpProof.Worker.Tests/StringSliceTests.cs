@@ -12,6 +12,9 @@ public sealed class StringSliceTests
     private const string Types = "using System;\nusing SharpProof.Attributes;\n";
 
     [TestCase("public static int M(string s) { Contract.Requires(s != null && s.Length > 9); Contract.Ensures(Contract.Result<int>() == 4); var i = 2; var r = s[i++..i++]; return i; }")]
+    [TestCase("public static int M(string s, bool first) { Contract.Requires(s != null && s.Length > 9); Contract.Ensures(Contract.Result<int>() == 4); var i = 2; var r = s[i++..(first ? i++ : i++ + 1)]; return i; }")]
+    [TestCase("public static int M(string s, bool first) { Contract.Requires(s != null && s.Length > 2); Contract.Ensures(Contract.Result<int>() == 0); try { var r = s[^1..(first ? 0 : 1)]; return 1; } catch (ArgumentOutOfRangeException) { return 0; } }")]
+    [TestCase("public static int M(bool first) { Contract.Ensures(Contract.Result<int>() == 0); string s = null; int a = -1; try { var r = s[a..(first ? 0 : 1)]; return 1; } catch (NullReferenceException) { return 0; } }")]
     [TestCase("public static bool M(string s) { Contract.Requires(s != null); Contract.Ensures(Contract.Result<bool>()); return s[..] != null; }")]
     [TestCase("public static int M(string s) { Contract.Requires(s != null); Contract.Ensures(Contract.Result<int>() == 0); try { var r = s[(s.Length + 1)..]; return 1; } catch (ArgumentOutOfRangeException) { return 0; } }")]
     [TestCase("public static int M(string s) { Contract.Requires(s != null); Contract.Ensures(Contract.Result<int>() == 0); try { var r = s[^0]; return 1; } catch (IndexOutOfRangeException) { return 0; } }")]
