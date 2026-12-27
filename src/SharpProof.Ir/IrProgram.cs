@@ -40,4 +40,47 @@ internal sealed partial class IrProgram
             Blocks.Length,
             nameof(id))];
     }
+
+    // A nested result needs a direct allocation on every value-returning
+    // path. A disconnected CFG exit may contain a void return.
+    internal bool HasFreshArrayResult(IrVarId result)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(result.IsDefault, nameof(result));
+        var found = false;
+        foreach (var block in Blocks)
+        {
+            if (block.Terminator is not IrReturnInstruction { Value: not null } returned)
+            { continue; }
+            var instructions = block.Instructions;
+            if (found || returned.Value is not IrVariableTerm value || value.Variable != result || instructions.Length < 2 ||
+                instructions[instructions.Length - 2] is not IrAssignInstruction { Value: IrVariableTerm source } assign ||
+                assign.Target != result || !IsFreshAllocation(source.Variable, value.Type))
+            { return false; }
+            found = true;
+        }
+        return found;
+    }
+
+    private bool IsFreshAllocation(IrVarId variable, IrTypeId type)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(variable.IsDefault, nameof(variable));
+        RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
+        // Lowering can copy the allocation into a local and then capture the
+        // value read from that local. No other copy or reassignment is allowed.
+        for (var copy = 0; copy <= 2; copy++)
+        {
+            var definitions = Blocks.SelectMany(block => block.Instructions)
+                .Where(instruction => IrInstructionFacts.WrittenVariables(instruction).Contains(variable))
+                .Take(3).ToArray();
+            if (definitions.Length == 1 && definitions[0] is IrAllocationInstruction allocation)
+            { return allocation.AllocatedType == type && allocation.Length != null && allocation.InitialValues.IsEmpty; }
+            // A declared local can also have a default null assignment on entry.
+            if (!(definitions.Length == 1 || definitions.Length == 2 && definitions[0] is IrAssignInstruction { Value: IrNullTerm } &&
+                    GetBlock(Entry).Instructions.Contains(definitions[0])) ||
+                definitions[definitions.Length - 1] is not IrAssignInstruction { Value: IrVariableTerm value })
+            { return false; }
+            variable = value.Variable;
+        }
+        return false;
+    }
 }

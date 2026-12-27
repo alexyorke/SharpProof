@@ -423,7 +423,8 @@ internal sealed partial class TotalLoweringContext
                 CSharpOperationSemantics.IsJaggedArrayInput(binding.Parameter) ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type.TypeKind: TypeKind.Dynamic } ||
                 UsesCallSiteArguments && binding.Parameter is { RefKind: RefKind.None, Type: IArrayTypeSymbol, HasExplicitDefaultValue: true, ExplicitDefaultValue: null })) &&
-        (ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned));
+        (ReturnedType() is not { } returned || CSharpOperationSemantics.IsValueDomain(returned) ||
+            CSharpOperationSemantics.HasFreshJaggedReturn(Target));
 
     // A root callable verified for its postconditions, and its companion's
     // contract frame, admit a scalar out parameter. It is an ordinary

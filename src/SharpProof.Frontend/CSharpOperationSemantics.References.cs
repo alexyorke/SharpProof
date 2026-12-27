@@ -243,7 +243,9 @@ internal static partial class CSharpOperationSemantics
     {
         property = RepositoryParameterGuard.NotNull(property, nameof(property));
         return (IsReferenceDomain(property.Instance?.Type) ||
-                property.Instance is IParameterReferenceOperation parameter && IsJaggedArrayInput(parameter.Parameter)) &&
+                property.Instance is IParameterReferenceOperation parameter && IsJaggedArrayInput(parameter.Parameter) ||
+                property.Instance is ILocalReferenceOperation local && IsFreshJaggedResultLocal(local.Local) ||
+                IsJaggedResultExpression(property.Instance)) &&
             property.Property.MetadataName == "Length" &&
             property.Instance?.Type is not IArrayTypeSymbol { IsSZArray: false } &&
             property.Type?.SpecialType == SpecialType.System_Int32 && CompilerIdentityBridge.IsIntrinsicSequenceLength(property);

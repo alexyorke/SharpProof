@@ -430,7 +430,9 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
             if (local.IsStatic || local.RefKind != RefKind.None)
             { throw new RegionIncompleteException(FrontendAbstention.UnsupportedMutation); }
             _builder.Assign(entry, structural, binding.Variable,
-                RoslynValueTypeValidation.LocalStorageDefault(_context.Factory, local.Type, binding.Variable));
+                CSharpOperationSemantics.IsFreshJaggedResultLocal(local)
+                    ? _context.Factory.Null(_context.Type(local.Type))
+                    : RoslynValueTypeValidation.LocalStorageDefault(_context.Factory, local.Type, binding.Variable));
         }
     }
 
