@@ -173,10 +173,13 @@ public sealed class InterpolatedStringLoweringTests
         Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
     }
 
-    [Test]
-    public void AHoleBeforeAHoistedHoleNeedsUnknownCalls()
+    // Without unknown calls no hole is appended at its capture, so even the
+    // length check of an earlier string cannot be placed.
+    [TestCase("string Target(object o, bool f) => $\"{o}{(f ? 1 : 2)}\";")]
+    [TestCase("string Target(string a, char c, bool f) => $\"{a}{c}{(f ? c : 'z')}\";")]
+    public void AHoleBeforeAHoistedHoleNeedsUnknownCalls(string member)
     {
-        using var subject = TypedProgramSubject.Create("string Target(object o, bool f) => $\"{o}{(f ? 1 : 2)}\";");
+        using var subject = TypedProgramSubject.Create(member);
         Assert.That(subject.LowerSourceCalls(false, opaqueCalls: false).IsExact, Is.False);
     }
 

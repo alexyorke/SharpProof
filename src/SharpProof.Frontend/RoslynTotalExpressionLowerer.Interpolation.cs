@@ -336,8 +336,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // Appends a planned hole right after the capture that holds its value, so
     // its formatting precedes the later holes. Then checks the prefix, as
-    // before the next hole. A hole that cannot be appended is left out, and the
-    // interpolation is refused.
+    // before the next hole.
     internal IrBlockId AppendCapturedHole(CaptureId capture /* SPINT001: all values valid - every capture token, including zero, is a valid lookup key */,
         IrBlockId block)
     {
@@ -355,10 +354,9 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 AppendText(text, operation.Parts[index]);
                 continue;
             }
-            var value = AppendHole(text, (IInterpolationOperation)operation.Parts[index], parts[index], block, 0, index == last);
-            block = value.Continuation;
-            if (!value.Classification.IsExact)
-            { return block; }
+            // A hole that cannot be appended is refused again where the
+            // interpolation is lowered.
+            block = AppendHole(text, (IInterpolationOperation)operation.Parts[index], parts[index], block, 0, index == last).Continuation;
         }
         var next = last + 1;
         for (; parts[next] == InterpolationPart.Text; next++)
