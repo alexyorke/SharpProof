@@ -190,6 +190,8 @@ public sealed class BlockerCensusTests
     [TestCase("static T[] Read<T>() => null; public static System.Collections.Generic.IEnumerable<int> M() => Read<int>();", "(lowers exactly)")]
     [TestCase("public ref struct S { public ref int Value; } static void Write(ref S s, in int x) { s.Value = x; } public static void M(ref S s, int x) { Write(ref s, in x); }", "(lowers exactly)")]
     [TestCase("public struct Buffer { public System.DateTime Created; public int[] Data; public readonly System.ReadOnlySpan<int> View => Data; } static void Read(System.ReadOnlySpan<int> data, ref int n) { n = data[0]; } public static void M(Buffer b, ref int n) => Read(b.View, ref n);", "(lowers exactly)")]
+    [TestCase("public static void M(dynamic value) { }", "(lowers exactly)")]
+    [TestCase("public static object M(dynamic value) => value;", "(lowers exactly)")]
     [TestCase("static int Read(int n, dynamic state = null) => n; public static int M() => Read(1);", "(lowers exactly)")]
     [TestCase("static ref T Read<T>(ref System.ArraySegment<T> s) => ref s.Array[0]; public static int M(System.ArraySegment<int> s) { var x = Read(ref s); return x; }", "(lowers exactly)")]
     [TestCase("static int Read<T>(T[] a) => a.Length; public static int M() => Read<string>(null!);", "(lowers exactly)")]
@@ -732,7 +734,7 @@ public sealed class BlockerCensusTests
 
     [TestCase("public static void M(int* value) { }", "parameter of pointer")]
     [TestCase("public static void M(delegate*<int> callback) { }", "parameter of function pointer")]
-    [TestCase("public static void M(dynamic value) { }", "parameter of dynamic")]
+    [TestCase("public static void M(ref dynamic value) { }", "Ref parameter of dynamic")]
     [TestCase("public static int* M(ref int x) => null;", "return of pointer")]
     [TestCase("public static int[][] M(ref int x) => new int[0][];", "return of array")]
     public void UnsupportedSignatureNamesTheTypeThatBlocksTheBody(string member, string expected)
