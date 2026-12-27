@@ -183,7 +183,7 @@ class ToolingTests(unittest.TestCase):
             if fail_token and fail_token in args:
                 print(f"mocked failure on {fail_token}", file=sys.stderr)
                 sys.exit(1)
-            if "-TaskGroup" in args and args[args.index("-TaskGroup") + 1] == "Projects":
+            if "-TaskGroup" in args and args[args.index("-TaskGroup") + 1] == "ProjectsWithoutFuzz":
                 base_dir = pathlib.Path(args[args.index("--project-directory") + 1]) if "--project-directory" in args else pathlib.Path.cwd()
                 reports = base_dir / "artifacts/api-coverage"
                 reports.mkdir(parents=True, exist_ok=True)
@@ -434,7 +434,7 @@ class ToolingTests(unittest.TestCase):
         self.assertEqual({"security", "format-check", "lint", "scan-image", "docs", "layout", "test", "coverage", "coverage-merge", "self-apply"},
                          {command[0] for command in commands})
         self.assertIn(["security", "-Configuration", "Release", "-IncludeIsolatedCoverage"], commands)
-        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "Projects"], commands)
+        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "ProjectsWithoutFuzz"], commands)
         self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "WorkerB"], commands)
         self.assertIn(["coverage-merge", "-MinimumLinePercent", "100"], commands)
         self.assertIn(["scan-image"], commands)
@@ -820,6 +820,45 @@ class ToolingTests(unittest.TestCase):
     def pwsh(self, script, *arguments):
         return subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "eng/scripts" / script), *arguments],
                               env=self.env, capture_output=True, text=True, timeout=30)
+
+    def test_ci_moves_fuzz_once_without_changing_semantic_tasks(self):
+        self.copy("SharpProof.Semantic.Tests.slnf")
+        self.copy("eng/scripts/SharpProof.SemanticBuildPlan.ps1")
+        self.copy("eng/scripts/Invoke-SharpProofSemanticTests.ps1")
+        self.write("eng/scripts/Export-SharpProofEmbeddedSymbols.ps1", "param($RepositoryRoot, $Configuration)\n")
+        self.write("eng/scripts/SharpProof.ContainerExecution.psm1", '''
+            function Assert-SharpProofContainer { param($Message) }
+            function Assert-SharpProofTestSwitches { param([switch]$Fast, [switch]$NoBuild) }
+            function Resolve-SharpProofSolutionTestTimeoutSeconds { param($RepositoryRoot, $TimeoutSeconds, $WasSpecified) return 60 }
+            function Get-SharpProofSemanticTestParallelism { param($RepositoryRoot) return 4 }
+            function New-SharpProofCoverageContext {
+                param($RepositoryRoot, $CoverageSettings, $CoverageResultsDirectory, [switch]$CreateResultsDirectory)
+                return @{ Enabled = $true; Settings = $CoverageSettings; Results = $CoverageResultsDirectory; IsolatedOutputRoot = '' }
+            }
+            function Remove-SharpProofOwnedDirectory { param($Directory) }
+            function Invoke-SharpProofParallelDotnetTests {
+                param($Tests, $RepositoryRoot, $Parallelism, $TimeoutSeconds, $Prepare, $Label, [switch]$Quiet)
+                ConvertTo-Json -InputObject $Tests -Depth 4 -Compress | Set-Content "$RepositoryRoot/tasks.json"
+                return @{ Completed = @() }
+            }
+        ''')
+
+        def tasks(group):
+            result = self.pwsh("Invoke-SharpProofSemanticTests.ps1", "-NoBuild", "-Quiet", "-TaskGroup", group,
+                               "-TestFilter", "TestCategory!=Performance&TestCategory!=Coverage",
+                               "-CoverageSettings", "managed.runsettings", "-CoverageResultsDirectory", str(self.root / group),
+                               "-AttributesCollectedSeparately")
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            return json.loads((self.repo / "tasks.json").read_text())
+
+        projects = tasks("Projects")
+        gates = tasks("GatesShards")
+        fuzz = [t for t in projects if t["Name"] == "semantic-sharpproof.fuzz.tests"]
+        self.assertEqual(1, len(fuzz))
+        self.assertEqual([t for t in projects if t not in fuzz], tasks("ProjectsWithoutFuzz"))
+        combined = tasks("GatesShardsWithFuzz")
+        self.assertCountEqual(gates + fuzz, combined)
+        self.assertEqual(1, sum(t["Name"] == fuzz[0]["Name"] for t in combined))
 
     def test_verifier_defaults_get_an_early_start_in_package_partitions(self):
         self.copy("eng/scripts/SharpProof.PackagePartitions.ps1")
@@ -1667,6 +1706,8 @@ class ToolingTests(unittest.TestCase):
         for commands in (cmds, ps_cmds):
             self.assertLess(commands.index(["lint"]), commands.index(["scan-image"]))
             self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesCorpusB"]))
+            self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "ProjectsWithoutFuzz"]))
+            self.assertEqual(1, commands.count(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "GatesShardsWithFuzz"]))
             self.assertEqual(1, commands.count(["self-apply", "-Configuration", "Release"]))
         for calls in (records, ps_records):
             for args in (["mocked-tooling-regressions", "-v"], ["mocked-consumer-baseline"]):
@@ -1699,14 +1740,14 @@ class ToolingTests(unittest.TestCase):
         dev_calls = [c["args"] for c in self.calls() if c["args"][:1] == ["compose"]]
         self.assertTrue(any("exec" in a and "sharpproof-loop" in a for a in dev_calls), dev_calls)
 
-        # Top-level non-colliding lane shortcut .\ci.ps1 projects invokes Projects coverage shard.
+        # Top-level non-colliding lane shortcut .\ci.ps1 projects invokes its CI coverage shard.
         self.log.unlink()
         top_proj = subprocess.run(["pwsh", "-NoLogo", "-NoProfile", "-File", str(self.repo / "ci.ps1"),
                                    "projects"],
                                   env=dev_env, capture_output=True, text=True, timeout=30)
         self.assertEqual(0, top_proj.returncode, top_proj.stdout + top_proj.stderr)
         top_cmds = [c["args"][c["args"].index("tooling") + 1:] for c in self.calls() if "tooling" in c["args"]]
-        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "Projects"], top_cmds)
+        self.assertIn(["coverage", "-CoveragePart", "Semantic", "-TaskGroup", "ProjectsWithoutFuzz"], top_cmds)
 
         # 4. Failing lane aggregates failures and skips coverage merge.
         self.log.unlink()
