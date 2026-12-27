@@ -774,6 +774,20 @@ public sealed class UnexpandedSourceCalleeTests
         Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
     }
 
+    [TestCase("int keep = 4; System.Threading.Interlocked.Increment(ref S); return keep == 4;", "Proven")]
+    [TestCase("S = 0; System.Threading.Interlocked.Increment(ref S); return S == 0;", "Unknown")]
+    [TestCase("S = 0; System.Threading.Interlocked.Increment(ref S); return S == 1;", "Unknown")]
+    [TestCase("S = 0; var r = System.Threading.Volatile.Read(ref S); return r == 0;", "Unknown")]
+    [TestCase("S = 0; try { System.Threading.Interlocked.Exchange(ref S, 1); } catch { return S == 0; } return true;", "Unknown")]
+    public async Task AnAtomicFrameworkCallMayTakeAStaticFieldOfItsOwnType(string body, string outcome)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(outcome);
+        var claim = await VerifyAsync("public class Box { static int S; public bool Target() { " +
+            "Contract.Ensures(Contract.Result<bool>()); " + body + " } }");
+        Assert.That(claim.Outcome, Is.EqualTo(Enum.Parse<WorkerClaimOutcome>(outcome)), claim.Reason.ToString());
+    }
+
     [TestCase("N = 0; Change(ref N); return N == 0;", "Unknown")]
     [TestCase("int i = 0; Change(ref N, i++); return i == 1;", "Proven")]
     [TestCase("N = 0; try { Change(ref N); } catch { return N == 0; } return true;", "Unknown")]

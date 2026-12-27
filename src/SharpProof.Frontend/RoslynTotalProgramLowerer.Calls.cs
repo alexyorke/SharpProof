@@ -115,8 +115,10 @@ internal sealed partial class RoslynTotalProgramLowerer
     // all `out`, when the plain out retry cannot take the call because it is
     // inside a protected region or passes the root's own `ref` or `out`
     // parameter. The argument rules are those of a source call that takes
-    // writable arguments. A readonly JsonElement method has an opaque value
-    // receiver and follows the same output rules as a class method.
+    // writable arguments, and an atomic call may also take a mutable static
+    // field that the root body may store into. A readonly JsonElement method
+    // has an opaque value receiver and follows the same output rules as a
+    // class method.
     // Preconditions are bound only to a metadata method
     // without by-reference parameters, so these methods have none; should one
     // ever be bound, the call stays refused rather than dropping it.
@@ -151,7 +153,8 @@ internal sealed partial class RoslynTotalProgramLowerer
             OutsideProtectedRegions() && ReferenceArguments(invocation.Arguments) != null))
         { return null; }
         return _expressions.MetadataCallee?.Invoke(method) == null &&
-            ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true) is { } references
+            ReferenceArguments(invocation.Arguments, new HashSet<int>(), allowOpaqueStorage: true, includeReadOnly: true,
+                allowStaticStorage: atomic) is { } references
             ? _expressions.LowerDispatchedReferenceCall(invocation, references, block, depth) : null;
     }
 
@@ -1709,7 +1712,7 @@ internal sealed partial class RoslynTotalProgramLowerer
     // the root's own body, on every path out of the call. It is not
     // written back.
     private ImmutableArray<(int Ordinal, IrVarId? Local)>? ReferenceArguments(ImmutableArray<IArgumentOperation> arguments, HashSet<int>? shared,
-        bool allowOpaqueStorage = false, bool includeReadOnly = false)
+        bool allowOpaqueStorage = false, bool includeReadOnly = false, bool allowStaticStorage = false)
     {
         RepositoryParameterGuard.RequireInitialized(arguments.IsDefault, nameof(arguments), "Array must be initialized.");
         // Built only for the arguments found: most calls have none.
@@ -1757,6 +1760,19 @@ internal sealed partial class RoslynTotalProgramLowerer
                 SymbolEqualityComparer.Default.Equals(_context.Target.ContainingType, field.ContainingType) &&
                 (field.ContainingType.TypeKind == TypeKind.Class || CSharpOperationSemantics.UnmodeledStructReadReceiver(value) != null) &&
                 (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(field))
+            {
+                (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
+                continue;
+            }
+            // A mutable static field names static state: no variable to
+            // forget, since every read of it is already unknown. Its type's
+            // initialization must be admitted as for a plain store into it,
+            // so taking the address runs no unaccounted code.
+            if (allowStaticStorage &&
+                value is IFieldReferenceOperation { Instance: null, Field: { IsStatic: true } stored } &&
+                SymbolEqualityComparer.Default.Equals(_context.Target, _calls?.Root) &&
+                _expressions.IsInitializedStaticWrite(stored) &&
+                (variables ??= EmptySymbolSet.Default.ToBuilder()).Add(stored))
             {
                 (references ??= ImmutableArray.CreateBuilder<(int Ordinal, IrVarId? Local)>()).Add((parameter.Ordinal, null));
                 continue;

@@ -1287,7 +1287,15 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("int m = 0; System.Threading.Interlocked.Increment(ref m); if (m > 0) return 2;", true)]
     [TestCase("try { System.Threading.Interlocked.Increment(ref n); } catch { }", true)]
     [TestCase("System.Threading.Interlocked.Increment(ref other.n);", false)]
-    [TestCase("System.Threading.Interlocked.Increment(ref shared);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref shared);", true)]
+    [TestCase("try { System.Threading.Interlocked.Exchange(ref shared, n); } catch { }", true)]
+    [TestCase("System.Threading.Interlocked.CompareExchange(ref cached, other, null);", true)]
+    [TestCase("System.Threading.Volatile.Write(ref shared, 1);", true)]
+    [TestCase("System.Threading.Interlocked.Increment(ref Plain.count);", true)]
+    [TestCase("System.Threading.Interlocked.Increment(ref Initialized.count);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref perThread);", false)]
+    [TestCase("System.Threading.Volatile.Write(ref flag, 1);", false)]
+    [TestCase("System.Threading.Interlocked.Increment(ref Holder.count);", false)]
     [TestCase("System.Threading.Interlocked.Increment(ref values[0]);", false)]
     [TestCase("System.Threading.Interlocked.Exchange(ref n, n);", true)]
     [TestCase("System.Threading.Volatile.Write(ref v, 1);", false)]
@@ -1296,7 +1304,10 @@ public sealed class TypedSourceCallLoweringTests
     {
         ArgumentNullException.ThrowIfNull(statement);
         using var subject = TypedProgramSubject.Create("int Target() => 0;", "public class B { public int n; public volatile int v; public object o; " +
-            "public static int shared; public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } }");
+            "public static int shared; public static B cached; public static volatile int flag; [System.ThreadStatic] static int perThread; " +
+            "public int[] values = new int[1]; public int Run(B other) { " + statement + " return 1; } } " +
+            "public class Plain { public static int count; } public class Initialized { public static int count; static Initialized() { System.Console.WriteLine(); } } " +
+            "public class Holder { public static int count = System.Environment.TickCount; }");
         var lowered = LowerMember(subject);
         Assert.That(lowered.IsExact, Is.EqualTo(admitted), lowered.Classification.Abstention.ToString());
         if (admitted)
