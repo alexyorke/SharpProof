@@ -312,12 +312,12 @@ internal static class CompilerTotalCallableArtifactCodec
                 "The Total graph contains unsupported term evidence.");
         }
         var identities = ImmutableHashSet.CreateBuilder<IrVarId>();
-        IrVarId Variable(int index, string name)
+        IrVarId Variable(int index, string name, int arrayDepth = 2)
         {
             Require(index >= 0 && index < decoded.Variables.Length, "A Total canonical role has an invalid index.");
             var variable = decoded.Variables[index];
             var info = factory.GetVariableInfo(variable);
-            Require(!identities.Contains(variable) && factory.GetString(info.Name) == name && Scalar(factory, info.Type),
+            Require(!identities.Contains(variable) && factory.GetString(info.Name) == name && Scalar(factory, info.Type, arrayDepth),
                 "Total canonical roles must be distinct, scalar, and in declaration order.");
             identities.Add(variable);
             return variable;
@@ -355,7 +355,7 @@ internal static class CompilerTotalCallableArtifactCodec
             disjointInputs.Add(pair);
             previousPair = pair;
         }
-        IrVarId? result = artifact.Result == -1 ? null : Variable(artifact.Result, "result");
+        IrVarId? result = artifact.Result == -1 ? null : Variable(artifact.Result, "result", arrayDepth: 1);
         var entryVariables = parameters.Select(parameter => parameter.Entry).ToImmutableHashSet();
         var currentVariables = parameters.Select(parameter => parameter.Current).ToImmutableHashSet();
         var postconditions = claims.Where(claim => claim.Kind == WorkerClaimKind.Postcondition).ToImmutableArray();
@@ -671,22 +671,21 @@ internal static class CompilerTotalCallableArtifactCodec
         return constraints.ToImmutable();
     }
 
-    private static bool Scalar(IrFactory factory, IrTypeId type)
+    private static bool Scalar(IrFactory factory, IrTypeId type, int arrayDepth)
     {
         RepositoryParameterGuard.ThrowIfInvalid(type.IsDefault, nameof(type));
         var info = factory.GetTypeInfo(type);
         return info.Kind == IrTypeKind.Boolean || info.Kind == IrTypeKind.Integer && info.Width is 8 or 16 or 32 or 64 ||
             info.Kind == IrTypeKind.Reference || type == factory.StringType || info.Kind == IrTypeKind.Sequence &&
-                info.ElementType is { } element && (factory.GetTypeInfo(element).Kind is IrTypeKind.Boolean or IrTypeKind.Integer or IrTypeKind.Reference ||
-                    element == factory.StringType);
+                arrayDepth > 0 && info.ElementType is { } element && Scalar(factory, element, arrayDepth - 1);
     }
 
-    private static bool SupportedType(PortableIrGraph graph, int index)
+    private static bool SupportedType(PortableIrGraph graph, int index, int arrayDepth = 2)
     {
         RepositoryParameterGuard.RequireInitialized(index < 0, nameof(index), "Value must be initialized.");
         var type = graph.Types[index];
         return type.Kind == IrTypeKind.Reference || type.Kind == IrTypeKind.String && type.Name == "string" ||
-            type.Kind == IrTypeKind.Sequence && graph.Types[type.Element].Kind != IrTypeKind.Sequence && SupportedType(graph, type.Element) ||
+            type.Kind == IrTypeKind.Sequence && arrayDepth > 0 && SupportedType(graph, type.Element, arrayDepth - 1) ||
             type.Kind == IrTypeKind.Boolean ||
             type.Kind == IrTypeKind.Integer && type.Width is 8 or 16 or 32 or 64;
     }
