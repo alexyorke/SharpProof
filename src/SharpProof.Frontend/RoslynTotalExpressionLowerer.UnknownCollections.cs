@@ -81,6 +81,40 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return new(result, block, FrontendSubsetClassification.Exact);
     }
 
+    private bool AdmittedValueArray(IArrayCreationOperation creation)
+    {
+        return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true &&
+            CSharpOperationSemantics.IsSupportedValueArrayInitializer(creation);
+    }
+
+    // An initializer of an array of struct or type-parameter elements, lowered
+    // as the collection expression `[a, b]` of the same array is.
+    private TotalBodyValue UnknownValueArray(IArrayCreationOperation creation, IrBlockId block, int depth)
+    {
+        RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
+        var dimension = LowerBodyValue(creation.DimensionSizes[0], block, depth + 1);
+        if (!dimension.Classification.IsExact)
+        { return Approximate(creation, dimension.Continuation, dimension.Classification.Abstention); }
+        block = dimension.Continuation;
+        var elements = creation.Initializer!.ElementValues;
+        var type = _context.Type(creation.Type);
+        var target = _context.Temporary(type);
+        var result = _factory.Variable(target);
+        _builder!.Allocate(block, _context.Site(creation), type, target, _factory.Integer(elements.Length));
+        foreach (var element in elements)
+        {
+            var lowered = LowerBodyValue(CSharpOperationSemantics.OpaqueArgument(element), block, depth + 1);
+            if (!lowered.Classification.IsExact)
+            { return Approximate(creation, lowered.Continuation, lowered.Classification.Abstention); }
+            block = lowered.Continuation;
+            if (element.Type is { } stored && StoreAsksObject(stored, element, exactArray: true))
+            { block = AskObject(element, lowered.Value, block); }
+            block = CollectionStep(creation, "store", [result, lowered.Value], IrOpaqueCallEffects.Writes, block);
+        }
+        ElementWrite(block, _context.FreshWriteSite(creation), result);
+        return new(result, block, FrontendSubsetClassification.Exact);
+    }
+
     private UnknownCollectionShape? AdmittedUnknownCollection(ICollectionExpressionOperation collection)
     {
         return AllowOpaqueCalls && RootBody?.Invoke() != false && InConstructionInitializer?.Invoke() != true ? CollectionShape(collection) : null;
@@ -101,7 +135,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
 
     // One unknown step of building a collection. A step that may run code can
     // also throw.
-    private IrBlockId CollectionStep(ICollectionExpressionOperation collection, string step, ImmutableArray<IrTerm> values,
+    private IrBlockId CollectionStep(IOperation collection, string step, ImmutableArray<IrTerm> values,
         IrOpaqueCallEffects effects, IrBlockId block)
     {
         RepositoryParameterGuard.RequireInitialized(values.IsDefault, nameof(values), "Array must be initialized.");

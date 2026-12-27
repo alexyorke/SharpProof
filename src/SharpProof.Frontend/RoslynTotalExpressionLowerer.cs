@@ -358,6 +358,8 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         if (depth < 256 && operation is IArrayCreationOperation referenceCreation &&
             CSharpOperationSemantics.IsSupportedReferenceArrayInitializer(referenceCreation) && AdmitReferenceArray(referenceCreation))
         { return LowerReferenceArrayInitializer(referenceCreation, block, depth); }
+        if (depth < 256 && operation is IArrayCreationOperation valueCreation && AdmittedValueArray(valueCreation))
+        { return UnknownValueArray(valueCreation, block, depth); }
         if (depth < 256 && CSharpOperationSemantics.IsEmittedConcatenation(operation))
         { return LowerStringConcatenation(operation, block, depth); }
         if (depth < 256 && operation is IConversionOperation { Operand: IInterpolatedStringOperation formattable } boxedText &&

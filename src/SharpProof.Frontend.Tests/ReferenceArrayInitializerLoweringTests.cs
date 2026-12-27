@@ -60,14 +60,25 @@ public sealed class ReferenceArrayInitializerLoweringTests
     }
 
     [TestCase("int Target(int a) { var x = new object[][] { new object[1] }; return x.Length; }")]
-    [TestCase("int Target(int a) { var x = new Cell[] { new Cell(), default }; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new object[] { __refvalue(__makeref(a), int) }; return x.Length; }")]
     [TestCase("int Target(int a) { var x = new object[,] { { a, a } }; return x.Length; }")]
-    public void AnArrayOfArraysAndAStructArrayKeepTheirRefusal(string member)
+    public void AnArrayOfArraysKeepsItsRefusal(string member)
     {
         ArgumentNullException.ThrowIfNull(member);
         using var subject = TypedProgramSubject.Create(member + " " + Members, Types);
         Assert.That(Lower(subject).IsExact, Is.False);
+    }
+
+    [TestCase("int Target(int a) { var x = new Cell[] { new Cell(), default }; return x.Length * 100 + a; }")]
+    [TestCase("int Target(int a) { var x = new[] { default(System.Guid), default(System.Guid) }; return x.Length * 100 + a; }")]
+    [TestCase("int Target(int a) { var x = new[] { (a++, a), (a, a++) }; return x.Length * 100 + a; }")]
+    [TestCase("int Target(int a) { return Use(new Cell[] { default, default }) * 100 + a; } static int Use(Cell[] x) => 2;")]
+    public void AStructArrayInitializerLowersWithItsLength(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, Types);
+        var lowering = subject.LowerSourceCalls(arrayModels: false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
     }
 
     // A callee holding an array is not expanded. It stays an unknown call, as it was, so expanding it spends no work.
