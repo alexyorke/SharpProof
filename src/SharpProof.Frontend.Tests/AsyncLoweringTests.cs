@@ -101,6 +101,7 @@ public sealed class AsyncLoweringTests
     [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(Cache cache) => await cache.Read();", true)]
     [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) => await task.ConfigureAwait(false);", true)]
     [TestCase("async System.Threading.Tasks.ValueTask<int[][]> Target() => null;", false)]
+    [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(byte[][] rows) => rows;", false)]
     public void AsyncJaggedResultsCarryTheOuterReference(string member, bool awaitsUnknown)
     {
         System.ArgumentNullException.ThrowIfNull(member);
@@ -119,7 +120,6 @@ public sealed class AsyncLoweringTests
         Assert.That(OpaqueMembers(subject, lowering).Contains("await"), Is.EqualTo(awaitsUnknown));
     }
 
-    [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(byte[][] rows) => rows;")]
     [TestCase("async System.Threading.Tasks.Task<byte[][]> Target(System.Threading.Tasks.Task<byte[][]> task) { var rows = await task; rows[0][0] = 1; return rows; }")]
     [TestCase("async System.Threading.Tasks.Task<byte> Target(System.Threading.Tasks.Task<byte[][]> task) => (await task)[0][0];")]
     [TestCase("async System.Threading.Tasks.Task<byte[,]> Target() => null;")]

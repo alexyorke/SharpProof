@@ -486,8 +486,7 @@ internal sealed partial class TotalLoweringContext
     internal bool IsAsyncJaggedResult(ITypeSymbol? type)
     {
         return AdmitsAsync && Target is { IsAsync: true, MethodKind: MethodKind.Ordinary } &&
-            type is IArrayTypeSymbol { IsSZArray: true, ElementType: IArrayTypeSymbol { IsSZArray: true } inner } &&
-            CSharpOperationSemantics.IsScalar(inner.ElementType) && SymbolEqualityComparer.Default.Equals(type, ReturnedType());
+            CSharpOperationSemantics.IsJaggedVector(type) && SymbolEqualityComparer.Default.Equals(type, ReturnedType());
     }
 
     // A dynamic result carries an object reference. In an async root this
