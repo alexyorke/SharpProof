@@ -28,7 +28,7 @@ internal static partial class CSharpOperationSemantics
     }
 
     // C# allocates the array, then evaluates and stores each element in order.
-    // Booleans, integers and enums have modeled values. Decimal stores are
+    // Booleans, integers and enums have modeled values. Decimal and DateTime stores are
     // effects only. None of these element types can carry an object reference.
     internal static bool IsSupportedElementwiseArrayInitializer(IArrayCreationOperation creation)
     {
@@ -70,7 +70,7 @@ internal static partial class CSharpOperationSemantics
     }
 
     // The same for a collection expression without spreads, such as `[a, b]`,
-    // of a bool, integer, enum or decimal array.
+    // of a bool, integer, enum, decimal or DateTime array.
     internal static bool IsSupportedElementwiseArrayCollection(ICollectionExpressionOperation collection)
     {
         collection = RepositoryParameterGuard.NotNull(collection, nameof(collection));
@@ -80,7 +80,8 @@ internal static partial class CSharpOperationSemantics
 
     private static bool IsElementwiseArray(IArrayTypeSymbol array, ImmutableArray<IOperation> elements)
     {
-        return array.IsSZArray && (IsScalar(array.ElementType) || array.ElementType.SpecialType == SpecialType.System_Decimal) &&
+        return array.IsSZArray &&
+            (IsScalar(array.ElementType) || array.ElementType.SpecialType is SpecialType.System_Decimal or SpecialType.System_DateTime) &&
             IsReferenceDomain(array) &&
             elements.All(element => element is not ISpreadOperation &&
                 SymbolEqualityComparer.Default.Equals(element.Type, array.ElementType));
@@ -315,10 +316,18 @@ internal static partial class CSharpOperationSemantics
         bool allowSourceBase = false)
     {
         if (constructor is not { MethodKind: MethodKind.Constructor, IsStatic: false } ||
-            constructor.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: false } and not { TypeKind: TypeKind.Struct } ||
+            constructor.ContainingType is not { TypeKind: TypeKind.Class } and not { TypeKind: TypeKind.Struct } ||
             constructor.ContainingType is { TypeKind: TypeKind.Struct } && !IsModeledStruct(constructor.ContainingType))
         { return false; }
         var type = constructor.ContainingType;
+        // A declared, non-copy record constructor with an object base runs
+        // like an ordinary class constructor. Keep synthesized constructors,
+        // constructor chains and instance initializers outside this path.
+        if (type.IsRecord &&
+            (constructor.IsImplicitlyDeclared || type.BaseType?.SpecialType != SpecialType.System_Object ||
+             !HasSourceBaseChain(type, cancellationToken) || ChainsToThis(constructor, cancellationToken) ||
+             constructor.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, type)))
+        { return false; }
         // The body graph includes the base constructor call. A caller that
         // cannot run this class's initializers must still reject them below.
         var sourceBase = type.TypeKind == TypeKind.Class && type.BaseType?.SpecialType != SpecialType.System_Object;
@@ -339,7 +348,7 @@ internal static partial class CSharpOperationSemantics
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
             if (reference.GetSyntax(cancellationToken) is not Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax declaration ||
-                declaration.ParameterList != null || !includeInitializers && HasInstanceMemberInitializer(declaration.Members))
+                declaration.ParameterList != null || (!includeInitializers || type.IsRecord) && HasInstanceMemberInitializer(declaration.Members))
             { return false; }
         }
         return true;

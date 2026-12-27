@@ -37,8 +37,8 @@ public sealed class SourceGraphShapeCoverageTests
 
     [TestCase("internal Subject(int input) { }", true)]
     [TestCase("private int _value = 5; internal Subject(int input) { _value = input; }", false)]
-    [TestCase("internal Subject() { } internal Subject(int input) : this() { }", false)]
-    public void ConstructorGraphsExcludeInitializationAndChainingOutsideTheWrittenBody(
+    [TestCase("internal Subject() { } internal Subject(int input) : this() { }", true)]
+    public void ConstructorGraphsIncludeDirectDelegationAndExcludeHiddenInitializers(
         string declarations, bool admitted)
     {
         System.ArgumentNullException.ThrowIfNull(declarations);

@@ -96,7 +96,7 @@ On Windows PowerShell (including linked Git worktrees), run the same commands th
 - `--ci-parity` mirrors CI's resource limits and environment (`SHARPPROOF_CONTAINER_CPU_LIMIT=4`, `SHARPPROOF_CONTAINER_MEMORY_LIMIT=12g`, `SHARPPROOF_TMPFS_SIZE=4g`, `GITHUB_ACTIONS=true`, `SHARPPROOF_CONCURRENCY_LEASE=0`, and `SHARPPROOF_CI_PACKAGE_VERSION=0.0.0-ci.1.1` unless overridden).
 - `--clean-cache` replaces the persistent NuGet and `.dotnet` Docker volumes with per-run throwaway volumes via [compose.clean-cache.yaml](../eng/ci/compose.clean-cache.yaml) and removes them on exit so missing restore or lockfile issues reproduce locally.
 
-PR lanes ([ci.yml](../.github/workflows/ci.yml): pull requests, `master` pushes, weekly, on demand):
+The [CI workflow](../.github/workflows/ci.yml) starts all 12 lanes alongside the plan check. The plan compares the hosted matrix with `./ci.sh --list`. A mismatch fails `build-and-test` even when the individual lanes pass.
 
 - `build`: `security -IncludeIsolatedCoverage`, which runs the dependency audit, builds the complete Release solution with all analyzers and `-warnaserror`, and collects isolated `Attributes` and Fuzz-console coverage directly over that Release build, followed by `format-check`, which checks C# whitespace and PowerShell and shell lint and formatting (leaving C# code style to that build).
 - `worker-a4`, `worker-b`, `projects`, `gates-corpus-b` and `gates-shards` run `coverage -CoveragePart Semantic -TaskGroup <group>`. The lane-to-group mapping is in `ci.sh`. Each lane builds only its task group's closure, without analyzers. CI runs `SharpProof.Fuzz.Tests` with the gate shards (`GatesShardsWithFuzz`) and the remaining project suites in `ProjectsWithoutFuzz`. The `projects` lane checks the API inventory and catalog reports generated during coverage and includes them in its summary and artifact. To reproduce just those tests locally, run `tooling test -Target SharpProof.ApiEvidence.Tests.slnf -TestFilter 'FullyQualifiedName~DotnetApiInventoryTests|FullyQualifiedName~ApiSpecRuntimeOracleTests'`.
@@ -108,9 +108,9 @@ PR lanes ([ci.yml](../.github/workflows/ci.yml): pull requests, `master` pushes,
 
 The multi-check lanes (`build`, `gates-corpus-b`, and `repository`) run every component check and then fail if any failed.
 
-Then `coverage` merges every shard's `lines.tsv` and fails when total line coverage is below 100%. The required `build-and-test` check waits for every lane, coverage, dependency review on pull requests and tooling image publication on master pushes. Each test suite runs once under the coverage collector with the filter `TestCategory!=Performance&TestCategory!=Coverage`, so CI also runs `Corpus` tests.
+The required `build-and-test` check waits for every lane, the plan, dependency review on pull requests and tooling image publication on master pushes. It runs `./ci.sh coverage` on the same runner to merge every shard's `lines.tsv` and enforce 100% line coverage. Each test suite runs once under the coverage collector with the filter `TestCategory!=Performance&TestCategory!=Coverage`, so CI also runs `Corpus` tests.
 
-The coverage job lists completed jobs by finish time in the run summary and saves `timings.md` in the coverage artifact. Compare the start and finish columns to distinguish a late start from slow execution. Tooling setup and `ci.sh` are parts of the job duration. The report excludes jobs still running when it was collected. To include the final checks or inspect an earlier attempt, set `RUN_ID` and `ATTEMPT` and run the following from the checkout.
+The final job lists completed jobs by finish time in the run summary and saves `timings.md` in the coverage artifact. Compare the start and finish columns to distinguish a late start from slow execution. Tooling setup and `ci.sh` are parts of the job duration. The report excludes jobs still running when it was collected. To include the final check or inspect an earlier attempt, set `RUN_ID` and `ATTEMPT` and run the following from the checkout.
 
 ```bash
 gh api --paginate --slurp "repos/alexyorke/SharpProof/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" |

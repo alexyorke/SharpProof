@@ -93,6 +93,18 @@ public sealed class AdvisoryEffectDiagnosticsTests
         }
     }
 
+    [TestCase("public static ref readonly int Target() => ref F;", true)]
+    [TestCase("public static ref readonly int Target() { F++; return ref F; }", false)]
+    [TestCase("public static ref int Target() => ref F;", false)]
+    public async Task OnlyADirectReadOnlyFieldAddressHasAnEffectSummary(string method, bool admitted)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        var diagnostics = await AnalyzerTestHost.AnalyzeAsync(
+            "using SharpProof.Attributes; public static class C { static int F; [ZeroAllocations] " + method + " }",
+            "effects", ["SP0045", "SP0047"]);
+        AnalyzerTestHost.AssertIds(diagnostics, admitted ? [] : ["SP0047"]);
+    }
+
     [Test]
     public async Task ABodyTheIrCannotLowerIsReportedIncomplete()
     {

@@ -10,6 +10,40 @@ namespace SharpProof.Frontend.Test;
 [TestFixture]
 public sealed class RefStructArrayMiscLoweringTests
 {
+    [TestCase("var dates = new[] { start, start.AddMinutes(1) };")]
+    [TestCase("System.DateTime[] dates = [start, start.ToLocalTime()];")]
+    public void DateTimeArrayEvaluatesMembersAndStoresIntoTheFreshArray(string initializer)
+    {
+        ArgumentNullException.ThrowIfNull(initializer);
+        using var subject = TypedProgramSubject.Create(
+            "int Target(System.DateTime start) { " + initializer + " return dates.Length; }", admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        var instructions = lowering.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        var stores = instructions.OfType<IrWriteInstruction>().Where(static store => store.Region == IrWriteRegion.Element).ToArray();
+        Assert.That(stores, Has.Length.EqualTo(2));
+        Assert.That(stores[0].Target, Is.Not.Null);
+        Assert.That(stores[1].Target, Is.SameAs(stores[0].Target));
+        Assert.That(stores[0].Value, Is.Null);
+        Assert.That(stores[1].Value, Is.Null);
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Not.Empty);
+    }
+
+    [Test]
+    public void DateTimeArrayInitializerPreservesBoundsFault()
+    {
+        using var subject = TypedProgramSubject.Create(
+            "int Target(int i) { var dates = new System.DateTime[] { default, default }; return dates[i].Year; }",
+            admitsUnknownCalls: true);
+        var lowering = Lower(subject);
+        Assert.That(lowering.IsExact, Is.True, lowering.Classification.Abstention.ToString());
+        Assert.That(subject.Invoke([2]), Is.TypeOf<IndexOutOfRangeException>());
+        var replay = ExecuteWithHavoc(subject, lowering, [2], boolHavoc: false);
+        Assert.That(replay.Status, Is.EqualTo(IrProgramExecutionStatus.Exception));
+        Assert.That(replay.Exception!.Kind, Is.EqualTo(IrExceptionKind.IndexOutOfRange));
+        Assert.That(replay.ConsumedApproximation, Is.False);
+    }
+
     [TestCase("string Target(System.Text.StringBuilder sb, string a, int b) { sb.Append($\"hello {a} = {b}\"); return sb.ToString(); }")]
     [TestCase("string Target(System.Text.StringBuilder sb, string a, int b) { sb.AppendLine($\"{a}: {b:X}\"); return sb.ToString(); }")]
     [TestCase("string Target(System.Text.StringBuilder sb, string a, int b) { sb.Append(System.Globalization.CultureInfo.InvariantCulture, $\"{a}={b}\"); return sb.ToString(); }")]
