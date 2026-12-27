@@ -168,8 +168,12 @@ internal sealed partial class TotalLoweringContext
             }
             Parameters = bindings.MoveToImmutable();
         }
+        // The worker's result slot can hold an object reference but only one
+        // sequence dimension. A jagged async result crosses this boundary as
+        // the same object, after evaluating its operand in its original type.
         Result = ReturnedType(target) is { } returned
-            ? factory.CreateVariable("result", returned.TypeKind == TypeKind.Dynamic ? factory.ObjectType : _types.GetTypeId(returned))
+            ? factory.CreateVariable("result", returned.TypeKind == TypeKind.Dynamic ||
+                target.IsAsync && CSharpOperationSemantics.IsJaggedVector(returned) ? factory.ObjectType : _types.GetTypeId(returned))
             : null;
     }
 
