@@ -32,6 +32,9 @@ listing changes against an earlier one. Development history is in the Git log.
 
 ### Collections, arrays and tuples
 
+- In the body being verified, array collection expressions with struct,
+  nullable or type-parameter elements, such as `T[] a = [x]`, lower with
+  unknown contents.
 - Array initializers and collection expressions of reference elements, empty
   collection expressions, and other collection expressions lower in the body
   being verified. Their contents are largely unknown.
