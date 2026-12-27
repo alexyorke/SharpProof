@@ -43,9 +43,9 @@ listing changes against an earlier one. Development history is in the Git log.
   being verified. Their contents are largely unknown.
 - A `foreach` over a one-dimensional array of strings, classes or interfaces
   lowers, with an unknown element.
-- Anonymous object creation, framework tuple literals of two through seven
-  elements, and their deconstruction into locals and discards lower. Nothing is
-  proven about what they hold.
+- Anonymous object creation, framework tuple literals, and the deconstruction
+  of tuples of two through seven elements into locals and discards lower.
+  Nothing is proven about what they hold.
 
 ### Operators, assignments and patterns
 
