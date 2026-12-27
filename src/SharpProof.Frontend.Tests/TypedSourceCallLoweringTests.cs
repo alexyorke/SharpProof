@@ -499,7 +499,7 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("var p = (x, __refvalue(__makeref(x), int)); return x;", false)]
     [TestCase("var p = (1, 2, 3, 4, 5, 6, 7, x); return x;", false)]
     [TestCase("var p = (x, x); p.Item1 = 7; return x;", false)]
-    [TestCase("(x, _) = (1, 2); return x;", false)]
+    [TestCase("(x, _) = (1, 2); return x;", true)]
     public void TupleLiteralsRequireSupportedElementsAndValueUses(string body, bool exact)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -1338,7 +1338,6 @@ public sealed class TypedSourceCallLoweringTests
     [TestCase("System.Span<int> Target(int[] a) => new System.Span<int>(a, 0, 1);", true)]
     [TestCase("System.Span<int> Target(ref int x) => new System.Span<int>(ref x);", false)]
     [TestCase("System.ReadOnlySpan<int> Target(in int x) => new System.ReadOnlySpan<int>(in x);", false)]
-    [TestCase("int? Target(int a) => new int?(a);", false)]
     [TestCase("System.Collections.DictionaryEntry Target(string k) => new System.Collections.DictionaryEntry(k, k);", true)]
     public void FrameworkStructCreationsRunAsUnknownCalls(string member, bool admitted)
     {

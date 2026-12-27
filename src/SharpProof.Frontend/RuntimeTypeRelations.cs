@@ -158,10 +158,19 @@ internal static class RuntimeTypeRelations
     // enums, which C# does not; those pairs stay unknown.
     private static bool? ArrayConverts(Microsoft.CodeAnalysis.CSharp.CSharpCompilation compilation, IArrayTypeSymbol runtime, IArrayTypeSymbol target)
     {
-        if (runtime.Rank != target.Rank || runtime.IsSZArray != target.IsSZArray)
-        { return false; }
-        if (Same(runtime.ElementType, target.ElementType) is { } same && same)
-        { return true; }
+        // Apply the CLR's primitive-array compatibility rule at the innermost
+        // element. A failed C# conversion between rows alone cannot rule it out.
+        while (true)
+        {
+            if (runtime.Rank != target.Rank || runtime.IsSZArray != target.IsSZArray)
+            { return false; }
+            if (Same(runtime.ElementType, target.ElementType) is { } same && same)
+            { return true; }
+            if (runtime.ElementType is not IArrayTypeSymbol runtimeRow || target.ElementType is not IArrayTypeSymbol targetRow)
+            { break; }
+            runtime = runtimeRow;
+            target = targetRow;
+        }
         if (runtime.ElementType.IsValueType || target.ElementType.IsValueType)
         {
             if (CSharpOperationSemantics.IsScalar(runtime.ElementType) && CSharpOperationSemantics.IsScalar(target.ElementType))

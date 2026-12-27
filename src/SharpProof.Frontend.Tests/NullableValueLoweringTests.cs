@@ -14,6 +14,17 @@ public sealed class NullableValueLoweringTests
     private const string Pair = "int? a = x < 0 ? null : x; int? b = y < 0 ? null : y; ";
 
     [TestCase("int Target(int x) { " + Maybe + "return n ?? -7; }")]
+    [TestCase("int Target(int x) => new int?() ?? x;")]
+    [TestCase("int Target(int x) { int? n = new int?(x) { }; return n ?? 9; }")]
+    [TestCase("int Target(int x) => new int?(x).GetValueOrDefault();")]
+    [TestCase("int Target(int x) => new System.Nullable<int>(value: x).Value;")]
+    [TestCase("int Target(int x) { int? n = new(); return n ?? x; }")]
+    [TestCase("int Target(int x) { int? n = new int?(x++); return n.Value * 10 + x; }")]
+    [TestCase("int Target(int x) => new bool?(x > 0).GetValueOrDefault() ? 1 : 0;")]
+    [TestCase("int Target(int x) => (int)new System.DayOfWeek?((System.DayOfWeek)x).GetValueOrDefault();")]
+    [TestCase("int Target(int x) { short s = (short)x; return new int?(s).Value; }")]
+    [TestCase("int Target(int x) { int? n = new int?(10 / x); return n.Value; }")]
+    [TestCase("int Target(int x) { int? n = new int?(checked((byte)(x * 100))); return n.Value; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n.HasValue ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "return n.GetValueOrDefault(); }")]
     [TestCase("int Target(int x) { " + Maybe + "return n.GetValueOrDefault(9); }")]
@@ -192,6 +203,20 @@ public sealed class NullableValueLoweringTests
         AssertAgrees(members, [4]);
     }
 
+    [TestCase("System.Guid? Target() => new System.Guid?();")]
+    [TestCase("System.Guid? Target(System.Guid value) => new System.Guid?(value);")]
+    public void OpaqueNullableConstructionDoesNotCallAConstructor(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member);
+        var lowered = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrHavocInstruction>(), Is.Not.Empty);
+        Assert.That(instructions.OfType<IrCallInstruction>(), Is.Empty);
+        Assert.That(instructions.OfType<IrAllocationInstruction>(), Is.Empty);
+    }
+
     // Equals with an argument of another type, hash codes whose formula
     // depends on the runtime, conversions into enums, byte-sized enum arithmetic (which promotes and narrows),
     // and other underlying types stay closed.
@@ -218,6 +243,9 @@ public sealed class NullableValueLoweringTests
     [TestCase("int Target(int x) { F = x < 0 ? null : x; F++; return F ?? -1; } static int? F;")]
     [TestCase("int Target(int x) { " + Maybe + "return n.Equals((object)(long)x) ? 1 : 0; }")]
     [TestCase("int Target(int x) { " + Maybe + "long? w = n; double? d = n; return d > 1 ? 1 : 0; }")]
+    [TestCase("System.Guid? Target() => new System.Guid?();")]
+    [TestCase("System.Guid? Target(System.Guid value) => new System.Guid?(value);")]
+    [TestCase("int? Target(int x) => new int?(System.Environment.TickCount);")]
     public void OtherNullableShapesStayClosed(string members)
     {
         using var subject = TypedProgramSubject.Create(members);

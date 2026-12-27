@@ -8,33 +8,41 @@ namespace SharpProof.Worker.Test;
 [TestFixture]
 public sealed class NativeSequenceLocalAdmissionTests
 {
-    [TestCase(false, false)]
-    [TestCase(false, true)]
-    [TestCase(true, false)]
-    [TestCase(true, true)]
-    public async Task LegalSequenceLocalDefinitionsRespectTheNativeModuleDomain(bool nested, bool havoc)
+    [TestCase(1, false)]
+    [TestCase(1, true)]
+    [TestCase(2, false)]
+    [TestCase(2, true)]
+    [TestCase(3, false)]
+    [TestCase(3, true)]
+    public async Task LegalSequenceLocalDefinitionsRespectTheNativeModuleDomain(int depth, bool havoc)
     {
-        await CheckLocalDefinition("integer", nested, havoc);
+        await CheckLocalDefinition("integer", depth, havoc);
     }
 
-    [TestCase("boolean", false, false)]
-    [TestCase("boolean", false, true)]
-    [TestCase("boolean", true, false)]
-    [TestCase("boolean", true, true)]
-    [TestCase("reference", false, false)]
-    [TestCase("reference", false, true)]
-    [TestCase("reference", true, false)]
-    [TestCase("reference", true, true)]
-    [TestCase("string", false, false)]
-    [TestCase("string", false, true)]
-    [TestCase("string", true, false)]
-    [TestCase("string", true, true)]
-    public async Task RemainingLegalSequenceLeafTypesKeepTheSameLocalAdmissionBoundary(string leaf, bool nested, bool havoc)
+    [TestCase("boolean", 1, false)]
+    [TestCase("boolean", 1, true)]
+    [TestCase("boolean", 2, false)]
+    [TestCase("boolean", 2, true)]
+    [TestCase("boolean", 3, false)]
+    [TestCase("boolean", 3, true)]
+    [TestCase("reference", 1, false)]
+    [TestCase("reference", 1, true)]
+    [TestCase("reference", 2, false)]
+    [TestCase("reference", 2, true)]
+    [TestCase("reference", 3, false)]
+    [TestCase("reference", 3, true)]
+    [TestCase("string", 1, false)]
+    [TestCase("string", 1, true)]
+    [TestCase("string", 2, false)]
+    [TestCase("string", 2, true)]
+    [TestCase("string", 3, false)]
+    [TestCase("string", 3, true)]
+    public async Task RemainingLegalSequenceLeafTypesKeepTheSameLocalAdmissionBoundary(string leaf, int depth, bool havoc)
     {
-        await CheckLocalDefinition(leaf, nested, havoc);
+        await CheckLocalDefinition(leaf, depth, havoc);
     }
 
-    private static async Task CheckLocalDefinition(string leaf, bool nested, bool havoc)
+    private static async Task CheckLocalDefinition(string leaf, int depth, bool havoc)
     {
         var factory = new IrFactory();
         var element = leaf switch
@@ -45,8 +53,10 @@ public sealed class NativeSequenceLocalAdmissionTests
             "string" => factory.StringType,
             _ => throw new InvalidOperationException("Undefined fixture leaf.")
         };
-        var flat = factory.GetOrCreateSequenceType(element);
-        var type = nested ? factory.GetOrCreateSequenceType(flat) : flat;
+        var type = element;
+        for (var level = 0; level < depth; level++)
+        { type = factory.GetOrCreateSequenceType(type); }
+        var rejected = depth > 2;
         var builder = new IrProgramBuilder(factory);
         var block = builder.CreateBlock("entry");
         var site = factory.CreateOperation("sequence-local-definition");
@@ -63,16 +73,16 @@ public sealed class NativeSequenceLocalAdmissionTests
         var accepted = PassiveCallableVcBuilder.TryBuild(candidate, out var plan, out var failure, cancellationToken: TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(accepted, Is.EqualTo(!nested));
-            Assert.That(plan == null, Is.EqualTo(nested));
-            Assert.That(failure, Is.EqualTo(nested ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
+            Assert.That(accepted, Is.EqualTo(!rejected));
+            Assert.That(plan == null, Is.EqualTo(rejected));
+            Assert.That(failure, Is.EqualTo(rejected ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
         }
         var result = await NativeEffectSiteVerifier.VerifyCapabilityProjectionAsync(candidate,
             WorkerEffectCapabilitySet.None, new WorkerBudgets(), cancellationToken: TestContext.CurrentContext.CancellationToken);
         using (Assert.EnterMultipleScope())
         {
-            Assert.That(result.Outcome, nested ? Is.Null : Is.TypeOf<ProvenOutcome>());
-            Assert.That(result.Reason, Is.EqualTo(nested ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
+            Assert.That(result.Outcome, rejected ? Is.Null : Is.TypeOf<ProvenOutcome>());
+            Assert.That(result.Reason, Is.EqualTo(rejected ? WorkerClaimReason.UnsupportedBody : WorkerClaimReason.None));
             Assert.That(result.LockWitness, Is.Null);
             Assert.That(result.WriteWitness, Is.Null);
             Assert.That(result.AllocationWitness, Is.Null);
