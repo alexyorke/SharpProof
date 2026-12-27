@@ -70,6 +70,8 @@ listing changes against an earlier one. Development history is in the Git log.
   `params` arrays, native imports, `Interlocked` and `Volatile` calls, framework
   struct constructors, and constructors of source structs the verifier does not
   model. [Semantics](SEMANTICS.md#calls-and-loops) lists the conditions.
+- `Interlocked` and `Volatile` calls may now take a mutable static field by
+  reference, under the rules for a plain store into it.
 - Parameter attributes and exported preconditions are now checked on
   non-lifted binary operators declared in referenced assemblies.
 
