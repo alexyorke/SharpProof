@@ -108,9 +108,9 @@ PR lanes ([ci.yml](../.github/workflows/ci.yml): pull requests, `master` pushes,
 
 The multi-check lanes (`build`, `gates-corpus-b`, and `repository`) run every component check and then fail if any failed.
 
-Then `coverage` merges every shard's `lines.tsv` and fails when total line coverage is below 100%. The required `build-and-test` check waits for every lane, coverage, dependency review on pull requests and tooling image publication on master pushes. Each test suite runs once under the coverage collector with the filter `TestCategory!=Performance&TestCategory!=Coverage`, so CI also runs `Corpus` tests.
+The required `build-and-test` check waits for every lane, the plan, dependency review on pull requests and tooling image publication on master pushes. It runs `./ci.sh coverage` on the same runner to merge every shard's `lines.tsv` and enforce 100% line coverage. Each test suite runs once under the coverage collector with the filter `TestCategory!=Performance&TestCategory!=Coverage`, so CI also runs `Corpus` tests.
 
-The coverage job lists completed jobs by finish time in the run summary and saves `timings.md` in the coverage artifact. Compare the start and finish columns to distinguish a late start from slow execution. Tooling setup and `ci.sh` are parts of the job duration. The report excludes jobs still running when it was collected. To include the final checks or inspect an earlier attempt, set `RUN_ID` and `ATTEMPT` and run the following from the checkout.
+The final job lists completed jobs by finish time in the run summary and saves `timings.md` in the coverage artifact. Compare the start and finish columns to distinguish a late start from slow execution. Tooling setup and `ci.sh` are parts of the job duration. The report excludes jobs still running when it was collected. To include the final check or inspect an earlier attempt, set `RUN_ID` and `ATTEMPT` and run the following from the checkout.
 
 ```bash
 gh api --paginate --slurp "repos/alexyorke/SharpProof/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" |
