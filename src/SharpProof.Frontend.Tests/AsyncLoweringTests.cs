@@ -72,6 +72,51 @@ public sealed class AsyncLoweringTests
         Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-fault"));
     }
 
+    [TestCase("async void Target(int x) { if (x == 0) return; await System.Threading.Tasks.Task.CompletedTask; }")]
+    [TestCase("async void Target(int x) { if (x == 0) throw new System.InvalidOperationException(); }")]
+    [TestCase("async void Target(System.Threading.Tasks.Task task) { await task; }")]
+    public void AsyncVoidRootsRetainBuilderEffectsAtEntryAndEveryExit(string member)
+    {
+        System.ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsAsync: true);
+        var lowering = subject.LowerSourceCalls(false, opaqueCalls: true);
+        Assert.That(lowering.IsExact, Is.True, string.Join(", ", lowering.Abstentions.Select(static abstention => abstention.Reason)));
+        Assert.That(OpaqueMembers(subject, lowering), Does.Contain("async-void-start").And.Contain("async-void-complete").And.Not.Contain("async-task"));
+        var reachable = Reachable(lowering.Program).Select(lowering.Program.GetBlock).ToImmutableArray();
+        Assert.That(reachable.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>()
+            .Where(call => subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name)
+                .StartsWith("opaque-call:async-void-", StringComparison.Ordinal))
+            .All(call => IrOpaqueCallSite.Effects(subject.Factory, call.Operation) == IrOpaqueCallEffects.All), Is.True);
+        Assert.That(reachable.Any(static block => block.Terminator is IrExceptionalExitInstruction), Is.False);
+        Assert.That(reachable.Where(static block => block.Terminator is IrReturnInstruction).All(block =>
+            block.Instructions.OfType<IrCallInstruction>().Any(call =>
+                subject.Factory.GetString(subject.Factory.GetMemberInfo(call.Member).Name) is
+                    "opaque-call:async-void-complete" or "opaque-call:async-fault")), Is.True);
+    }
+
+    [Test]
+    public void ASourceDefinedAsyncVoidBuilderDoesNotAdmitTheBody()
+    {
+        using var subject = TypedProgramSubject.Create("async void Target() { }", """
+            namespace System.Runtime.CompilerServices
+            {
+                public struct AsyncVoidMethodBuilder
+                {
+                    public static AsyncVoidMethodBuilder Create() => default;
+                    public void Start<T>(ref T stateMachine) where T : IAsyncStateMachine { }
+                    public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine machine)
+                        where TAwaiter : INotifyCompletion where TStateMachine : IAsyncStateMachine { }
+                    public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine machine)
+                        where TAwaiter : ICriticalNotifyCompletion where TStateMachine : IAsyncStateMachine { }
+                    public void SetStateMachine(IAsyncStateMachine stateMachine) { }
+                    public void SetResult() { }
+                    public void SetException(System.Exception exception) { }
+                }
+            }
+            """, admitsAsync: true);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     [Test]
     public void AnAwaitedCalleeThatMaySuspendResumesTheCallerLater()
     {
@@ -118,7 +163,7 @@ public sealed class AsyncLoweringTests
     // whose builder or receiver differs, the body is not lowered.
     [TestCase("async System.Threading.Tasks.Task<int> Target(int x) { return x + 1; }", false, true)]
     [TestCase("async System.Threading.Tasks.Task Target(System.Threading.Tasks.Task t) { await t; }", true, false)]
-    [TestCase("async void Target(int x) { }", true, true)]
+    [TestCase("async void Target(int x) { }", false, true)]
     public void UnadmittedAsyncShapesDoNotLowerExactly(string member, bool admitsAsync, bool opaqueCalls)
     {
         System.ArgumentNullException.ThrowIfNull(member);

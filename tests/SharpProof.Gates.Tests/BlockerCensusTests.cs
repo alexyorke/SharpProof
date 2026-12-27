@@ -117,7 +117,7 @@ public sealed class BlockerCensusTests
     // Labels name what keeps the body from lowering, not where Roslyn put it.
     [TestCase("static void Read(System.ReadOnlySpan<byte> s, out int n) { n = s[0]; } public static int M(System.ReadOnlySpan<byte> s) { Read(s.Slice(1), out int n); return n; }", "(lowers exactly)")]
     [TestCase("static async void Fire() { await System.Threading.Tasks.Task.Yield(); } public static void M() { Fire(); }", "(lowers exactly)")]
-    [TestCase("public static async void M() { await System.Threading.Tasks.Task.Yield(); }", "ContractBinding: UnsupportedTarget: async void")]
+    [TestCase("public static async void M() { await System.Threading.Tasks.Task.Yield(); }", "(lowers exactly)")]
     [TestCase("static async System.Collections.Generic.IAsyncEnumerable<int> Values(int n) { yield return n; } public static object M() => Values(1);", "(lowers exactly)")]
     [TestCase("static async System.Collections.Generic.IAsyncEnumerator<T> Values<T>(T n) { yield return n; } public static System.Collections.Generic.IAsyncEnumerator<int> M() => Values(1);", "(lowers exactly)")]
     [TestCase("public static async System.Threading.Tasks.Task<int> M(System.Threading.Tasks.Task<int> t) { return await t.ConfigureAwait(false) + 1; }", "(lowers exactly)")]
@@ -489,10 +489,8 @@ public sealed class BlockerCensusTests
         Assert.That(labels, Is.EqualTo(new[] { label }), string.Join(" ; ", labels));
     }
 
-    // A static method group of the compilation converts to an unknown delegate reference that the conversion may have
-    // allocated: the method runs only when the delegate is invoked. An instance, generic, extension, local or framework
-    // method, a type with type parameters, a type whose initializer is not admitted and a delegate type that mentions a
-    // type parameter keep the label.
+    // Static method groups can reuse cached delegates. Closed extension groups
+    // capture the receiver as the first argument. Both defer the target body.
     [TestCase("public static class C { static int F(int x) => x; static int G(System.Func<int,int> f) => f(1); public static int T() => G(F); }", "(lowers exactly)")]
     [TestCase("public static class U { public static int F(int x) => x; } public static class C { static int G(System.Func<int,int> f) => f(1); public static int T() => G(U.F); }", "(lowers exactly)")]
     [TestCase("public static class C { static int F(int x) => x; public static int T(int[] a) { return System.Linq.Enumerable.Count(System.Linq.Enumerable.Select(a, F)); } }", "(lowers exactly)")]
@@ -512,7 +510,8 @@ public sealed class BlockerCensusTests
     [TestCase("public static class C { static int Len(object o) => 1; static int G<U>(System.Func<U,int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "(lowers exactly)")]
     [TestCase("public static class C { static int Len(object[] o) => 1; static int G<U>(System.Func<U[],int> f) => 1; public static int T<U>() where U : class => G<U>(Len); }", "(lowers exactly)")]
     [TestCase("public interface IOp<T> { static abstract int Apply(int x); } public static class C { static int G(System.Func<int,int> f) => f(1); public static int T<T>() where T : IOp<T> => G(T.Apply); }", "(lowers exactly)")]
-    [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<int> f) => f(); public static int T(string s) => G(s.Ext); }", "UnsupportedOperationKind: MethodReference")]
+    [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<int> f) => f(); public static int T(string s) => G(s.Ext); }", "(lowers exactly)")]
+    [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<int> f) => f(); public static int T(string s) => G((s ?? string.Empty).Ext); }", "UnsupportedOperationKind: MethodReference")]
     [TestCase("public static class C { public static int Ext(this string s) => 1; static int G(System.Func<string,int> f) => f(null); public static int T() => G(Ext); }", "(lowers exactly)")]
     public void AStaticMethodGroupConvertsToAnUnknownDelegateReference(string source, string label)
     {
