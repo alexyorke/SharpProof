@@ -1902,12 +1902,15 @@ internal sealed partial class RoslynTotalProgramLowerer
         var mutating = CSharpOperationSemantics.IsMutableModeledStruct(method.ContainingType) && !method.IsReadOnly;
         if (_expressions.TryStructStorage(instance, out var storage))
         {
+            // The async state machine reads the receiver after argument
+            // evaluation and never writes its private copy back.
+            var writesBack = mutating && !method.IsAsync;
             // A ref argument naming the same variable would alias `this`.
             if (references?.Any(reference => reference.Local == storage) == true ||
-                mutating && !OutsideProtectedRegions())
+                writesBack && !OutsideProtectedRegions())
             { return false; }
             live = storage;
-            writeBack = mutating ? storage : null;
+            writeBack = writesBack ? storage : null;
             copies = true;
             return true;
         }
