@@ -14,8 +14,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         if (!AllowOpaqueCalls || conversion.OperatorMethod != null || !conversion.IsTryCast && !conversion.Conversion.Exists || conversion.Conversion.IsUserDefined ||
             conversion.Type is not { } target || conversion.Operand.Type is not { } source ||
-            target is not ITypeParameterSymbol && source is not ITypeParameterSymbol ||
-            !IsConvertibleSide(target) || !IsConvertibleSide(source) ||
+            !IsConvertibleSide(source))
+        { return null; }
+        var nullable = CompilerIdentityBridge.GetNullableUnderlyingType(target);
+        if (!IsParameterConversion(conversion, source, target, nullable) ||
             // A frame that knows what a type parameter stands for keeps the paths that use it.
             IsSpecialized(target) || IsSpecialized(source))
         { return null; }
@@ -53,7 +55,7 @@ internal sealed partial class RoslynTotalExpressionLowerer
         if (!conversion.Conversion.IsImplicit)
         {
             var faults = ImmutableArray.CreateBuilder<TotalThrow>();
-            if (!target.IsReferenceType)
+            if (!target.IsReferenceType && nullable == null)
             {
                 // Unboxing null throws for a value type, and gives the default
                 // for a reference type or a nullable value.
@@ -69,6 +71,16 @@ internal sealed partial class RoslynTotalExpressionLowerer
         return keeps
             ? Capture(conversion, new(_context.BridgeValue(value, type), current, FrontendSubsetClassification.Exact))
             : new(Fresh(conversion, type, current), current, FrontendSubsetClassification.Exact);
+    }
+
+    private static bool IsParameterConversion(IConversionOperation conversion, ITypeSymbol source, ITypeSymbol target, ITypeSymbol? underlying)
+    {
+        if (underlying == null)
+        { return (source is ITypeParameterSymbol || target is ITypeParameterSymbol) && IsConvertibleSide(target); }
+        // `value as V?` can box an open type parameter, even when V is a scalar.
+        // A reference can also be unboxed explicitly to an open `T?`.
+        return conversion.IsTryCast && source is ITypeParameterSymbol ||
+            source.IsReferenceType && underlying is ITypeParameterSymbol { AllowsRefLikeType: false };
     }
 
     private bool IsSpecialized(ITypeSymbol type)
