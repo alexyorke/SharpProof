@@ -90,12 +90,10 @@ internal sealed partial class RoslynTotalExpressionLowerer
                 IsRef: true, Target: ILocalReferenceOperation declared, Value: IArrayElementReferenceOperation element
             } && ElementAliasLocals.Contains(declared.Local))
         {
+            // An operand that does not lower stays unpinned; the element access
+            // below lowers it again and abstains.
             var array = PinStoreReceiver(element.ArrayReference, block);
-            if (!array.Classification.IsExact)
-            { return Approximate(operation, array.Continuation, array.Classification.Abstention); }
             var index = PinStoreReceiver(element.Indices[0], array.Continuation);
-            if (!index.Classification.IsExact)
-            { return Approximate(operation, index.Continuation, index.Classification.Abstention); }
             (_elementAliases ??= new(SymbolEqualityComparer.Default))[declared.Local] = element;
             return ElementAccess(element, null, index.Continuation, depth, addressOnly: true);
         }
