@@ -128,6 +128,8 @@ The primitive integer, `float`, `double` and `decimal` types can use this retry 
 
 The generic `Enum.TryParse` overloads with a character span and an optional case-sensitivity flag can use this retry when the output type is an enum or a type parameter constrained by `struct, Enum`. The verifier treats the parsed member and the success flag as unknown and allows the call to throw.
 
+The framework's `Convert.TryFromBase64Chars` and `Convert.TryFromBase64String` can take a destination byte span and an output count. The call can change the bytes behind the span and may throw. The verifier treats the count and success flag as unknown.
+
 The `DateTime.TryParse` and `DateTime.TryParseExact` overloads with a character span, format provider and date styles can use this retry. The exact overloads take a character span or a vector of strings as the format. The verifier treats the parsed date and the success flag as unknown and allows the call to throw.
 
 A resolved source call can also take a `ref` to a class or interface reference in a one-dimensional vector or a mutable field of a class local or parameter. The verifier checks the address at the argument's position. For example, in `Write(ref a[i++], j++)` it saves the array, increments `i`, then checks for a null array, an invalid index or an incompatible runtime array type before incrementing `j`. The callee may see a different value if a later argument changes the location. This retry requires a bound contract without preconditions and forgets the heap and possible aliases on both exits.
