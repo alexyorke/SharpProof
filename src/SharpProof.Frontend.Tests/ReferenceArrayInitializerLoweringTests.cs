@@ -121,6 +121,28 @@ public sealed class ReferenceArrayInitializerLoweringTests
         Assert.That(lowering.Program.Blocks.SelectMany(static block => block.Instructions).OfType<IrCallInstruction>(), Is.Empty);
     }
 
+    [Test]
+    public void CompositeDisposableConstructorReceivesTheFreshArrayAfterBothCalls()
+    {
+        const string source = """
+            public interface IFilter { System.IDisposable Disable<T>() where T : class; }
+            public sealed class Composite : System.IDisposable
+            {
+                private readonly System.IDisposable[] _items;
+                public Composite(System.IDisposable[] items) { _items = items; }
+                public void Dispose() { foreach (var item in _items) item.Dispose(); }
+            }
+            """;
+        using var subject = TypedProgramSubject.Create(
+            "System.IDisposable Target(IFilter filter) => new Composite(new[] { filter.Disable<string>(), filter.Disable<object>() });",
+            source);
+        var lowered = LowerAsVerified(subject);
+        Assert.That(lowered.IsExact, Is.True, lowered.Classification.Abstention.ToString());
+        var instructions = lowered.Program.Blocks.SelectMany(static block => block.Instructions).ToArray();
+        Assert.That(instructions.OfType<IrWriteInstruction>().Count(static write => write.Region == IrWriteRegion.Element), Is.EqualTo(2));
+        Assert.That(instructions.OfType<IrCallInstruction>().Count(), Is.GreaterThanOrEqualTo(2));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void ExplicitStringArrayArgumentsPreserveAliasesAndNulls(bool nullInput)
