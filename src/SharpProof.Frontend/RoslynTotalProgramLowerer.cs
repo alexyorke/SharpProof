@@ -656,20 +656,14 @@ internal sealed partial class RoslynTotalProgramLowerer(TotalLoweringContext con
                         element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.SimpleAssignmentExpression)) &&
                 CSharpOperationSemantics.IsModeledElementAccess(element):
                 {
-                    var location = _expressions.PinArrayElementTarget(element, block);
+                    var location = _expressions.PinArrayElementTarget(element, block,
+                        readOriginal: element.Syntax.Parent?.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.OrAssignmentExpression);
                     if (!location.Classification.IsExact)
                     {
                         Abstain(new(_context.Site(element), location.Classification.Abstention));
                         return location.Continuation;
                     }
                     _context.RecordArrayElementCapture(arrayCapture.Id, element);
-                    if (element.Type?.SpecialType == SpecialType.System_Byte)
-                    {
-                        var old = _expressions.PinStoreReceiver(element, location.Continuation);
-                        if (!old.Classification.IsExact)
-                        { Abstain(new(_context.Site(element), old.Classification.Abstention)); }
-                        return old.Continuation;
-                    }
                     return location.Continuation;
                 }
             // A span element captured only as the target of an assignment: the

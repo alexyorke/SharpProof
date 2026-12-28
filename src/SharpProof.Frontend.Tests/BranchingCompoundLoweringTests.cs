@@ -177,6 +177,15 @@ public sealed class BranchingCompoundLoweringTests
         Assert.That(subject.Execute(lowering, [1, 0]).Exception!.Kind, Is.EqualTo(IrExceptionKind.DivideByZero));
     }
 
+    [TestCase("void Target(object x, bool h) { ((byte[])((dynamic)x).Read())[0] |= h ? (byte)4 : (byte)8; }")]
+    [TestCase("void Target(byte[] a, bool h) { a[(int)((dynamic)a).Read()] |= h ? (byte)4 : (byte)8; }")]
+    public void BranchingByteArrayUpdateRejectsUnsupportedLocation(string member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        using var subject = TypedProgramSubject.Create(member, admitsUnknownCalls: true);
+        Assert.That(subject.LowerSourceCalls(false, opaqueCalls: true).IsExact, Is.False);
+    }
+
     // A fault in the operator or the right-hand side is the fault the compiled code has.
     [TestCase("int Target(int t, bool h) { t /= h ? 0 : 1; return t; }", 5, true)]
     [TestCase("int Target(int t, bool h) { t %= h ? 0 : 1; return t; }", 5, true)]

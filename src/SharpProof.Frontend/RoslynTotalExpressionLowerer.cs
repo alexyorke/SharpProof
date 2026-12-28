@@ -355,12 +355,13 @@ internal sealed partial class RoslynTotalExpressionLowerer(TotalLoweringContext 
         return new(pinned, lowered.Continuation, FrontendSubsetClassification.Exact);
     }
 
-    internal TotalBodyValue PinArrayElementTarget(IArrayElementReferenceOperation element, IrBlockId block)
+    internal TotalBodyValue PinArrayElementTarget(IArrayElementReferenceOperation element, IrBlockId block, bool readOriginal = false)
     {
         element = RepositoryParameterGuard.NotNull(element, nameof(element));
         RepositoryParameterGuard.ThrowIfInvalid(block.IsDefault, nameof(block));
         var array = PinStoreReceiver(element.ArrayReference, block);
-        return array.Classification.IsExact ? PinStoreReceiver(element.Indices[0], array.Continuation) : array;
+        var location = array.Classification.IsExact ? PinStoreReceiver(element.Indices[0], array.Continuation) : array;
+        return readOriginal && location.Classification.IsExact ? PinStoreReceiver(element, location.Continuation) : location;
     }
 
     internal TotalBodyValue LowerBodyValue(IOperation operation, IrBlockId block, int depth = 0)
